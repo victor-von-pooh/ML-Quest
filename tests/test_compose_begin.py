@@ -74,31 +74,67 @@ def test_start_is_calculated_from_data(row: str, unknown: dict) -> None:
     assert reading.faults == [] and reading.unknowns == {"場所": unknown}
 
 
-@pytest.mark.parametrize(("noise", "begin", "example"), [
-    ("", "直す前",
-     "「場所 = 直す前 + 場所の直し」と「場所の直し: 求める 121 x [横, 縦], 始め 0」"),
-    # 足した乱数は, 差の始めの値に残す. その大きさには, データを使える
-    ("乱数", "0.1 * normal(121, 2) + 直す前",
-     "「場所 = 直す前 + 場所の直し」と「場所の直し: 求める 121 x [横, 縦], "
-     "始め 0.1 * normal(121, 2)」"),
-    ("乱数", "直す前 + std(x) * normal(121, 2)",
-     "「場所 = 直す前 + 場所の直し」と「場所の直し: 求める 121 x [横, 縦], "
-     "始め std(x) * normal(121, 2)」")
+@pytest.mark.parametrize(("rows", "row"), [
+    # 繰り返しで計算した道, 道に足す乱数, 対数で動かす値, 道の終わり, 繰り返しの状態
+    (PATH, "場所: 求める 121 x [横, 縦], 始め 直す前"),
+    (PATH, "場所: 求める 121 x 2, 始め 直す前 + std(x) * normal(121, 2)"),
+    (PATH, "場所: 求める 121 x 2, 対数, 1..5, 始め 直す前"),
+    (PATH, "場所: 求める 2, 始め 直す前[-1]"),
+    (PATH, "場所: 求める 121 x 2, 始め stack(横, 縦, dim=1)"),
+    # 列をつないだ途中の量, 途中の量から計算する途中の量, 乱数の大きさ
+    ("道 = cat(進み, 曲がり, dim=1)\n", "場所: 求める 件ごと x 2, 0..5, 始め 道"),
+    ("真ん中 = mean(x, dim=0)\n幅 = 真ん中 + 1\n",
+     "場所: 求める 120 x 2, 始め x - 真ん中 * 幅"),
+    # 同じ回数の繰り返しに, 求める値で進める値があっても, 使わなければ関係ない
+    (f"{PATH}車: 120 回, 始め zeros(2), 次 車 + 場所[0]\n",
+     "場所: 求める 121 x 2, 始め 直す前"),
+    ("幅 = std(x)\n", "場所: 求める 120 x 2, 始め x + 幅 * normal(120, 2)")
 ])
-def test_start_from_a_loop_becomes_a_correction(
-    noise: str, begin: str, example: str
+def test_start_is_calculated_from_rows_and_loops(rows: str, row: str) -> None:
+    """
+    データと決まっている値だけから計算する途中の量と, 繰り返しで計算した値は, 名
+    前のまま始めの値に書ける
+    """
+    reading = read_compose(rows + row, STEPS, None, data=WALK)
+    assert reading.faults == []
+    assert reading.unknowns["場所"]["start"] == row.partition("始め ")[2]
+
+
+@pytest.mark.parametrize(("rows", "begin", "messages"), [
+    # 求める値を使う途中の量と, 学習の進み具合を使う途中の量
+    ("y: 求める 2\n幅 = y + 1\n", "x + 幅", [
+        "幅 の計算には、学習の間に変わる y が要るので、使えません。",
+        "使えるのは、決まっている値と、入れたデータと、それだけから計算する値です。"
+    ]),
+    ("幅 = 1 + progress\n", "幅 * x", [
+        "幅 の計算には、学習の間に変わる progress が要るので、使えません。"
+    ]),
+    # 一緒に進むほかの値を通して, 求める値を使う
+    ("y: 求める 2\na: 5 回, 始め x[0], 次 a + b\nb: 5 回, 始め y, 次 b + 1\n",
+     "a[:1] + x", [
+        "a の計算には、学習の間に変わる y が要るので、使えません。"
+    ]),
+    # 1 回ごとの値
+    ("向き: 120 回, 始め 0, 次 向き + 角\n角 = 曲がり[step, 0]\n", "x + 角", [
+        "角 は、今の回数の step を使うので、繰り返しの中でだけ計算する値です。"
+    ]),
+    # 計算のたびに引き直す乱数
+    ("揺れ = 0.1 * normal(120, 2)\n", "x + 揺れ", [
+        "揺れ は、計算のたびに引き直す乱数を使うので、使えません。",
+        "「始め x + 0.1 * normal(3)」のように、始めの値の式に直接書いてください。"
+    ])
+])
+def test_changing_row_is_not_a_start(
+    rows: str, begin: str, messages: list[str]
 ) -> None:
     """
-    繰り返しで計算した値から始めたいときは, その値と差の和に分ける 2 行を伝える.
-    そのとおりに直すと, 直す所が残らない
+    学習の間に変わる値, 1 回ごとの値, 引き直す乱数から計算する途中の量を始めの値
+    に書いたときは, 使えない理由を伝える
     """
-    row = f"場所: 求める 121 x [横, 縦], 始め {begin}"
-    fault, = faults_of(PATH + row)
-    assert fault.text == row and fault.example == example
-    assert "直す前 は、繰り返しで計算する値なので" in fault.message
-    assert f"直す前 との差を{noise or ' 0 '}から求めると" in fault.message
-    fixed = "\n".join(re.findall("「(.+?)」", example))
-    assert faults_of(PATH + fixed) == []
+    row = f"場所: 求める 120 x 2, 始め {begin}"
+    fault, = faults_of(rows + row)
+    assert fault.text == row and fault.example == ""
+    assert all(message in fault.message for message in messages)
 
 
 def test_correction_keeps_its_settings() -> None:
@@ -115,26 +151,6 @@ def test_correction_keeps_its_settings() -> None:
     }
 
 
-@pytest.mark.parametrize(("rows", "begin", "direct"), [
-    ("道 = cat(進み, 曲がり, dim=1)", "道", "cat(進み, 曲がり, dim=1)"),
-    # 途中の量が使う途中の量も, 計算の順を崩さずに書き出す
-    ("真ん中 = mean(x, dim=0)\n幅 = 真ん中 + 1", "x - 真ん中 * 幅",
-     "x - mean(x, dim=0) * (mean(x, dim=0) + 1)"),
-    ("幅 = std(x)", "x + 幅 * normal(120, 2)", "x + std(x) * normal(120, 2)")
-])
-def test_start_from_a_row_is_written_directly(
-    rows: str, begin: str, direct: str
-) -> None:
-    """
-    途中の量を始めの値に書いたときは, その式を直接書いた行を見せる. 範囲は残す
-    """
-    form = "場所: 求める 120 x 2, 0..5, 始め {}"
-    fault, = faults_of(f"{rows}\n{form.format(begin)}")
-    assert fault.example == form.format(direct)
-    assert "は、途中の量なので、始めの値には使えません。" in fault.message
-    assert faults_of(f"{rows}\n{fault.example}") == []
-
-
 @pytest.mark.parametrize(("row", "message", "example"), [
     # 表の列は, 1 行に 1 つの値でも (件数 x 1) で渡る
     ("場所: 求める 件ごと, 始め 進み", "[:, 0] で値の並びにしてください。",
@@ -145,6 +161,10 @@ def test_start_from_a_row_is_written_directly(
      "求める値の個数 (3) か、始めの値の式を直してください。", ""),
     ("場所: 求める 件ごと x 3, 始め x",
      "求める値の個数 (件数 x 3) か、始めの値の式を直してください。", ""),
+    # 120 回の繰り返しで計算した値は, 始めの値を含めて 121 個
+    (f"{PATH}場所: 求める 120 x 2, 始め 直す前",
+     "始めの値 直す前 (121 x 2) の大きさが、求める値の大きさと合いません。求める値の"
+     "個数 (120 x 2) か、始めの値の式を直してください。", ""),
     # 件の並びは, 1 件の中の値の並びには当てはまらない
     ("場所: 求める 件ごと x 120, 始め x[:, 0]",
      "求める値の個数 (件数 x 120) か、始めの値の式を直してください。", "")
@@ -173,13 +193,13 @@ def test_missing_count_is_filled_from_the_start() -> None:
                         data=WALK).faults == []
 
 
-def test_start_from_a_row_of_itself_has_no_example() -> None:
+def test_start_from_a_row_of_itself_is_told_once() -> None:
     """
-    自分を使う途中の量は, 式を直接書いても残るので, 直した行の例を出さない
+    自分自身に戻る途中の量を始めの値に書いても, 直す所は, その途中の量の行だけに
+    出る
     """
-    fault = faults_of("a = b + 1\nb = a + x\n場所: 求める 120 x 2, 始め a")[0]
-    assert "a は、途中の量なので、始めの値には使えません。" in fault.message
-    assert fault.example == ""
+    fault, = faults_of("a = b + 1\nb = a + x\n場所: 求める 120 x 2, 始め a")
+    assert fault.text == "a = b + 1" and "自身に戻ります" in fault.message
 
 
 @pytest.mark.parametrize(("rows", "row", "example"), [
@@ -235,7 +255,7 @@ def test_range_moves_to_conditions(ends: str, limits: str) -> None:
     f"{MODEL}真ん中 = mean(x, dim=0)\n場所: 求める 2, 始め 真ん中 + 1",
     # 対数で動かす値は, 差を足すと 0 以下になることがある
     f"{MODEL}場所: 求める 120 x 2, 対数, 1..5, 始め x",
-    f"{PATH}場所: 求める 121 x 2, 対数, 1..5, 始め 直す前"
+    f"{MODEL}{PATH}場所: 求める 121 x 2, 対数, 1..5, 始め 直す前"
 ])
 def test_summary_of_data_is_written_as_a_number(row: str) -> None:
     """
@@ -262,7 +282,7 @@ def test_known_value_from_data_is_written_as_a_number(model: str) -> None:
 
 @pytest.mark.parametrize("row", [
     "y: 求める 2\n場所: 求める 120 x 2, 始め x + y",
-    "y: 求める 2\n幅 = y + 1\n場所: 求める 120 x 2, 始め x + 幅",
+    f"{MODEL}y: 求める 2\n幅 = y + 1\n場所: 求める 120 x 2, 始め x + 幅",
     f"{MODEL}場所: 求める 120 x 2, 始め f(x)",
     "場所: 求める 120 x 2, 始め progress * x",
     # 足す乱数の大きさも使えない値から決める式は, 差の始めの値にも書けない
