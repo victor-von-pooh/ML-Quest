@@ -61,7 +61,7 @@ from ml_quest.compose_role import (
     used_rows, written_split
 )
 from ml_quest.compose_row_names import (
-    listed_text, names_argument, names_part
+    listed_text, names_argument, names_part, row_tables
 )
 from ml_quest.compose_rows import (
     offset_columns, row_places, run_column, source_names
@@ -2445,6 +2445,7 @@ def compose_text(
     ) else []
     near = {} if kind not in CONTENT_NAMES else used_rows(reading, names)
     read = source_names(near, names)
+    lined = bool(reading.graph) and bool(bundled_uses(problem, reading))
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
         "ら, データの\n# 中の名前" + (
@@ -2458,13 +2459,18 @@ def compose_text(
         ) + ("" if not near else (
             ".\n# of と rows のある名前は, 同じ回の前後の行の値 (of は元の値, "
             "rows は並べる行が\n# どの件かの列). place は, 行がどの件かの列"
-        )) + "\n"
+        )) + (
+            ".\n# tables は, 名前が何の表の 1 行ごとの値か (番号は, 指す表の名"
+            "前も points_to に)" if lined else ""
+        ) + "\n"
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
             **({"batch_size": LANGUAGE_BATCH if ready
                 else size}
                if batched and not law else {}),
             "names": data_names(problem, names),
+            **({"tables": row_tables(data_traits(problem), names)}
+               if lined else {}),
             **({"place": place_column(problem)} if near else {}),
             **({"parts": marks} if marks else {})
         })
@@ -2776,6 +2782,10 @@ def compose_steps(problem: dict) -> list[dict]:
                     "ケージができます。推論の段階で開くと、同じ式で計算し直せます。渡"
                     "すもの (新しいデータ、測った値、座標、作る件数) は、推論パ"
                     "ッケージの画面で確認してください。" + (
+                        "グラフの値を使うものには、新しいグラフの頂点の表と辺の表"
+                        "を、学習に使った表と同じ列の名前で渡します。"
+                        if reading.graph else ""
+                    ) + (
                         "求めた値そのものは、推論の段階の「答え」の表で受け取れ"
                         "ます。" if solved else ""
                     )

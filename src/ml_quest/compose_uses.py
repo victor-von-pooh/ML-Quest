@@ -19,7 +19,7 @@ from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
 from ml_quest.compose_routes import name_columns, route_message, route_note
-from ml_quest.compose_row_names import rows_side
+from ml_quest.compose_row_names import is_parted, rows_side
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, formula_texts, is_rows, opened, passed_trees
 )
@@ -30,8 +30,8 @@ from ml_quest.compose_solids import (
 )
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
-    NEARED, check_takes, cut_book, handed_file, taken_for, taken_message,
-    taken_title, use_line
+    NEARED, Taken, check_takes, cut_book, handed_file, handed_for,
+    taken_message, taken_title, use_line
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -357,7 +357,8 @@ def use_kinds(
         使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
         算する値は, 何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
         つ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」で書
-        いていない乱数の値は, 計算し直せないので空
+        いていない乱数の値は, 計算し直せないので空. グラフのデータから計算する値
+        は, 1 枚ずつに分けて学習し, 1 行が何の値かが分かるときだけ DATA
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
     each = each_names(reading)
@@ -373,6 +374,8 @@ def use_kinds(
             kind = DATA
         held = used & tuned or kind == DATA and used & each or (
             kind == DRAWN and COUNT not in used
+        ) or reading.graph and kind == DATA and not (
+            is_parted(reading) and item.get("rows")
         )
         kinds[name] = "" if held else kind
 
@@ -740,25 +743,27 @@ def use_samples(
     ))
     data, traits = data or {}, traits or {}
 
-    # 式で作った値から元の量を当てるモデルには, 測った値を渡す
+    # 式で作った値から元の量を当てるモデルと, 崩したデータを受け取るモデルには, 手
+    # 元の値を渡す
     given = {call.func.id: taken for call in calls
-             if (taken := taken_for(
+             if (taken := handed_for(
                  reading, data, written_call(reading, call.func.id)
              )) is not None}
     calls = [written_call(reading, call.func.id)
              if call.func.id in given else call for call in calls]
     samples = aimed_samples(reading, data, traits, calls)
-    for call in calls[:MOST_SAMPLES - len(samples)]:
+    for call in calls:
         name, beside = call.func.id, beside_names(reading, data, call)
-        names = given[name].names if name in given else []
-        seen = SEEN if uses_each(reading, call) else handed_text(names)
-        samples.append({
-            "write": use_line(f"{name} の値", ast.unparse(call), names, beside,
-                              lent=handed_file(reading, data, traits, names)),
-            "means": f"学習したモデル {name} の計算です。{seen}名前は、中身の分か"
-                     "るものに替えられます。"
-        })
-    samples.extend(solids[:MOST_SAMPLES])
+        samples += [{
+            "write": line,
+            "means": f"学習したモデル {name} の計算です。"
+                     f"{SEEN if uses_each(reading, call) else seen}名前は、中身の"
+                     "分かるものに替えられます。"
+        } for line, seen in handed_lines(
+            reading, data, traits, f"{name} の値", ast.unparse(call),
+            given.get(name), beside
+        )]
+    samples = [*samples[:MOST_SAMPLES], *solids[:MOST_SAMPLES]]
 
     return samples
 
@@ -782,6 +787,52 @@ def handed_text(names: list[str]) -> str:
     ) if names else ""
 
     return text
+
+
+def handed_lines(
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping], title: str, text: str,
+    taken: Optional[Taken], beside: list[str]
+) -> list[tuple[str, str]]:
+    """
+    式 1 つから, 測った値を渡す行と, 崩さないデータをそのまま使う行を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+    title: str
+        使う値の名前
+    text: str
+        式
+    taken: Optional[Taken]
+        渡す名前 (渡す所が無ければ None)
+    beside: list[str]
+        並べて見せる値
+
+    Returns
+    ----------
+    lines: list[tuple[str, str]]
+        そのまま写せる行と, 何を渡すかの文. 崩しても答えが変わらない課題では, デ
+        ータをそのまま使う行を先に並べる
+    """
+    names = taken.names if taken else []
+    lines = [(use_line(title, text, names, beside,
+                       lent=handed_file(reading, data, traits, names)),
+              handed_text(names))]
+    if taken and taken.plain:
+        base = taken.needed[0]
+        lines.append((
+            use_line(f"元の {base} での {title}", taken.plain, [], beside),
+            f"{base} を乱数で変えずに、そのまま渡して計算します。"
+        ))
+    lines = lines if taken is None or taken.restores else lines[::-1]
+
+    return lines
 
 
 def aimed_samples(
@@ -843,19 +894,18 @@ def aimed_samples(
 
         # 値の無い所は 0 と出るので, 値があるかの印も並べる
         known = known_mark(reading.graph, aim)
-        taken = taken_for(reading, data, written)
-        names = taken.names if taken else []
-        samples.append({
-            "write": use_line(title, ast.unparse(written), names,
-                              [aim, known] if known else [aim],
-                              lent=handed_file(reading, data, traits, names)),
+        samples += [{
+            "write": line,
             "means": f"{aim} に近づけた値です。{rows}で計算し、{aim} と並べ"
                      "ます。" + (
                          f"{aim} の値の無い所は 0、{known} も 0 と出ます。"
                          if known else ""
-                     ) + f"{handed_text(names)}名前は、中身の分かるものに替えら"
-                     "れます。"
-        })
+                     ) + f"{seen}名前は、中身の分かるものに替えられます。"
+        } for line, seen in handed_lines(
+            reading, data, traits, title, ast.unparse(written),
+            handed_for(reading, data, written),
+            [aim, known] if known else [aim]
+        )]
 
     return samples
 

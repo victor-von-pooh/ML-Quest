@@ -15,7 +15,8 @@ from ml_quest.compose_uses import use_kinds, use_samples
 # 課題, 腕の先の位置から角度を出す課題, 動きの記録からばねの強さを出す課題, 重な
 # った音から声を取り出す課題, 毎回作る乱数を測った値から当てる課題, 残りの成分を引
 # いて戻す課題, モデルに渡す値を定義の行だけに書いた課題, 答えをもう 1 度モデルに
-# 渡す課題の, 式で使うもの, 小さくするもの, データの形, 使う値, 案内する行
+# 渡す課題, 崩した強さを当てて式で元に戻す課題, 足した雑音を当てて引く課題の, 式で
+# 使うもの, 小さくするもの, データの形, 使う値, 案内する行
 GUESSED = {
     "waves": ("向き: -60..60\n受信機: [[0, 1, 2, 3]]\n"
               "届く波 = exp(1j * sin(向き * pi / 180) * 受信機)\n"
@@ -60,7 +61,15 @@ GUESSED = {
     "twice": ("B: normal(64, 64)\n測定 = 信号 @ transpose(B)\n"
               "G: モデル 測定 -> 64", "差: mse(G(G(測定)), 信号)",
               {"信号": [64]}, "戻した信号: G(G(測定))",
-              "戻した信号 (測定 を渡す): G(G(測定))")
+              "戻した信号 (測定 を渡す): G(G(測定))"),
+    "strength": ("強さ = uniform_noise(信号[:, :1])\n"
+                 "崩した = 信号 * (1 + 強さ)\nA: モデル 崩した -> 1\n"
+                 "戻した = 崩した / (1 + A)", "差: mse(A, 強さ)",
+                 {"信号": [64]}, "元の信号: 戻した",
+                 "元の信号 (崩した を渡す): 戻した"),
+    "noise": ("雑音 = 0.1 * noise(信号)\n測定 = 信号 + 雑音\n"
+              "G: モデル 測定 -> 64", "差: mse(G, 雑音)", {"信号": [64]},
+              "戻した信号: 測定 - G", "戻した信号 (測定 を渡す): 測定 - G")
 }
 
 # 新しいデータか座標から計算すればよく, 測った値を渡す所の無い課題
@@ -81,6 +90,12 @@ PLAIN = {
              "混ぜた = (1 - s) * 点 + s * 雑音\nM: モデル 混ぜた, s -> 2",
              "差: mse(M(混ぜた, s), 雑音 - 点)", {"点": [2]},
              "向かう先: M(混ぜた, s)"),
+    # 写真を撮った向きから, 光線の上の点の色を出す
+    "views": ("光線 = rays(image, camera_pose, camera_intrinsics)\n"
+              "点 = 光線[0] + (1 + uniform(1, 1, 1)) * 光線[1]\n"
+              "F: モデル 3 -> 3\n色 = F(点)", "差: mse(色, 光線[2])",
+              {"image": [3, 8, 8], "camera_pose": [3, 4],
+               "camera_intrinsics": [4]}, "描いた色: 色"),
     # 1 つの数を伸び縮みさせただけの座標を渡す
     "scaled": ("a: 0..1.5\n寄せた = a / 1.5\nA: モデル 寄せた -> 1",
                "差: mse(A(寄せた), a)", None, "値: A(寄せた)")
@@ -197,11 +212,140 @@ def test_missing_names_are_told(name: str) -> None:
     assert set(use_kinds(copied, data).values()) == {"data"}
     names = [*next(iter(copied.uses.values()))["takes"]]
     samples = [sample["write"] for sample in use_samples(reading, data)]
-    assert samples and all(
-        f"({', '.join(names)} を渡す" in sample for sample in samples
-    )
+    handed = [f"({', '.join(names)} を渡す" in sample or sample.startswith("元の ")
+              for sample in samples]
+    assert handed[:1] == [True] and all(handed)
+    assert not samples[0].startswith("元の ")
     written = read(name, "\n".join(samples))
     assert [fault.sentence for fault in written.faults] == []
+    assert [note.sentence for note in written.notes
+            if note.field == "uses"] == []
+
+
+def test_remade_photo_is_told() -> None:
+    """
+    乱数で崩した写真から計算する値には, 渡すのが元の写真になることと, 崩れた写真を
+    渡す行を伝える. 書いたままで構わないこともあるので, 止めずに確認を求める
+    """
+    names = ("濃さ = 0.5 * uniform_noise(image[:, :1, :1, :1])\n"
+             "かすんだ写真 = image * (1 - 濃さ) + 濃さ\n"
+             "E: モデル 画像 3 x 8 x 8 -> 1\n"
+             "当てた濃さ = reshape(E(かすんだ写真), -1, 1, 1, 1)\n"
+             "戻した写真 = (かすんだ写真 - 当てた濃さ) / (1 - 当てた濃さ)")
+    given = {"data": {"image": [3, 8, 8]},
+             "traits": {"image": {"kind": "image"}}}
+    terms = "差: mse(当てた濃さ, 濃さ)"
+    reading = read_compose(names, terms, uses="直した写真: 戻した写真", **given)
+    assert reading.faults == []
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert note.message == (
+        "このままでは、学習の後に使うときも image を渡すことになり、かすんだ写真 は"
+        "乱数を引き直して計算した値になります。手元にある かすんだ写真 を渡して答え"
+        "を知りたいなら、渡す名前を書いてください。配列で渡すなら「かすんだ写真 を"
+        "渡す」とだけ書きます。"
+    )
+    fixed = "直した写真 (かすんだ写真 を画像のファイルで渡す): 戻した写真"
+    assert note.example == fixed
+
+    # 写した行と, 乱数を使わない所だけから計算する行には出ない
+    for line in (fixed, "見積もり: E(image)", "暗い写真: E(image / 2)"):
+        reading = read_compose(names, terms, uses=line, **given)
+        assert reading.faults == []
+        assert [note for note in reading.notes if note.field == "uses"] == []
+
+
+# 分類の水増し, 途中の量に分けた水増し, モデルの行に崩した値を書いた水増し, 2 通り
+# に崩した画像を近づける課題, 崩す前と後の答えをそろえる課題の, 式で使うもの, 小さ
+# くするもの, 学習の後に使う値の式, 崩さない画像をそのまま使う式
+VARIED = {
+    "labels": ("C: モデル 画像 1 x 8 x 8 -> 3", "差: ce(C(崩した), label)",
+               "argmax(C(崩した), dim=1)", "argmax(C(image), dim=1)"),
+    "steps": ("C: モデル 画像 1 x 8 x 8 -> 3\n点数 = C(崩した)\n"
+              "番号 = argmax(点数, dim=1)", "差: ce(点数, label)", "番号",
+              "argmax(C(image), dim=1)"),
+    "named": ("C: モデル 崩した -> 3", "差: ce(C, label)", "argmax(C, dim=1)",
+              "argmax(C(image), dim=1)"),
+    "pairs": ("別の = image * (1 + uniform_noise(image[:, :1, :1, :1]))\n"
+              "C: モデル 画像 1 x 8 x 8 -> 4", "差: nce(C(崩した), C(別の))",
+              "C(崩した)", "C(image)"),
+    "alike": ("C: モデル 画像 1 x 8 x 8 -> 4", "差: mse(C(崩した), C(image))",
+              "C(崩した)", "C(image)")
+}
+
+
+def read_varied(name: str, line: str) -> Reading:
+    """
+    画像を乱数で少し変えて学ぶ課題を読む関数
+
+    Parameters
+    ----------
+    name: str
+        課題の名前 (VARIED の鍵)
+    line: str
+        学習の後に使う値の行
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    rows, terms, *_ = VARIED[name]
+    reading = read_compose(
+        f"崩した = image + 0.1 * noise(image)\n{rows}", terms,
+        data={"image": [1, 8, 8], "label": [1]},
+        traits={"image": {"kind": "image"}}, uses=line
+    )
+
+    return reading
+
+
+@pytest.mark.parametrize("name", VARIED)
+def test_plain_photo_is_told_first(name: str) -> None:
+    """
+    崩しても答えが変わらない課題では, 崩さない写真をそのまま使う行を例に出し, 崩し
+    た写真を渡す行も伝える. 候補も同じ順に並べ, どの行も, 写すと案内が消える
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    """
+    *_, formula, plain = VARIED[name]
+    reading = read_varied(name, f"答え: {formula}")
+    assert reading.faults == []
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert note.example == f"答え: {plain}"
+    handed = f"答え (崩した を画像のファイルで渡す): {formula}"
+    assert f"を渡して答えを知りたいなら「{handed}」と書きます。" in note.message
+    samples = [sample["write"] for sample in use_samples(
+        reading, {"image": [1, 8, 8], "label": [1]},
+        {"image": {"kind": "image"}}
+    )]
+    assert samples[0].startswith("元の image での C の値")
+    assert "崩した を画像のファイルで渡す" in samples[1]
+    for line in (note.example, handed, *samples):
+        copied = read_varied(name, line)
+        assert copied.faults == []
+        assert [note for note in copied.notes if note.field == "uses"] == []
+
+
+def test_plain_way_comes_second_when_restoring() -> None:
+    """
+    崩したものを戻す課題では, 崩した値を渡す行を例に出し, データをそのまま使う行は
+    文の中で伝える. 小さく縮めて崩したときは, そのまま使う行を伝えない
+    """
+    note, = [note for note in read("noise").notes if note.field == "uses"]
+    assert ("乱数を使わず、信号 をそのまま渡して計算するなら「戻した信号: 信号 - "
+            "G(信号)」と書きます。") in note.message
+    assert "(測定 を渡す)" in note.example
+    reading = read_compose(
+        "小 = image[:, :, ::2, ::2]\n崩した = 小 + 0.1 * noise(小)\n"
+        "C: モデル 崩した -> 3", "差: ce(C, label)", uses="答え: C",
+        data={"image": [1, 8, 8], "label": [1]}
+    )
+    note, = [note for note in reading.notes if note.field == "uses"]
+    assert "そのまま渡して" not in note.message
+    assert note.example == "答え (崩した を渡す): C"
 
 
 @pytest.mark.parametrize("name", PLAIN)

@@ -17,9 +17,9 @@ import yaml
 
 from composed import PART
 from ml_quest import (
-    answer, apply_recipe, attach_data, form_support, make_project,
+    answer, apply_recipe, attach_data, check, form_support, make_project,
     new_problem, next_steps, project_error, questions, recipe_from,
-    record_project
+    record_project, stage_needs
 )
 from ml_quest.bridge import graph_recipe
 from ml_quest.compose_guide import own_samples
@@ -29,7 +29,8 @@ from ml_quest.content_shapes import COUNTED_COLUMNS, MAX_KINDS
 pytest.importorskip("ml_eda.graphset")
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
-TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol")
+TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol",
+            "ml_inference.formula_tables")
 
 # 分け方
 SPLIT = {"method": "random", "valid": 0.2, "test": 0.2, "seed": 0}
@@ -903,6 +904,107 @@ def test_rows_of_uses_are_named(
     assert "全ての件が並ぶ" in readme
 
 
+def test_tables_are_written_for_inference(tmp_path: Path) -> None:
+    """
+    2 枚以上のグラフから学習する課題は, 名前ごとの表と, 使う値の答えの表を config
+    に書き, 推論の段階へ進む. モデルを学習しない課題では, どちらも書かず, 進めな
+    い理由を伝える
+    """
+    source = write_roads(tmp_path)
+    problem = graph_problem(source, *TASKS["ways"][:3])
+    uses = "\n".join(row["write"] for row in own_samples(problem))
+    problem = answer(problem, f"{PART}.compose.uses",
+                     f"{uses}\n合計: sum_at(t[-1], graph, nodes)")
+    make_project(problem, tmp_path / "ways")
+    config = yaml.safe_load(
+        (tmp_path / "ways/configs/default/train.yaml").read_text("utf-8")
+    )
+    ends = {"table": "edges", "points_to": "nodes"}
+    assert config["data"]["tables"] == {
+        "駅": {"table": "nodes"}, "道のり": {"table": "nodes"},
+        "長さ": {"table": "edges"}, "始点": ends, "終点": ends,
+        "graph": {"table": "nodes", "points_to": "graphs"},
+        "nodes": {"table": "graphs"}
+    }
+    assert [use["table"] for use in config["compose"]["uses"].values()] == [
+        "nodes", "edges", "graphs"
+    ]
+    assert stage_needs(problem)["infer"]["needed"]
+    text, = [step["text"] for step in next_steps(problem)
+             if step["stage"] == "infer"]
+    assert "新しいグラフの頂点の表と辺の表を、学習に使った表と同じ列の名前" in text
+
+    problem = answer(graph_problem(source, *TASKS["ratio"][:3]),
+                     f"{PART}.compose.uses", "見込み: k * 長さ")
+    make_project(problem, tmp_path / "ratio")
+    config = yaml.safe_load(
+        (tmp_path / "ratio/configs/default/train.yaml").read_text("utf-8")
+    )
+    assert "tables" not in config["data"]
+    assert "table" not in config["compose"]["uses"]["見込み"]
+    assert not stage_needs(problem)["infer"]["needed"]
+    told = "".join(item["message"] for item in check(problem))
+    assert "「見込み」は、全てのグラフをまとめて使う課題の値なので" in told
+
+
+def new_towns(root: Path) -> dict[str, pd.DataFrame]:
+    """
+    学習に使っていない 6 つの町の, 行の順が混ざった表を作る関数
+
+    Parameters
+    ----------
+    root: Path
+        作業のディレクトリ
+
+    Returns
+    ----------
+    tables: dict[str, pd.DataFrame]
+        nodes と edges の表
+    """
+    (root / "new").mkdir()
+    source = write_roads(root / "new", 36)
+    seen = {f"町{town}" for town in range(30)}
+    tables = {
+        side: table[~table["町"].isin(seen)].sample(frac=1.0, random_state=1)
+        for side in ("nodes", "edges")
+        for table in [pd.read_csv(source / f"{side}.csv")]
+    }
+
+    return tables
+
+
+def check_new_towns(run: Path, tables: dict[str, pd.DataFrame]) -> None:
+    """
+    学習に使っていない町の表を推論パッケージに渡すと, 渡した行の順のまま, 本当の道
+    のりに近い値が返ることを確かめる関数
+
+    Parameters
+    ----------
+    run: Path
+        学習を終えた実験のディレクトリ
+    tables: dict[str, pd.DataFrame]
+        学習に使っていない町の表
+
+    Returns
+    ----------
+    None
+    """
+    from ml_inference import infer
+
+    # 答えの列は渡さない. 辺の表には, 学習に使っていない列があってもよい
+    nodes, edges = tables["nodes"], tables["edges"].assign(車線=2)
+    given = {"nodes": nodes.drop(columns="道のり"), "edges": edges}
+    results = {}
+    for index, table in enumerate((nodes, edges), 1):
+        result = infer(run / f"inference/{index}", given)
+        rows = result["frame"]
+        assert len(rows) == len(table) and {*rows["status"]} == {"ok"}
+        assert [*rows["町"]] == [*table["町"]]
+        results[index] = rows
+    gap = results[1]["道のり の予想"] - nodes["道のり"].to_numpy()
+    assert gap.abs().mean() < 0.2 and "M の値" in results[2]
+
+
 @pytest.mark.parametrize("name, written", [
     *((name, False) for name in TASKS), ("ways", True)
 ])
@@ -944,7 +1046,11 @@ def test_train_from_tables(name: str, written: bool, tmp_path: Path) -> None:
             for item in ml_found.load_evaluations(str(run))}
     reached = next(iter(rows["measures"][0].values()))
     assert 0 <= reached <= most, rows["measures"]
+    if name in ("ways", "rules"):
+        assert done.stdout.count("推論の段階で使えます。") == len(lines)
+        assert stage_needs(problem)["infer"]["needed"]
     if name == "ways":
+        check_new_towns(run, new_towns(tmp_path))
         tables = [pd.read_csv(run / f"samples/use_{index}/final.csv")
                   for index in (1, 2)]
         counts = [table.groupby("件").size().tolist() for table in tables]

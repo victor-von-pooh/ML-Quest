@@ -2,13 +2,17 @@
 # は, 値だけの表だと, どの交差点や変電所の値かが分からない. データの分析が書き出し
 # たデータセットに残っている元の名前を, 学習のコードから渡す
 import ast
-from typing import Optional
+from typing import Iterable, Mapping, Optional
 
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import EDGE_COUNT, NODE_COUNT, is_one_network
 from ml_quest.compose_shapes import PER_ROWS, Shapes, formula_texts
 from ml_quest.compose_sides import first_side
 from ml_quest.formula_syntax import DRAWS
+
+# 何ごとの値かから, 頂点の表, 辺の表, グラフの表の名前 (推論パッケージに渡す表の名
+# 前と同じ)
+TABLES = {"node": "nodes", "edge": "edges", "graph": "graphs"}
 
 # 分けたグラフと, つなげて使うグラフの名前を取り出す関数
 NAMES_PART = '''
@@ -72,6 +76,56 @@ def read_names(cfg: Any) -> dict:
 
     return names
 '''
+
+
+def is_parted(reading: Reading) -> bool:
+    """
+    グラフを 1 枚ずつに分けて, 学習用と検証用にする課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    parted: bool
+        2 枚以上のグラフからモデルを学習するなら True. 1 枚を分けずに使う課題と,
+        全てのグラフから 1 つの答えを決める課題では False
+    """
+    parted = bool(reading.graph and reading.networks) and not (
+        is_one_network(reading.graph)
+    )
+
+    return parted
+
+
+def row_tables(
+    traits: Mapping[str, Mapping], names: Iterable[str]
+) -> dict[str, dict[str, str]]:
+    """
+    式で使う名前から, 何の表の 1 行ごとの値かを引く表を作る関数
+
+    Parameters
+    ----------
+    traits: Mapping[str, Mapping]
+        グラフのデータの名前から, data.shapes の記録
+    names: Iterable[str]
+        式で使う名前
+
+    Returns
+    ----------
+    tables: dict[str, dict[str, str]]
+        名前から, table (表の名前) と, 番号なら points_to (行を指す表の名前)
+    """
+    tables = {
+        name: {"table": TABLES[traits[name]["per"]],
+               **({"points_to": TABLES[traits[name]["points_to"]]}
+                  if traits[name].get("points_to") else {})}
+        for name in names
+    }
+
+    return tables
 
 
 def rows_side(shapes: Shapes, tree: ast.AST) -> Optional[str]:

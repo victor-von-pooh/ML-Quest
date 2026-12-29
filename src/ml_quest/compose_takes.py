@@ -30,11 +30,15 @@ LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
 
 
 class Taken(NamedTuple):
-    # 測った値を渡す名前, 当てたい元の量の名前, 渡す名前を書かないときに計算に要る
-    # 座標とデータの名前 (元の量が乱数だけなら空)
+    # 測った値を渡す名前, 当てたい元の量の名前 (データを崩した値を渡すだけなら空),
+    # 渡す名前を書かないときに計算に要る座標とデータの名前 (元の量が乱数だけなら
+    # 空). データを崩した値では, 崩さないデータをそのまま使う式 (書けなければ空)
+    # と, 崩し方か元のデータを当てる課題か
     names: list[str]
     roots: list[str]
     needed: list[str]
+    plain: str = ""
+    restores: bool = True
 
 
 class Emptied(ast.NodeTransformer):
@@ -522,6 +526,218 @@ def taken_for(
     return Taken([*names, *left], sorted(roots), sorted(needed - {*left}))
 
 
+def remade_for(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> Optional[Taken]:
+    """
+    データを乱数で崩した値だけから計算する式で, 崩した値の名前を選ぶ関数
+
+    ゆがませた写真から強さを当て, 式で元に戻す課題のように, モデルがデータそのも
+    のを当てなくても, 使うときに渡したいのは崩れたデータのほうのことがある. 乱数を
+    使わない前処理は, 渡したデータに同じ計算をすればよいので選ばない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    tree: ast.expr
+        学習の後に使う値の構文木
+
+    Returns
+    ----------
+    taken: Optional[Taken]
+        渡す名前 (崩した値のほかにも要るものがあれば None. 雑音から作る課題の,
+        混ぜた割合など)
+    """
+    if reading.graph or reading.sequences or not reading.networks:
+        return None
+    shapes = Shapes(reading, data, OUTSIDE)
+    moving = moving_names(reading, data)
+    book, written, tree = value_book(reading, shapes.book), tree, emptied(tree)
+    used, held = used_names(tree, book), moving - {*reading.places}
+
+    # カメラの向きから決めた光線の上の点は, 乱数で選んでも測れる値ではない
+    rows = [name for name in sorted(used & {*book.rows})
+            if (parts := reached(name, book)) & held and not (
+                parts & {*book.models, *reading.unknowns, *reading.places,
+                         "rays"}
+            )]
+    names = measured_row(rows, ast.Constant(0), set(), book, moving)
+    if not names or left_names(reading, tree, names, book, moving):
+        return None
+
+    # 件が先頭に並ばない値は渡せない
+    size = shapes.tree(ast.Name(id=names[0]))
+    if size is not None and not (
+        size and (size[0] is None or is_rows(size[0]))
+    ):
+        return None
+    before = reached(names[0], book)
+    needed = sorted(before & held)
+
+    # 水増しのように, 崩しても答えが変わらない課題では, 使うときは崩さない. モデル
+    # に渡すほかの使い方のあるデータか, 崩し方の乱数を式で使えば, 戻す課題とみなす
+    told = cut_book(book, rows)
+    told.models = dict.fromkeys(book.models, ())
+    told.rows = {name: Unfed(book.models).visit(copy.deepcopy(part))
+                 for name, part in told.rows.items()}
+    aims = set().union(*(used_names(Unfed(book.models).visit(emptied(
+        parse_formula(item["formula"], reading.models, mixed=True)
+    )), told) for item in reading.terms.values()))
+    restores = bool(aims & before & {*moving, *reading.values} - {*rows})
+    plain = "" if len(needed) != 1 or size is None or (
+        shapes.tree(ast.Name(id=needed[0])) != size
+    ) else plain_text(shapes.book, written, names[0], needed[0], restores)
+
+    return Taken(names, [], needed, plain, restores)
+
+
+class Unfed(ast.NodeTransformer):
+    # モデルの呼び出しから, 渡す値を外す部分
+    def __init__(self, models: Iterable[str]):
+        # モデルの名前
+        self.models = {*models}
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        """
+        モデルの呼び出しから, 引数を外す関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            関数かモデルの呼び出し
+
+        Returns
+        ----------
+        turned: ast.AST
+            引数を外した呼び出し (関数なら, 中を調べたもの)
+        """
+        if isinstance(node.func, ast.Name) and node.func.id in self.models:
+            return ast.Call(func=node.func, args=[], keywords=[])
+
+        return self.generic_visit(node)
+
+
+class Plain(ast.NodeTransformer):
+    # 崩した値を, 元のデータに替える部分. 途中の量は, 書いた式を中に開く
+    def __init__(self, book: Book, name: str, base: str):
+        # 途中の量の式と, 替える名前と, 元のデータの名前. opened は途中の量を開いた
+        # か, failed は替えられない所 (繰り返しなど) があったか
+        self.book, self.name, self.base = book, name, base
+        self.opened = self.failed = False
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        """
+        名前を替える関数
+
+        Parameters
+        ----------
+        node: ast.Name
+            名前
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた式 (崩した値に依らない名前なら受け取ったもの)
+        """
+        name, book = node.id, self.book
+        if name == self.name:
+            return ast.Name(id=self.base)
+        if name not in book or self.name not in reached(name, book):
+            return node
+        if name in book.rows:
+            self.opened = True
+            return self.visit(copy.deepcopy(book.rows[name]))
+        self.failed = self.failed or name not in book.models
+        given = [self.visit(ast.Name(id=item))
+                 for item in book.models.get(name, ())]
+        turned = ast.Call(func=node, args=given, keywords=[])
+
+        return turned
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        """
+        呼び出しの, 渡す値だけを替える関数
+
+        Parameters
+        ----------
+        node: ast.Call
+            関数かモデルの呼び出し
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた呼び出し
+        """
+        turned = ast.Call(
+            func=node.func, args=[self.visit(item) for item in node.args],
+            keywords=[ast.keyword(arg=item.arg, value=self.visit(item.value))
+                      for item in node.keywords]
+        )
+
+        return turned
+
+
+def plain_text(
+    book: Book, tree: ast.expr, name: str, base: str, short: bool
+) -> str:
+    """
+    崩した値の代わりに, 元のデータをそのまま使う式を作る関数
+
+    Parameters
+    ----------
+    book: Book
+        途中の量と繰り返しの式
+    tree: ast.expr
+        学習の後に使う値の構文木
+    name: str
+        崩した値の名前
+    base: str
+        元のデータの名前
+    short: bool
+        途中の量を開かずに書ける式だけにするか
+
+    Returns
+    ----------
+    text: str
+        式 (書けなければ空)
+    """
+    turning = Plain(book, name, base)
+    text = ast.unparse(turning.visit(copy.deepcopy(tree))).replace("**", "^")
+    refused = turning.failed or short and turning.opened
+
+    return "" if refused else text
+
+
+def handed_for(
+    reading: Reading, data: Mapping[str, Optional[list]], tree: ast.expr
+) -> Optional[Taken]:
+    """
+    学習の後に使う値の式で, 手元の値を渡す名前を選ぶ関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所が無いもの)
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+    tree: ast.expr
+        学習の後に使う値の構文木
+
+    Returns
+    ----------
+    taken: Optional[Taken]
+        渡す名前 (データか座標をそのまま渡せばよい課題と, 雑音から作る課題では
+        None)
+    """
+    taken = (taken_for(reading, data, tree)
+             or remade_for(reading, data, tree))
+
+    return taken
+
+
 def left_names(
     reading: Reading, tree: ast.expr, names: list[str], book: Book,
     moving: set[str]
@@ -975,8 +1191,8 @@ def advice_message(
     traits: Mapping[str, Mapping], name: str, item: Mapping
 ) -> tuple[str, str]:
     """
-    式で作った値から元の量を当てる課題で, 測った値を渡す書き方を伝える文を返す関
-    数
+    式で作った値から元の量を当てる課題と, データを崩した値から計算する課題で, 測っ
+    た値を渡す書き方を伝える文を返す関数
 
     Parameters
     ----------
@@ -998,26 +1214,43 @@ def advice_message(
     example: str
         写せる行 (無ければ空)
     """
-    taken = taken_for(reading, data, parse_formula(
-        item["formula"], reading.models, mixed=True
-    ))
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    taken = handed_for(reading, data, tree)
     if taken is None:
         return "", ""
     names, roots = "、".join(taken.names), "、".join(taken.roots)
+    lent = handed_file(reading, data, traits, taken.names)
+    given = taken_title(name, {**item, "lent": lent}, taken.names)
+    plain = taken.plain and taken_title(
+        name, {**item, "formula": taken.plain}, []
+    )
     way = f"{'、'.join(taken.needed)} を渡すことになり、" if taken.needed else (
         f"{roots} を乱数で作るので、"
     )
-    message = (
+    drawn = (f"このままでは、学習の後に使うときも {way}{names} は乱数を引き直し"
+             "て計算した値になります。")
+    if plain and not taken.restores:
+        return (
+            f"{drawn}手元にある {names} を渡して答えを知りたいなら「{given}」と書"
+            f"きます。乱数を使わず、{taken.needed[0]} をそのまま渡して答えを知りた"
+            "いなら、"
+        ), plain
+    message = drawn + (
+        f"乱数を使わず、{taken.needed[0]} をそのまま渡して計算するなら「{plain}」"
+        "と書きます。" if plain else ""
+    ) + (
+        f"手元にある {names} を渡して答えを知りたいなら、渡す名前を書いてくださ"
+        "い。"
+    ) if not roots else (
         f"このままでは、学習の後に使うときも {way}{names} は式で計算した値になり"
         f"ます。{roots} が分からず、本当に測った {names} か"
         "ら答えを知りたいなら、渡す名前を書いてください。測る値が違うなら、その名"
         "前に替えてください。"
     )
-    lent = handed_file(reading, data, traits, taken.names)
     if lent:
         message += f"配列で渡すなら「{names} を渡す」とだけ書きます。"
 
-    return message, taken_title(name, {**item, "lent": lent}, taken.names)
+    return message, given
 
 
 def check_takes(
