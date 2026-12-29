@@ -26,7 +26,8 @@ from ml_quest.formula_syntax import FUNCTIONS
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
 # 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値を直接
 # 求める課題が動いている途中で終わったときだけにある, 動いていた値の表, 乱数から
-# 絵などを作る課題だけにある, 学習のデータとの近さの表の名前
+# 絵などを作る課題だけにある, 学習のデータとの近さの表, 正解との差を小さくする課題
+# だけにある, いつも平均を答えたときとの比べの表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
@@ -35,10 +36,11 @@ STARTS_EVALUATION = "starts"
 CALCULATED_EVALUATION = "calculated"
 MOVING_EVALUATION = "moving"
 COPIES_EVALUATION = "copies"
+FLAT_EVALUATION = "flat"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
     STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION,
-    COPIES_EVALUATION
+    COPIES_EVALUATION, FLAT_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -55,6 +57,10 @@ KEPT_TABLE = "条件の守り具合を測る値"
 # 言語モデルの調整で, 何の文に近づけたかの表の名前 (ml_quest.compose_tuned が見分
 # ける). 調整したモデルが文を書いた実験にだけある
 TUNED_TABLE = "近づけた文"
+
+# 正解と比べた式と同じモデルを使う, 学習の後に使う値の表の名前
+# (ml_quest.compose_flat が見分ける)
+SHARED_TABLE = "同じモデルを使う値"
 
 # 答えが割れて, 残した答えに着いたものがこの数以下なら, 試す数を増やすことを勧め
 # る. 何度も着いた答えなら, 数を増やしても変わりにくい
@@ -102,6 +108,15 @@ SHORT_SHARE = 0.001
 
 # いつも平均を答えるのと変わらないとみなす, ずれの割合
 FLAT_SHARE = 0.9
+
+# いつも平均を答えたときとの比べの表の列. value が学習した後の値, flat が受け取っ
+# た値を見ずに平均を答えたときの値, count が件数 (学習に使った件の行では空)
+FLAT_COLUMNS = ("name", "split", "count", "value", "flat")
+
+# 平均を答えたときと変わらないかを決められる件数. 学べているモデルでも, 件が少ない
+# と偶然に平均より悪く見える. 検証とテストの両方で 20 件以上あり, どちらも
+# FLAT_SHARE 以上なら, 間違いは 100 回に 2 回ほど
+FLAT_COUNT = 20
 
 # 最も大きく破った量の, 比べる値の大きさに対する割合の列 (無い実験もある)
 SHARE_COLUMN = "worst_share"
@@ -170,6 +185,7 @@ LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
 CALCULATED_TITLE = "計算が終わりました"
 MOVING_TITLE = "一番良い値には届いていないかもしれません"
+FLAT_TITLE = "いつも平均を答えたときと変わらない値があります"
 USABLE_NEXT = (
     "値が悪くても使えることはあるので、結果の中身も見て決めてください。"
 )
@@ -270,6 +286,15 @@ class Copy(NamedTuple):
     share: float
 
 
+class Flat(NamedTuple):
+    # いつも平均を答えるのと変わらない式. value は学習に使っていない件での値,
+    # flat は平均を答えたときの値, trained は学習に使った件での値 (無ければ None)
+    name: str
+    value: float
+    flat: float
+    trained: Optional[float]
+
+
 class Checked(NamedTuple):
     # 条件を見た結果. lost は破った量が数にならなかった名前, broken は守れてい
     # ない名前, kept は守れている条件の文, numbers は破った量の文
@@ -348,9 +373,15 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     found = found_of(terms.rows, told, traded, rival)
     lost = bool(found.names.get(LOST) or found.checked.lost)
     worse = bool(found.names.get(WORSE)) and not found.traded
-    copies = [] if lost else copies_of(evaluations.get(COPIES_EVALUATION))
+    flats = [] if lost or found.still else flats_of(
+        evaluations.get(FLAT_EVALUATION), terms.split
+    )
+    copies = [] if lost else unshared_copies(
+        copies_of(evaluations.get(COPIES_EVALUATION)), flats,
+        evaluations.get(SHARED_TABLE)
+    )
     copied = [copy for copy in copies if copy.share < COPIED_SHARE]
-    caution = lost or worse or bool(found.checked.broken or copied)
+    caution = lost or worse or bool(found.checked.broken or flats or copied)
     moving = [] if lost else moving_texts(
         evaluations.get(MOVING_EVALUATION), [*aims, *unaimed], found
     )
@@ -367,6 +398,7 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     text = "".join([
         *conclusions_of(found, rival),
         *([] if lost else [seen_text(row, count) for row in tuned]), *moving,
+        *flat_texts(flats),
         *[copy_text(copy, lengthened) for copy in copies],
         *nexts_of(found, lost, worse, rival, bool(moving), longer),
         *([] if lost else range_texts(
@@ -384,7 +416,9 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     unmet = (LOST_REASON if lost else
              BROKEN_REASON if found.checked.broken else None)
     title = title_of(found, lost, worse, rival)
-    if moving and not worse:
+    if flats and not worse and not found.checked.broken:
+        title = FLAT_TITLE
+    elif moving and not worse:
         title = moving_title(terms.rows)
     elif copied and not worse and not found.checked.broken:
         title = f"学習した{copied[0].called}の写しが多く混じっています"
@@ -1459,6 +1493,148 @@ def moving_title(rows: list[dict[str, Any]]) -> str:
     )
 
     return title
+
+
+def flats_of(table: Any, split: Optional[str]) -> list[Flat]:
+    """
+    いつも平均を答えるのと変わらない式を選ぶ関数
+
+    検証の件と, 学習した後の値を測った件 (split) の両方で変わらない式だけを選ぶ
+
+    Parameters
+    ----------
+    table: Any
+        いつも平均を答えたときとの比べの表 (EvaluationLike. 無ければ None)
+    split: Optional[str]
+        学習した後の値を測った分割
+
+    Returns
+    ----------
+    flats: list[Flat]
+        式 (表が無いか, 形が違えば空)
+    """
+    rows = getattr(table, "rows", None)
+    if table is None or table.kind != "table" or not isinstance(rows, list):
+        return []
+    parts: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        if isinstance(row, dict) and {*FLAT_COLUMNS} <= {*row}:
+            parts.setdefault(str(row["name"]), {})[row["split"]] = row
+    flats = []
+    for name, found in parts.items():
+        held = [found[part] for part in dict.fromkeys(("valid", split))
+                if part in found]
+        if split not in found or not all(map(is_flat, held)):
+            continue
+        flats.append(Flat(
+            name, finite_of(found[split], "value"),
+            finite_of(found[split], "flat"),
+            finite_of(found["train"], "value") if "train" in found else None
+        ))
+
+    return flats
+
+
+def is_flat(row: dict[str, Any]) -> bool:
+    """
+    1 つの分割の値が, いつも平均を答えるのと変わらないかを返す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        いつも平均を答えたときとの比べの表の行
+
+    Returns
+    ----------
+    flat: bool
+        変わらないか, 平均を答えたときより悪いなら True. 件数が少ないか, 値が数で
+        なければ False
+    """
+    count, value, flat = (finite_of(row, column)
+                          for column in FLAT_COLUMNS[2:])
+    if None in (count, value, flat) or count < FLAT_COUNT or flat <= 0:
+        return False
+
+    return value >= FLAT_SHARE * flat
+
+
+def flat_texts(flats: list[Flat]) -> list[str]:
+    """
+    いつも平均を答えるのと変わらない式と, 次にすることの文を並べる関数
+
+    学習に使った件でだけ値が下がっていれば, 件数が足りない. 学習に使った件でも同
+    じなら, 件数を増やしても変わらない. 数エポックの試しでもそうなるので, 学習の長
+    さも確認してもらう. 受け取る値から答えを決められない課題もあるので, 学べていな
+    いとは言い切らない
+
+    Parameters
+    ----------
+    flats: list[Flat]
+        式
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (式が無ければ空)
+    """
+    texts, nexts = [], []
+    for name, value, flat, trained in flats[:MAX_SHOWN]:
+        end = "と変わりません" if value * FLAT_SHARE <= flat else (
+            "より悪い値です"
+        )
+        texts.append(
+            f"「{name}」は、学習に使っていない件での値が {amount(value)} で、受"
+            "け取った値を見ずにいつも平均を答えたときの "
+            f"{amount(flat)} {end}。"
+        )
+        if trained is None:
+            continue
+        if trained < FLAT_SHARE * flat:
+            texts.append(f"学習に使った件では {amount(trained)} まで下がってい"
+                         "ます。")
+            nexts.append("学習用の件数を増やしてください。")
+        else:
+            texts.append("学習に使った件でも、平均を答えたときより良くなってい"
+                         "ません。")
+            nexts.append("エポック数が足りているかと、受け取る値に答えの手がか"
+                         "りが入っているかを確認してください。")
+    rest = len(flats) - MAX_SHOWN
+    if rest > 0:
+        texts.append(f"ほかに {rest} つの式も、いつも平均を答えたときと変わりま"
+                     "せん。")
+
+    return [*texts, *dict.fromkeys(nexts)]
+
+
+def unshared_copies(
+    copies: list[Copy], flats: list[Flat], shared: Any
+) -> list[Copy]:
+    """
+    平均を答えるのと変わらない式と, 同じモデルを使う値を除く関数
+
+    平均しか学んでいないモデルが作った値は, 学習のデータと近くても遠くても, 平均の
+    ことだけを伝える
+
+    Parameters
+    ----------
+    copies: list[Copy]
+        値ごとの近さ
+    flats: list[Flat]
+        いつも平均を答えるのと変わらない式
+    shared: Any
+        同じモデルを使う値と式の表 (EvaluationLike. 無ければ None)
+
+    Returns
+    ----------
+    copies: list[Copy]
+        残した値
+    """
+    names = {flat.name for flat in flats}
+    told = {row["use"] for row in getattr(shared, "rows", [])
+            if row["term"] in names}
+    copies = [copy for copy in copies if copy.name not in told]
+
+    return copies
 
 
 def copies_of(table: Any) -> list[Copy]:

@@ -26,11 +26,12 @@ from typing import Any, Optional
 import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
+from ml_quest.compose_flat import shared_rows
 from ml_quest.compose_kept import kept_rows
 from ml_quest.compose_tuned import tuned_rows
 from ml_quest.composed import (
-    COMPOSED_EVALUATIONS, KEPT_TABLE, RANGES_TABLE, STARTS_TABLE, TUNED_TABLE,
-    composed_reading
+    COMPOSED_EVALUATIONS, COPIES_EVALUATION, FLAT_EVALUATION, KEPT_TABLE,
+    RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, TUNED_TABLE, composed_reading
 )
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
@@ -577,8 +578,9 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     ----------
     evaluations: list[Evaluation]
         式ごとの値などの表と, 範囲の端で止まった求める値の表と, 始めの値を何
-        通り試したかの表と, 条件の守り具合だけを測る値の表と, 言語モデルの調
-        整で何の文に近づけたかの表 (式ごとの値の表が無い実験では空)
+        通り試したかの表と, 条件の守り具合だけを測る値の表と, 平均と比べた式
+        と同じモデルを使う値の表と, 言語モデルの調整で何の文に近づけたかの表
+        (式ごとの値の表が無い実験では空)
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -592,6 +594,10 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     evaluations += [*range_evaluations(folder.parent),
                     *start_evaluations(folder.parent, evaluations),
                     *kept_evaluations(folder.parent)]
+    if {FLAT_EVALUATION, COPIES_EVALUATION} <= {
+        evaluation.name for evaluation in evaluations
+    }:
+        evaluations += shared_evaluations(folder.parent)
     if any(name.startswith(WRITTEN_PREFIX)
            for name in (path.name for path in files)):
         evaluations += tuned_evaluations(folder.parent)
@@ -719,6 +725,35 @@ def kept_evaluations(run_dir: Path) -> list[Evaluation]:
         rows = []
     evaluations = [Evaluation(
         name=KEPT_TABLE, split=None, kind="table", rows=rows,
+        total_rows=len(rows), columns=list(rows[0])
+    )] if rows else []
+
+    return evaluations
+
+
+def shared_evaluations(run_dir: Path) -> list[Evaluation]:
+    """
+    正解と比べた式と同じモデルを使う, 学習の後に使う値の表を作る関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        1 つの表. そのような値が無いか, 設定を読めないときは空 (判定を止めな
+        いため)
+    """
+    try:
+        rows = shared_rows(yaml.safe_load(read_plain_file(
+            run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+        ) or b""))
+    except PROBLEM_ERRORS:
+        rows = []
+    evaluations = [Evaluation(
+        name=SHARED_TABLE, split=None, kind="table", rows=rows,
         total_rows=len(rows), columns=list(rows[0])
     )] if rows else []
 
