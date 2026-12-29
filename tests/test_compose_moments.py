@@ -294,38 +294,134 @@ def test_reward_task_with_another_term_is_told_too(extra: str) -> None:
     ("Q: モデル 4 -> 2\nT: モデル 4 -> 2, Q を 0.01 で追う",
      "max(T(次), dim=1)", "学習中のモデルを追いかけるモデル")
 ])
-def test_target_from_the_model_is_told_to_choose(
+def test_target_from_the_model_is_chosen_by_goodness(
     names: str, future: str, words: str
 ) -> None:
     """
-    目標を学習中のモデルの値から作る課題でも, 良さの向きを書いた値で選ぶように伝
-    える. 向きを書いた値が無ければ, 何も伝えない
+    目標を学習中のモデルの値から作る課題では, 良さの向きを書いた値で選ぶと決めて
+    伝える. 「最良の時点を選ぶ」を書けば何も伝えず, 向きを書いた値が無ければ,
+    書くように勧める
     """
     terms = VALUES.format(future)
     right = "正しい手 (大きいほど良い): mean(argmax(Q(今), dim=1) == 手)"
-    note = only_note(read_compose(names, terms, right, data=STATES))
-    assert words in note.message
-    assert note.example.startswith("正しい手 (大きいほど良い、最良の時点を選ぶ)")
-    assert read_compose(names, terms, data=STATES).notes == []
+    reading = read_compose(names, terms, right, data=STATES)
+    note = only_note(reading)
+    assert words in note.message and note.example == ""
+    assert "「正しい手」が最も良い時点の結果を使います" in note.message
+    assert compose_config(reading)["best"] == "正しい手"
+    marked = right.replace("良い)", "良い、最良の時点を選ぶ)")
+    assert read_compose(names, terms, marked, data=STATES).notes == []
+    plain = only_note(read_compose(names, terms, data=STATES))
+    assert plain.field == "terms"
+    assert "「結果の確認に使う値」に、良さを表す値を" in plain.message
+
+
+# 絵を短い数の並びに縮めて戻し, その中で, 印の付いた件の向きを求める課題
+FOLDED = "E: モデル x -> 2\nD: モデル 2 -> 3\n向き: 求める 1 x 2"
+TURNED = "戻す: mse(D(E(x)), x)\n求める: mean((stop({}) - y * 向き)^2)"
+CLOSE = "ずれ (小さいほど良い): mae(D(E(x)), x)"
+RIGHT = "当たり (大きいほど良い): mean(E(x)[:, 0:1] * y > 0)"
+
+
+@pytest.mark.parametrize(("names", "terms"), [
+    (FOLDED, TURNED.format("E(x)")),
+    # 番号に置き換える課題. 傾きを通す stop は数えず, 表と近づける所を数える
+    ("E: モデル x -> 2\nD: モデル 2 -> 3\n表: 求める 8 x 2\n"
+     "番号の値 = 表[argmin(dist(E(x), 表), dim=1)]\n"
+     "通した値 = E(x) + stop(番号の値 - E(x))",
+     "戻す: mse(D(通した値), x)\n近づける: 0.25 * mse(E(x), stop(番号の値))"),
+    # 止めた中身が, モデルと一緒に求める値だけ
+    (FOLDED, "戻す: mse(D(E(x)), x)\n寄せる: mean((E(x) - stop(向き))^2)")
+])
+def test_mixed_task_is_chosen_by_goodness(names: str, terms: str) -> None:
+    """
+    正解との差も一緒に小さくする課題でも, 学習の間に変わる値に合わせる式があれ
+    ば, 合計でなく, 向きを書いた 1 つ目の値で選ぶ. 別の値で選ぶ行の例は, その
+    まま写せる
+    """
+    data = {"x": [3], "y": [1]}
+    rows = ["大きさ: mean(E(x)^2)", CLOSE, RIGHT]
+    reading = read_compose(names, terms, "\n".join(rows), data=data)
+    note = only_note(reading)
+    assert note.line == 2 and reading.best == "ずれ"
+    assert "合計は、小さいほど良いモデルとは限りません" in note.message
+    other = note.message.split("例: 「")[1].removesuffix("」")
+    assert other == RIGHT.replace("良い)", "良い、最良の時点を選ぶ)")
+    chosen = read_compose(names, terms, "\n".join([*rows[:2], other]),
+                          data=data)
+    assert chosen.best == "当たり" and chosen.faults == chosen.notes == []
+
+
+@pytest.mark.parametrize("closeness", [
+    "特徴の差 (小さいほど良い): mse(予測, 次の特徴)",
+    "遠さ (小さいほど良い): 1 - mean(sum(予測 * 次の特徴, dim=1))",
+    "散らばり (大きいほど良い): 5 * mean(std(次の特徴, dim=0))",
+    "見込み: max(E(zeros(3)))",
+    # データは, モデルが出した値のどれを使うかを決めるだけ
+    "印の件の平均 (大きいほど良い): "
+    "mean(sum(E(x) * (y == 1), dim=0) / sum(y == 1))",
+    "選んだ値 (大きいほど良い): mean(E(x) * one_hot(y[:, 0], 2))",
+    "番号の値 (大きいほど良い): mean(E(x)[y[:, 0]])"
+])
+def test_model_only_value_does_not_choose(closeness: str) -> None:
+    """
+    モデルが出した値だけを比べる確認の値は, どの件にも同じ値を出すモデルでも良く
+    なるので, 時点を選ぶのに使わない. データや決めた数と比べる値があれば, それで
+    選ぶ
+    """
+    names = ("E: モデル 3 -> 2\nF: モデル 2 -> 2\nS: モデル 2 -> 1\n"
+             "予測 = F(E(x))\n次の特徴 = E(次)")
+    terms = ("特徴の予測: mse(予測, stop(次の特徴))\n"
+             "散らばらせる: mean(relu(1 - std(E(x), dim=0)))\n"
+             "状態: mse(S(E(x)), y)")
+    data = {"x": [3], "次": [3], "y": [1]}
+    alone = read_compose(names, terms, closeness, data=data)
+    note = only_note(alone)
+    assert alone.best is None and note.field == "terms"
+    named = closeness.split(":")[0].split(" (")[0]
+    assert f"「{named}」は、モデルが出した値だけで決まり" in note.message
+    for value in ("mse(S(E(x)), y)", "mean(abs(S(E(x)) - 0.5))",
+                  "mean(S(E(x)) < 0.5)", "mse(S(E(x)), zeros(1))",
+                  "mean(softmax(E(x), dim=1) * one_hot(y[:, 0], 2))",
+                  "mean((S(E(x)) > 0) * (y == 1))"):
+        told = f"{closeness}\n状態のずれ (小さいほど良い): {value}"
+        reading = read_compose(names, terms, told, data=data)
+        assert reading.best == "状態のずれ", value
+        assert only_note(reading).line == 2
+
+
+def test_task_without_truth_is_left_alone() -> None:
+    """
+    特徴の予測に, 特徴を散らばらせる式を足した課題で, 比べる正解がどこにも無けれ
+    ば, 書けない値を書くようには勧めない. 正解と比べる式を足すと, その値を書く
+    ように勧める
+    """
+    names = "E: モデル 3 -> 2\nF: モデル 2 -> 2\nS: モデル 2 -> 1"
+    terms = ("特徴の予測: mse(F(E(x)), stop(E(次)))\n"
+             "散らばらせる: mean(relu(1 - std(E(x), dim=0)))")
+    right = "特徴の差 (小さいほど良い): mse(F(E(x)), E(次))"
+    data = {"x": [3], "次": [3], "y": [1]}
+    alone = read_compose(names, terms, right, data=data)
+    assert alone.notes == [] and alone.best is None
+    note = only_note(read_compose(
+        names, f"{terms}\n状態: mse(S(E(x)), y)", right, data=data
+    ))
+    assert "「正解との差 (小さいほど良い、最良の時点を選ぶ)" in note.message
 
 
 @pytest.mark.parametrize(("names", "terms", "measures"), [
     # 正解との差を小さくする課題
     ("f: モデル x -> 1", "差: mse(f, y)", "正しさ (大きいほど良い): -mae(f, y)"),
-    # 正解との差も一緒に小さくする課題. 番号に置き換えた値に傾きを通す stop は,
-    # 目標ではない
-    ("E: モデル x -> 2\nD: モデル 2 -> 3\n表: 求める 8 x 2\n"
-     "番号の値 = 表[argmin(dist(E(x), 表), dim=1)]\n"
-     "通した値 = E(x) + stop(番号の値 - E(x))",
-     "戻す: mse(D(通した値), x) + mse(番号の値, stop(E(x)))\n"
-     "近づける: 0.25 * mse(E(x), stop(番号の値))",
-     "ずれ (小さいほど良い): mae(D(通した値), x)"),
+    # 止めたのは, 入れたデータと, 傾きを通すために番号に置き換えた値だけ
+    (FOLDED, TURNED.format("x[:, 0:2]"), CLOSE),
+    ("E: モデル x -> 2\nD: モデル 2 -> 3",
+     "戻す: mse(D(E(x) + stop(round(E(x)) - E(x))), x)", CLOSE),
     # 固定したモデルが選んだ番号は, 学習の間に変わらない
     ("f: モデル x -> 3\ng: モデル x -> 3, 固定", "差: ce(f, pick(g))",
      "ずれ (小さいほど良い): mse(f, g)"),
     # 式ごとに動かすものを分けた課題は, いつも最後の時点を使う
     ("G: モデル 3 -> 1\nD: モデル 1 -> 1",
-     "作る (G を動かす): mean(softplus(-D(G(x))))\n見分ける (D を動かす): "
+     "作る (G だけ): mean(softplus(-D(G(x))))\n見分ける (D だけ): "
      "mean(softplus(-D(y)) + softplus(D(stop(G(x)))))",
      "平均の差 (小さいほど良い): (mean(G(x)) - mean(y))^2")
 ])
@@ -336,4 +432,4 @@ def test_honest_loss_needs_no_choice(
     小さくする値が良さを表す課題と, 最後の時点を使う課題では, 何も伝えない
     """
     reading = read_compose(names, terms, measures, data={"x": [3], "y": [1]})
-    assert reading.faults == reading.notes == []
+    assert reading.faults == reading.notes == [] and reading.best is None

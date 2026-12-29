@@ -510,7 +510,8 @@ def picture_world(pictures: Pictures) -> dict[str, str]:
         moved = f"S({', '.join(given)})"
         terms.insert(0, f"次の状態の予測: mse({moved}, 変化) / mean(変化^2)")
         measures[:0] = [
-            f"次の状態のずれ (小さいほど良い、最良 0): sqrt(mse({moved}, 変化))",
+            "次の状態のずれ (小さいほど良い、最良 0、最良の時点を選ぶ): "
+            f"sqrt(mse({moved}, 変化))",
             "動かないとしたときの次の状態のずれ: sqrt(mean(変化^2))"
         ]
         uses.insert(0, f"次の時刻の状態 (次の状態 と並べる): (今 + {moved}) * 状"
