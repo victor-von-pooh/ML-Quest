@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from ml_quest.alike_rows import rows_alike
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
@@ -27,14 +28,14 @@ from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.compose_role import (
-    data_columns, is_composed, loading_options, read_composed,
+    data_columns, data_traits, is_composed, loading_options, read_composed,
     row_count_message, takes_all_rows, talking_columns, talking_fronts,
     used_data, written_columns
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
-    CLASS_COLUMN, COMPLEX_DTYPE, SIZE_COLUMNS, class_traits, content_shapes,
+    CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
     mark_clocks
 )
 from ml_quest.demonstrations import demonstration_record
@@ -46,15 +47,15 @@ from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, active_value, answer, applies, chosen_steps,
-    data_location,
+    content_kind_of, data_location,
     fill_demonstrations, fill_scenes, forget_demonstrations, get_value,
     holds_graphs,
-    is_chained, place_draft, reading_options, set_value, settle_form,
-    skips_payoff, upgrade_problem
+    is_chained, place_draft, reading_options, scene_column, set_value,
+    settle_form, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
-    FILE_ID_COLUMNS, PART, TEXT_COLUMN, TOGETHER
+    FILE_ID_COLUMNS, PART, SPLIT_NAMES, TEXT_COLUMN, TOGETHER
 )
 
 # まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
@@ -102,6 +103,13 @@ CAMERA_FINDINGS = "camera"
 PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
                  "paired_rates", "unpaired_files", "paired_numbers",
                  "paired_zeros"}
+
+# 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
+LEARNED_TEXT = (
+    "式で {column} を種類の番号として使うので、計算ごとにまとめず、件ごとに分けま"
+    "す。まとめると、検証用の計算の番号が学習されません。確かめられるのは、学習に"
+    "使った計算の、別の時刻での値です。"
+)
 
 # 測れなかった所を 0 と書いた画像の気付きに足す, その所を除く式の例
 ZEROS_TEXT = (
@@ -1593,7 +1601,7 @@ def read_values(
     # 画像などのクラスの名前は, 番号を付けて読んだときだけ残す (分類などの課題の
     # 記録には, 使わないことも書かない)
     if lettered(data, shapes) or (
-        is_composed(problem) and data.kind in SIZE_COLUMNS
+        is_composed(problem) and data.kind in CLASSED_KINDS
     ):
         reading["kinds"] = is_composed(problem)
     values = {
@@ -1682,7 +1690,8 @@ def with_kinds(
 
 def scenes_of(data: Any) -> Optional[dict]:
     """
-    場面のフォルダを並べたデータの, 場面の列と数を返す関数
+    場面のフォルダや計算ごとのフォルダを並べたデータの, まとまりの列と数を返す関
+    数
 
     Parameters
     ----------
@@ -1692,14 +1701,22 @@ def scenes_of(data: Any) -> Optional[dict]:
     Returns
     ----------
     scenes: Optional[dict]
-        column (場面の名前を入れた列) と count (カメラの位置の付いた場面の数).
-        場面が 2 つ以上並んでいなければ None
+        column (場面か計算の名前を入れた列) と count (カメラの位置の付いた場面か,
+        計算の数). 2 つ以上並んでいないか, 配列のフォルダの中で続く件が似ていな
+        ければ (種類ごとのフォルダとみる) None
     """
-    cameras = (data.source or {}).get("cameras") or {}
-    found = cameras.get("scenes") or {}
-    scenes = {"column": found["column"], "count": found["count"]} if (
-        found.get("column") in data.frame and found.get("count", 0) > 1
-    ) else None
+    source = data.source or {}
+    found = (source.get("cameras") or {}).get("scenes") or {}
+    folders = data.frame[CLASS_COLUMN] if data.kind == "array" and (
+        source.get("array_choice") or {}
+    ).get("labeled") else None
+    scenes = None
+    if found.get("column") in data.frame and found.get("count", 0) > 1:
+        scenes = {"column": found["column"], "count": found["count"]}
+    elif folders is not None and folders.nunique() > 1 and (
+        rows_alike(data, CLASS_COLUMN)
+    ):
+        scenes = {"column": CLASS_COLUMN, "count": int(folders.nunique())}
 
     return scenes
 
@@ -1837,7 +1854,7 @@ def put_reading(
     if values.get("demonstrations"):
         fill_demonstrations(updated, problem)
 
-    # 場面のフォルダを並べたデータでは, 場面ごとにまとめて分ける
+    # 場面や計算のフォルダを並べたデータでは, 場面や計算ごとにまとめて分ける
     fill_scenes(updated, problem)
 
     # グラフのデータに替わったか, ほかのデータに替わったら, 選べる役割が変わる
@@ -2014,7 +2031,7 @@ def classes_unread(problem: dict) -> bool:
     columns = get_value(problem, "information.columns")
     loader = CONTENT_LOADERS.get(get_value(problem, "data.loader"))
     unread = isinstance(reading, dict) and "kinds" not in reading and (
-        is_composed(problem) and loader in SIZE_COLUMNS
+        is_composed(problem) and loader in CLASSED_KINDS
     ) and isinstance(columns, list) and CLASS_COLUMN in columns
 
     return unread
@@ -3170,6 +3187,10 @@ def data_findings(
             if leaves_out_zeros(problem, name):
                 continue
             message += ZEROS_TEXT.format(name=name)
+        if item["code"] == "grouped_items" and data.kind == "array" and (
+            scene_column(problem)
+        ):
+            message = folders_text(problem) or message
         if item["code"] in RELEVANT_FINDINGS or (
             is_composed(problem) and (
                 item["code"].startswith(CAMERA_FINDINGS)
@@ -3182,6 +3203,70 @@ def data_findings(
             ))
 
     return found
+
+
+def learned_runs(problem: dict) -> Optional[str]:
+    """
+    計算ごとのフォルダの名前を, 式で種類の番号として使っていれば, その列の名前を
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式で組み立てる課題)
+
+    Returns
+    ----------
+    column: Optional[str]
+        まとめて分ける列に入っている, 計算の名前の列 (配列のデータでないか, 番号
+        として使っていなければ None)
+    """
+    column = scene_column(problem)
+    if content_kind_of(problem) != "array" or column is None or (
+        active_value(problem, TOGETHER) != column
+    ):
+        return None
+    reading, traits = read_composed(problem), data_traits(problem)
+    used = {traits.get(name, {}).get("column")
+            for name in used_data(problem, reading) if name in reading.kinds}
+    learned = column if column in used else None
+
+    return learned
+
+
+def folders_text(problem: dict) -> Optional[str]:
+    """
+    計算ごとのフォルダに分けた配列を, 計算ごとにまとめて分けることを伝える文を返
+    す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (続く件のよく似たフォルダのデータを入れたもの)
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (式で組み立てる課題で, まとめて分ける列を空にしたか替えていれば
+        None. 計算の名前を番号として使う式では, まとめないこと)
+    """
+    column, composed = scene_column(problem), is_composed(problem)
+    if composed and learned_runs(problem):
+        return LEARNED_TEXT.format(column=column)
+    if composed and active_value(problem, TOGETHER) != column:
+        return None
+    how = f"「{BY_ID[TOGETHER]['title']}」を空にしてください" if composed else (
+        f"データの分析の段階で、分割を「{SPLIT_NAMES['random']}」にしてください"
+    )
+    message = (
+        f"同じフォルダ (列 {column}) の中で続く件が、離れた件よりずっと似ている"
+        "ので、1 つのフォルダを 1 回の計算とみて、計算ごとにまとめて分けます。1 "
+        "件ずつ無作為に分けると、学習に使った件とほとんど同じ件で確かめることに"
+        "なり、値が実際より良く出ます。フォルダが計算でなく、物の種類などを表す"
+        f"なら、{how}。"
+    )
+
+    return message
 
 
 def together_text(frame: pd.DataFrame, column: str) -> Optional[str]:

@@ -28,7 +28,8 @@ from ml_quest.compose_rows import (
 )
 from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
-    EXPORT_FUNCTIONS, ITEMS_LOADER, PAIR_NAMES, role_columns
+    EXPORT_FUNCTIONS, ITEMS_LOADER, LEARNED_TEXT, PAIR_NAMES, learned_runs,
+    role_columns
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
 from ml_quest.folder_pairs import paired_files
@@ -43,7 +44,8 @@ from ml_quest.handoff import (
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, content_kind_of, data_location, demonstrations_of,
-    get_value, questions, set_value, upgrade_problem, version_message, worded
+    get_value, questions, scene_column, set_value, upgrade_problem,
+    version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS, TOGETHER
@@ -651,7 +653,7 @@ def recipe_from(problem: dict) -> dict:
     elif is_audio_target(problem):
         recipe = denoise_recipe(data, notes)
     elif is_array_target(problem):
-        recipe = array_recipe(data, notes)
+        recipe = array_recipe(problem, data, notes)
     else:
         recipe = skeleton_recipe(problem, data, notes)
 
@@ -902,7 +904,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         # 進まない. 同じ計算から取った件は, 答えていなければ伝える
         recipe["item_steps"] = copy.deepcopy(ARRAY_ITEM_STEPS)
         if not data.get("group_column"):
-            notes.append(ARRAY_GROUP_NOTE)
+            part_runs(problem, recipe["split"], notes)
 
     return recipe
 
@@ -1130,12 +1132,39 @@ def denoise_recipe(data: dict, notes: list) -> dict:
     return recipe
 
 
-def array_recipe(data: dict, notes: list) -> dict:
+def part_runs(problem: dict, split: dict, notes: list) -> None:
+    """
+    配列のデータの分割の下書きを, 計算ごとのフォルダなら, 計算ごとにする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (配列を入れたもの)
+    split: dict
+        レシピの split (書き換える. 無作為でなければ変えない)
+    notes: list
+        通知の文の並び (計算ごとに分けたことか, 似た件の分け方を書き足す)
+
+    Returns
+    ----------
+    None
+    """
+    column = scene_column(problem)
+    if column and split["method"] == "random":
+        split.update(method="group", column=column)
+        notes.append(COMPOSE_TOGETHER_NOTE.format(column=column))
+    else:
+        notes.append(ARRAY_GROUP_NOTE)
+
+
+def array_recipe(problem: dict, data: dict, notes: list) -> dict:
     """
     正解が数値の配列の問題のレシピの雛形を作る関数
 
     Parameters
     ----------
+    problem: dict
+        問題の設定
     data: dict
         受け渡しのデータの分析の値
     notes: list
@@ -1144,11 +1173,10 @@ def array_recipe(data: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ (正解の配列の列, task: regression, 無作為の分割,
-        入力をチャンネルごとに標準化する 1 件ごとの前処理と, 正解の配列を
-        そろえる正解の手順)
+        ML-EDA のレシピ (正解の配列の列, task: regression, 計算ごとのフォルダ
+        なら計算ごとで, 無ければ無作為の分割, 入力をチャンネルごとに標準化する
+        1 件ごとの前処理と, 正解の配列をそろえる正解の手順)
     """
-    # 分割は無作為. 同じ計算から取った件は問題の設定では分からないので伝える
     split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
              "seed": 0}
     steps = ([{"op": "drop_columns", "columns": list(data["drop"])}]
@@ -1157,7 +1185,7 @@ def array_recipe(data: dict, notes: list) -> dict:
               "task": "regression", "steps": steps, "split": split,
               "item_steps": copy.deepcopy(ARRAY_ITEM_STEPS),
               "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)}
-    notes.append(ARRAY_GROUP_NOTE)
+    part_runs(problem, split, notes)
 
     return recipe
 
@@ -1294,6 +1322,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         split = {"method": "random", "valid": VALID_RATIO, "test": TEST_RATIO,
                  "seed": 0}
     together = None if whole else active_value(problem, TOGETHER)
+    # 前後の時刻を使う式では, 式に書いた回の分け方に合わせる. 計算の名前を番号とし
+    # て使う式では, まとめて分けると, 検証用の計算の番号が学習されない
+    learned = learned_runs(problem)
+    if learned or (
+        kind == "array" and near and together == scene_column(problem)
+    ):
+        together = None
     if together and not given:
         split.update(method="group", column=together)
     elif reading.sequences and not given:
@@ -1373,6 +1408,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     count = even_count(reading, traits.get(CONTENT_NAMES["pointcloud"])) if (
         kind == "pointcloud"
     ) else None
+    if kind == "array" and split["method"] == "group":
+        # 計算ごとに分けてあれば, 似た件の分け方を伝えない
+        basics = ""
     if count is not None:
         recipe["item_steps"] = [{"op": "sample_points", "points": count}]
         basics = COMPOSE_CLOUD_NOTE.format(count=count)
@@ -1463,6 +1501,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     if together:
         notes.append((COMPOSE_WRITTEN_NOTE if given else COMPOSE_TOGETHER_NOTE)
                      .format(column=together))
+    elif learned and not given and not near:
+        notes.append(LEARNED_TEXT.format(column=learned))
     elif reading.sequences and not given:
         notes.append(COMPOSE_ASKED_NOTE if asked_talk(reading) is None
                      else COMPOSE_START_NOTE)
@@ -3175,9 +3215,10 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"レシピの過去の値が {smallest} 期前から始まっていますが、決める"
             f"時点で分かるのは {min_lag} 期前からです (漏れになります)"
         ))
-    # 列に書いた分け方の列は, 相手をまとめる列ではない
+    # 列に書いた分け方の列は, 相手をまとめる列ではない. 計算ごとのフォルダの名前
+    # でまとめる下書きは, 答えが無くても入れてある
     gathered = None if method == "given" else written
-    if group != gathered:
+    if group != gathered and (group or gathered != scene_column(problem)):
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
             f"相手をまとめる列が問題では {group or 'なし'}、レシピの"
