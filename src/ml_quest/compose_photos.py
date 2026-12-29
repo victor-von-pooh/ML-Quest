@@ -1,6 +1,6 @@
-# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真か長い音を丸ごと受け取る
-# か出すときに, メモリが足りるようにする部分. データの分析の手順の下書きで写真を縮め,
-# 1 回に渡す件数を 1 件の大きさから決める
+# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真か長い音か立体を丸ごと受
+# け取るか出すときに, メモリが足りるようにする部分. データの分析の手順の下書きで写真を
+# 縮め, 1 回に渡す件数を 1 件の大きさから決める
 import ast
 import math
 from string import Template
@@ -31,14 +31,19 @@ LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 # デルは, 途中で小さくなるので軽く, 256 x 192 の 64 件と 1,024 x 768 の 4 件の計算が
 # 0.6 GB だった. 音から同じ長さの音を出すモデルの計算は, 44,100 サンプルの 10 件で
 # 1.4 GB, 16 件で 2.0 GB, 32 件では 3 GB を超えた. 音から数だけを出すモデルは, 441,000
-# サンプルの 16 件で 1.3 GB だった. 測っていない軸の数では, 件数を減らさない
+# サンプルの 16 件で 1.3 GB だった. 立体を出すモデルは, 一辺が 16 の 32 件と 32 の 4 件が
+# 1.9 GB から 2.8 GB で, 16 の 64 件と 32 の 8 件と 48 の 1 件では 3 GB を超えることがあ
+# った. 立体から数だけを出すモデルは, 64 の 16 件が 2.1 GB, 128 の 1 件が 2.8 GB で, 128
+# の 2 件では 3 GB を超えた. 測っていない軸の数では, 件数を減らさない
 AMOUNTS = {
     (1, True): 10 * 44_100, (1, False): 16 * 441_000,
-    (2, True): 768 * 512, (2, False): 8 * 1024 * 768
+    (2, True): 768 * 512, (2, False): 8 * 1024 * 768,
+    (3, True): 4 * 32 ** 3, (3, False): 8 * 64 ** 3
 }
 
-# 書き出しの手順で長さが変わったときに, 1 回に渡す件数を決め直す, 音の長さの下限
-LONG_WAVE = 4096
+# 書き出しの手順で大きさが変わったときに, 1 回に渡す件数を決め直す, 音の長さと立体の一
+# 番長い辺の下限 (写真では LONG_SIDE)
+LONG_WAVE, VOLUME_SIDE = 4096, 16
 
 # 位置の軸が無いので, 大きさから件数を決めない種類
 PLACELESS = ("vector", "coordinate", "series", "points")
@@ -81,9 +86,9 @@ LONG_OVER = "1 件ずつ渡しても、メモリが足りないことがあり�
 
 # config の data に足す, 1 回に渡す量の上限
 ROOM_LINE = Template(
-    "  # 1 件の画素の数 (音ではサンプルの数) と, 1 回に渡す件数をかけた数の上限. デ"
-    "ータの\n  # 分析で 1 件の大きさを変えると, この数に収まるように, 学習の始めに "
-    "batch_size\n  # を決め直す\n  batch_room: $room\n"
+    "  # 1 件の画素の数 (音ではサンプルの数, 立体では点の数) と, 1 回に渡す件数をか"
+    "けた\n  # 数の上限. データの分析で 1 件の大きさを変えると, この数に収まるように"
+    ", 学習の\n  # 始めに batch_size を決め直す\n  batch_room: $room\n"
 )
 
 # データセットを読んだ後で, 1 回に渡す件数を決め直す関数. 前処理は config を書き出し
@@ -209,6 +214,7 @@ def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
         2: {port.model for port in ports
             if port.made and (port.shape is None or len(port.shape) > 2)}
     }
+    made[3] = made[2]
     amounts = {
         port.model: {axes: amount for (axes, gives), amount in AMOUNTS.items()
                      if gives == (port.model in made[axes])}
@@ -275,27 +281,34 @@ def amount_room(problem: dict, reading: Reading) -> Optional[int]:
     Returns
     ----------
     room: Optional[int]
-        モデルごとの上限のうち一番少ないもの. モデルがデータの写真か音を丸ごと計算し,
-        その写真の長い辺が LONG_SIDE 以上か, 音の長さが LONG_WAVE 以上か, 大きさがそ
-        ろっていないときだけ (ほかの課題では None)
+        一番大きい値を計算するモデルの上限. モデルがデータの写真か音か立体を丸ごと計算
+        し, その写真の長い辺が LONG_SIDE 以上か, 音の長さが LONG_WAVE 以上か, 立体の
+        長い辺が VOLUME_SIDE 以上か, 大きさがそろっていないときだけ (ほかの課題では
+        None)
     """
     traits, shapes = data_traits(problem), read_shapes(problem, reading)
     if not traits or takes_all_rows(problem, reading):
         return None
     ports = learned_ports(reading, Shapes(reading, shapes))
     amounts, rooms, varied = model_amounts(ports), [], False
+    least = {1: LONG_WAVE, 2: LONG_SIDE, 3: VOLUME_SIDE}
     for port in ports:
         uneven = traits.get(port.data, {}).get("uneven") or []
         axes = max((shape[1:] for shape in [port.shape, *uneven] if shape),
                    key=math.prod, default=[])
         amount = amounts[port.model].get(len(axes))
         if amount is not None:
-            rooms.append(amount)
+            rooms.append((math.prod(axes), amount))
             varied = varied or port.data is not None and (
                 port.shape is None
-                or max(axes) >= (LONG_WAVE if len(axes) == 1 else LONG_SIDE)
+                or max(axes) >= least[len(axes)]
             )
-    room = min(rooms) if varied else None
+
+    # 学習のコードは一番大きい値で件数を決め直すので, その値の上限を渡す
+    most = max((size for size, _ in rooms), default=0)
+    room = min(
+        amount for size, amount in rooms if size == most
+    ) if varied else None
 
     return room
 
