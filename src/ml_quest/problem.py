@@ -1544,7 +1544,7 @@ def set_names(problem: dict) -> Optional[Sets]:
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
         tuple(str(trait.get("origin") or trait["column"])
               for trait in held.values()),
-        TARGET_NAME, str(target["origin"])
+        TARGET_NAME, str(target["origin"]), tuple(traits)
     )
 
     return sets

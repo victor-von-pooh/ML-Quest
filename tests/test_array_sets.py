@@ -453,6 +453,66 @@ def test_example_fits_shapes(tmp_path: Path, shape: tuple, line: str) -> None:
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
 
+@pytest.mark.parametrize(("sought", "label"), [
+    ("target", "求めた配列"), ("予測", "求めた配列"), ("F", "求めた配列"),
+    ("array", "求めた配列"), ("heat_field", "求めた配列"), ("mask", "mask")
+])
+def test_example_avoids_names(
+    tmp_path: Path, sought: str, label: str
+) -> None:
+    """
+    求めたい配列の名前が, 例の式で使う名前と同じでも, 直す所の無い例が入る
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        {"force": 1.0, "heat": 300.0, sought: 0.01})
+    problem = attach_data(started(), str(source))
+    if reading(problem)["way"] == SINGLE_WAY:
+        problem = answered(problem, SETS, KINDS_WAY)
+    problem = answered(problem, SOUGHT, sought)
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert compose["uses"] == f"{label} (target と並べる): 予測"
+    assert f"から {sought} を求める" in compose["names"]
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+def test_example_avoids_data_names(tmp_path: Path) -> None:
+    """
+    入力の配列や表の列の名前が, 例のモデルや予測した値の名前と同じなら, 例の側の名
+    前を替える
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}",
+                        {"A": 1.0, "F": 30.0, "u": 0.01})
+    (source / "metadata.csv").write_text("file_name,予測\n" + "".join(
+        f"{index:03}/A.npy,{index / 7}\n" for index in range(ITEMS)
+    ), "utf-8")
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "u")
+    assert "予測" in problem["data"]["shapes"]
+    compose = problem["ml"]["parts"][0]["compose"]
+    assert "G は、A、F から u を求めるモデルです" in compose["names"]
+    assert "G: モデル array, 画像 F -> target と同じ" in compose["names"]
+    assert compose["uses"] == "u (target と並べる): 予測した値"
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+@pytest.mark.parametrize(("size", "port"), [
+    ((5, 6), "画像 heat"), ((16, 16), "画像 heat"), ((4, 4), "heat"),
+    ((3, 4), "heat"), ((9,), "heat")
+])
+def test_example_reads_coarse_fields(
+    tmp_path: Path, size: tuple, port: str
+) -> None:
+    """
+    格子の細かさが違う場も, 縦と横の場として式の例に入れる. 回転や移動の行列に多い
+    大きさは, 場とみなさない
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}")
+    for path in source.rglob("heat.npy"):
+        np.save(path, np.random.default_rng(0).normal(size=size) * 300)
+    problem = answered(attach_data(started(), str(source)), SOUGHT, "moved")
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert f"F: モデル array, {port} -> target と同じ" in names
+
+
 def test_kind_named_like_target_is_apart(tmp_path: Path) -> None:
     """
     種類の名前に y があっても, 選んだ正解と取り違えない
