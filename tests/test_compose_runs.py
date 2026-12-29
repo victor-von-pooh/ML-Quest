@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from composed import PART
@@ -13,7 +14,7 @@ from ml_quest import (
     answer, attach_data, get_value, inspect_data, new_problem, recipe_from
 )
 from ml_quest.compose_guide import known_names
-from ml_quest.compose_role import compose_faults
+from ml_quest.compose_role import compose_faults, compose_notes
 from ml_quest.questions import TOGETHER
 from test_array_values import value_problem
 from test_compose_camera_rows import near_problem
@@ -159,9 +160,13 @@ def test_split_of_runs_is_told(
 def test_one_run_is_split_by_time(tmp_path: Path) -> None:
     """
     計算が 1 つなら, 後ろの時刻を検証用とテスト用にし, 境目の時刻が似ていることを
-    伝える
+    伝える. 課題の形に答えれば, 次の時刻の場を予測する例も入る
     """
     source = write_runs(tmp_path / "flow", 1, count=20)
+    drafted = frame_problem(tmp_path, source, **FORECAST)
+    assert "file ごと" in get_value(drafted, f"{PART}.compose.names")
+    assert compose_faults(drafted) == []
+    assert recipe_from(drafted)["recipe"]["split"]["method"] == "time"
     problem = frame_problem(tmp_path, source)
     assert get_value(problem, TOGETHER) is None
     for name, text in (("names", "次の場: array の次の行, file ごと\nF: モデル "
@@ -212,6 +217,56 @@ def test_run_of_each_file_is_offered(tmp_path: Path) -> None:
     problem = answer(problem, f"{PART}.compose.terms",
                      "次: mse(F(array), 次の場)")
     assert "行の後に「, file ごと」" in str(compose_faults(problem))
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_file_column_of_table_is_not_offered(
+    tmp_path: Path, written: bool
+) -> None:
+    """
+    行ごとに違うファイルの名前の列 file が先にある表では, 回の番号の列で分ける書き
+    方を勧める
+    """
+    pytest.importorskip("ml_eda")
+    source = tmp_path / "photos.csv"
+    pd.DataFrame({
+        "file": [f"{index:03}.png" for index in range(40)],
+        "episode": np.repeat(range(8), 5), "x": np.arange(40.0) % 7,
+        "u": np.arange(40.0) % 3
+    }).to_csv(source, index=False)
+    problem = answer(new_problem("表"), "ml.use", True)
+    model = "F: モデル x, u -> 1"
+    for key, value in (("role", "compose"), ("compose.names", (
+        f"次のx: x の次の行\n{model}" if written else model
+    )), ("compose.terms", "差: mse(F(x, u), 次のx)")):
+        problem = answer(problem, f"{PART}.{key}", value)
+    problem = attach_data(problem, str(source))
+    told = str([*compose_faults(problem), *compose_notes(problem)])
+    assert "episode ごと" in told and "file ごと" not in told
+
+
+def test_file_column_beside_photos_is_not_offered(tmp_path: Path) -> None:
+    """
+    写真と一緒に置いた表に, 写真ごとに違う列 file があっても, 回の番号の列を勧める
+    """
+    pytest.importorskip("ml_eda")
+    image_module = pytest.importorskip("PIL.Image")
+    names = [f"{index:03}.png" for index in range(12)]
+    for index, name in enumerate(names):
+        image_module.new("RGB", (16, 16), (index * 20, 0, 0)).save(
+            tmp_path / name
+        )
+    pd.DataFrame({
+        "file_name": names, "file": range(12),
+        "episode": np.repeat(range(3), 4)
+    }).to_csv(tmp_path / "metadata.csv", index=False)
+    problem = answer(new_problem("写真"), "ml.use", True)
+    for key, value in (("role", "compose"), (
+        "compose.names", "次の写真: image の次の行\nF: モデル image -> image と同じ"
+    ), ("compose.terms", "差: mse(F(image), 次の写真)")):
+        problem = answer(problem, f"{PART}.{key}", value)
+    problem = attach_data(problem, str(tmp_path))
+    assert "行の後に「, episode ごと」" in str(compose_faults(problem))
 
 
 @pytest.mark.parametrize("runs, count", [(6, 4), (1, 12)])

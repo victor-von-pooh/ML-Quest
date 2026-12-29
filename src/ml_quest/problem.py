@@ -16,8 +16,8 @@ from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Columns, Pictures
 from ml_quest.compose_names import (
-    ACTION, CONTENT_NAMES, STATE, TARGET_NAME, TASK_COLUMN, column_names,
-    kind_columns, names_text
+    ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
+    column_names, kind_columns, names_text
 )
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
@@ -1476,9 +1476,11 @@ def run_names(problem: dict) -> Optional[Runs]:
     ----------
     runs: Optional[Runs]
         配列と計算の名前 (計算ごとに分けた配列だけのデータでないか, 正解の配列も
-        あれば None)
+        あれば None. 計算が 1 つだけの .npy でも, 計算の名前を返す)
     """
-    column, traits = scene_column(problem), get_value(problem, "data.shapes")
+    column, traits = scene_column(problem) or (
+        next(iter(FRAME_WORDS)) if single_run(problem) else None
+    ), get_value(problem, "data.shapes")
     array = CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not traits or (
         TARGET_NAME in traits or array not in traits
