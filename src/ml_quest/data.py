@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_quest.alike_rows import rows_alike
+from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
 )
@@ -1582,6 +1583,7 @@ def read_values(
     options = with_steps(problem, location, options)
     loader = answered_loader(problem, location, options)
     options, folders = with_pairs(problem, location, options, loader, eda)
+    options, stacked = with_times(problem, location, options, loader, eda)
     try:
         data, _ = read_data(location, loader, options, None)
     except ValueError as error:
@@ -1597,6 +1599,10 @@ def read_values(
         reading["photos"] = is_composed(problem)
     if folders is not None:
         reading["folders"] = folders
+    if stacked is not None:
+        reading["stacked"] = {
+            **stacked, "files": data.source["array_choice"]["files"]
+        }
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
@@ -1858,6 +1864,9 @@ def put_reading(
         set_value(updated, f"data.{key}", copy.deepcopy(values.get(key)))
     if columns is not None:
         updated = answer(updated, "information.columns", columns)
+
+    # 前のデータの形への答えは, 別の形のデータに使わない
+    forget_times(updated, problem)
 
     # 実演の記録から決まる答え
     if values.get("demonstrations"):
@@ -3226,6 +3235,11 @@ def data_findings(
     separate = separate_text(problem)
     if separate:
         found.append(finding("info", "data.source", separate))
+
+    # 1 つのファイルに並んだ時刻を件に分けたかと, 分けていないかもしれないとき
+    timed = times_note(problem, raw) if array else None
+    if timed:
+        found.append(finding(*timed))
 
     # 音の波形かもしれない配列を, 音声と組にして入れたとき
     waves = wave_text(problem)

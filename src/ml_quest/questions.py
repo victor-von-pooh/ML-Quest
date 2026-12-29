@@ -157,6 +157,11 @@ AHEAD_TITLE = "1 度に何歩分の行動をまとめて出しますか"
 FRAMES = f"{PART}.frames"
 FRAMES_TITLE = "続けて撮った写真を何枚渡しますか"
 
+# 1 つの .npy の先頭の軸が時刻かの問いの識別子と題 (形だけでは決まらない配列を入れ
+# て, 式で組み立てる課題だけの問い. 画面では, 題と選択肢にデータの形を入れる)
+STACKED = f"{PART}.stacked"
+STACKED_TITLE = "1 つのファイルに、1 回の計算の全ての時刻が並んでいますか"
+
 # 出す数 (歩数と 1 歩の行動の数の積) の上限. ML-EDA の読み込みと同じ
 MAX_ACTIONS = 2000
 
@@ -1630,6 +1635,17 @@ QUESTIONS: list[dict[str, Any]] = [
              "められます。画面では、データを問題の設定の保存場所にコピーします。元のファイルは"
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
+    {"id": STACKED, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED, {"id": "data.reading.stacked", "filled": True}],
+     "choices": [{"value": "times", "label": "はい、時刻の数です"},
+                 {"value": "single", "label": "いいえ、違います"}],
+     "title": STACKED_TITLE,
+     "help": "流れや温度の計算を、時刻の順に 1 つの配列に並べて保存したファイル"
+             "なら「はい」です。1 つの時刻の場が 1 件になり、次の時刻を予測する"
+             "式を書けます。奥行のある立体や、チャンネルの多い画像を 1 つずつ保"
+             "存したファイルなら「いいえ」です。どちらも同じ形になるので、形だけ"
+             "では決められません。答えなければ「いいえ」として読みます。画面で"
+             "は、「はい」と答えるとデータを読み直します。"},
     {"id": "information.columns", "section": 5, "kind": "list",
      "required": True, "when": COLUMNS_ASKED, "title": "使えるデータの列はどれですか",
      "help": "データのファイルから読める (画面では「ファイルから読む」)。後の問いで、この中から目的変数と使ってよい列 (並べるなら、"
@@ -2530,9 +2546,10 @@ ONE_LINE = {
 # 比べる相手 (ml.parts.<番号>.current) は, 段を取り出した問題のこの問いの
 # 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
 # 歩数と, 続けて撮った写真の枚数は, 飛ばすと, まとめて出せることや前の写真も渡せる
-# ことを知らないまま, 1 歩ずつの方策や, 動きの速さの分からない方策になるため
+# ことを知らないまま, 1 歩ずつの方策や, 動きの速さの分からない方策になるため. 1
+# つのファイルに時刻が並ぶかは, 飛ばすと, 場の時刻の軸をチャンネルとして読むため
 ASKED = {
-    "issue.kind", AHEAD, FRAMES, f"{PART}.target.extra",
+    "issue.kind", STACKED, AHEAD, FRAMES, f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",
     "information.unknown", "action.current", f"{PART}.receives",
