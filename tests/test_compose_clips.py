@@ -9,9 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ml_quest import apply_recipe, column_kinds, recipe_from
+from composed import PART
+from ml_quest import (
+    answer, apply_recipe, attach_data, column_kinds, recipe_from
+)
 from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.reread import reread_data, stale_reading
 from test_compose_camera_rows import near_problem, write_runs
+from test_compose_classes import class_text, started
 from test_compose_motion import finished
 from test_compose_rows import train
 from test_compose_training import TRAINING
@@ -26,6 +31,16 @@ E: モデル 直近 -> 1""",
     "terms": "明るさ: mse(E(直近)[:, 0], 次)",
     "measures": "進み: max(abs(次 - 前 - 2 / 255))",
     "uses": "前の明るさ: 前"
+}
+
+
+# 次の時刻の立体の場を使う式. 1 つの時刻ごとに値が 1 ずつ上がる
+FIELDS = {
+    "names": """次の場: array の次の行, label ごと
+F: モデル array -> array と同じ""",
+    "terms": "次の時刻: mse(array + F(array), 次の場)",
+    "measures": "進み: max(abs(次の場 - array - 1))",
+    "uses": "今の平均: mean(reshape(array, -1, 128), dim=1)"
 }
 
 
@@ -169,3 +184,91 @@ def test_train_reads_clips_in_order(tmp_path: Path) -> None:
 
     # 名前の順は 乙 (始めの明るさ 50), 甲 (30)
     assert values == pytest.approx([50, 51, 52, 30, 31, 32], abs=1e-3)
+
+
+def write_fields(
+    root: Path, runs: Iterable[str], count: int, first: int = 0
+) -> Path:
+    """
+    計算ごとのフォルダに, 時刻ごとに 1 ずつ上がる立体の場を書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    runs: Iterable[str]
+        計算の名前 (フォルダの名前)
+    count: int
+        1 回の計算の時刻の数
+    first: int = 0
+        始めの計算の, 始めの時刻の値 (計算ごとに 20 ずつ上げる)
+
+    Returns
+    ----------
+    root: Path
+        書いたディレクトリ
+    """
+    for run, name in enumerate(runs):
+        (root / name).mkdir(parents=True)
+        for step in range(count):
+            np.save(root / name / f"{step:02}.npy", np.full(
+                (2, 4, 4, 4), first + run * 20 + step, "float32"
+            ))
+
+    return root
+
+
+def test_array_folders_are_runs(tmp_path: Path) -> None:
+    """
+    計算ごとのフォルダに分けた配列でも, フォルダの名前で次の時刻の行を選べ, 分割も
+    計算ごとになる. 表に書いた列 label は, 今までどおり書いた値を使う
+    """
+    source = write_fields(tmp_path / "flow", ["計算0", "計算1", "計算2"], 3)
+    before = attach_data(started(role="predict"), str(source))
+    assert "label" not in before["data"]["shapes"]
+    problem = answer(before, f"{PART}.role", "compose")
+    assert stale_reading(problem) == [f"{PART}.role"]
+    problem = reread_data(problem)
+    assert stale_reading(problem) == []
+    assert problem["data"]["shapes"]["label"]["names"] == [
+        "計算0", "計算1", "計算2"
+    ]
+    assert class_text(problem).startswith("データの配列を入れたフォルダの名前")
+    for name, text in FIELDS.items():
+        problem = answer(problem, f"{PART}.compose.{name}", text)
+    assert compose_faults(problem) == []
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["split"]["method"] == "group"
+    assert recipe["split"]["column"] == "label"
+
+    lines = ["file_name,label"] + [
+        f"計算{run}/{step:02}.npy,{'甲乙'[run % 2]}"
+        for run in range(3) for step in range(3)
+    ]
+    (source / "metadata.csv").write_text("\n".join(lines), "utf-8")
+    problem = attach_data(started(), str(source))
+    assert problem["data"]["shapes"]["label"]["names"] == ["乙", "甲"]
+    assert "classes" not in problem["data"]["shapes"]["label"]
+    assert stale_reading(problem) == []
+
+
+def test_train_reads_fields_in_order(tmp_path: Path) -> None:
+    """
+    学習に渡る次の時刻の場は, 同じ計算の 1 つ先のもの. 学習の後に, 学習に無い名前の
+    計算のフォルダを渡しても計算できる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    inference = pytest.importorskip("ml_inference")
+    source = write_fields(tmp_path / "flow", [
+        f"計算{run}" for run in range(6)
+    ], 4)
+    problem = near_problem(tmp_path, source, **FIELDS)
+    shown, measures = train(finished(problem), tmp_path, "trainer.epochs=1")
+    assert "件のうち, 前後の行が同じ回に無い" in shown
+    assert measures["進み"] == pytest.approx(0, abs=1e-5)
+
+    fresh = write_fields(tmp_path / "fresh", ["新しい計算"], 2, 50)
+    [bundle] = (tmp_path / "project/outputs/compose").glob("*/*/inference/1")
+    result = inference.predict(bundle, str(fresh))
+    assert result["output"].map(np.mean).tolist() == pytest.approx([50, 51])

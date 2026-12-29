@@ -22,6 +22,9 @@ SIZE_COLUMNS = {
     "pointcloud": ("points",),
 }
 
+# フォルダの名前がクラスの列になる種類
+CLASSED_KINDS = (*SIZE_COLUMNS, "array")
+
 # ML-EDA が画像のファイルから読んで表に足す, 式では使わない列
 HEADER_COLUMNS = (*SIZE_COLUMNS["image"], "mode", "format")
 
@@ -277,7 +280,8 @@ def beside_traits(
 
 def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
     """
-    画像や音声や点群のクラスの名前の, 種類ごとの番号を付ける前の記録を作る関数
+    画像や音声や点群や配列のクラスの名前の, 種類ごとの番号を付ける前の記録を作
+    る関数
 
     Parameters
     ----------
@@ -299,8 +303,12 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
     source = data.source or {}
     written = (source.get("label_table") or {}).get("label_column")
     renamed = (source.get("metadata") or {}).get("renamed") or {}
-    if data.kind not in SIZE_COLUMNS or CLASS_COLUMN not in data.frame or (
-        source.get("paired_files") or written in renamed
+    # 配列の表に書いた列 label は, ほかの列と同じに読んである
+    named = data.kind != "array" or (
+        source.get("array_choice") or {}
+    ).get("labeled")
+    if data.kind not in CLASSED_KINDS or CLASS_COLUMN not in data.frame or (
+        source.get("paired_files") or written in renamed or not named
     ):
         return {}
     held = data.frame[CLASS_COLUMN]
