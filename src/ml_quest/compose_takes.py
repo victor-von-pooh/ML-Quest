@@ -4,6 +4,7 @@
 # かめ, 書いていない課題では写せる 1 行を作る. 計算はしないので PyTorch を読まない
 import ast
 import copy
+from itertools import chain
 from typing import Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_check import called_names, used_names
@@ -24,6 +25,9 @@ PLAIN = ("cat", "stack", "reshape")
 # ファイルで渡せる値の種類の言い方と, 1 件の軸の数
 FILES = {IMAGE: "画像", AUDIO: "音"}
 AXES = {IMAGE: 3, AUDIO: 2}
+
+# 名前を使っている行を, 1 つの文に並べる数の上限
+MOST_ROWS = 3
 
 # 足す, 引く, 掛ける, 割る
 LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
@@ -845,6 +849,141 @@ def taken_title(name: str, item: Mapping, names: Iterable[str]) -> str:
     return line
 
 
+class Unsized(ast.NodeTransformer):
+    # 0 * image のように, 値を使わずに大きさだけを借りる所を外す部分
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        """
+        0 との掛け算を, 0 に替える関数
+
+        Parameters
+        ----------
+        node: ast.BinOp
+            計算
+
+        Returns
+        ----------
+        turned: ast.AST
+            替えた値 (ほかの計算なら, 中を調べたもの)
+        """
+        if isinstance(node.op, ast.Mult) and any(
+            isinstance(side, ast.Constant) and side.value == 0
+            for side in (node.left, node.right)
+        ):
+            return ast.Constant(0)
+
+        return self.generic_visit(node)
+
+
+def sizing_names(
+    shapes: Shapes, tree: ast.expr, names: list[str],
+    rows: Mapping[str, Mapping[str, list[ast.expr]]]
+) -> list[str]:
+    """
+    ほかに要る値が, どれも大きさをそろえるためだけのもので, 渡す値で代わりになる
+    ときに, その名前を返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        学習の後に使う値の構文木
+    names: list[str]
+        渡す名前
+    rows: Mapping[str, Mapping[str, list[ast.expr]]]
+        ほかに要る名前から, 使っている行の名前と式
+
+    Returns
+    ----------
+    sized: list[str]
+        ほかに要る名前 (1 つでも値を使うものか, 大きさの違うものがあれば空)
+    """
+    # 渡す値を求めるのにも使う行は, 渡す値に替えると計算が回ってしまうため除く
+    before = reached(names[0], shapes.book)
+    wanted = shapes.tree(ast.Name(id=names[0]))
+    alike = len(names) == 1 and wanted is not None and None not in wanted and (
+        all(shapes.tree(ast.Name(id=key)) == wanted for key in rows)
+    )
+    turned = [Unsized().visit(copy.deepcopy(part)) for part in (
+        tree, *(part for found in rows.values() for trees in found.values()
+                for part in trees)
+    )]
+    used = {name for part in turned for name in formula_names(part)}
+    sized = [*rows] if alike and all(rows.values()) and (
+        not used & {*rows}
+    ) and not before & {*chain(*rows.values())} else []
+
+    return sized
+
+
+def written_rows(
+    reading: Reading, book: Book, tree: ast.expr, key: str
+) -> dict[str, list[ast.expr]]:
+    """
+    学習の後に使う値の計算で, 名前を直に使っている行を集める関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    book: Book
+        渡す名前の先をたどらない, 途中の量と繰り返しの式
+    tree: ast.expr
+        学習の後に使う値の構文木
+    key: str
+        探す名前
+
+    Returns
+    ----------
+    rows: dict[str, list[ast.expr]]
+        行の名前から, 書いた式 (上の行から順に並ぶ)
+    """
+    rows = {}
+    for name in used_names(tree, book):
+        loop = book.owners.get(name)
+        trees = [part[name] for part in (loop.starts, loop.nexts)] if (
+            loop is not None
+        ) else [ast.Name(id=item) for item in book.models[name]] if (
+            name in book.models
+        ) else trees_of(name, book)
+        if any(key in formula_names(part) for part in trees):
+            rows[name] = trees
+    found = {name: rows[name] for name in sorted(
+        rows, key=lambda name: (reading.lines[("names", name)][0], name)
+    )}
+
+    return found
+
+
+def place_text(reading: Reading, key: str, rows: Iterable[str]) -> str:
+    """
+    名前をどの行で使っているかを伝える文を作る関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    key: str
+        名前
+    rows: Iterable[str]
+        使っている行の名前
+
+    Returns
+    ----------
+    text: str
+        画面の文. 例: image は、「式で使うもの」の 8 行目 (元の縦) で使っています。
+        (使う値の式に直に書いただけなら空)
+    """
+    shown = [f"{reading.lines[('names', name)][0]} 行目 ({name})"
+             for name in rows]
+    text = (
+        f"{key} は、「式で使うもの」の {' と '.join(shown[:MOST_ROWS])} "
+        f"{'などで' if len(shown) > MOST_ROWS else 'で'}使っています。"
+    ) if shown else ""
+
+    return text
+
+
 def taken_message(
     reading: Reading, data: Mapping[str, Optional[list]], name: str,
     item: Mapping
@@ -911,10 +1050,22 @@ def taken_message(
         if message and message[0]:
             return message
         left = list(dict.fromkeys(needed or left))
+        rows = {key: written_rows(reading, cut_book(book, names), tree, key)
+                for key in left}
+        places = "".join(place_text(reading, key, found)
+                         for key, found in rows.items())
+        sized = sizing_names(shapes, tree, names, rows)
+        if sized:
+            return (
+                f"{names[0]} を渡しても、計算には {'、'.join(sized)} も要ります。"
+                f"{places}{'、'.join(sized)} は大きさをそろえるためだけに使っている"
+                f"ので、その行の {'、'.join(sized)} を {names[0]} に替えると、"
+                f"{names[0]} だけで計算できます。"
+            ), ""
         return (
             f"{'、'.join(names)} を渡しても、計算には {'、'.join(left)} も要りま"
-            f"す。{'、'.join(left)} も測った値として一緒に渡すか、使わない式にしてく"
-            "ださい。"
+            f"す。{places}{'、'.join(left)} も測った値として一緒に渡すか、使わない式"
+            "にしてください。"
         ), taken_title(name, item, [*names, *left])
     tied = [state for key in names if key in book.owners
             for state in book.owners[key].starts

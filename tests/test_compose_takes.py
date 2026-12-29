@@ -454,6 +454,126 @@ def test_wrong_names_are_told(
         assert read(name, fixed).faults == []
 
 
+# 縮み方の強さを当てて, 繰り返しで元の大きさに戻す課題. 繰り返しの始めの値に,
+# 渡さない image が残っている
+SHRUNK = ("強さ = 0.4 * uniform_noise(image[:, :1, :1, :1])\n"
+          "縮んだ = image / (1 + 強さ)\n"
+          "E: モデル 画像 1 x 8 x 8 -> 1\n"
+          "当てた = reshape(E(縮んだ), -1, 1, 1, 1)\n"
+          "戻す途中: 3 回, 始め 0 * image, 次 縮んだ + 当てた * 戻す途中\n"
+          "戻した = 戻す途中[-1]")
+
+
+def shrunk(names: str, formula: str = "戻した") -> Reading:
+    """
+    縮んだ画像だけを渡して元に戻す課題を読む関数
+
+    Parameters
+    ----------
+    names: str
+        式で使うもの
+    formula: str = "戻した"
+        学習の後に使う値の式
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行
+    """
+    reading = read_compose(names, "差: mse(当てた, 強さ)",
+                           data={"image": [1, 8, 8]},
+                           uses=f"戻した画像 (縮んだ を渡す): {formula}")
+
+    return reading
+
+
+@pytest.mark.parametrize(("names", "formula", "place"), [
+    # 途中の量
+    (f"{SHRUNK}\nずれ = 戻した - image", "ずれ",
+     "image は、「式で使うもの」の 5 行目 (戻す途中) と 7 行目 (ずれ) で使って"
+     "います。"),
+    # 繰り返しの次の値
+    (SHRUNK.replace("次 縮んだ", "次 image"), "戻した",
+     "image は、「式で使うもの」の 5 行目 (戻す途中) で使っています。"),
+    # 4 つ以上の行
+    (f"{SHRUNK}\n甲 = 戻した - image\n乙 = 甲 * image\n丙 = 乙 + image", "丙",
+     "5 行目 (戻す途中) と 7 行目 (甲) と 8 行目 (乙) などで使っています。"),
+    # モデルに渡す値
+    ("縮んだ = image / 2\nG: モデル 縮んだ, image -> image と同じ\n当てた = G\n"
+     "強さ = image", "G",
+     "image は、「式で使うもの」の 2 行目 (G) で使っています。")
+])
+def test_rows_of_needed_name_are_told(
+    names: str, formula: str, place: str
+) -> None:
+    """
+    渡した値のほかにも要る名前は, どの行で使っているかを伝える
+
+    Parameters
+    ----------
+    names: str
+        式で使うもの
+    formula: str
+        学習の後に使う値の式
+    place: str
+        使っている行を伝える文
+    """
+    fault, = shrunk(names, formula).faults
+    assert "計算には image も要ります" in fault.sentence
+    assert place in fault.sentence
+    assert "image も測った値として一緒に渡すか" in fault.sentence
+
+
+def test_name_in_use_line_has_no_place() -> None:
+    """
+    学習の後に使う値の式に直に書いた名前には, ほかの行を挙げない
+    """
+    fault, = read("waves", "向き (波 を渡す): A(特徴) - 向き").faults
+    assert "行目 (" not in fault.sentence
+
+
+def test_name_only_for_size_is_told() -> None:
+    """
+    大きさをそろえるためだけに使っている名前は, 渡す値に替えられることを伝え, 替
+    えると直す所が無くなる
+    """
+    fault, = shrunk(SHRUNK).faults
+    assert ("image は、「式で使うもの」の 5 行目 (戻す途中) で使っています。"
+            "image は大きさをそろえるためだけに使っているので、その行の image を "
+            "縮んだ に替えると、縮んだ だけで計算できます。") in fault.sentence
+    assert fault.example == ""
+    assert shrunk(SHRUNK.replace("0 * image", "0 * 縮んだ")).faults == []
+
+
+@pytest.mark.parametrize("names", [
+    # 値も使っている
+    f"{SHRUNK}\nずれ = 戻した - image",
+    # 渡す値を求めるのにも使う行
+    "白 = 0 * image + 1\n" + SHRUNK.replace(
+        "縮んだ = image", "縮んだ = 白 * image"
+    ).replace("始め 0 * image", "始め 白"),
+    # 大きさの違う値
+    SHRUNK.replace("縮んだ = image / (1 + 強さ)",
+                   "縮んだ = image[:, :, ::2, ::2] / (1 + 強さ)")
+    .replace("画像 1 x 8 x 8 -> 1", "画像 1 x 4 x 4 -> 1")
+    .replace("次 縮んだ", "次 縮んだ[:, :, :1, :1]")
+])
+def test_needed_value_is_not_swapped(names: str) -> None:
+    """
+    値も使う名前, 渡す値を求めるのにも使う行, 大きさの違う値では, 渡す値に替えると
+    は伝えない
+
+    Parameters
+    ----------
+    names: str
+        式で使うもの
+    """
+    formula = "ずれ" if "ずれ" in names else "戻した"
+    fault, = shrunk(names, formula).faults
+    assert "計算には image も要ります" in fault.sentence
+    assert "替えると" not in fault.sentence
+
+
 def test_task_without_model_takes_nothing() -> None:
     """
     学習するモデルの無い課題では, 測った値を渡せないことを伝える
