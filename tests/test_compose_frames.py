@@ -18,7 +18,7 @@ from ml_quest import (
 )
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
-from ml_quest.compose_motion_drafts import Pictures, picture_draft
+from ml_quest.compose_motion_drafts import HELD, Pictures, picture_draft
 from ml_quest.compose_role import compose_faults, compose_notes
 from ml_quest.questions import AHEAD, FRAMES, FRAMES_TITLE
 from ml_quest.support import form_support
@@ -67,7 +67,8 @@ def test_frames_change_the_draft(
     images = ["image", "camera_wrist"][:len(cameras)]
     lines = written_of(double)["names"].splitlines()
     assert lines[1:1 + len(images)] == [
-        f"直近の{name}: {name} の 1..0 行前, episode ごと" for name in images
+        f"直近の{name}: {name} の 1..0 行前, episode ごと{HELD}"
+        for name in images
     ]
     given = ", ".join([*(f"直近の{name}" for name in images), "今",
                        *["task"] * (tasks > 1)])
@@ -77,7 +78,9 @@ def test_frames_change_the_draft(
     assert compose_faults(double) == compose_notes(double) == []
     assert stale_reading(double) == []
     told = told_of(double)
-    assert "続けて撮った 2 枚の写真を渡します。どの実演でも、初めの 1 行は" in told
+    assert "続けて撮った 2 枚の写真を渡します。" in told
+    assert "動かし始めは、始めの写真が前から続いていたとみなして" in told
+    assert "計算できません" not in told
     assert f"「{FRAMES_TITLE}」" not in told
     assert written_of(answer(double, FRAMES, None)) == written_of(single)
     assert written_of(answer(single, FRAMES, 1)) == written_of(single)
@@ -90,7 +93,7 @@ def test_frames_stay_after_reading(tmp_path: Path) -> None:
     problem = answer(pictured(tmp_path), FRAMES, 3)
     longer = reread_data(answer(problem, AHEAD, 2))
     names = written_of(longer)["names"]
-    assert "直近のimage: image の 2..0 行前, episode ごと" in names
+    assert f"直近のimage: image の 2..0 行前, episode ごと{HELD}\n" in names
     assert "P: モデル 直近のimage, 今 -> 2 x 4" in names
     other = attached(problem, tmp_path / "other", ("top", "wrist"))
     assert "P: モデル 直近のimage, 直近のcamera_wrist, 今 -> 4" in (
@@ -101,7 +104,8 @@ def test_frames_stay_after_reading(tmp_path: Path) -> None:
 def test_written_formulas_are_kept(tmp_path: Path) -> None:
     """
     自分で書き替えた式は, 枚数に答えても変えず, 足す行と替える名前を伝える. 行を足
-    した後は, 使うときの渡し方を伝える
+    した後は, 使うときの渡し方を伝える. 端の値を繰り返すことを書いていなければ, 動
+    かし始めを計算できないことと, 書き足す所も伝える
     """
     problem = pictured(tmp_path)
     names = written_of(problem)["names"].replace("-> 4", "-> 4, 幅 32")
@@ -110,10 +114,14 @@ def test_written_formulas_are_kept(tmp_path: Path) -> None:
     double = answer(problem, FRAMES, 2)
     assert written_of(double) == written_of(problem)
     line = "直近のimage: image の 1..0 行前, episode ごと"
-    assert (f"に「{line}」の行を足し、モデルに渡す image を 直近のimage に書き替"
-            "えてください") in told_of(double)
-    double = answer(double, f"{PART}.compose.names", f"{line}\n{names}")
-    assert "前の 1 枚の写真を一緒に渡してください" in told_of(double)
+    assert (f"に「{line}{HELD}」の行を足し、モデルに渡す image を 直近のimage に"
+            "書き替えてください") in told_of(double)
+    for ending in ("", HELD):
+        told = told_of(answer(double, f"{PART}.compose.names",
+                              f"{line}{ending}\n{names}"))
+        assert "前の 1 枚の写真を一緒に渡してください" in told
+        assert (f"「{line}」の後に「{HELD}」を書き足し" in told) == (not ending)
+        assert ("その写真だけで計算します" in told) == bool(ending)
 
     # 自分で消した欄にも, 例を入れ直さない
     empty = pictured(tmp_path / "empty")
@@ -188,7 +196,7 @@ def test_frames_show_the_direction(
 ) -> None:
     """
     写真の中の印が動く向きだけで操作が決まる記録で, 1 枚では向きを学べず, 2 枚なら
-    学べる
+    学べる. 動かし始めは, 始めの 1 枚だけを推論パッケージに渡しても計算できる
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -226,3 +234,21 @@ def test_frames_show_the_direction(
     )
     gap = measures["実演の操作との差"]
     assert np.isfinite(gap) and (gap < 0.15) == (frames == 2)
+
+    # 印は, 右へ動く実演では左の端から, 左へ動く実演では右の端から始まる
+    inference = pytest.importorskip("ml_inference")
+    start = tmp_path / "start"
+    start.mkdir()
+    for index in (0, 1):
+        data = table["observation.images.top"][index * LENGTH]["bytes"]
+        (start / f"{index}.png").write_bytes(data)
+    pd.DataFrame({
+        "file_name": ["0.png", "1.png"], "state_x": 0.0, "state_y": 0.0,
+        "episode": [0, 1]
+    }).to_csv(start / "metadata.csv", index=False)
+    [bundle] = (tmp_path / "project/outputs/compose").glob("*/*/inference/1")
+    moves = inference.predict(bundle, str(start))
+    assert moves["status"].eq("ok").all()
+    ahead = np.stack([np.ravel(move) for move in moves["output"]])[:, 0]
+    if frames == 2:
+        assert ahead == pytest.approx(ways[[0, LENGTH]], abs=0.3)

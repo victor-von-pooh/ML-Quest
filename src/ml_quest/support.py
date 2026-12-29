@@ -8,7 +8,7 @@ from typing import Optional, Sequence, Union
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
-    FEATURES, PICTURED, STILL_NAME, Columns, Pictures, frame_lines,
+    FEATURES, HELD, PICTURED, STILL_NAME, Columns, Pictures, frame_lines,
     goals_apart, seen_images
 )
 from ml_quest.compose_names import MAX_NAMES
@@ -1946,18 +1946,29 @@ def frame_sentences(
     count, lines = pictures.frames, frame_lines(pictures)
     names = str(get_value(problem, f"{PART}.compose.names") or "")
     written = {line.strip() for line in names.splitlines()}
+
+    # 端の値を繰り返すことを書いていない式 (例に足す前に入れたもの) は, 動かし始め
+    # を計算できない
+    held = drafted or set(lines) <= written
+    bare = {line.removesuffix(HELD) for line in lines}
     if count == 1:
         sentences = [
             "モデルに渡す写真は、その時刻の 1 枚です。写真に動いているものが写る"
             f"なら、「{FRAMES_TITLE}」に 2 以上の数を答えてください。1 枚では、動"
             "く向きと速さが分かりません。"
         ] if drafted else []
-    elif drafted or set(lines) <= written:
+    elif held or bare <= {line.removesuffix(HELD) for line in written}:
         sentences = [
-            f"モデルに、続けて撮った {count} 枚の写真を渡します。どの実演でも、初"
-            f"めの {count - 1} 行は前の写真が足りないので、学習に使いません。学習"
-            f"した後に使うときも、前の {count - 1} 枚の写真を一緒に渡してください"
-            "。"
+            f"モデルに、続けて撮った {count} 枚の写真を渡します。学習した後に使う"
+            f"ときも、前の {count - 1} 枚の写真を一緒に渡してください。" + (
+                "動かし始めは、始めの写真が前から続いていたとみなして、その写真だ"
+                "けで計算します。学習でも、実演の始めを同じように扱います。"
+                if held else
+                f"どの実演でも、初めの {count - 1} 行は前の写真が足りないので、学"
+                "習に使いません。動かし始めの写真だけでは計算できません。計算でき"
+                f"るようにするなら、「{'」「'.join(sorted(bare))}」の後に「{HELD}"
+                "」を書き足し、書き出し直して、学習し直してください。"
+            )
         ]
     else:
         sentences = [
