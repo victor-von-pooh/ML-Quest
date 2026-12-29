@@ -6,7 +6,7 @@ import keyword
 import re
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Container, Iterable, Mapping, Optional
+from typing import Any, Callable, Container, Iterable, Mapping, Optional
 
 import pandas as pd
 
@@ -359,6 +359,76 @@ def mark_jumps(
                     "by": way
                 }
                 break
+
+
+def mark_clocks(
+    traits: Mapping[str, dict], frame: pd.DataFrame,
+    find: Callable[[pd.Series], Optional[dict]]
+) -> None:
+    """
+    一緒に置いた表の列に, 日時としての読み方の記録を付ける関数
+
+    読めない値や, 読み方の決まらない値は, 式で時刻として使うときに伝える. どちらの
+    読み方かを黙って選ぶと, 写真が違う順に並んでも気付けない
+
+    Parameters
+    ----------
+    traits: Mapping[str, dict]
+        式で使う名前ごとの記録. 日時に読める列に clock (read_clock の記録) を足
+        す
+    frame: pd.DataFrame
+        ML-EDA が読んだ表
+    find: Callable[[pd.Series], Optional[dict]]
+        ML-EDA の find_time_format
+
+    Returns
+    ----------
+    None
+    """
+    for trait in traits.values():
+        if trait.get("beside") and not trait.get("classes") and (
+            {"text", "kinds", "cast"} & {*trait}
+        ):
+            clock = read_clock(frame[trait["column"]], find)
+            trait.update({"clock": clock} if clock else {})
+
+
+def read_clock(
+    values: pd.Series, find: Callable[[pd.Series], Optional[dict]]
+) -> Optional[dict]:
+    """
+    文字のまま読んだ列を, 時刻としてどう読むかの記録を作る関数
+
+    数のまま比べると, 20261130 と 20261201 の間が空いたように見えて, 月が替わる所
+    で回が分かれてしまうので, 数字だけの日時の列も見る. 日時の中に混ざった数字だけ
+    の値は, 年とも読めてしまうので (1201 は 1201 年), 読めない値に数える
+
+    Parameters
+    ----------
+    values: pd.Series
+        文字の列
+    find: Callable[[pd.Series], Optional[dict]]
+        ML-EDA の find_time_format
+
+    Returns
+    ----------
+    clock: Optional[dict]
+        find の結果. 数の中に数でない値が混ざる列では numbers (その件数と初めの
+        値の組). 日時でなければ None
+    """
+    held = values.dropna().astype(str).str.strip()
+    plain = pd.to_numeric(held, errors="coerce").notna()
+    if plain.all():
+        return find(held)
+    if plain.sum() > len(held) / 2:
+        return {"numbers": [int((~plain).sum()), held[~plain].iloc[0]]}
+    clock = find(held[~plain])
+    if clock and plain.any():
+        count, first = clock.get("unread", [0, None])
+        lost = held[plain | (held == first)]
+        clock["unread"] = [count + int(plain.sum()), lost.iloc[0]]
+
+    return clock
 
 
 def number_backs(paths: pd.Series, runs: pd.Series) -> pd.Series:

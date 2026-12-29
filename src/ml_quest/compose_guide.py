@@ -11,6 +11,7 @@ from ml_quest.compose_role import (
     data_columns, data_shapes, data_traits, is_target_array, paired_names,
     read_composed, read_shapes
 )
+from ml_quest.compose_rows import clock_text
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
 from ml_quest.formula_syntax import FUNCTIONS
@@ -108,6 +109,22 @@ def known_names(problem: dict) -> list[dict]:
             text += (f"。文字の列なので、公開の文のモデルに渡すか (例: T({name})"
                      ")、データの分析で数に直して使う")
         known.append({"name": name, "text": text})
+
+    # 日時の列は, 式に書けない文字の列でも, 前後の行を区切るのに使える. どの順で読
+    # むか (日が先か, 月が先か) は, 値の例で見せる
+    for name, trait in traits.items():
+        if name in reading.defined or not trait.get("clock") or (
+            clock_text(name, trait)
+        ):
+            continue
+        told = "「{}」を {} と読みます。".format(*trait["clock"]["example"])
+        told += f"前後の行を並べるときの「, {name} で区切る」に書けます"
+        item = next((item for item in known if item["name"] == name), None)
+        if item is None:
+            text = f"{CONTENT_TEXTS[kind]}と一緒に入れた日時。{told}"
+            known.append({"name": name, "text": text})
+        else:
+            item["text"] += f"。{told}"
 
     return known
 

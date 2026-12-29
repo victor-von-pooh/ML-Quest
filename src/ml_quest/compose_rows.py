@@ -278,9 +278,10 @@ def row_faults(
             for name, item in rows.items()}
     first = next(iter(rows), "")
     for name, item in rows.items():
-        used = [item["data"], *filter(None, [item["time"]]),
-                *(run for run in item["by"] if run not in words)]
+        used = [item["data"], *(key for key in (*item["by"], item["time"])
+                                if key and key not in words)]
         lost = [source for source in used if source not in known]
+        unread = clock_text(item["time"], traits.get(item["time"], {}))
         if not known:
             faults.append(RowFault(name, (
                 f"{item['data']} は、入れたデータの列の名前です。前後の行の値を"
@@ -323,6 +324,8 @@ def row_faults(
                     "「, その名前 ごと」を書いてください。"
                 )
             )))
+        elif unread:
+            faults.append(RowFault(name, unread))
         elif runs[name] != runs[first]:
             faults.append(RowFault(name, (
                 f"回の分け方が、{first} の行と違います。1 つの表の回の分け方は 1 "
@@ -330,6 +333,68 @@ def row_faults(
             )))
 
     return faults
+
+
+def clock_text(name: Optional[str], trait: Mapping[str, Any]) -> str:
+    """
+    回を区切る時刻の列を, 日時として読めない理由を伝える文を返す関数
+
+    Parameters
+    ----------
+    name: Optional[str]
+        時刻の列の, 式での名前 (時刻で区切らなければ None)
+    trait: Mapping[str, Any]
+        列の記録 (with_kinds の結果. 記録の無い列では空)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (数の列か, 読み方の決まった列なら空)
+    """
+    clock = trait.get("clock", {})
+    again = (
+        f"元の表 (metadata.csv など) の {name} を、「2026-12-01 10:00:03」のよう"
+        "に年、月、日の順に書いて、データを入れ直してください。"
+    )
+    if name is None or not {"text", "kinds"} & {*trait}:
+        text = ""
+    elif trait.get("classes"):
+        text = (
+            f"{name} は、クラスの名前です。時刻の順は分からないので、「, {name} で"
+            f"区切る」とは書けません。{name} ごとに分けるなら、「, {name} ごと」と"
+            "書いてください。"
+        )
+    elif not clock:
+        text = f"{name} の列は、日時として読めていません。{again}"
+    elif "numbers" in clock:
+        count, value = clock["numbers"]
+        text = (
+            f"{name} の {count:,} 件は、数として読めません (初めは「{value}」)。元"
+            "の表 (metadata.csv など) で、数に直すか空にして、データを入れ直してく"
+            "ださい。"
+        )
+    elif "unread" in clock:
+        count, value = clock["unread"]
+        text = (
+            f"{name} の {count:,} 件は、日時として読めません (初めは「{value}」)。"
+            f"ほかの値は、「{clock['example'][0]}」を {clock['example'][1]} のよう"
+            "に読んでいます。元の表 (metadata.csv など) で、同じ書き方に直すか空"
+            "にして、データを入れ直してください。"
+        )
+    elif "offsets" in clock:
+        text = (
+            f"{name} に、時差の付いた日時 (「{clock['offsets'][0]}」など) と、付"
+            f"かない日時 (「{clock['offsets'][1]}」など) が混ざっています。元の表"
+            " (metadata.csv など) で、どちらかにそろえて、データを入れ直してくださ"
+            "い。"
+        )
+    elif "either" in clock:
+        value, *days = clock["either"]
+        text = f"{name} の「{value}」は、{' とも '.join(days)} とも読めます。{again}"
+    else:
+        text = ""
+
+    return text
 
 
 def row_notes(
@@ -358,7 +423,8 @@ def row_notes(
         初めの行の 1 つ (確認を求める所が無ければ空)
     """
     name, item = next(iter(rows.items()), ("", {}))
-    names = list(data)
+    names = [*data, *(key for key, trait in traits.items()
+                      if trait.get("text") and trait.get("clock"))]
     run = next((key for key in names if RUN_WORDS.fullmatch(key)), None)
     clock = next((key for key in names if CLOCK_WORDS.fullmatch(key)), None)
     jumps = [traits.get(key, {}).get("jumps") for key in item.get("by", [])]

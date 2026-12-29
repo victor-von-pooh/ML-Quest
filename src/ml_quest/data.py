@@ -34,7 +34,8 @@ from ml_quest.compose_role import (
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
-    CLASS_COLUMN, COMPLEX_DTYPE, SIZE_COLUMNS, class_traits, content_shapes
+    CLASS_COLUMN, COMPLEX_DTYPE, SIZE_COLUMNS, class_traits, content_shapes,
+    mark_clocks
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
@@ -1672,6 +1673,7 @@ def with_kinds(
         traits = table_traits(data.frame.columns, kinds) or None
     elif shapes:
         traits = beside_kinds({**shapes, **classes}, kinds)
+        mark_clocks(traits, data.frame, import_eda().find_time_format)
     else:
         traits = shapes
 
