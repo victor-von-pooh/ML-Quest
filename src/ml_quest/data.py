@@ -1600,9 +1600,7 @@ def read_values(
     if folders is not None:
         reading["folders"] = folders
     if stacked is not None:
-        reading["stacked"] = {
-            **stacked, "files": data.source["array_choice"]["files"]
-        }
+        reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
@@ -3237,7 +3235,10 @@ def data_findings(
         found.append(finding("info", "data.source", separate))
 
     # 1 つのファイルに並んだ時刻を件に分けたかと, 分けていないかもしれないとき
-    timed = times_note(problem, raw) if array else None
+    timed = times_note(
+        problem, raw, len(data.frame),
+        import_eda().arrays.guess_channel_axis
+    ) if array else None
     if timed:
         found.append(finding(*timed))
 

@@ -1,8 +1,8 @@
-# 1 回の計算の平面の場を, 時刻の順に並べて 1 つの .npy に保存したデータを, 時刻ごと
-# の件に分けて読むかどうかの決定. チャンネルの多い立体と形だけでは見分けられない
-# ので, 式で組み立てる課題では, そのデータの形を見せて聞く
+# 1 回の計算の場を, 時刻の順に並べて 1 つの .npy に保存したデータを, 時刻ごとの件に
+# 分けて読むかどうかの決定. 1 件ずつの立体と形だけでは見分けられないので, 式で組み
+# 立てる課題では, そのデータの形を見せて聞く
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 
@@ -18,8 +18,9 @@ FOLDER_LOADER = "array_folder"
 # テストで確かめる)
 TIMES_OPTION = "split_frames"
 
-# 時刻, 成分, 縦, 横の軸の数. これより多ければ, ML-EDA が聞かずに分ける
-PLANE_AXES = 4
+# 聞くことのある軸の数. (時刻, 縦, 横) の 3 つと, 成分か奥行の軸のある 4 つ. これよ
+# り多ければ, ML-EDA が聞かずに分ける
+TIMED_AXES = (3, 4)
 
 # 時刻ごとに分けると答えたときの値
 TIMES_WAY = "times"
@@ -30,7 +31,7 @@ def with_times(
     eda: Any
 ) -> tuple[dict, Optional[dict]]:
     """
-    時刻を並べた平面の場の .npy を, 時刻ごとの件に分ける読み方の設定を返す関数
+    時刻を並べた場の .npy を, 時刻ごとの件に分ける読み方の設定を返す関数
 
     Parameters
     ----------
@@ -49,35 +50,38 @@ def with_times(
     ----------
     result: tuple[dict, Optional[dict]]
         読み方の設定 (分けなければ渡されたまま) と, 形だけでは決まらないときの記録
-        shape (1 つのファイルの形), split (分けたか). 件の数は, 読んだ後に
-        counted_times が足す. 形で決まるか, 設定で選んでいれば None
+        shape (1 つのファイルの形. 時刻の数が違えば一番長いもの), files (ファイルの
+        数), even (全てのファイルが同じ形か), split (分けるか). 時刻が並ぶようには
+        見えないか, 設定で選んでいるか, 1 件としても時刻ごとにも読めなければ None
     """
     if TIMES_OPTION in options or not location.is_dir():
         return options, None
     name = loader or next(
         (item["loader"] for item in eda.detect(location, **options)), ""
     )
-    shapes = plane_shapes(location) if name == FOLDER_LOADER else []
-    rests = {shape[1:] for shape in shapes}
-    if len(rests) != 1 or (
-        eda.arrays.guess_channel_axis(next(iter(rests))) is None
-    ):
+    listed = field_shapes(location, options, eda.arrays) if (
+        name == FOLDER_LOADER
+    ) else []
+    shapes = set(listed)
+    if not holds_times(shapes, eda.arrays.guess_channel_axis):
         return options, None
 
-    # 先頭の長さがファイルごとに違えば, 1 つのファイルを 1 件としては読めない
-    if len(set(shapes)) > 1:
-        return {**options, TIMES_OPTION: True}, None
-    shape = list(shapes[0])
-    if shape[0] < 2:
+    # 先頭の長さがファイルごとに違えば, 1 件としては読めないので, 聞くことが無い
+    shape, even = list(max(shapes)), len(shapes) == 1
+    split = is_composed(problem) and (not even or wants_times(problem, shape))
+    if shape[0] < 2 or not even and not split:
         return options, None
-    record = {"shape": shape, "split": wants_times(problem, shape)}
-    if record["split"]:
+    if split:
         options = {**options, TIMES_OPTION: True}
+    record = {"shape": shape, "files": len(listed), "even": even,
+              "split": split}
 
     return options, record
 
 
-def plane_shapes(location: Path) -> list[tuple[int, ...]]:
+def field_shapes(
+    location: Path, options: dict, arrays: Any
+) -> list[tuple[int, ...]]:
     """
     フォルダの .npy の形を, 中身を読まずに返す関数
 
@@ -85,29 +89,76 @@ def plane_shapes(location: Path) -> list[tuple[int, ...]]:
     ----------
     location: Path
         データの場所
+    options: dict
+        読み方の設定
+    arrays: Any
+        ML-EDA の arrays (入力と正解の決め方を, 読むときと同じにする)
 
     Returns
     ----------
     shapes: list[tuple[int, ...]]
-        ファイルごとの形 (軸の数が 4 つでないものか, 形の読めないものが 1 つでも
-        あれば空. 読めない理由は ML-EDA が伝える)
+        入力のファイルごとの形 (軸の数が TIMED_AXES に無いか, 組にした正解と先頭の
+        長さが違うか, 読めないものが 1 つでもあれば空. 読めない理由は ML-EDA が伝え
+        る)
     """
-    shapes = []
-    for file in sorted(location.rglob("*.npy")):
-        try:
-            shape = np.load(file, mmap_mode="r").shape
-        except (OSError, ValueError, EOFError):
-            return []
-        if len(shape) != PLANE_AXES or 0 in shape:
-            return []
-        shapes.append(tuple(int(size) for size in shape))
+    table = location / arrays.METADATA_TABLE
+    try:
+        files = arrays.folder_pairs(location, arrays.read_metadata(
+            table, "array"
+        ) if table.is_file() else None, options)["files"]
+        shapes, *others = [
+            [tuple(np.load(file, mmap_mode="r").shape) for file in side]
+            for side in files
+        ]
+    except (OSError, ValueError, EOFError):
+        return []
+    counts = [shape[:1] for shape in shapes]
+    if any(len(shape) not in TIMED_AXES or 0 in shape for shape in shapes) or (
+        any([shape[:1] for shape in side] != counts for side in others)
+    ):
+        shapes = []
 
     return shapes
 
 
+def holds_times(
+    shapes: set[tuple[int, ...]], guess: Callable[[tuple], Optional[int]]
+) -> bool:
+    """
+    配列の先頭の軸が, 時刻かもしれないかを返す関数
+
+    Parameters
+    ----------
+    shapes: set[tuple[int, ...]]
+        ファイルの形の種類
+    guess: Callable[[tuple], Optional[int]]
+        1 件の形からチャンネルの軸を推定する関数 (ML-EDA の
+        guess_channel_axis. 先頭なら 0, 最後なら -1, 無ければ None)
+
+    Returns
+    ----------
+    held: bool
+        先頭を除いた形がそろっていて, その中に成分の軸があるか, 先頭がチャンネルに
+        見えなければ True
+    """
+    rests = {shape[1:] for shape in shapes}
+    if len(rests) != 1:
+        return False
+    rest = rests.pop()
+    if len(rest) > 2 and guess(rest) is not None:
+        return True
+
+    # 成分の軸の無い場. 1 枚の画像なら, 先頭か最後がチャンネルに見える
+    places = {guess((shape[0], *rest[-2:])) for shape in shapes}
+    held = None in places and -1 not in places
+
+    return held
+
+
 def wants_times(problem: dict, shape: list[int]) -> bool:
     """
-    今の答えでは, 時刻ごとの件に分けて読むかを返す関数
+    全てのファイルが同じ形のデータを, 今の答えでは, 時刻ごとの件に分けて読むかを返す
+    関数
 
     Parameters
     ----------
@@ -119,13 +170,12 @@ def wants_times(problem: dict, shape: list[int]) -> bool:
     Returns
     ----------
     wanted: bool
-        分けて読むか (式で組み立てない課題と, 前に入れた, 1 つの時刻の形の違うデ
-        ータへの答えでは False)
+        分けて読むか (前に入れた, 1 つの時刻の形の違うデータへの答えでは False)
     """
     record = times_record(problem)
-    wanted = is_composed(problem) and (
-        get_value(problem, STACKED) == TIMES_WAY
-    ) and (record is None or record["shape"][1:] == shape[1:])
+    wanted = get_value(problem, STACKED) == TIMES_WAY and (
+        record is None or record["shape"][1:] == shape[1:]
+    )
 
     return wanted
 
@@ -149,7 +199,7 @@ def times_record(problem: dict) -> Optional[dict]:
     if not isinstance(record, dict):
         return None
     shape = record.get("shape")
-    whole = isinstance(shape, list) and len(shape) == PLANE_AXES and all(
+    whole = isinstance(shape, list) and len(shape) in TIMED_AXES and all(
         isinstance(size, int) for size in [*shape, record.get("files")]
     )
     record = record if whole else None
@@ -174,11 +224,15 @@ def times_changed(problem: dict) -> Optional[str]:
         機械学習を使わないと答えていれば, 役割の問いが無いので None)
     """
     record, role = times_record(problem), f"{PART}.role"
-    if record is None or not applies(problem, BY_ID[role]) or (
-        bool(record.get("split")) == wants_times(problem, record["shape"])
-    ):
+    if record is None or not applies(problem, BY_ID[role]):
         return None
-    key = STACKED if is_composed(problem) else role
+    composed = is_composed(problem)
+    wanted = composed and (
+        not record.get("even") or wants_times(problem, record["shape"])
+    )
+    key = STACKED if composed else role
+    if bool(record.get("split")) == wanted:
+        key = None
 
     return key
 
@@ -282,7 +336,10 @@ def stacked_label(problem: dict, value: Any) -> Optional[str]:
     return label
 
 
-def times_note(problem: dict, source: dict) -> Optional[tuple[str, str, str]]:
+def times_note(
+    problem: dict, source: dict, count: int,
+    guess: Callable[[tuple], Optional[int]]
+) -> Optional[tuple[str, str, str]]:
     """
     1 つのファイルの時刻を件に分けたかどうかを伝える, 気付きの中身を返す関数
 
@@ -292,6 +349,10 @@ def times_note(problem: dict, source: dict) -> Optional[tuple[str, str, str]]:
         問題の設定
     source: dict
         ML-EDA の Data の source
+    count: int
+        読んだ件の数
+    guess: Callable[[tuple], Optional[int]]
+        1 件の形からチャンネルの軸を推定する関数 (holds_times と同じ)
 
     Returns
     ----------
@@ -303,13 +364,14 @@ def times_note(problem: dict, source: dict) -> Optional[tuple[str, str, str]]:
     if not is_composed(problem):
         return None
     record = times_record(problem)
+    asked = record is not None and bool(record.get("even"))
     frames = (source.get("array_choice") or {}).get("frames")
-    level, key = "info", "data.source" if record is None else STACKED
+    level, key = "info", STACKED if asked else "data.source"
     if frames is not None:
         text = split_text(frames)
-        if record is not None:
+        if asked:
             text += "時刻でなければ「いいえ」を選んでください。"
-    elif record is not None:
+    elif asked:
         if is_answered(get_value(problem, STACKED)):
             return None
         level = "warning"
@@ -318,7 +380,7 @@ def times_note(problem: dict, source: dict) -> Optional[tuple[str, str, str]]:
             "1 つのファイルに 1 回の計算の全ての時刻が並んでいるなら「はい」を選"
             "んでください。"
         )
-    elif holds_planes(source):
+    elif is_one_run(source, count, guess):
         text = (
             "選んだファイルの先頭の軸の 1 つずつを、独立した件として読みました。1 "
             "回の計算の時刻を並べたファイルなら、フォルダに入れて、そのフォルダを"
@@ -359,23 +421,32 @@ def split_text(frames: dict) -> str:
     return text
 
 
-def holds_planes(source: dict) -> bool:
+def is_one_run(
+    source: dict, count: int, guess: Callable[[tuple], Optional[int]]
+) -> bool:
     """
-    1 つの .npy に, 成分のある平面か立体が並んでいるかを返す関数
+    選んだ 1 つの .npy に, 1 回の計算の時刻が並んでいるかもしれないかを返す関数
 
     Parameters
     ----------
     source: dict
         ML-EDA の Data の source
+    count: int
+        読んだ件の数 (先頭の軸の長さ)
+    guess: Callable[[tuple], Optional[int]]
+        1 件の形からチャンネルの軸を推定する関数 (holds_times と同じ)
 
     Returns
     ----------
     held: bool
-        フォルダに入れて選べば, 時刻ごとの件に分けられる形か
+        フォルダに入れて選べば, 時刻の数かを聞く形か
     """
     side = (source.get("arrays") or {}).get("input") or {}
-    held = (source.get("array_choice") or {}).get("form") == ".npy" and (
-        side.get("channel_axis") is not None and len(side["shape"]) > 2
-    )
+    if (source.get("array_choice") or {}).get("form") != ".npy" or not side:
+        return False
+
+    # 記録の形は, チャンネルの軸を先頭にそろえてある (無ければ長さ 1 を足してある)
+    item = side["shape"][0 if side.get("channel_axis") is not None else 1:]
+    held = len(item) > 1 and holds_times({(count, *item)}, guess)
 
     return held

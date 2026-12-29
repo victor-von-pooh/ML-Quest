@@ -1636,7 +1636,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
-     "when": [*COMPOSED, {"id": "data.reading.stacked", "filled": True}],
+     "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},
                  {"value": "single", "label": "いいえ、違います"}],
      "title": STACKED_TITLE,
@@ -2547,7 +2547,7 @@ ONE_LINE = {
 # 印をそのまま使う (識別子は action.current のまま書けばよい). 1 度に出す行動の
 # 歩数と, 続けて撮った写真の枚数は, 飛ばすと, まとめて出せることや前の写真も渡せる
 # ことを知らないまま, 1 歩ずつの方策や, 動きの速さの分からない方策になるため. 1
-# つのファイルに時刻が並ぶかは, 飛ばすと, 場の時刻の軸をチャンネルとして読むため
+# つのファイルに時刻が並ぶかは, 飛ばすと, 時刻の軸をチャンネルか奥行として読むため
 ASKED = {
     "issue.kind", STACKED, AHEAD, FRAMES, f"{PART}.target.extra",
     f"{PART}.horizon_mode",

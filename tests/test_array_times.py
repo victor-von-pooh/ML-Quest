@@ -1,6 +1,6 @@
 """
-時刻を並べた平面の場の .npy を, 形を見せて聞いた答えで, 時刻ごとの件に分けて読むこ
-とを確認するテスト
+時刻を並べた場の .npy を, 形を見せて聞いた答えで, 時刻ごとの件に分けて読むことを確認
+するテスト
 """
 from pathlib import Path
 from typing import Optional
@@ -11,7 +11,7 @@ import pytest
 from composed import PART
 from ml_quest import (
     answer, attach_data, data_changes, get_value, inspect_data, new_problem,
-    questions, reread_data, stale_reading
+    questions, reread_data, stale_message, stale_reading
 )
 from ml_quest.array_times import TIMES_OPTION
 from ml_quest.questions import STACKED, TOGETHER
@@ -19,7 +19,7 @@ from ml_quest.questions import STACKED, TOGETHER
 
 def flow_problem(
     root: Path, shapes: list[tuple], role: str = "compose",
-    before: Optional[dict] = None
+    before: Optional[dict] = None, targets: Optional[list[tuple]] = None
 ) -> dict:
     """
     形を決めた .npy を並べたフォルダを, 問題に入れる関数
@@ -34,6 +34,8 @@ def flow_problem(
         役割
     before: Optional[dict] = None
         入れる前の問題の設定 (None なら新しい問題)
+    targets: Optional[list[tuple]] = None
+        組にする正解の, ファイルごとの形 (None なら正解の配列は無い)
 
     Returns
     ----------
@@ -42,11 +44,15 @@ def flow_problem(
     """
     pytest.importorskip("ml_eda")
     source = root / f"flow{len(list(root.iterdir()))}"
-    source.mkdir()
+    sides = {"": shapes} if targets is None else {
+        "inputs": shapes, "targets": targets
+    }
     rng = np.random.default_rng(0)
-    for index, shape in enumerate(shapes):
-        np.save(source / f"計算{index}.npy",
-                rng.normal(size=shape).astype("float32"))
+    for name, sizes in sides.items():
+        (source / name).mkdir(parents=True, exist_ok=True)
+        for index, shape in enumerate(sizes):
+            np.save(source / name / f"計算{index}.npy",
+                    rng.normal(size=shape).astype("float32"))
     problem = before or answer(answer(
         new_problem("流れ"), "ml.use", True
     ), f"{PART}.role", role)
@@ -123,9 +129,35 @@ def test_shape_is_shown_and_answer_splits_times(tmp_path: Path) -> None:
     assert "frame" not in get_value(whole, "information.columns")
 
 
+@pytest.mark.parametrize("shape, item", [
+    # 値が 1 つの平面の場と立体の場と, 成分が 2 つある線の上の場
+    ((24, 16, 16), [1, 16, 16]), ((12, 32, 32), [1, 32, 32]),
+    ((10, 12, 12, 12), [1, 12, 12, 12]), ((24, 2, 40), [2, 40])
+])
+def test_fields_of_one_value_are_asked(
+    tmp_path: Path, shape: tuple, item: list
+) -> None:
+    """
+    成分の軸の無い (時刻, 縦, 横) のような場でも聞き, 答えなければ, 今までどおり 1
+    件の立体として読む
+    """
+    problem = flow_problem(tmp_path, [shape] * 4)
+    question = asked(problem)
+    assert question is not None
+    assert question["title"].endswith(
+        f" x {shape[-1]} です。{shape[0]} は時刻の数ですか"
+    )
+    assert TIMES_OPTION not in (get_value(problem, "data.options") or {})
+    assert get_value(problem, TOGETHER) is None
+    split = reread_data(answer(problem, STACKED, "times"))
+    assert get_value(split, "data.shapes")["array"]["shape"] == item
+    assert get_value(split, "data.scenes")["count"] == 4
+    assert get_value(split, TOGETHER) == "file"
+
+
 @pytest.mark.parametrize("shape", [
-    (3, 16, 16, 16), (1, 24, 24, 24), (1, 2, 16, 16), (24, 16, 16),
-    (3, 16, 16), (16, 16)
+    (3, 16, 16, 16), (1, 24, 24, 24), (1, 2, 16, 16), (3, 16, 16),
+    (24, 32, 3), (16, 16)
 ])
 def test_single_volumes_and_images_are_not_asked(
     tmp_path: Path, shape: tuple
@@ -150,8 +182,29 @@ def test_channel_last_planes_and_one_run(tmp_path: Path) -> None:
     assert "時刻の順に" in item["choices"][0]["label"]
 
 
+def test_pairs_follow_times_of_both_sides(tmp_path: Path) -> None:
+    """
+    入力と正解の組では, 先頭の長さがそろっているときだけ聞く. 画像から枚数の違う地
+    図を出す組は, 1 件ずつのまま読む
+    """
+    plain = flow_problem(tmp_path, [(3, 16, 16)] * 4,
+                         targets=[(10, 16, 16)] * 4)
+    deep = flow_problem(tmp_path, [(24, 16, 16)] * 4,
+                        targets=[(1, 16, 16)] * 4)
+    for problem in (plain, deep):
+        assert asked(problem) is None
+        assert TIMES_OPTION not in (get_value(problem, "data.options") or {})
+        assert get_value(problem, TOGETHER) is None
+    fields = flow_problem(tmp_path, [(24, 16, 16)] * 4,
+                          targets=[(24, 16, 16)] * 4)
+    assert asked(fields) is not None
+    split = reread_data(answer(fields, STACKED, "times"))
+    assert get_value(split, "data.shapes")["target"]["shape"] == [1, 16, 16]
+
+
 @pytest.mark.parametrize("shape, words", [
-    ((20, 2, 16, 16), "そのフォルダを選んで"), ((20, 16, 16), None)
+    ((20, 2, 16, 16), "そのフォルダを選んで"),
+    ((20, 16, 16), "そのフォルダを選んで"), ((3, 16, 16), None)
 ])
 def test_single_file_tells_to_choose_folder(
     tmp_path: Path, shape: tuple, words: Optional[str]
@@ -171,20 +224,33 @@ def test_single_file_tells_to_choose_folder(
     assert words is None or any(words in text for text in told)
 
 
-def test_uneven_runs_are_split_without_asking(tmp_path: Path) -> None:
+@pytest.mark.parametrize("rest", [(2, 16, 16), (16, 16)])
+def test_uneven_runs_are_split_without_asking(
+    tmp_path: Path, rest: tuple
+) -> None:
     """
-    時刻の数が計算ごとに違えば, 1 件ずつには読めないので, 聞かずに分ける
+    時刻の数が計算ごとに違えば, 1 件ずつには読めないので, 式で組み立てる課題では聞か
+    ずに分ける
     """
-    problem = flow_problem(
-        tmp_path, [(12, 2, 16, 16), (9, 2, 16, 16), (10, 2, 16, 16)]
-    )
+    shapes = [(count, *rest) for count in (12, 9, 10)]
+    problem = flow_problem(tmp_path, shapes)
     assert asked(problem) is None
     assert get_value(problem, TOGETHER) == "file"
     told = [found["message"] for found in inspect_data(problem)["findings"]]
     assert any("時刻の数は 9 から 12 です" in text and "同じ形にそろえて" in text
-               for text in told)
+               and "「いいえ」" not in text for text in told)
     assert not stale_reading(problem)
     assert get_value(reread_data(problem), TOGETHER) == "file"
+
+    # 1 つの動きに 1 つの答えを付ける課題などで, 1 コマずつに同じ答えを付けない
+    with pytest.raises(ValueError, match="先頭の軸の長さだけが違います"):
+        flow_problem(tmp_path, shapes, "predict")
+    role = f"{PART}.role"
+    plain = answer(problem, role, "predict")
+    assert stale_reading(plain) == [role]
+    assert "読み方が" in str(stale_message(plain))
+    with pytest.raises(ValueError, match="先頭の軸の長さだけが違います"):
+        reread_data(plain)
 
 
 def test_answer_is_for_one_shape_and_composed_tasks(tmp_path: Path) -> None:
