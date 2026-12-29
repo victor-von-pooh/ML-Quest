@@ -173,7 +173,8 @@ def test_unmarked_complex_input_offers_both_ways() -> None:
     複素数をそのまま渡すと, 複素数のまま計算する行と, 実部と虚部に分ける行の
     両方を, どちらが良いかは課題で違うことと一緒に伝える
     """
-    reading = read("t: 0..1\nG: モデル (1, 波形 1 x 32) -> 2",
+    drawn = "t = uniform_noise(target[:, :1])\n"
+    reading = read(f"{drawn}G: モデル (1, 波形 1 x 32) -> 2",
                    "誤差: mse(G(t, array), target)", ANGLES)
     assert len(reading.faults) == 1
     sentence = reading.faults[0].sentence
@@ -182,7 +183,7 @@ def test_unmarked_complex_input_offers_both_ways() -> None:
     assert sentence.endswith(CHOICE)
 
     # 写した行は, どちらもそのまま読める
-    marked = read("t: 0..1\nG: モデル (1, 複素数 波形 1 x 32) -> 2",
+    marked = read(f"{drawn}G: モデル (1, 複素数 波形 1 x 32) -> 2",
                   "誤差: mse(G(t, array), target)", ANGLES)
     assert marks(marked, "G") == ([False, True], [False])
     split = read("実部 = real(array)\n虚部 = imag(array)\n"
