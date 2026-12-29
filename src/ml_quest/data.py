@@ -28,11 +28,11 @@ from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.compose_role import (
-    data_columns, data_traits, is_composed, loading_options, read_composed,
-    row_count_message, takes_all_rows, talking_columns, talking_fronts,
-    used_data, written_columns
+    data_columns, data_traits, file_columns, is_composed, loading_options,
+    read_composed, row_count_message, takes_all_rows, talking_columns,
+    talking_fronts, used_data, used_rows, written_columns, written_split
 )
-from ml_quest.compose_rows import source_names
+from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
     CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
@@ -3234,10 +3234,64 @@ def learned_runs(problem: dict) -> Optional[str]:
     return learned
 
 
+def split_draft(problem: dict, task: Optional[str]) -> Optional[str]:
+    """
+    列の予測の課題の, 分割の下書きの方法を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    task: Optional[str]
+        列の予測のタスク (列の予測でなければ None)
+
+    Returns
+    ----------
+    method: Optional[str]
+        ML-EDA の split の method (列の予測でなければ None)
+    """
+    if task is None:
+        method = None
+    elif task == "forecasting" or active_value(
+        problem, f"{PART}.split_time_column"
+    ):
+        method = "time"
+    elif active_value(problem, f"{PART}.group_column"):
+        method = "group"
+    else:
+        method = "stratified" if task == "classification" else "random"
+
+    return method
+
+
+def drafts_runs(problem: dict) -> bool:
+    """
+    式で組み立てない配列の課題で, 分割の下書きが計算ごとになるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (続く件のよく似たフォルダのデータを入れたもの)
+
+    Returns
+    ----------
+    runs: bool
+        正解の配列を当てる課題か, 無作為に分ける, 値を当てる課題か (クラスを当て
+        る課題は層化で分けるので, 計算ごとにしない)
+    """
+    arrays = active_value(problem, f"{PART}.target.kind") == "array"
+    runs = active_value(problem, f"{PART}.role") == "predict" and (
+        arrays or split_draft(
+            problem, active_value(problem, f"{PART}.task")
+        ) == "random"
+    )
+
+    return runs
+
+
 def folders_text(problem: dict) -> Optional[str]:
     """
-    計算ごとのフォルダに分けた配列を, 計算ごとにまとめて分けることを伝える文を返
-    す関数
+    計算ごとのフォルダに分けた配列の, 分割の下書きのまとめ方を伝える文を返す関数
 
     Parameters
     ----------
@@ -3247,23 +3301,44 @@ def folders_text(problem: dict) -> Optional[str]:
     Returns
     ----------
     message: Optional[str]
-        画面の文 (式で組み立てる課題で, まとめて分ける列を空にしたか替えていれば
-        None. 計算の名前を番号として使う式では, まとめないこと)
+        画面の文 (下書きが, フォルダも式に書いた回もまとめなければ None. 計算の名
+        前を番号として使う式では, まとめないこと)
     """
-    column, composed = scene_column(problem), is_composed(problem)
-    if composed and learned_runs(problem):
-        return LEARNED_TEXT.format(column=column)
-    if composed and active_value(problem, TOGETHER) != column:
-        return None
-    how = f"「{BY_ID[TOGETHER]['title']}」を空にしてください" if composed else (
+    column, how = scene_column(problem), (
         f"データの分析の段階で、分割を「{SPLIT_NAMES['random']}」にしてください"
     )
+    alike = (f"同じフォルダ (列 {column}) の中で続く件が、離れた件よりずっと似て"
+             "い")
+    same = ("学習に使った件とほとんど同じ件で確かめることになり、値が実際より良く"
+            "出ます。")
+    if is_composed(problem):
+        reading, chosen = read_composed(problem), active_value(
+            problem, TOGETHER
+        )
+        run = run_column(
+            used_rows(reading, used_data(problem, reading)),
+            file_columns(problem), True
+        )
+        if written_split(problem) or takes_all_rows(problem, reading) or (
+            chosen != column and not (run and chosen is None)
+        ):
+            return None
+        if run:
+            return (
+                "前後の行を使う式なので、分割も、式に書いた回 (列 "
+                f"{run}) ごとにまとめます。"
+            ) + (f"{alike}るので、1 件ずつ無作為に分けると、{same}"
+                 if run == column else
+                 f"{alike}ます。1 つのフォルダをいくつかの回に分けてあると、{same}")
+        if learned_runs(problem):
+            return LEARNED_TEXT.format(column=column)
+        how = f"「{BY_ID[TOGETHER]['title']}」を空にしてください"
+    elif not drafts_runs(problem):
+        return None
     message = (
-        f"同じフォルダ (列 {column}) の中で続く件が、離れた件よりずっと似ている"
-        "ので、1 つのフォルダを 1 回の計算とみて、計算ごとにまとめて分けます。1 "
-        "件ずつ無作為に分けると、学習に使った件とほとんど同じ件で確かめることに"
-        "なり、値が実際より良く出ます。フォルダが計算でなく、物の種類などを表す"
-        f"なら、{how}。"
+        f"{alike}るので、1 つのフォルダを 1 回の計算とみて、計算ごとにまとめて分"
+        f"けます。1 件ずつ無作為に分けると、{same}フォルダが計算でなく、物の種類"
+        f"などを表すなら、{how}。"
     )
 
     return message

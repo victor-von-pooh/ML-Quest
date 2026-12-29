@@ -16,6 +16,7 @@ from ml_quest import (
 )
 from ml_quest.data import together_text
 from ml_quest.questions import TOGETHER
+from test_array_values import value_problem
 from test_camera_items import view_problem, write_scene
 from test_compose_rows import moving
 
@@ -205,7 +206,16 @@ def test_runs_in_folders_are_kept_together(tmp_path: Path) -> None:
                      "次: array の次の行, 回 ごと\nF: モデル array -> array と同じ")
     problem = answer(problem, f"{PART}.compose.terms", "差: mse(F(array), 次)")
     assert get_value(problem, TOGETHER) == "label"
-    assert recipe_from(problem)["recipe"]["split"]["column"] == "回"
+    for name, words in (("回", "いくつかの回に分けてあると"),
+                        ("label", "1 件ずつ無作為に分けると")):
+        chosen = answer(problem, f"{PART}.compose.names", (
+            f"次: array の次の行, {name} ごと\nF: モデル array -> array と同じ"
+        ))
+        assert recipe_from(chosen)["recipe"]["split"]["column"] == name
+        [told] = [item["message"] for item in inspect_data(chosen)["findings"]
+                  if "ごとにまと" in item["message"]]
+        assert f"式に書いた回 (列 {name}) ごとにまとめます" in told
+        assert words in told and "計算ごとに" not in told
 
 
 def test_runs_with_target_arrays_are_kept_together(tmp_path: Path) -> None:
@@ -235,6 +245,31 @@ def test_runs_with_target_arrays_are_kept_together(tmp_path: Path) -> None:
     runs = [{Path(place).parent.name for place in frame["path"]}
             for frame in frames.values()]
     assert sum(map(len, runs)) == len(set.union(*runs)) == 8
+
+
+@pytest.mark.parametrize("case, column, method, words", [
+    ("wave_class", "label", "stratified", "取った件はありますか"),
+    ("field_value", "強さ", "group", "計算ごとにまとめて分けます"),
+])
+def test_folders_as_answers_are_not_runs(
+    tmp_path: Path, case: str, column: str, method: str, words: str
+) -> None:
+    """
+    フォルダの名前を当てる課題では, 層化で分け, 計算ごとにまとめるとは言わない. 値
+    を当てる課題では, 計算ごとにまとめる
+    """
+    pytest.importorskip("ml_eda")
+    source = write_folders(tmp_path / "kinds", True)
+    lines = [f"条件{run}/{step}.npy,{run + step / 10}"
+             for run in range(8) for step in range(5)]
+    (source / "metadata.csv").write_text(
+        "\n".join(["file_name,強さ", *lines]), encoding="utf-8"
+    )
+    problem = value_problem(source, case, column)
+    assert recipe_from(problem)["recipe"]["split"]["method"] == method
+    told = [item["message"] for item in inspect_data(problem)["findings"]]
+    assert sum(words in message for message in told) == 1
+    assert sum("計算" in message for message in told) == 1
 
 
 def test_written_split_comes_first(

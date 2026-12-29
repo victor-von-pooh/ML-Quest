@@ -22,7 +22,7 @@ from ml_quest.compose_role import (
 from ml_quest.content_shapes import COMPLEX_DTYPE
 from ml_quest.data import (
     EXPORT_FUNCTIONS, array_example_gap, array_input_shape, array_shapes,
-    complex_sides
+    complex_sides, split_draft
 )
 from ml_quest.form import (
     FORM_NAMES, GIVES, OWN, SHARED_NAMES, WRITTEN_SHAPES, known_values,
@@ -2515,11 +2515,7 @@ def column_data(problem: dict, task: Optional[str]) -> dict:
         "time_column": value(problem, f"{PART}.time_column")
         or value(problem, f"{PART}.split_time_column"),
         "series_by": value(problem, f"{PART}.series_by") or [],
-        "split": None if task is None
-        else "time" if task == "forecasting"
-        or value(problem, f"{PART}.split_time_column")
-        else "group" if value(problem, f"{PART}.group_column")
-        else "stratified" if task == "classification" else "random",
+        "split": split_draft(problem, task),
         "group_column": value(problem, f"{PART}.group_column"),
         "min_lag": value(problem, f"{PART}.available_lag"),
         "horizon": value(problem, f"{PART}.horizon"),
