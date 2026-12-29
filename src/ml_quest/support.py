@@ -205,11 +205,14 @@ MOTION_DRAFTS = {
                   "かして確かめる式", "実演をまねて動かし方を学ぶ課題"),
     "world": ("操作の付いた記録から、動きのモデル (世界モデル) を学ぶ式", "動きの"
               "モデルを学ぶ課題"),
+    "plan": ("学習済みの動きのモデルの中で、目標に着く操作の並びを求める式",
+             "動きのモデルで操作を計画する課題"),
     "path": ("障害物を避けて進む道を求める式", "動きを式で解く課題"),
 }
 
-# そのうち, 報酬の列から学ぶもの
+# そのうち, 報酬の列から学ぶものと, 記録を使わないもの
 RATED = ("rewards", "choices")
+SOLVED = ("plan", "path")
 
 # 実演をまねる雛形が合う課題で, 続けて動かした結果も見たい人に伝えること
 IMITATION_STEP = (
@@ -1686,6 +1689,17 @@ def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
                 f"「{names}」の「目標」には、着いてほしい状態を、状態の列の順に"
                 "書いてください。"
             )
+    elif kind == "plan":
+        sentences = [
+            f"{text}の例を入れました。「{names}」で、動きのモデルの学習の結果に"
+            "ある final_model.pt の場所、始めの状態、目標、操作の数と範囲を、自"
+            "分のものに書き直してください。「W: モデル」の後の数は、学習した課"
+            "題の式と同じにします。",
+            "動きのモデルを学んだ課題の式に「状態の中心」「状態の幅」「操作の中"
+            "心」「操作の幅」の行があれば、その値を写してください。始めの状態と"
+            "目標は元の大きさで書けます。操作の範囲は、幅で割った後の大きさで書"
+            "きます。"
+        ]
     elif kind == "path":
         sentences = [
             f"{text}の例を入れました。「{names}」と「{terms}」で、障害物の場所、"
@@ -1721,7 +1735,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     kind = motion_kind(answers)
     clues = BY_ID[f"{PART}.clues"]["title"]
     columns = recorded_columns(problem) if (
-        kind not in ("path", "choices")
+        kind not in (*SOLVED, "choices")
     ) else None
     drafted = placed_kind({
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
@@ -1733,6 +1747,15 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         sentences.append(
             "ロボットの腕なら、関節の角度を求める値にして、そこから手先や肘の位"
             "置を計算します。"
+        )
+    elif kind == "plan":
+        sentences.append(
+            "動きのモデルは、続けて進めるほどずれがたまり、記録に無い状態では当"
+            "てになりません。実際に動かすときは、初めの 10 回分ほどだけ操作し、"
+            "動いた後の状態を「始めの状態」に、残りの回数を「操作」と「動き」に"
+            "書いて、計画し直してください。平面を動く装置で試すと、40 回分を 1 "
+            "度に計画したときは目標から 100 mm ほどずれ、10 回ごとに計画し直す"
+            "と 10 から 17 mm になりました。"
         )
     elif columns is None:
         sentences.append(
@@ -1755,7 +1778,19 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "ずれ」で、何行先まで使えるかを確認してください。記録に無い状態では"
             "、当てになりません。"
         )
-    elif kind != "path":
+        chosen = "、".join(
+            f"「{BY_ID[f'{PART}.{axis}']['title']}」で「"
+            f"{answer_names(axis, [value])[0]}」"
+            for axis, value in (
+                ("keeps", "solution"), ("materials", "model"),
+                ("shapes", "motion")
+            )
+        )
+        sentences.append(
+            f"学習したモデルで操作の並びを計画するには、別の課題を作り、{chosen}"
+            "を選びます。その式の例が入ります。"
+        )
+    elif kind not in SOLVED:
         sentences.append(
             "動きのモデルの中では、記録したそれぞれの状態から続けて動かします。"
             "記録に無い状態では当てにならないので、うまくいった動かし方も、実機"
