@@ -245,9 +245,22 @@ def test_note_does_not_stop_export() -> None:
 
 def test_help_tells_two_ways_to_draw() -> None:
     """
-    欄の説明と, 分布の記号で書いた行への案内に, 1 度だけ引く書き方がある
+    欄の説明に, 引き直す乱数と 1 度だけ引く乱数の書き方と使う場面があり, 分布の
+    記号で書いた行への案内に, 1 度だけ引く書き方がある
     """
     text = BY_ID[f"{PART}.compose.names"]["help"]
-    assert "「e: normal(32)」なら 1 度だけ引いて" in text
+    again, once = (
+        "更新のたびに引き直す乱数は、「e = normal(32)」のように「=」で書きます "
+        "(モデルに入れて、平均を小さくするときなど)。",
+        "1 度だけ引いて使い続ける乱数は、「e: normal(32)」のように「:」で書きま"
+        "す (隠した正解や、測り方の表など)。"
+    )
+    assert again + once in text
+
+    # 説明に書いた 2 つの行を, 書いたとおりの引き方で読む
+    reading = read_compose("e = normal(32)\nk: normal(32)\nx: 求める 32",
+                           "差: mean((x - e * k)^2)")
+    assert not reading.faults
+    assert set(reading.values) == {"e"} and set(reading.constants) == {"k"}
     fault, = read_compose("z ~ N(0, 1)\nx: 求める 2", "差: sum(x^2)").faults
     assert "1 度だけ引いて使い続けるなら、「z: " in fault.sentence
