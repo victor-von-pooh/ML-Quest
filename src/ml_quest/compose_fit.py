@@ -13,7 +13,8 @@ from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
-    Shapes, Size, Sizes, followed, is_listed, is_rows, mixes_channels, spread
+    Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
+    mixes_channels, spread
 )
 from ml_quest.compose_sides import (
     count_message, given_message, grouped_sides_message, number_message,
@@ -1553,6 +1554,86 @@ def filter_message(shapes: Shapes, node: ast.Call) -> str:
     return message
 
 
+def places_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    値を取り出す場所に, 縦と横の番号の軸か, 値の前の軸が足りないことを伝える関数
+
+    画像の値には色の軸があるので, 1 件ごとに 縦 x 横 x 2 の場所を求めたモデルは,
+    そのままでは使えない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        resample の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    sizes, places = (shapes.tree(item) for item in node.args[:2])
+    if not sizes or not places or places[-1] is None:
+        return ""
+    value, spots = map(value_text, node.args, (sizes, places))
+    text = ast.unparse(node.args[1]).replace("**", "^")
+    axes = places[-1]
+    if is_rows(axes) or axes > min(3, len(sizes)):
+        message = (
+            f"{spots} の最後の軸には、取り出す場所の番号を並べてください (縦と横"
+            f"なら 2 つ)。{moved_text(text, places)}"
+        )
+        return message
+    if is_placed(sizes, places):
+        return ""
+    lead = sizes[:len(sizes) - axes]
+    kept = int(is_rows(lead[0]) and is_rows(places[0]))
+    form = [*places[:kept], *[1] * (len(lead) - kept), *places[kept:]]
+    written = [size if isinstance(size, int) else -1 for size in form]
+    fixed = "" if written.count(-1) > 1 else (
+        "前の軸のどれにも同じ場所を使うなら、"
+        f"reshape({text}, {', '.join(map(str, written))}) と書きます。"
+    )
+    message = (
+        f"resample は、{value} の最後の{f' {axes} つの' if axes > 1 else ''}軸か"
+        f"ら値を取り出します。{spots} にも、その前の軸 ({size_text(lead)}) を付け"
+        f"てください。{fixed}"
+    )
+
+    return message
+
+
+def moved_text(text: str, places: list) -> str:
+    """
+    縦と横の番号が途中の軸に並ぶ場所の, 最後の軸に移す書き方の文を作る関数
+
+    Parameters
+    ----------
+    text: str
+        場所の式
+    places: list
+        場所の大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (どの軸に並ぶかを 1 つに決められなければ空)
+    """
+    found = [place for place, size in enumerate(places) if size == 2]
+    if len(found) != 1:
+        return ""
+    letters = "abcdefgh"[:len(places)]
+    letter = letters[found[0]]
+    hint = (
+        f"{found[0] + 1} つ目の軸に縦と横の番号が並ぶなら、"
+        f"einsum('{letters}->{letters.replace(letter, '')}{letter}', {text}) で"
+        "最後の軸に移せます。"
+    )
+
+    return hint
+
+
 def rays_message(shapes: Shapes, node: ast.Call) -> str:
     """
     光線を作る関数に, 画像, カメラの位置, 焦点距離と主点を, この順で渡していな
@@ -2069,6 +2150,7 @@ CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
+    "resample": places_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }
