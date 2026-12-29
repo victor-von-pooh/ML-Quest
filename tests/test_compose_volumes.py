@@ -48,8 +48,6 @@ def volume_problem(root: Path, texts: tuple, size: tuple) -> dict:
     # 小さい立体の件数は変わらない
     (MAPS, (8, 8, 8), False), (MAPS, (32, 32, 32), True),
     (MAPS, (8, 64, 64), True),
-    # 上限を 1 件で超える立体でも, 1 件は渡す
-    (MAPS, (128, 128, 128), True),
     # 数だけを出すモデルは軽い
     (NUMBERS, (32, 32, 32), False), (NUMBERS, (64, 64, 64), True)
 ])

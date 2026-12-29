@@ -4,7 +4,7 @@
 import ast
 import math
 from string import Template
-from typing import NamedTuple, Optional
+from typing import Iterable, NamedTuple, Optional
 
 from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
@@ -17,7 +17,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes, formula_texts, use_texts
 from ml_quest.folder_pairs import paired_files
-from ml_quest.formula_syntax import parse_formula
+from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.problem import content_kind_of, demonstrations_of
 
 # 下書きで縮めた後の長い辺と, 縮めた後の辺をそろえる倍数 (モデルが 3 回まで半分にで
@@ -48,14 +48,16 @@ LONG_WAVE, VOLUME_SIDE = 4096, 16
 # 位置の軸が無いので, 大きさから件数を決めない種類
 PLACELESS = ("vector", "coordinate", "series", "points")
 
-# 縮めた写真でも同じ意味になる計算. 番号で選ぶ式, 位置を並べる式, 画素の数で幅を決め
-# るぼかしなどは, 写真の大きさが変わると別の計算になる
+# 縮めた写真と粗くした格子でも同じ意味になる計算. 番号で選ぶ式, 位置を並べる式, 画素の
+# 数で幅を決めるぼかしなどは, 大きさが変わると別の計算になる. 隣との差 (diff) は, 写真
+# だけで使ってよい (格子では, 割る間隔も変わる)
 STEADY = frozenset((
     "mean", "sum", "max", "min", "var", "std", "norm", "count", "abs", "sqrt",
     "exp", "log", "sin", "cos", "tan", "tanh", "sigmoid", "relu", "softplus",
     "softmax", "log_softmax", "cdf", "sign", "clip", "where", "cat", "stack",
-    "diff", "mse", "mae", "huber", "bce", "kl", "logp", "gauss_kl", "nce",
-    "cosine", "stop", "noise", "uniform_noise"
+    "real", "imag", "conj", "angle", "complex", "polar", "mse", "mae", "huber",
+    "bce", "kl", "logp", "gauss_kl", "nce", "cosine", "stop", "noise",
+    "uniform_noise"
 ))
 
 # 大きい写真のそろえ方を伝える, データの分析と書き出しの手順の文
@@ -603,21 +605,22 @@ def large_sides(problem: dict, reading: Reading) -> Optional[list[int]]:
 
 def has_sides(shape: Optional[list], pictures: list[list[int]]) -> bool:
     """
-    形の最後の 2 つの軸が, 画像のどれかの高さと幅かを返す関数
+    形の終わりの軸が, 画像か格子のどれかの大きさと同じかを返す関数
 
     Parameters
     ----------
     shape: Optional[list]
         形
     pictures: list[list[int]]
-        画像ごとの高さと幅
+        画像ごとの高さと幅か, 格子の軸ごとの点の数
 
     Returns
     ----------
     same: bool
         同じなら True
     """
-    same = list(shape or [])[-2:] in pictures
+    sizes = list(shape or [])
+    same = any(sizes[-len(picture):] == picture for picture in pictures)
 
     return same
 
@@ -640,34 +643,105 @@ def is_steady(
     Returns
     ----------
     steady: bool
-        写真と同じ大きさの値を, モデルと STEADY の関数と四則だけに渡すなら True
+        どの式も is_tied でなければ True
     """
+    steady = not any(
+        is_tied(text, shapes, pictures, (*STEADY, "diff"))
+        for text in (*formula_texts(reading), *use_texts(reading))
+    )
+
+    return steady
+
+
+def is_tied(
+    text: str, shapes: Shapes, pictures: list[list[int]],
+    steady: Iterable[str] = STEADY
+) -> bool:
+    """
+    写真を縮めるか格子を粗くすると, 別の意味になる計算が式にあるかを返す関数
+
+    Parameters
+    ----------
+    text: str
+        式
+    shapes: Shapes
+        名前ごとの大きさ
+    pictures: list[list[int]]
+        画像ごとの高さと幅か, 格子の軸ごとの点の数
+    steady: Iterable[str] = STEADY
+        大きさが変わっても同じ意味になる関数
+
+    Returns
+    ----------
+    tied: bool
+        写真か格子と同じ大きさの値を, モデルと steady の関数と四則と, チャンネルを選
+        ぶ添字のほかに渡すなら True
+    """
+    reading, tied = shapes.reading, False
     draws = Draws(reading, {})
     data = {name for name, shape in shapes.data.items()
             if has_sides(shape, pictures)}
-    steady = True
-    for text in (*formula_texts(reading), *use_texts(reading)):
-        for node in ast.walk(parse_formula(text, reading.models, mixed=True)):
-            given = []
-            if isinstance(node, ast.Subscript):
-                given = [node.value]
-            elif isinstance(node, ast.BinOp) and (
-                isinstance(node.op, ast.MatMult)
-            ):
-                given = [node.left, node.right]
-            elif isinstance(node, ast.Call) and (
-                node.func.id not in (*STEADY, *reading.models)
-            ):
-                given = [*node.args, *(item.value for item in node.keywords)]
-            for tree in given:
-                size = shapes.tree(tree)
-                # 大きさが分からない値は, 写真から計算したかで見分ける
-                steady = steady and not (
-                    data & draws.used(tree) if size is None
-                    else has_sides(size, pictures)
-                )
+    for node in ast.walk(parse_formula(text, reading.models, mixed=True)):
+        given = []
+        if isinstance(node, ast.Subscript):
+            given = [] if picks_channels(node, shapes, pictures) else (
+                [node.value]
+            )
+        elif isinstance(node, ast.BinOp) and (
+            isinstance(node.op, ast.MatMult)
+        ):
+            given = [node.left, node.right]
+        elif isinstance(node, ast.Call) and (
+            node.func.id not in (*steady, *reading.models)
+        ):
+            given = [*node.args, *(item.value for item in node.keywords)]
+        for part in given:
+            size = shapes.tree(part)
+            # 大きさが分からない値は, 写真か格子から計算したかで見分ける
+            tied = tied or bool(
+                data & draws.used(part) if size is None
+                else has_sides(size, pictures)
+            )
 
-    return steady
+    return tied
+
+
+def picks_channels(
+    node: ast.Subscript, shapes: Shapes, pictures: list[list[int]]
+) -> bool:
+    """
+    件とチャンネルだけを選び, 位置の軸はそのまま残す添字かを返す関数
+
+    Parameters
+    ----------
+    node: ast.Subscript
+        添字の構文木. 例: array[:, 0], array[:, 0:3, :, :]
+    shapes: Shapes
+        名前ごとの大きさ
+    pictures: list[list[int]]
+        画像ごとの高さと幅か, 格子の軸ごとの点の数
+
+    Returns
+    ----------
+    picked: bool
+        そうなら True (元の大きさが分からなければ False)
+    """
+    sizes, index = shapes.tree(node.value), node.slice
+    places = next((len(picture) for picture in pictures
+                   if has_sides(sizes, [picture])), None)
+    if places is None:
+        return False
+    parts = index.elts if isinstance(index, ast.Tuple) else [index]
+    picked = all(
+        isinstance(part, ast.Slice) or constant_number(part) is not None
+        for part in parts
+    ) and all(
+        isinstance(part, ast.Slice)
+        and part.lower is part.upper is part.step is None
+        for part in parts[len(sizes) - places:]
+    )
+
+    return picked
 
 
 def photos_text(problem: dict) -> str:
