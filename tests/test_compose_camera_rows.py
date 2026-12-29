@@ -209,7 +209,7 @@ def test_file_order_is_told(
 
 @pytest.mark.parametrize(("names", "told"), [
     ("次の写真: image の次の行", "行の後に「, 回 ごと」を書いてください"),
-    ("次の写真: image の次の行, 全体で 1 回", "回の番号の列が要ります"),
+    ("次の写真: image の次の行, 全体で 1 回", "回の番号が要ります"),
     ("次の写真: 無い写真 の次の行, 回 ごと", "無い写真 という列が"),
     ("", "「次のimage: image の次の行, 回 ごと」のように")
 ])
@@ -247,6 +247,39 @@ def test_near_pictures_are_right(
     assert "件のうち, 前後の行が同じ回に無い" in shown
     assert ("回を検証用に使います" in shown) == tested
     for name in ("次のずれ", "直近のずれ", "進み"):
+        assert measures[name] == pytest.approx(0, abs=1e-6)
+
+
+def test_near_items_in_a_file_are_right(tmp_path: Path) -> None:
+    """
+    1 つの .npz に続けて入れた件でも, 同じ回の次の件の配列と値を引ける. 回の番号が
+    無ければ, 足し方を伝える
+    """
+    count, source = 60, tmp_path / "all.npz"
+    fields = np.zeros((count, 1, 4, 4), dtype="float32")
+    fields[:, 0, 0, 0] = np.arange(count)
+    texts = {
+        "names": "次: array の次の行, 回 ごと\n次の値: 値 の次の行, 回 ごと\n"
+                 "F: モデル array -> 1",
+        "terms": "予測: mse(F(array), 次の値)",
+        "measures": "次のずれ: mean(abs(次 - array)[:, 0, 0, 0] - 1)\n値のずれ: "
+                    "mean(abs(次の値 - 値 - 10))", "uses": ""
+    }
+    np.savez(source, x=fields, 値=10.0 * np.arange(count))
+    told = compose_faults(near_problem(tmp_path, source, **{
+        **texts, "names": "次: array の次の行\nF: モデル 次 -> 1",
+        "terms": "予測: mean(F(次)^2)", "measures": ""
+    }))
+    assert "1 つの .npz なら件の順に並べた配列" in told[0][1]
+
+    np.savez(source, x=fields, 値=10.0 * np.arange(count),
+             回=np.arange(count) // 6)
+    for module in TRAINING:
+        pytest.importorskip(module)
+    problem = near_problem(tmp_path, source, **texts)
+    shown, measures = train(finished(problem), tmp_path, "trainer.epochs=1")
+    assert "件のうち, 前後の行が同じ回に無い" in shown
+    for name in ("次のずれ", "値のずれ"):
         assert measures[name] == pytest.approx(0, abs=1e-6)
 
 

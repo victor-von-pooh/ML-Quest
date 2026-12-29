@@ -185,7 +185,7 @@ def test_rows_need_a_table() -> None:
     names = "a: 位置 の次の行, 回 ごと"
     assert "先にデータを入れて" in read(names, {}).faults[0].message
     pictures = {"image": [3, 8, 8], "位置": [3], "回": [1]}
-    assert "写真や音のデータだけです" in read(names, pictures).faults[0].message
+    assert "写真や音や配列のデータだけです" in read(names, pictures).faults[0].message
 
 
 def test_text_columns_keep_the_table() -> None:

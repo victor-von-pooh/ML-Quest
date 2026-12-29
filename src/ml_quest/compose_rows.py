@@ -278,7 +278,7 @@ def row_faults(
         elif not table and not filed:
             faults.append(RowFault(name, (
                 "前後の行の値を並べられるのは、1 行が 1 つの時刻の表と、1 件が 1 "
-                "つの時刻の写真や音のデータだけです。"
+                "つの時刻の写真や音や配列のデータだけです。"
             )))
         elif name in known:
             faults.append(RowFault(name, (
@@ -299,11 +299,12 @@ def row_faults(
             # 分け方が無いと, 1 回の続いた写真が学習用と検証用の両方に入る
             run = next((key for key in known if RUN_WORDS.fullmatch(key)), "")
             faults.append(RowFault(name, (
-                "写真や音のデータでは、1 回の記録を学習用と検証用に分けないので、"
-                "回の番号の列が要ります。" + (
+                "写真や音や配列のデータでは、続けて記録した 1 回分が学習用と検証"
+                "用に分かれないように、回の番号が要ります。" + (
                     f"行の後に「, {run} ごと」を書いてください。" if run else
-                    "写真ごとの表 (metadata.csv) に回の番号の列を足してデータを"
-                    "入れ直し、行の後に「, その列の名前 ごと」を書いてください。"
+                    "件ごとの回の番号 (写真なら表 metadata.csv の列、1 つの .npz"
+                    " なら件の順に並べた配列) を足してデータを入れ直し、行の後に"
+                    "「, その名前 ごと」を書いてください。"
                 )
             )))
         elif runs[name] != runs[first]:
