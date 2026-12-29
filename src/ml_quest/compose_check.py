@@ -21,6 +21,7 @@ from ml_quest.compose_fit import (
     crossed_lines, empty_slices, misfits, outer_rows
 )
 from ml_quest.compose_follow import follow_fault, follow_misfits
+from ml_quest.compose_fourier import fourier_notes
 from ml_quest.compose_gaps import check_gaps
 from ml_quest.compose_hints import (
     LIST_CALL, USABLE, bracket_hint, function_hint, kind_hint, misused_text,
@@ -596,7 +597,8 @@ def check_reading(
         shapes = Shapes(reading, data)
         reading.notes += filter(None, [
             choice_note(shapes), spread_note(shapes),
-            *note_clouds(reading, data, traits)
+            *note_clouds(reading, data, traits),
+            *fourier_notes(reading, data)
         ])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
