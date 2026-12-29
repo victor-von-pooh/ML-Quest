@@ -190,3 +190,148 @@ def test_same_limits_as_training_are_refused(
     refused = ["いつも最後の時点の結果を使います" in fault.message
                for fault in reading.faults]
     assert refused == [True] * bool(steady)
+
+
+# 残りの石を交互に 1 つか 2 つ取り, 最後に取った方が勝つ課題. 選んだ手の log 確率
+# に, 勝ったかを掛けて学習する
+STONES = """
+P: モデル 7 -> 2
+残り: 6 回, 始め randint(6, 64) + 1, 次 max(0, 残り - 1 - 選んだ手)
+選んだ手 = pick(P(one_hot(残り, 7)))
+前 = stop(残り[0:6])
+手 = clip(前 - stop(残り[1:7]) - 1, 0, 1)
+手のlog = sum(log_softmax(P(one_hot(前, 7))) * one_hot(手, 2), dim=2)
+手数 = sum(前 > 0, dim=0)
+向き = 1 - 2 * ((reshape(手数, 1, -1) - reshape(arange(6), 6, 1)) % 2 == 0)
+"""
+WINS = "勝つ手を増やす: -mean(sum(手のlog * 向き * (前 > 0), dim=0))"
+SMART = "正しい手の割合{}: mean(argmax(P(one_hot([1, 2, 4, 5], 7)), dim=1)" \
+    " == [0, 1, 0, 1])"
+
+# 先の得の見積もりを, 今のモデルの値から作る課題
+VALUES = "差: mean((sum(Q(今) * one_hot(手, 2), dim=1) - 得[:, 0]" \
+    " - 0.9 * {})^2)"
+STATES = {"今": [4], "次": [4], "手": [], "得": [1]}
+
+
+def only_note(reading: Reading) -> Fault:
+    """
+    直す所が無く, 確認を求める所が 1 つだけの課題の, その所を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    note: Fault
+        確認を求める所
+    """
+    assert reading.faults == [] and len(reading.notes) == 1
+    note = reading.notes[0]
+
+    return note
+
+
+@pytest.mark.parametrize(("marks", "marked"), [
+    (" (大きいほど良い)", " (大きいほど良い、最良の時点を選ぶ)"),
+    (" (大きいほど良い, 最良 1)", " (大きいほど良い、最良 1、最良の時点を選ぶ)"),
+    (" (手本が 1) (大きいほど良い)",
+     " (手本が 1) (大きいほど良い、最良の時点を選ぶ)")
+])
+def test_reward_task_is_told_to_choose_by_goodness(
+    marks: str, marked: str
+) -> None:
+    """
+    選んだ手の log 確率に報酬を掛けた値は, 小さいほど良いモデルとは限らない. 良さ
+    の向きを書いた値で最良の時点を選ぶ行の例を出し, そのとおりに直すと何も伝えな
+    い
+    """
+    note = only_note(read_compose(STONES, WINS, SMART.format(marks)))
+    assert note.field == "measures" and note.example == SMART.format(marked)
+    assert "「勝つ手を増やす」は、学習中のモデルが選んだ番号から" in note.message
+    assert "良くなる前のモデルが残ることがあります" in note.message
+    fixed = read_compose(STONES, WINS, note.example)
+    assert fixed.faults == fixed.notes == []
+    assert compose_config(fixed)["best"] == fixed.best
+
+
+def test_reward_task_without_direction_is_told_what_to_write() -> None:
+    """
+    良さの向きを書いた値が無い課題では, 向きを決めつけずに, 書く所を伝える
+    """
+    plain = only_note(read_compose(STONES, WINS, SMART.format("")))
+    assert plain.field == "measures" and plain.example == ""
+    assert "「大きいほど良い」か「小さいほど良い」と" in plain.message
+
+    # 学習の後だけに測る値では, 途中の時点を選べない
+    late = SMART.format(" (大きいほど良い、学習の後だけ)")
+    for measures in (None, late):
+        note = only_note(read_compose(STONES, WINS, measures))
+        assert note.field == "terms" and note.example == ""
+        assert "「結果の確認に使う値」に、良さを表す値を" in note.message
+
+
+@pytest.mark.parametrize("extra", [
+    " + 0.01 * mean(手のlog^2)", "\n散らばり: 0.01 * mean(手のlog^2)"
+])
+def test_reward_task_with_another_term_is_told_too(extra: str) -> None:
+    """
+    手の選び方を散らばらせる式などを足しても, 合計は良さを表さないので伝える
+    """
+    right = SMART.format(" (大きいほど良い)")
+    note = only_note(read_compose(STONES, WINS + extra, right))
+    assert "「勝つ手を増やす」は、学習中のモデルが選んだ番号から" in note.message
+    value = "小さくする値の合計" if extra.startswith("\n") else "この値"
+    assert f"今のままだと、{value}が最も小さい時点の結果を使う" in note.message
+
+
+@pytest.mark.parametrize(("names", "future", "words"), [
+    ("Q: モデル 4 -> 2", "stop(max(Q(次), dim=1))", "stop で止めた値"),
+    ("Q: モデル 4 -> 2\nT: モデル 4 -> 2, Q を 0.01 で追う",
+     "max(T(次), dim=1)", "学習中のモデルを追いかけるモデル")
+])
+def test_target_from_the_model_is_told_to_choose(
+    names: str, future: str, words: str
+) -> None:
+    """
+    目標を学習中のモデルの値から作る課題でも, 良さの向きを書いた値で選ぶように伝
+    える. 向きを書いた値が無ければ, 何も伝えない
+    """
+    terms = VALUES.format(future)
+    right = "正しい手 (大きいほど良い): mean(argmax(Q(今), dim=1) == 手)"
+    note = only_note(read_compose(names, terms, right, data=STATES))
+    assert words in note.message
+    assert note.example.startswith("正しい手 (大きいほど良い、最良の時点を選ぶ)")
+    assert read_compose(names, terms, data=STATES).notes == []
+
+
+@pytest.mark.parametrize(("names", "terms", "measures"), [
+    # 正解との差を小さくする課題
+    ("f: モデル x -> 1", "差: mse(f, y)", "正しさ (大きいほど良い): -mae(f, y)"),
+    # 正解との差も一緒に小さくする課題. 番号に置き換えた値に傾きを通す stop は,
+    # 目標ではない
+    ("E: モデル x -> 2\nD: モデル 2 -> 3\n表: 求める 8 x 2\n"
+     "番号の値 = 表[argmin(dist(E(x), 表), dim=1)]\n"
+     "通した値 = E(x) + stop(番号の値 - E(x))",
+     "戻す: mse(D(通した値), x) + mse(番号の値, stop(E(x)))\n"
+     "近づける: 0.25 * mse(E(x), stop(番号の値))",
+     "ずれ (小さいほど良い): mae(D(通した値), x)"),
+    # 固定したモデルが選んだ番号は, 学習の間に変わらない
+    ("f: モデル x -> 3\ng: モデル x -> 3, 固定", "差: ce(f, pick(g))",
+     "ずれ (小さいほど良い): mse(f, g)"),
+    # 式ごとに動かすものを分けた課題は, いつも最後の時点を使う
+    ("G: モデル 3 -> 1\nD: モデル 1 -> 1",
+     "作る (G を動かす): mean(softplus(-D(G(x))))\n見分ける (D を動かす): "
+     "mean(softplus(-D(y)) + softplus(D(stop(G(x)))))",
+     "平均の差 (小さいほど良い): (mean(G(x)) - mean(y))^2")
+])
+def test_honest_loss_needs_no_choice(
+    names: str, terms: str, measures: str
+) -> None:
+    """
+    小さくする値が良さを表す課題と, 最後の時点を使う課題では, 何も伝えない
+    """
+    reading = read_compose(names, terms, measures, data={"x": [3], "y": [1]})
+    assert reading.faults == reading.notes == []

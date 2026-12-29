@@ -1,19 +1,28 @@
 # 役割「式で組み立てる」の, 学習の途中のどの時点の結果を残すかの確かめ. 「最良の
 # 時点を選ぶ」を使えない課題は, 書き出す前に伝える. ML-Found が学習の前に測って決
 # める所は, 止めずに確認を求める
-from typing import Iterable, Mapping
+import ast
+from typing import Iterable, Mapping, Optional
 
 from ml_quest.compose_joined import has_rows
 from ml_quest.compose_lines import (
-    BEST_MARK, Reading, plain_line, split_title, without_note
+    BEST_MARK, Fault, LineError, Reading, measure_of, plain_line, split_note,
+    split_outside, split_title, without_note
 )
 from ml_quest.compose_search import is_searched
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
+from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import DRAWS, parse_formula, relation_of
 
 # 印を消した後の行が, 結果の表に残ることの説明
 KEPT = "消しても、この値は結果の表に出ます。"
+
+# 途中の時点を選ぶ値の行に付ける印
+CHOOSES = "最良の時点を選ぶ"
+
+# 学習中のモデルの出力から pick で選んだ番号の呼び名
+PICKED = "学習中のモデルが選んだ番号"
 
 
 def limits_of(reading: Reading) -> list[str]:
@@ -197,3 +206,261 @@ def moment_note(growing: list[str]) -> str:
     ) if growing else ""
 
     return message
+
+
+def every_part(tree: ast.expr, book: Book) -> list[ast.expr]:
+    """
+    式の計算に要る全ての式を, 途中の量と繰り返しをたどって集める関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    parts: list[ast.expr]
+        渡した式と, たどった式の構文木
+    """
+    parts, seen, waiting = [], set(), [tree]
+    while waiting:
+        part = waiting.pop()
+        parts.append(part)
+        for name in names_in([part]) - seen:
+            seen.add(name)
+            loop = book.owners.get(name)
+            waiting += [book.rows[name]] if name in book.rows else (
+                [*loop.starts.values(), *loop.nexts.values()]
+                if loop is not None else []
+            )
+
+    return parts
+
+
+def names_in(trees: Iterable[ast.expr]) -> set[str]:
+    """
+    式に書いた全ての名前を返す関数
+
+    Parameters
+    ----------
+    trees: Iterable[ast.expr]
+        式の構文木
+
+    Returns
+    ----------
+    names: set[str]
+        変数, 関数, モデルの名前
+    """
+    names = {node.id for tree in trees for node in ast.walk(tree)
+             if isinstance(node, ast.Name)}
+
+    return names
+
+
+def self_made(tree: ast.expr, book: Book, reading: Reading) -> str:
+    """
+    学習中のモデルが出した値を, 正解や重みのように使う式かを調べる関数
+
+    選んだ手や目標がモデルと一緒に変わるので, 式の値が小さいことは, モデルが良い
+    ことを表さない
+
+    Parameters
+    ----------
+    tree: ast.expr
+        小さくする式の構文木
+    book: Book
+        途中の量と繰り返しの式
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    source: str
+        使う値の呼び名 (使わなければ空)
+    """
+    models = reading.models
+    learned = {name for name, item in models.items()
+               if not any(item.get(key) for key in ("frozen", "follows",
+                                                    "of"))}
+    followers = {name for name, item in models.items() if item.get("follows")}
+    learned |= {name for name, owner in book.outputs.items()
+                if owner in learned}
+    followers |= {name for name, owner in book.outputs.items()
+                  if owner in followers}
+    parts = every_part(tree, book)
+    passed = {id(node) for part in parts for node in passed_through(part)}
+    kinds = {
+        node.func.id for part in parts for node in ast.walk(part)
+        if isinstance(node, ast.Call) and node.func.id in ("pick", "stop")
+        and id(node) not in passed
+        and names_in(every_part(node, book)) & learned
+    }
+    if "pick" in kinds:
+        source = PICKED
+    elif "stop" in kinds:
+        source = "学習中のモデルが出して stop で止めた値"
+    elif names_in(parts) & followers and names_in(parts) & learned:
+        source = "学習中のモデルを追いかけるモデルが出した値"
+    else:
+        source = ""
+
+    return source
+
+
+def passed_through(tree: ast.expr) -> list[ast.Call]:
+    """
+    値だけを置き換えて傾きをそのまま通す書き方 (z + stop(q - z)) の stop を集め
+    る関数
+
+    番号に置き換える課題などで使う書き方で, 目標や重みではない
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    calls: list[ast.Call]
+        stop の呼び出し
+    """
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Add):
+            continue
+        for call, other in ((node.left, node.right), (node.right, node.left)):
+            inner = call.args[0] if isinstance(call, ast.Call) and (
+                call.func.id == "stop"
+            ) else None
+            if isinstance(inner, ast.BinOp) and isinstance(
+                inner.op, ast.Sub
+            ) and ast.dump(inner.right) == ast.dump(other):
+                calls.append(call)
+
+    return calls
+
+
+def addends(tree: ast.expr) -> list[ast.expr]:
+    """
+    足し算と引き算でつないだ式を, 1 つずつに分ける関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    parts: list[ast.expr]
+        足し合わせる式
+    """
+    linked = isinstance(tree, ast.BinOp) and isinstance(
+        tree.op, (ast.Add, ast.Sub)
+    )
+    parts = [*addends(tree.left), *addends(tree.right)] if linked else [tree]
+
+    return parts
+
+
+def choice_note(shapes: Shapes) -> Optional[Fault]:
+    """
+    小さくする値が良さを表さない課題で, 「最良の時点を選ぶ」を勧める関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (直す所の無い行のもの)
+
+    Returns
+    ----------
+    note: Optional[Fault]
+        確認を求める所 (勧めなくてよければ None)
+    """
+    # 条件のある課題と, 式ごとに動かすものを分けた課題では, ML-Found は最後の時点
+    # を使う. 文の課題の学び方は, 別の部品が確かめる
+    reading, book = shapes.reading, shapes.book
+    if reading.best is not None or reading.sequences or limits_of(reading) or (
+        is_searched(reading)
+    ) or any(item.get("moves") for item in reading.terms.values()):
+        return None
+
+    found = [
+        (name, self_made(part, book, reading))
+        for name, item in reading.terms.items()
+        for part in addends(parse_formula(item["formula"], reading.models))
+    ]
+    term, source = next(
+        (item for item in found if item[1] == PICKED),
+        next((item for item in found if item[1]), ("", ""))
+    )
+
+    # 正解との差も一緒に小さくする課題では, 合計が良さを表す. 番号を選ばせて学習す
+    # る課題では, 選び方の散らばりなどを足しても, 合計は良さを表さない
+    if not source or source != PICKED and not all(item[1] for item in found):
+        return None
+    value = "この値" if len(reading.terms) == 1 else "小さくする値の合計"
+    reason = (
+        f"「{term}」は、{source}から計算するので、小さいほど良いモデルとは限りませ"
+        f"ん。今のままだと、{value}が最も小さい時点の結果を使うので、良くなる前のモ"
+        "デルが残ることがあります。"
+    )
+    early = [name for name, item in reading.measures.items()
+             if not item.get("final")]
+    chosen = next((name for name in early
+                   if "better" in reading.measures[name]), None)
+    if chosen is not None:
+        number, shown = reading.lines["measures", chosen]
+        note = Fault("measures", number, shown, (
+            f"{reason}「{CHOOSES}」を書くと、「{chosen}」が最も良い時点の結果を使"
+            "います。"
+        ), marked_row(shown, number))
+    elif source != PICKED:
+        # 目標にする値を stop で止めただけの課題では, 良さを測る値を求めない
+        note = None
+    elif early:
+        number, shown = reading.lines["measures", early[0]]
+        note = Fault("measures", number, shown, (
+            f"{reason}「{early[0]}」で選ぶなら、名前の後の括弧に、「大きいほど良い"
+            f"」か「小さいほど良い」と、「{CHOOSES}」を書いてください。"
+        ))
+    else:
+        number, shown = reading.lines["terms", term]
+        note = Fault("terms", number, shown, (
+            f"{reason}「結果の確認に使う値」に、良さを表す値を「成功の割合 (大きい"
+            f"ほど良い、{CHOOSES}): mean(…)」のように書いてください。"
+        ))
+
+    return note
+
+
+def marked_row(shown: str, number: int) -> str:
+    """
+    「最良の時点を選ぶ」を書き足した行の例を作る関数
+
+    Parameters
+    ----------
+    shown: str
+        書いた行
+    number: int
+        行の番号
+
+    Returns
+    ----------
+    example: str
+        書き足した行
+    """
+    title, formula = split_title(plain_line(shown), number)
+    name, note = split_note(title)
+    pieces = [*filter(None, split_outside(note, ",")), CHOOSES]
+    marked = f"{name} ({'、'.join(pieces)})"
+    try:
+        chosen = "best" in measure_of(plain_line(marked), formula)[1]
+    except LineError:
+        chosen = False
+
+    # 括弧の中が名前の続きなら, 新しい括弧に書く
+    example = f"{marked if chosen else f'{title} ({CHOOSES})'}: {formula}"
+
+    return example
