@@ -343,15 +343,50 @@ def use_kinds(
     kinds = {}
     for name, item in reading.uses.items():
         kind, _ = use_kind(checker, item["formula"])
-        used = used_names(
-            parse_formula(item["formula"], reading.models, mixed=True), book
-        )
+        tree = parse_formula(item["formula"], reading.models, mixed=True)
+        used = used_names(tree, book)
+        if kind == FIXED and is_rowed(checker, tree, used):
+            kind = DATA
         held = used & tuned or kind == DATA and used & each or (
             kind == DRAWN and COUNT not in used
         )
         kinds[name] = "" if held else kind
 
     return kinds
+
+
+def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
+    """
+    求めた値とデータから, 1 件ごとに計算する値かを返す関数
+
+    モデルを学習しない課題では, 全ての件を一度に使うので, 学習の間は決まった値と
+    して扱う. 学習の後は, 新しい件を渡して計算し直せる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    tree: ast.expr
+        式の構文木
+    used: set[str]
+        式の計算に要る全ての名前
+
+    Returns
+    ----------
+    rowed: bool
+        データを使い, 先頭の軸が件数なら True (大きさが分からない式も True. 作
+        れない値は, ML-Found が学習の終わりに理由を伝える). 学習の件と 1 つずつ
+        対応する値を使う式と, 形から式を探す課題は除く
+    """
+    reading = checker.reading
+    given = used & set(checker.data) - set(reading.defined)
+    paired = any(reading.unknowns.get(name, {}).get("each") for name in used)
+    if not given or paired or reading.networks or reading.law is not None:
+        return False
+    sizes = Shapes(reading, checker.data).tree(tree)
+    rowed = sizes is None or bool(sizes) and is_rows(sizes[0])
+
+    return rowed
 
 
 def redrawn(
