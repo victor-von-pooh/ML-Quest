@@ -874,13 +874,13 @@ class Unsized(ast.NodeTransformer):
         return self.generic_visit(node)
 
 
-def sizing_names(
+def size_lender(
     shapes: Shapes, tree: ast.expr, names: list[str],
     rows: Mapping[str, Mapping[str, list[ast.expr]]]
-) -> list[str]:
+) -> str:
     """
     ほかに要る値が, どれも大きさをそろえるためだけのもので, 渡す値で代わりになる
-    ときに, その名前を返す関数
+    ときに, 代わりになる渡す名前を返す関数
 
     Parameters
     ----------
@@ -895,25 +895,28 @@ def sizing_names(
 
     Returns
     ----------
-    sized: list[str]
-        ほかに要る名前 (1 つでも値を使うものか, 大きさの違うものがあれば空)
+    lender: str
+        渡す名前 (ほかに要る名前に, 1 つでも値を使うものか, どの渡す値とも大きさの
+        違うものがあれば空)
     """
-    # 渡す値を求めるのにも使う行は, 渡す値に替えると計算が回ってしまうため除く
-    before = reached(names[0], shapes.book)
-    wanted = shapes.tree(ast.Name(id=names[0]))
-    alike = len(names) == 1 and wanted is not None and None not in wanted and (
-        all(shapes.tree(ast.Name(id=key)) == wanted for key in rows)
-    )
     turned = [Unsized().visit(copy.deepcopy(part)) for part in (
         tree, *(part for found in rows.values() for trees in found.values()
                 for part in trees)
     )]
     used = {name for part in turned for name in formula_names(part)}
-    sized = [*rows] if alike and all(rows.values()) and (
-        not used & {*rows}
-    ) and not before & {*chain(*rows.values())} else []
+    if used & {*rows} or not all(rows.values()):
+        return ""
+    sizes = [shapes.tree(ast.Name(id=key)) for key in rows]
 
-    return sized
+    # 渡す値を求めるのにも使う行は, 渡す値に替えると計算が回ってしまうため除く
+    lender = next((
+        name for name in names
+        if None not in (shapes.tree(ast.Name(id=name)) or [None])
+        and all(size == shapes.tree(ast.Name(id=name)) for size in sizes)
+        and not reached(name, shapes.book) & {*chain(*rows.values())}
+    ), "")
+
+    return lender
 
 
 def written_rows(
@@ -938,16 +941,24 @@ def written_rows(
     rows: dict[str, list[ast.expr]]
         行の名前から, 書いた式 (上の行から順に並ぶ)
     """
-    rows = {}
-    for name in used_names(tree, book):
-        loop = book.owners.get(name)
-        trees = [part[name] for part in (loop.starts, loop.nexts)] if (
-            loop is not None
-        ) else [ast.Name(id=item) for item in book.models[name]] if (
-            name in book.models
-        ) else trees_of(name, book)
-        if any(key in formula_names(part) for part in trees):
-            rows[name] = trees
+    # 渡す値を括弧に書いて呼んだモデルは, 行に書いた値を使わないため, たどらない
+    rows, seen, waiting = {}, set(), [tree]
+    while waiting:
+        names = [book.outputs.get(name, name)
+                 for name in formula_names(waiting.pop())]
+        for name in names:
+            if name in seen:
+                continue
+            seen.add(name)
+            loop = book.owners.get(name)
+            trees = [part[name] for part in (loop.starts, loop.nexts)] if (
+                loop is not None
+            ) else [ast.Name(id=item) for item in book.models[name]] if (
+                name in book.models
+            ) else trees_of(name, book)
+            waiting += trees
+            if any(key in formula_names(part) for part in trees):
+                rows[name] = trees
     found = {name: rows[name] for name in sorted(
         rows, key=lambda name: (reading.lines[("names", name)][0], name)
     )}
@@ -1054,18 +1065,17 @@ def taken_message(
                 for key in left}
         places = "".join(place_text(reading, key, found)
                          for key, found in rows.items())
-        sized = sizing_names(shapes, tree, names, rows)
-        if sized:
+        given, others = "、".join(names), "、".join(left)
+        lender = size_lender(shapes, tree, names, rows)
+        if lender:
             return (
-                f"{names[0]} を渡しても、計算には {'、'.join(sized)} も要ります。"
-                f"{places}{'、'.join(sized)} は大きさをそろえるためだけに使っている"
-                f"ので、その行の {'、'.join(sized)} を {names[0]} に替えると、"
-                f"{names[0]} だけで計算できます。"
+                f"{given} を渡しても、計算には {others} も要ります。{places}"
+                f"{others} は大きさをそろえるためだけに使っているので、その行の "
+                f"{others} を {lender} に替えると、{given} だけで計算できます。"
             ), ""
         return (
-            f"{'、'.join(names)} を渡しても、計算には {'、'.join(left)} も要りま"
-            f"す。{places}{'、'.join(left)} も測った値として一緒に渡すか、使わない式"
-            "にしてください。"
+            f"{given} を渡しても、計算には {others} も要ります。{places}{others} も"
+            "測った値として一緒に渡すか、使わない式にしてください。"
         ), taken_title(name, item, [*names, *left])
     tied = [state for key in names if key in book.owners
             for state in book.owners[key].starts

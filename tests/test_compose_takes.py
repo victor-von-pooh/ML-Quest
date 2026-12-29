@@ -464,7 +464,9 @@ SHRUNK = ("強さ = 0.4 * uniform_noise(image[:, :1, :1, :1])\n"
           "戻した = 戻す途中[-1]")
 
 
-def shrunk(names: str, formula: str = "戻した") -> Reading:
+def shrunk(
+    names: str, formula: str = "戻した", takes: str = "縮んだ"
+) -> Reading:
     """
     縮んだ画像だけを渡して元に戻す課題を読む関数
 
@@ -474,6 +476,8 @@ def shrunk(names: str, formula: str = "戻した") -> Reading:
         式で使うもの
     formula: str = "戻した"
         学習の後に使う値の式
+    takes: str = "縮んだ"
+        学習の後に渡す名前
 
     Returns
     ----------
@@ -482,7 +486,7 @@ def shrunk(names: str, formula: str = "戻した") -> Reading:
     """
     reading = read_compose(names, "差: mse(当てた, 強さ)",
                            data={"image": [1, 8, 8]},
-                           uses=f"戻した画像 (縮んだ を渡す): {formula}")
+                           uses=f"戻した画像 ({takes} を渡す): {formula}")
 
     return reading
 
@@ -501,7 +505,19 @@ def shrunk(names: str, formula: str = "戻した") -> Reading:
     # モデルに渡す値
     ("縮んだ = image / 2\nG: モデル 縮んだ, image -> image と同じ\n当てた = G\n"
      "強さ = image", "G",
-     "image は、「式で使うもの」の 2 行目 (G) で使っています。")
+     "image は、「式で使うもの」の 2 行目 (G) で使っています。"),
+    # 渡す値を書いて呼んだモデルの行は, 書いた値を使わない
+    ("E: モデル image -> image と同じ\n縮んだ = image / 2\n当てた = E(縮んだ)\n"
+     "強さ = image\n戻した = 当てた + image", "戻した",
+     "image は、「式で使うもの」の 5 行目 (戻した) で使っています。"),
+    # 渡す値を書いた呼び出しと, 書かない使い方の両方がある
+    ("E: モデル image -> image と同じ\n縮んだ = image / 2\n当てた = E(縮んだ)\n"
+     "強さ = image\n戻した = 当てた + E", "戻した",
+     "image は、「式で使うもの」の 1 行目 (E) で使っています。"),
+    # 括弧に書いた値の先はたどる
+    ("E: モデル image -> image と同じ\n縮んだ = image / 2\n白 = 縮んだ + image\n"
+     "当てた = E(白)\n強さ = image", "当てた",
+     "image は、「式で使うもの」の 3 行目 (白) で使っています。")
 ])
 def test_rows_of_needed_name_are_told(
     names: str, formula: str, place: str
@@ -543,6 +559,42 @@ def test_name_only_for_size_is_told() -> None:
             "縮んだ に替えると、縮んだ だけで計算できます。") in fault.sentence
     assert fault.example == ""
     assert shrunk(SHRUNK.replace("0 * image", "0 * 縮んだ")).faults == []
+
+
+@pytest.mark.parametrize(("given", "call", "takes"), [
+    ("image", "E(縮んだ)", "縮んだ"),
+    ("image, 強さ", "E(縮んだ, 強さ)", "縮んだ, 強さ"),
+    ("image, 強さ", "E(縮んだ, 強さ)", "強さ, 縮んだ")
+])
+def test_called_model_takes_the_written_value(
+    given: str, call: str, takes: str
+) -> None:
+    """
+    モデルの行に image と書いても, 縮んだ を渡して呼べば image は使わない. 雑音を
+    取るモデルのように書いた課題でも, 渡す値に替えられることを伝える
+
+    Parameters
+    ----------
+    given: str
+        モデルの行に書いた, 受け取るもの
+    call: str
+        モデルの呼び出し
+    takes: str
+        学習の後に渡す名前
+    """
+    names = ("強さ = 0.4 * uniform_noise(image[:, :1, :1, :1])\n"
+             "縮んだ = image / (1 + 強さ)\n"
+             f"E: モデル {given} -> image と同じ\n底 = image * 0\n"
+             f"当てた = {call}\n戻した = 縮んだ + 当てた + 底")
+    fault, = shrunk(names, takes=takes).faults
+    shown = takes.replace(", ", "、")
+    assert (f"{shown} を渡しても、計算には image も要ります。image は、「式で使うも"
+            "の」の 4 行目 (底) で使っています。image は大きさをそろえるためだけに"
+            "使っているので、その行の image を 縮んだ に替えると、"
+            f"{shown} だけで計算できます。") in fault.sentence
+    assert shrunk(
+        names.replace("image * 0", "縮んだ * 0"), takes=takes
+    ).faults == []
 
 
 @pytest.mark.parametrize("names", [
