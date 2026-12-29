@@ -61,6 +61,9 @@ FORMAT_VERSION = 3
 # 手元に残したいものの問いの識別子
 KEEPS_KEY = f"{PART}.keeps"
 
+# 入れた配列のデータに, 正解のほかに 2 種類以上の配列がそろうかの記録 (array_sets)
+GATHERED = "data.reading.sets.gathered"
+
 # 式で使うものの問いの識別子 (説明に, 入れたデータの名前を足す)
 NAMES_KEY = f"{PART}.compose.names"
 
@@ -1328,6 +1331,12 @@ def settled_role(problem: dict) -> Optional[str]:
         role = OWN if unlearned and not set(SOLVED_KEEPS) & set(kept) else None
     else:
         role = exact.pop() if len(exact) == 1 else None
+        # 入力の配列が 2 種類以上あるデータでは, 1 種類しか使わない雛形にしない
+        if role == "predict" and get_value(problem, GATHERED) is True and all(
+            item["kind"] == "array"
+            for item in exact_templates(form_answers(problem))
+        ):
+            role = COMPOSE
 
     return role
 

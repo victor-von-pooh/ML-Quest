@@ -19,7 +19,7 @@ import yaml
 
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
-    forget_sets, sets_note, sets_record, with_sets
+    forget_sets, role_note, sets_note, sets_record, with_sets
 )
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
@@ -57,7 +57,7 @@ from ml_quest.materials import image_columns
 from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    DECISION_NAMES, active_value, answer, applies, chosen_steps,
+    DECISION_NAMES, GATHERED, active_value, answer, applies, chosen_steps,
     content_kind_of, data_location,
     fill_demonstrations, fill_scenes, forget_demonstrations, get_value,
     holds_graphs,
@@ -1945,9 +1945,9 @@ def put_reading(
     fill_scenes(updated, problem)
 
     # グラフのデータに替わったか, ほかのデータに替わったら, 選べる役割が変わる
-    if holds_graphs(updated) != holds_graphs(problem) and (
-        not is_chained(updated)
-    ):
+    if (holds_graphs(updated) != holds_graphs(problem) or get_value(
+        updated, GATHERED
+    ) != get_value(problem, GATHERED)) and not is_chained(updated):
         settle_form(updated, chosen=False)
 
     # 前のデータに合わせて入れた式の例を, 今のデータの列に合わせる. 例を入れる
@@ -3309,6 +3309,11 @@ def data_findings(
     separate = separate_text(problem)
     if separate:
         found.append(finding("info", "data.source", separate))
+
+    # 配列の種類の数から, 役割を自動で決めたとき
+    decided = role_note(problem) if array else None
+    if decided:
+        found.append(finding(*decided))
 
     # どのファイルを集めて 1 件とするかの, 確認か答えが要るとき
     gathered = sets_note(problem) if array else None
