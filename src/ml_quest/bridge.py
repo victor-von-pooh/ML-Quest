@@ -10,14 +10,13 @@ from ml_quest.check import (
 )
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
+    BESIDE_NAME, CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
 )
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
-    RESIZE_HINT, data_columns, data_shapes, data_traits, is_composed,
-    is_single_graph,
-    movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
-    used_rows, written_split
+    RESIZE_HINT, beside_columns, data_columns, data_shapes, data_traits,
+    is_composed, is_single_graph, movable_shapes, paired_names,
+    read_composed, takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_rows import (
     lost_rows, row_places, row_steps, row_text, run_column
@@ -1205,9 +1204,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         ML-EDA のレシピ. 分割は, データに書いてある分け方 (無ければ無作為で, 文
         を番号にする課題は, 問いの列でまとめて分ける. モデルの無い課題は分割し
         ない). 式で使わない列は削除する. 正解の配列を使うときだけ目的変数があり,
-        画像や音声と組にした配列を使うときだけ, それを材料に足す. 公開のモデル
-        に渡す画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに
-        合わせる. 行の組か順に頼る式のある課題も分割しない
+        画像や音声と組にした配列か, 一緒に置いた表の列を使うときだけ, それを
+        材料に足す. 公開のモデルに渡す画像の色の数と大きさ, 音の周波数とチャン
+        ネルの数は, そのモデルに合わせる. 行の組か順に頼る式のある課題も分割し
+        ない
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -1271,10 +1271,25 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for item in paired
         ]
 
+    # 画像や音声と一緒に置いた表の列
+    placed = beside_columns(problem, names)
+    if placed:
+        recipe.setdefault("materials", []).append({
+            "name": BESIDE_NAME, "kind": "table",
+            "columns": [*placed.values()]
+        })
+        written = [column for name, column in placed.items()
+                   if "cast" in traits[name]]
+        if written:
+            recipe["steps"].append(
+                {"op": "cast", "columns": written, "to": "float"}
+            )
+
     # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
     # ので, 使わない列を落とす前に除く. 前後の行の値は, 行が抜ける前に並べる
     lacking = dict.fromkeys(
-        [item["column"] for item in paired if item.get("lacking")]
+        [item["column"] for item in (*paired, *map(traits.get, placed))
+         if item.get("lacking")]
         + [column for name in names
            for column in traits.get(name, {}).get("whole", [])]
         + ([given["column"]] if given and given.get("lacking") else [])
@@ -1849,6 +1864,17 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
             f"出す材料」で、「{part}」を選んでください。"
         ) for name, part in paired_names(problem, names).items()
         if part not in given
+    ]
+
+    # 画像や音声と一緒に置いた表の列
+    listed = material_columns(recipe)
+    conflicts += [
+        finding(
+            "error", "data.recipe",
+            f"式で使う {name} が、書き出す材料にありません。データの分析の「書き"
+            f"出す材料」で、表の列「{column}」を選んでください。"
+        ) for name, column in beside_columns(problem, names).items()
+        if column not in listed
     ]
 
     # 検証用の分割 (全ての行を使う課題では, 分けても合わせて使うので求めない)

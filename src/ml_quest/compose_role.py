@@ -738,6 +738,29 @@ def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
     return paired
 
 
+def beside_columns(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータのうち, 画像や音声と一緒に置いた表の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        式の名前から, 表の列の名前 (無ければ空)
+    """
+    traits = data_traits(problem)
+    columns = {name: traits[name]["column"] for name in names
+               if traits.get(name, {}).get("beside")}
+
+    return columns
+
+
 def is_single_graph(problem: dict) -> bool:
     """
     1 枚だけのグラフのデータを入れた問題かを返す関数

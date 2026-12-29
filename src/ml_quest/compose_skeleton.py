@@ -31,7 +31,8 @@ from ml_quest.compose_language_skeleton import (
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, mark_groups, size_text
+    BESIDE_NAME, CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network,
+    mark_groups, size_text
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
@@ -42,9 +43,9 @@ from ml_quest.compose_public_skeleton import (
     feeding_first, public_changes, public_results, tunes_public
 )
 from ml_quest.compose_role import (
-    COMPOSE_KEYS, RESIZE_HINT, bundled_uses, data_columns, data_traits,
-    is_single_graph, movable_shapes, paired_names, read_composed, read_shapes,
-    takes_all_rows, used_data, used_rows, written_split
+    COMPOSE_KEYS, RESIZE_HINT, beside_columns, bundled_uses, data_columns,
+    data_traits, is_single_graph, movable_shapes, paired_names, read_composed,
+    read_shapes, takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
@@ -700,6 +701,44 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
 
     return values
 '''
+
+# 1 件ごとの中身と, 組にした配列と, 一緒に置いた表の列を取り出す関数
+BESIDE_VALUES = Template('''\
+def split_values(dataset: Dataset, split: str, names: dict) -> dict:
+    """
+    分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
+
+    Parameters
+    ----------
+    dataset: Dataset
+        ML-EDA のデータセット
+    split: str
+        分割の名前
+    names: dict
+        式の名前から, 材料の名前 (1 件の中身は x, 表の列は $place.<列の名前>)
+
+    Returns
+    ----------
+    values: dict
+        式の名前から, (件数, 1 件の形) の値 (表の列は 1 件に 1 つの数)
+    """
+    # 表の列は, 1 つの配列に並んでいる
+    parts = dataset.materials(split)
+    table = parts.pop("$place", None)
+    parts |= {} if table is None else {
+        f"$place.{column}": table[:, [index]]
+        for index, column in enumerate(dataset.features)
+    }
+    missing = [part for part in names.values() if part not in parts]
+    if missing:
+        stop("データセットに、式で使う値がありません。", [
+            f"データの分析で、材料に {part.removeprefix('$place.')} を足して書"
+            "き出してください。" for part in missing
+        ])
+    values = {name: open_values(parts[part]) for name, part in names.items()}
+
+    return values
+''').substitute(place=BESIDE_NAME)
 
 # モデルを用意する関数
 MODEL_PART = Template('''
@@ -1535,7 +1574,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
             values=text_values(reading) if texts
             else column_values(reading) if table
             else ONE_VALUES if single else GRAPH_VALUES if graph
-            else (MATERIAL_VALUES if paired else CONTENT_VALUES) + OPEN_VALUES
+            else (BESIDE_VALUES if beside_columns(problem, names)
+                  else MATERIAL_VALUES if paired
+                  else CONTENT_VALUES) + OPEN_VALUES
         ))
     if marked:
         parts.append(MARKS_PART)
@@ -2059,6 +2100,8 @@ def compose_text(
         "ら, データの\n# 中の名前" + (
             " (列)" if kind not in CONTENT_NAMES
             else " (頂点と辺とグラフの値)" if kind == "graph"
+            else f" (x は 1 件の中身, {BESIDE_NAME}. の後ろは表の列)"
+            if beside_columns(problem, names)
             else " (x は 1 件の中身, ほかは組にした配列)"
             if paired_names(problem, names)
             else " (x は 1 件の中身, y は正解)"
@@ -2143,8 +2186,9 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     ----------
     places: dict[str, Any]
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
-        ータなら x (中身) か y (正解) か, 組
-        にした配列の材料の名前. グラフなら, 書き出した値の名前
+        ータなら x (中身) か y (正解) か, 組にした配列の材料の名前か,
+        BESIDE_NAME と「.」の後ろに付けた, 一緒に置いた表の列の名前. グラフな
+        ら, 書き出した値の名前
     """
     if content_kind_of(problem) == "graph":
         # 学習用などの印は, 学習のコードが data.parts から作る
@@ -2152,7 +2196,10 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
         places = {name: traits.get(name, {}).get("array", name)
                   for name in names if "part" not in traits.get(name, {})}
     elif content_kind_of(problem) in CONTENT_NAMES:
-        paired = paired_names(problem, names)
+        paired = paired_names(problem, names) | {
+            name: f"{BESIDE_NAME}.{column}"
+            for name, column in beside_columns(problem, names).items()
+        }
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
                   for name in names}
     else:

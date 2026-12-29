@@ -1,0 +1,249 @@
+"""
+画像や音声や配列と一緒に置いた表 (metadata.csv) の数の列を, 式で組み立てる課題の
+式に列の名前で書いて, 学習の終わりまで使えることを確認するテスト
+"""
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from ml_quest import (
+    attach_data, check, make_project, next_steps, recipe_from
+)
+from ml_quest.bridge import apply_recipe
+from ml_quest.compose_guide import known_names
+from ml_quest.compose_names import BESIDE_NAME, names_text
+from test_compose_training import TRAINING, export_dataset
+from test_folder_pairs import (
+    ITEMS, exported, started, write_arrays, write_pictures, write_sounds,
+    written
+)
+
+# 角度と明るさを渡すと, その写真を作るモデル
+DRAWN = ("G: モデル 角度, 明るさ -> 3 x 12 x 16",
+         "差: mse(G(角度 / 100, 明るさ), image)")
+
+# 値を書いていない件の数
+BLANKS = 2
+
+
+def write_table(root: Path, files: list[Path]) -> Path:
+    """
+    ファイルごとの数と文字を書いた表を, フォルダの直下に置く関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダ
+    files: list[Path]
+        ファイル (この順に, 角度を 0, 10, 20, … にする)
+
+    Returns
+    ----------
+    root: Path
+        渡されたフォルダ
+    """
+    pd.DataFrame({
+        "file_name": [file.relative_to(root).as_posix() for file in files],
+        "角度": [index * 10 for index in range(len(files))],
+        "明るさ": [None] * BLANKS
+                + [index / 4 for index in range(BLANKS, len(files))],
+        "天気": ["晴れ", "雨"] * (len(files) // 2),
+        "空": [None] * len(files)
+    }).to_csv(root / "metadata.csv", index=False)
+
+    return root
+
+
+@pytest.fixture
+def pictures(tmp_path: Path) -> Path:
+    """
+    写真と, 写真ごとの表を置いたフォルダ
+    """
+    source = write_pictures(tmp_path / "data", ("shots", "other"))
+    for file in (source / "other").iterdir():
+        file.unlink()
+    (source / "other").rmdir()
+
+    return write_table(source, sorted((source / "shots").iterdir()))
+
+
+def test_number_columns_are_names(pictures: Path) -> None:
+    """
+    数の列だけが式で使える名前になる. 値の無い件のある列には印が付き, 文字の
+    列は使えない列として残り, 値の無い列は残らない
+    """
+    problem = attach_data(started(), str(pictures))
+    shapes = problem["data"]["shapes"]
+    assert {name: trait for name, trait in shapes.items()
+            if name != "image"} == {
+        "角度": {"shape": [1], "column": "角度", "beside": True,
+               "cast": "float"},
+        "明るさ": {"shape": [1], "column": "明るさ", "beside": True,
+                "cast": "float", "lacking": True},
+        "天気": {"words": True, "column": "天気", "beside": True}
+    }
+    assert {item["name"]: item["text"] for item in known_names(problem)} == {
+        "image": "データの画像", "角度": "データの画像と一緒に置いた表の列",
+        "明るさ": "データの画像と一緒に置いた表の列"
+    }
+    assert names_text("image", [], shapes) == (
+        "入れたデータで使える名前 (括弧の中は 1 件の形): image (3 x 12 x 16)、"
+        "角度 (表の列)、明るさ (表の列)。"
+    )
+
+
+@pytest.mark.parametrize("kind", ["audio", "array"])
+def test_tables_beside_other_files(tmp_path: Path, kind: str) -> None:
+    """
+    音声と配列でも, 一緒に置いた表の数の列を式で使え, 数がそのまま書き出される
+    """
+    if kind == "audio":
+        source, name = write_sounds(tmp_path / "data"), "audio"
+    else:
+        source = write_arrays(tmp_path / "data", "inputs", (8, 8))
+        name = "array"
+    write_table(source, sorted(
+        file for file in source.rglob("*") if file.is_file()
+    ))
+    problem = written(attach_data(started(), str(source)), (
+        "G: モデル 角度 -> 64", f"差: mse(G(角度), reshape({name}, -1, 64))"
+    ))
+    assert problem["data"]["shapes"]["角度"]["shape"] == [1]
+    arrays = exported(problem, tmp_path / "dataset")
+    assert len(arrays["x"]) == len(arrays[BESIDE_NAME])
+    assert set(arrays[BESIDE_NAME][:, 0] % 10) == {0}
+
+
+def test_used_columns_reach_the_dataset(
+    pictures: Path, tmp_path: Path
+) -> None:
+    """
+    式で使う列だけを数にして書き出し, 値の無い件は除く. 次にすることと設定のフ
+    ァイルにも, 同じ列が出る
+    """
+    problem = written(attach_data(started(), str(pictures)), DRAWN)
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["materials"] == [{
+        "name": BESIDE_NAME, "kind": "table", "columns": ["角度", "明るさ"]
+    }]
+    assert recipe["steps"] == [
+        {"op": "filter_rows", "column": "明るさ", "compare": "notna"},
+        {"op": "cast", "columns": ["角度", "明るさ"], "to": "float"}
+    ]
+    arrays = exported(problem, tmp_path / "dataset")
+    angles, lights = arrays[BESIDE_NAME].T
+    np.testing.assert_allclose(lights, angles / 40)
+    assert len(angles) < ITEMS and angles.min() >= BLANKS * 10
+    assert "材料に、表の列 角度、明るさ を足してください。" in (
+        next_steps(problem)[0]["text"]
+    )
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    config = (tmp_path / "project/configs/default/train.yaml").read_text(
+        "utf-8"
+    )
+    assert f"    角度: {BESIDE_NAME}.角度\n" in config
+
+
+def test_words_are_told_apart(pictures: Path) -> None:
+    """
+    文字の列を式に書いたら, データにある文字の列だと伝える. 数を並べて書く案内
+    は出さない
+    """
+    problem = written(attach_data(started(), str(pictures)), (
+        "G: モデル 角度 -> 3 x 12 x 16", "差: mse(G(角度), image) + mean(天気)"
+    ))
+    [message] = [item["message"] for item in check(problem)
+                 if "compose.terms" in str(item["id"])]
+    assert "天気 は、入れたデータの表の、文字の列です。" in message
+    assert "3, 5, 8" not in message
+
+
+def test_recipe_without_the_column_is_refused(pictures: Path) -> None:
+    """
+    データの分析で, 式で使う列を材料から外したら, 選ぶ列の名前を伝える
+    """
+    problem = written(attach_data(started(), str(pictures)), DRAWN)
+    recipe = recipe_from(problem)["recipe"]
+    recipe["materials"][0]["columns"] = ["角度"]
+    texts = "".join(item["message"] for item in
+                    apply_recipe(problem, recipe)["conflicts"])
+    assert "表の列「明るさ」を選んでください。" in texts
+    assert "表の列「角度」" not in texts
+
+
+def test_columns_stay_beside_pairs(tmp_path: Path) -> None:
+    """
+    組にした配列と表の列は, 一緒に使える. 表の列の名前が材料の名前と同じでも,
+    取り違えない
+    """
+    source = write_pictures(tmp_path / "data", ("shots", "other"))
+    for file in (source / "other").iterdir():
+        file.unlink()
+    (source / "other").rmdir()
+    write_arrays(source, "poses", (3, 4))
+    write_table(source, sorted((source / "shots").iterdir()))
+    table = pd.read_csv(source / "metadata.csv").rename(columns={"角度": "x"})
+    table.to_csv(source / "metadata.csv", index=False)
+    problem = written(attach_data(started(), str(source)), (
+        "G: モデル x -> 3 x 4", "差: mse(G(x), poses) + mean(image)"
+    ))
+    arrays = exported(problem, tmp_path / "dataset")
+    assert set(arrays) == {"x", "poses", BESIDE_NAME}
+    np.testing.assert_allclose(arrays[BESIDE_NAME][:, 0],
+                               arrays["poses"][:, 0, 0] * 10)
+    assert "と、表の列 x を足してください。" in next_steps(problem)[0]["text"]
+
+
+def test_plain_pictures_are_unchanged(tmp_path: Path) -> None:
+    """
+    表の無い写真のフォルダでは, 書き出す学習のコードに表の列の行が入らない
+    """
+    source = write_pictures(tmp_path / "data", ("blur", "sharp"))
+    problem = written(attach_data(started(), str(source)), (
+        "G: モデル image -> 4", "差: mean(G(image)^2)"
+    ))
+    assert "materials" not in recipe_from(problem)["recipe"]
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    script = (tmp_path / "project/train.py").read_text("utf-8")
+    assert BESIDE_NAME not in script
+
+
+@pytest.mark.parametrize("kind", ["image", "audio"])
+def test_train_with_columns(tmp_path: Path, kind: str) -> None:
+    """
+    表の数の列を渡すモデルの学習が, 書き出したまま終わりまで通り, 小さくする値
+    が半分より小さくなる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    if kind == "image":
+        source = write_pictures(tmp_path / "data", ("shots", "other"))
+        texts = ("G: モデル image, 角度 -> 1",
+                 "差: mean((G(image, 角度 / 100) - 角度 / 50)^2)")
+    else:
+        source = write_sounds(tmp_path / "data")
+        texts = ("G: モデル audio, 角度 -> 1",
+                 "差: mean((G(audio, 角度 / 100) - 角度 / 50)^2)")
+    write_table(source, sorted(
+        file for file in source.rglob("*") if file.is_file()
+    ))
+    problem = written(attach_data(
+        started(), str(source), copy_to=str(tmp_path / "copies")
+    ), texts)
+    project = tmp_path / "project"
+    make_project(problem, project, accept_errors=True)
+    export_dataset(problem, project)
+    ended = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=40", "optimizer.params.lr=0.003"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert ended.returncode == 0, ended.stderr[-3000:]
+    [history] = (project / "outputs/compose").glob("*/*/history.csv")
+    rows = history.read_text("utf-8").splitlines()
+    losses = [float(row.split(",")[1]) for row in rows[1:]]
+    assert losses[-1] < losses[0] * 0.5

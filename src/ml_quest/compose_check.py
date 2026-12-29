@@ -93,6 +93,10 @@ class Checker:
         self.renamed = {origin: name for name, origin in self.origins.items()
                         if counts[origin] == 1}
 
+        # 一緒に置いた表の, 式では使えない文字の列
+        self.words = [name for name, trait in traits.items()
+                      if trait.get("words")]
+
         # 式で使える名前と, そのうち d と at で使える名前 (モデルのほか) を保存
         self.names = [*self.data, *reading.defined, *sorted(reading.broken)]
         self.models = [
@@ -240,6 +244,9 @@ class Checker:
                 for key in ("rows", "columns")
                 if word in label_places(item.get(key, []))
             ), None)
+            if word in self.words:
+                return (f"{word} は、入れたデータの表の、文字の列です。式で使え"
+                        "るのは、数の列だけです。")
             if word in self.origins.values():
                 hint = self.renamed_text(word)
             elif labeled:
