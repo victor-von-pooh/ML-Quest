@@ -259,6 +259,29 @@ def names_in(trees: Iterable[ast.expr]) -> set[str]:
     return names
 
 
+def learned_names(reading: Reading, book: Book) -> set[str]:
+    """
+    学習中のモデルと, その出力に付けた名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    names: set[str]
+        固定したモデルと, 別のモデルを追いかけるか写したモデルを除いた名前
+    """
+    names = {name for name, item in reading.models.items()
+             if not any(item.get(key) for key in ("frozen", "follows", "of"))}
+    names |= {name for name, owner in book.outputs.items() if owner in names}
+
+    return names
+
+
 def self_made(tree: ast.expr, book: Book, reading: Reading) -> str:
     """
     学習中のモデルが出した値を, 正解や重みのように使う式かを調べる関数
@@ -280,13 +303,9 @@ def self_made(tree: ast.expr, book: Book, reading: Reading) -> str:
     source: str
         使う値の呼び名 (使わなければ空)
     """
-    models = reading.models
-    learned = {name for name, item in models.items()
-               if not any(item.get(key) for key in ("frozen", "follows",
-                                                    "of"))}
-    followers = {name for name, item in models.items() if item.get("follows")}
-    learned |= {name for name, owner in book.outputs.items()
-                if owner in learned}
+    learned = learned_names(reading, book)
+    followers = {name for name, item in reading.models.items()
+                 if item.get("follows")}
     followers |= {name for name, owner in book.outputs.items()
                   if owner in followers}
     parts = every_part(tree, book)

@@ -193,18 +193,20 @@ def test_same_limits_as_training_are_refused(
 
 
 # 残りの石を交互に 1 つか 2 つ取り, 最後に取った方が勝つ課題. 選んだ手の log 確率
-# に, 勝ったかを掛けて学習する
+# に, 勝ったかを掛けて学習する. 選ぶ確率を散らす式も足してある
 STONES = """
 P: モデル 7 -> 2
 残り: 6 回, 始め randint(6, 64) + 1, 次 max(0, 残り - 1 - 選んだ手)
 選んだ手 = pick(P(one_hot(残り, 7)))
 前 = stop(残り[0:6])
 手 = clip(前 - stop(残り[1:7]) - 1, 0, 1)
-手のlog = sum(log_softmax(P(one_hot(前, 7))) * one_hot(手, 2), dim=2)
+確率のlog = log_softmax(P(one_hot(前, 7)))
+手のlog = sum(確率のlog * one_hot(手, 2), dim=2)
 手数 = sum(前 > 0, dim=0)
 向き = 1 - 2 * ((reshape(手数, 1, -1) - reshape(arange(6), 6, 1)) % 2 == 0)
 """
-WINS = "勝つ手を増やす: -mean(sum(手のlog * 向き * (前 > 0), dim=0))"
+WINS = "勝つ手を増やす: -mean(sum(手のlog * 向き * (前 > 0), dim=0))" \
+    " + 0.2 * mean(sum(exp(確率のlog) * 確率のlog, dim=2))"
 SMART = "正しい手の割合{}: mean(argmax(P(one_hot([1, 2, 4, 5], 7)), dim=1)" \
     " == [0, 1, 0, 1])"
 

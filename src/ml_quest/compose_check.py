@@ -52,6 +52,7 @@ from ml_quest.compose_shapes import (
     size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
+from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
 from ml_quest.compose_starts import starts_faults
 from ml_quest.formula_book import PROGRESS, STEP, Book
@@ -474,7 +475,9 @@ def check_reading(
     if (reading.graph or reading.marked) and not reading.faults:
         check_moments(Shapes(reading, data))
     if not reading.faults:
-        reading.notes += filter(None, [choice_note(Shapes(reading, data))])
+        shapes = Shapes(reading, data)
+        reading.notes += filter(None, [choice_note(shapes),
+                                       spread_note(shapes)])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある
