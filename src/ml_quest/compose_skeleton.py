@@ -2089,7 +2089,8 @@ def split_lines(problem: dict, reading: Reading) -> str:
             texts=", text_uses(cfg)" if texts else ""
         )
     if held and texts:
-        name = json.dumps(asked_name(reading), ensure_ascii=False)
+        name = json.dumps(asked_name(reading, data_traits(problem)),
+                          ensure_ascii=False)
         talk = asked_talk(reading) is not None
         lines += HELD_TEXTS.substitute(
             ratio=HELD_RATIO,

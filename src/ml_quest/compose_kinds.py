@@ -43,8 +43,7 @@ def settle_kinds(
     None
     """
     # 文として読む列は, 番号に直すと読めなくなる
-    written = {column for item in reading.sequences.values()
-               for column in item.values()}
+    written = set(reading.text_columns)
     kinds = {name: trait["names"] for name, trait in traits.items()
              if "names" in trait and name not in written}
     kinds |= {name: kinds[item["data"]] for name, item in reading.rows.items()
