@@ -8,6 +8,7 @@ import math
 import re
 from typing import Optional
 
+import numpy as np
 import pytest
 
 from ml_quest.compose import read_compose
@@ -206,6 +207,31 @@ def test_ways_give_same_values(name: str, x: float, value: float) -> None:
     way = FUNCTION_WAYS[name].replace("^", "**")
     names = {**vars(math), "x": x}
     assert eval(way, names) == pytest.approx(value)
+
+
+@pytest.mark.parametrize(("call", "rows", "offsets"), [
+    ("diag(x)", None, (0,)), ("diag(x, 1)", None, (1, -1)),
+    ("diag(x, k=-1)", None, (1, -1)), ("diag_embed(x)", 64, (0,)),
+    ("diag_embed(x, 1)", 64, (1, -1))
+])
+def test_diagonal_ways_give_same_values(
+    call: str, rows: Optional[int], offsets: tuple
+) -> None:
+    """
+    対角か, その隣に値を並べる書き方は, 本当に同じ値になり, 画面でもそのまま読める
+    """
+    shape = "5" if rows is None else f"{rows} x 5"
+    names = f"k: 求める {shape}\nx = 2 * k"
+    message = first_fault(names, f"a: {call} = 1")
+    x = np.random.default_rng(0).normal(size=(rows or 1, 5))
+    ways = re.findall(r"(?:なら|は) ([a-z]+[ (][^、]*?\))(?=、| と書)", message)
+    assert len(ways) >= len(offsets)
+    for way, offset in zip(ways, offsets):
+        whole = np.stack([np.diag(row, offset) for row in x])
+        value = eval(way, {"x": x[0] if rows is None else x, "eye": np.eye,
+                           "einsum": np.einsum})
+        assert (value == (whole[0] if rows is None else whole)).all()
+        assert first_fault(names, f"a: {way} = 1") is None
 
 
 @pytest.mark.parametrize(("name", "call", "way"), [
