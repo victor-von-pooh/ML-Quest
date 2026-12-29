@@ -20,7 +20,9 @@ from ml_quest import (
     questions, recipe_from, record_project
 )
 from ml_quest.compose_guide import own_samples
-from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.compose_role import (
+    compose_faults, compose_notes, read_composed
+)
 from test_compose_graphs import TRAINING, graph_problem, loaded, names_help
 
 pytest.importorskip("ml_eda.graphset")
@@ -393,6 +395,21 @@ def test_marks_are_written_in_config(tmp_path: Path) -> None:
     assert "所要時間_train" not in config["data"]["names"]
     assert "batch_size" not in config["data"]
     assert config["compose"]["best"] == "検証の差"
+
+
+def test_steady_limit_keeps_the_last_moment(tmp_path: Path) -> None:
+    """
+    いつも同じ条件がある課題では, 検証用の答えで測る値があっても, 最良の時点を選
+    ぶ設定を書き出さない. 書き出すと, ML-Found が学習の前に断る
+    """
+    names, _, measures = TASKS["nodes"][1:4]
+    goal = "差: " + gap("所要時間_train", "(t[-1] + w)", "所要時間", "^2")
+    source = write_network(tmp_path, "roads")
+    for limit, best in (("", "検証の差"), ("\n上限: w <= 1", None)):
+        reading = read_composed(graph_problem(
+            source, f"{names}\nw: 求める 0..2", goal + limit, measures
+        ))
+        assert reading.faults == [] and reading.best == best
     given = tmp_path / "given"
     given.mkdir()
     config = written_config(network_problem(given, "column"), given / "made")

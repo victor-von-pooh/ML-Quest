@@ -245,11 +245,10 @@ def unsearchable(
                 "全ての式の合計が最も小さくなる組を探すので、式ごとに動かすもの"
                 "は選べません。「(… だけ)」を消してください。"
             )))
-    if reading.best is not None:
-        found.append(("measures", reading.best, (
-            "試した中で最も良い組をいつも残すので、「最良の時点を選ぶ」は使いま"
-            "せん。消してください。"
-        )))
+    found += [("measures", name, (
+        "試した中で最も良い組をいつも残すので、「最良の時点を選ぶ」は使いませ"
+        "ん。消してください。"
+    )) for name in reading.marked]
 
     return found
 
