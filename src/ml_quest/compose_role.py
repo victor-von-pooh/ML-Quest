@@ -86,8 +86,8 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
     学習の後に使う値のうち, 推論パッケージにできるものを返す関数
 
     新しいデータ, 座標, 乱数から計算する値だけが, 学習の後も計算し直せる. 求めた
-    半径そのもののように, 1 つに決まった値は, 学習の結果で見る. 1 件ごとに行の数
-    が違うデータ (グラフと言葉の並び) の式は, まだ新しいデータで計算できない
+    半径そのもののように, 1 つに決まった値は, 学習の結果で見る. 1 件ごとに長さの
+    違う文の式は, まだ新しいデータで計算できない
 
     Parameters
     ----------
@@ -102,7 +102,7 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
         使う値の名前 (直す所が残る間は, 何から計算する値かが分からないので, 学
         習するモデルのある課題では全て)
     """
-    if reading.sequences or content_kind_of(problem) == "graph":
+    if reading.sequences:
         return []
     if reading.faults:
         return [*reading.uses] if reading.models else []

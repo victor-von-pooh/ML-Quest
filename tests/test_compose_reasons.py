@@ -7,6 +7,7 @@ import ast
 from pathlib import Path
 import subprocess
 import sys
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -37,6 +38,12 @@ MORE = ("新しい行の答えも推論の段階で要るなら、求めた値�
 LINK = {"per": "edge", "shape": [], "points_to": "node"}
 GRAPH = {"量": {"per": "node", "shape": [1]}, "始点": LINK, "終点": LINK}
 
+# 1 枚の網だけを, 分けずに使う印
+SINGLE = {"graph": {"per": "node", "shape": [], "points_to": "graph",
+                    "count": 1},
+          "nodes": {"per": "graph", "shape": [1], "count": 9},
+          "edges": {"per": "graph", "shape": [1], "count": 8}}
+
 # グラフの課題, 文を読む課題, 公開のモデルを調整する課題, 件ごとに値を求める課題
 # の, 式で使うもの, 小さくするもの, データの形, 学習の後に使う値, 理由
 LEARNED = {
@@ -44,8 +51,8 @@ LEARNED = {
               "広がり: mean((p[始点] - p[終点])^2)",
               {name: trait["shape"] for name, trait in GRAPH.items()},
               "点: p",
-              "グラフのデータを使う課題の値なので、まだ推論パッケージにできませ"
-              f"ん。{SEE}"),
+              "1 枚のグラフを分けずに使う課題の値なので、まだ推論パッケージにで"
+              f"きません。{SEE}"),
     "texts": ("qa: 文 question に続けて answer\n"
               "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8\n"
               "R: モデル length -> 1",
@@ -72,9 +79,38 @@ def test_reason_of_each_kind_is_told(name: str) -> None:
     """
     names, terms, data, uses, reason = LEARNED[name]
     reading = read_compose(names, terms, None, data,
-                           GRAPH if name == "graph" else None, uses)
+                           GRAPH | SINGLE if name == "graph" else None, uses)
     assert reading.faults == []
     assert unbundled_reasons(reading, data) == [f"「点」は、{reason}"]
+
+
+@pytest.mark.parametrize(("names", "uses", "words"), [
+    (None, "点: p", None), (None, "差: p[始点] - p[終点]", None),
+    (None, "揺らした値: p + 0.1 * noise(p)", None),
+    (None, "点: P(normal(件数, 1))", None),
+    (None, "点: p + normal(件数, 1)",
+     "「点」は、1 行が頂点、辺、グラフのどれの値かが式から決まらないので、まだ"),
+    (None, "点: P(normal(5, 1))",
+     "「点」は、作る数が決まっているので、推論パッケージになりません。"),
+    ("k: 求める 1\np = k * 量", "点: p",
+     "「点」は、全てのグラフをまとめて使う課題の値なので、まだ推論パッケージに"),
+])
+def test_values_of_parted_graphs_are_usable(
+    names: Optional[str], uses: str, words: Optional[str]
+) -> None:
+    """
+    2 枚以上のグラフを 1 枚ずつ学習する課題では, 頂点ごとと辺ごとの値は推論パッケー
+    ジになるので, 何も伝えない. ならない値は, 1 つずつ合う理由を伝える
+    """
+    rows, terms, *_ = LEARNED["graph"]
+    traits = GRAPH | {"graph": {**SINGLE["graph"], "count": 5}}
+    data = {name: trait["shape"] for name, trait in traits.items()}
+    reading = read_compose(names or rows, terms, None, data, traits, uses)
+    assert reading.faults == []
+    lines = unbundled_reasons(reading, data)
+    assert [line.startswith(words or "") for line in lines] == (
+        [True] if words else []
+    )
 
 
 def test_only_unusable_values_are_told() -> None:
