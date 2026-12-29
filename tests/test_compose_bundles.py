@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import Optional, Sequence
+import wave
 
 import numpy as np
 import pandas as pd
@@ -51,11 +52,19 @@ WALL = ("""
         "温度の差の平均: mean(abs(温度[回, 場所] - 測った温度))",
         "知りたい温度: 温度[回, 場所]\n伝わりやすさの値: 伝わりやすさ")
 
+# 左右に別の楽器を録った音を重ねて, 重ねた音から左の楽器を取り出す課題
+BAND = ("""
+重ねた音 = sum(audio, dim=1, keepdim=True)
+左の音 = audio[:, 0:1]
+S: モデル 波形 1 x 800 -> 波形 1 x 800, 幅 8
+""", "差: mse(S(重ねた音), 左の音)", "",
+        "分けた音 (重ねた音 を音のファイルで渡す): S(重ねた音)")
+
 
 @pytest.fixture(autouse=True)
 def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    輪の形と壁の温度の課題を, 課題の例に足す関数
+    輪の形, 壁の温度, 重なった音の課題を, 課題の例に足す関数
 
     Parameters
     ----------
@@ -68,6 +77,7 @@ def tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setitem(FORMULAS, "ring", RING)
     monkeypatch.setitem(FORMULAS, "wall", WALL)
+    monkeypatch.setitem(FORMULAS, "band", BAND)
 
 
 def wall_temperature(rate: float) -> np.ndarray:
@@ -90,6 +100,43 @@ def wall_temperature(rate: float) -> np.ndarray:
         steps.append(steps[-1] + 0.4 * rate * np.diff(ends, 2))
 
     return np.stack(steps)
+
+
+def write_sounds(folder: Path, count: int, joined: bool) -> Path:
+    """
+    低い音と高い音を録った, 0.1 秒の WAV のファイルを書く関数
+
+    Parameters
+    ----------
+    folder: Path
+        書く場所
+    count: int
+        ファイルの数
+    joined: bool
+        2 つの音を重ねて 1 つのチャンネルにするか (しなければ左右に分ける)
+
+    Returns
+    ----------
+    folder: Path
+        書いた場所
+    """
+    numbers = np.random.default_rng(count)
+    times = np.arange(800) / 8000
+    folder.mkdir()
+    for index in range(count):
+        sounds = np.stack([
+            0.3 * np.sin(2 * np.pi * rate * times + numbers.uniform(0, 6))
+            for rate in (numbers.uniform(100, 250), numbers.uniform(600, 1200))
+        ], axis=1)
+        if joined:
+            sounds = sounds.sum(axis=1, keepdims=True)
+        with wave.open(str(folder / f"{index:03}.wav"), "wb") as file:
+            file.setnchannels(sounds.shape[1])
+            file.setsampwidth(2)
+            file.setframerate(8000)
+            file.writeframes((sounds * 32767).astype("<i2").tobytes())
+
+    return folder
 
 
 def write_wall(root: Path) -> Path:
@@ -292,6 +339,36 @@ def test_measured_values_are_usable(
     frame = inference.predict(place / row["bundle"], waves)
     assert list(frame["status"]) == ["ok"] * 5
     assert frame["推定した向き"].notna().all()
+
+
+def test_measured_sounds_are_usable(tmp_path: Path) -> None:
+    """
+    左右に分けて録った音から作った, 重ねた音を分ける課題は, 学習した後に, 初めか
+    ら重なっている音のファイルを渡して計算できる
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for module in (*TRAINING, "ml_eda"):
+        pytest.importorskip(module)
+    problem = composed("band", write_sounds(tmp_path / "sounds", 40, False),
+                       tmp_path / "copies")
+    project = tmp_path / "project"
+    make_project(problem, project)
+    export_dataset(problem, project)
+    assert MADE.format("分けた音") in train(project, ("trainer.epochs=2",))
+    place = next((project / "outputs").glob("*/*/*")) / "inference"
+    row, = json.loads((place / "formulas.json").read_text("utf-8"))["formulas"]
+    inference = pytest.importorskip("ml_inference")
+    frame = inference.predict(place / row["bundle"],
+                              write_sounds(tmp_path / "joined", 3, True))
+    assert list(frame["status"]) == ["ok"] * 3
 
 
 def test_self_play_learns_the_winning_moves(
