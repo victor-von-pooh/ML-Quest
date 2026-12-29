@@ -175,27 +175,55 @@ def test_recipe_without_the_column_is_refused(pictures: Path) -> None:
     assert "表の列「角度」" not in texts
 
 
-def test_columns_stay_beside_pairs(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("folder", "place"), [
+    ("poses", BESIDE_NAME), (BESIDE_NAME, f"{BESIDE_NAME}2")
+])
+def test_columns_stay_beside_pairs(
+    tmp_path: Path, folder: str, place: str
+) -> None:
     """
-    組にした配列と表の列は, 一緒に使える. 表の列の名前が材料の名前と同じでも,
-    取り違えない
+    組にした配列と表の列は, 一緒に使える. 表の列の名前が材料の名前と同じでも, 組
+    にした配列のフォルダの名前が表の列をまとめる材料の名前と同じでも, 取り違えない
+
+    Parameters
+    ----------
+    tmp_path: Path
+        書くディレクトリ
+    folder: str
+        組にした配列のフォルダの名前
+    place: str
+        表の列をまとめた材料の名前
+
+    Returns
+    ----------
+    None
     """
     source = write_pictures(tmp_path / "data", ("shots", "other"))
     for file in (source / "other").iterdir():
         file.unlink()
     (source / "other").rmdir()
-    write_arrays(source, "poses", (3, 4))
+    write_arrays(source, folder, (3, 4))
     write_table(source, sorted((source / "shots").iterdir()))
     table = pd.read_csv(source / "metadata.csv").rename(columns={"角度": "x"})
     table.to_csv(source / "metadata.csv", index=False)
     problem = written(attach_data(started(), str(source)), (
-        "G: モデル x -> 3 x 4", "差: mse(G(x), poses) + mean(image)"
+        "G: モデル x -> 3 x 4", f"差: mse(G(x), {folder}) + mean(image)"
     ))
     arrays = exported(problem, tmp_path / "dataset")
-    assert set(arrays) == {"x", "poses", BESIDE_NAME}
-    np.testing.assert_allclose(arrays[BESIDE_NAME][:, 0],
-                               arrays["poses"][:, 0, 0] * 10)
+    assert set(arrays) == {"x", folder, place}
+    np.testing.assert_allclose(arrays[place][:, 0],
+                               arrays[folder][:, 0, 0] * 10)
     assert "と、表の列 x を足してください。" in next_steps(problem)[0]["text"]
+
+    # 設定と学習のコードも, 同じ名前で読む
+    make_project(problem, tmp_path / "project", accept_errors=True)
+    config = (tmp_path / "project/configs/default/train.yaml").read_text(
+        "utf-8"
+    )
+    assert f"    x: {place}.x\n" in config
+    assert f"    {folder}: {folder}\n" in config
+    script = (tmp_path / "project/train.py").read_text("utf-8")
+    assert f'parts.pop("{place}", None)' in script
 
 
 def test_plain_pictures_are_unchanged(tmp_path: Path) -> None:

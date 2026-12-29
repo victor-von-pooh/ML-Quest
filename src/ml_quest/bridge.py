@@ -10,12 +10,12 @@ from ml_quest.check import (
 )
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_names import (
-    BESIDE_NAME, CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
+    CONTENT_NAMES, OWNER, TARGET_NAME, plain_name
 )
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
-    RESIZE_HINT, beside_columns, data_columns, data_shapes, data_traits,
-    is_composed, is_single_graph, movable_shapes, paired_names,
+    RESIZE_HINT, beside_columns, beside_name, data_columns, data_shapes,
+    data_traits, is_composed, is_single_graph, movable_shapes, paired_names,
     read_composed, takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_rows import (
@@ -1275,7 +1275,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     placed = beside_columns(problem, names)
     if placed:
         recipe.setdefault("materials", []).append({
-            "name": BESIDE_NAME, "kind": "table",
+            "name": beside_name(problem), "kind": "table",
             "columns": [*placed.values()]
         })
         written = [column for name, column in placed.items()
