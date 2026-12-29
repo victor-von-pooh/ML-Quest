@@ -1,6 +1,6 @@
 """
 役割「式で組み立てる」の, 立体か輪郭を受け取る行で, 決めていない座標の名前 (x, y,
-z) を使ったときに伝える文を確認するテスト
+z) を使ったときと, 配列に座標を混ぜたときに伝える文を確認するテスト
 """
 
 import pytest
@@ -12,7 +12,8 @@ from ml_quest.compose_role import name_hint
 # 平面の濃さの表を求める課題, 立体の濃さの表を求める課題, 3 枚の平面をまとめて計
 # 算する課題, 画像を出すモデルの課題 (1 色と 3 色), 点の集まりから学ぶ課題, 名前の
 # 違う座標から学ぶ課題, 乱数の点から学ぶ課題, 数を 1 つ求める課題, 座標が表の列の
-# 課題, 座標を 1 つだけ決めた課題の, 式で使うもの, 小さくするもの, データの形
+# 課題, 座標を 1 つだけ決めた課題, 点を回す行列を求める課題, 縦に 1 列の表を求める課
+# 題の, 式で使うもの, 小さくするもの, データの形
 TASKS = {
     "plate": ("濃さ: 求める 12 x 24, 0..1, 始め 0.5",
               "差: mean((濃さ - 0.8)^2)", None),
@@ -34,7 +35,11 @@ TASKS = {
     "radius": ("r: 求める 1, 0..1", "差: (r - 0.5)^2", None),
     "table": ("f: モデル x0, x1, x2 -> 1", "差: mse(f(x0, x1, x2), y)",
               {"x0": [1], "x1": [1], "x2": [1], "y": [1]}),
-    "line": ("x: -1..1\nf: モデル x -> 1", "差: mse(f, x)", None)
+    "line": ("x: -1..1\nf: モデル x -> 1", "差: mse(f, x)", None),
+    "turn": ("回す: 求める 3 x 3\n傾ける: 求める 2 x 2",
+             "差: mean((回す - 1)^2) + mean((傾ける - 1)^2)", None),
+    "column": ("濃さ: 求める 12 x 1, 0..1, 始め 0.5",
+               "差: mean((濃さ - 0.8)^2)", None)
 }
 
 
@@ -153,6 +158,12 @@ def test_array_needs_no_axes(
     ("table", "形 (立体): f(x, y, z) = 0", "形 (立体): f(x0, x1, x2) = 0",
      ""),
     ("field", "形 (輪郭): f(x, y) = 0", "形 (輪郭): f(横, 縦) = 0", ""),
+    # 比べる記号の無い式. 例に足して, 1 回で直るようにする
+    ("cloud", "形 (立体): f(x, y, z)", "形 (立体): f(点) <= 0", ""),
+    ("cloud", "形 (立体): 2 * f(x, y, z) - 0.1",
+     "形 (立体): 2 * f(点) - 0.1 <= 0", ""),
+    ("drawn", "形 (立体): f(x, y, z)",
+     "形 (立体): f(cat(x, y, z, dim=1)) <= 0", "x, y, z: -1..1"),
     # 毎回作る点を受け取るモデルには, 範囲を決めた座標を並べて渡す
     ("drawn", "形 (立体): f(x, y, z) <= 0",
      "形 (立体): f(cat(x, y, z, dim=1)) <= 0", "x, y, z: -1..1")
@@ -187,7 +198,15 @@ def test_model_takes_its_own_names(
     ("radius", "形 (輪郭): r - x^2 - y^2 >= 0", "x, y: -1..1"),
     ("radius", "形 (立体): x^2 + y^2 + z^2 <= r", "x, y, z: -1..1"),
     # 決めてある座標は, 足す行に入れない
-    ("line", "形 (輪郭): x^2 + y^2 <= 1", "y: -1..1")
+    ("line", "形 (輪郭): x^2 + y^2 <= 1", "y: -1..1"),
+    # 点を回す行列や, 1 つの数にまとめた表は, 形になる配列ではない
+    ("turn", "形 (立体): sum((cat(x, y, z, dim=1) @ 回す)^2, dim=1) <= 1",
+     "x, y, z: -1..1"),
+    ("turn", "形 (輪郭): sum((cat(x, y, dim=1) @ 傾ける)^2, dim=1) <= 1",
+     "x, y: -1..1"),
+    ("plate", "形 (輪郭): mean(濃さ) * y >= 0.5", "x, y: -1..1"),
+    ("plate", "形 (立体): 濃さ[0, 0] * x^2 + y^2 + z^2 <= 1",
+     "x, y, z: -1..1")
 ])
 def test_formula_of_places_needs_a_range(
     name: str, line: str, row: str
@@ -210,12 +229,81 @@ def test_formula_of_places_needs_a_range(
     assert read(name, line, row).faults == []
 
 
+@pytest.mark.parametrize("rows", ["", "x, y, z: -1..1"])
+@pytest.mark.parametrize(("name", "line", "fixed"), [
+    ("plate", "形 (立体): 濃さ * y >= 0.4", "形 (輪郭): 濃さ >= 0.4"),
+    ("plate", "形 (立体、細かさ 64): z <= 濃さ", "形 (輪郭): 濃さ >= 0.5"),
+    ("layers", "形 (立体): 板[0] * y >= 0.5", "形 (輪郭): 板[0] >= 0.5")
+])
+def test_flat_array_is_not_a_solid(
+    name: str, line: str, fixed: str, rows: str
+) -> None:
+    """
+    縦と横だけの配列を立体で受け取る行では, 座標の行があってもなくても, 輪郭の書
+    き方を伝え, 写すと読める
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        学習の後に使う値の行
+    fixed: str
+        伝える, 輪郭の行
+    rows: str
+        「式で使うもの」に足してある行
+    """
+    fault, = read(name, line, rows).faults
+    assert "は軸が 2 つなので、立体にはできません。" in fault.message
+    assert f"輪郭なら「{fixed}」のように書きます。" in fault.message
+    assert "のような行を足して" not in fault.message
+    assert fault.example == ""
+    assert read(name, fixed, rows).faults == []
+
+
+@pytest.mark.parametrize(("name", "line", "rows", "fixed"), [
+    ("plate", "形 (輪郭): 濃さ * y >= 0.4", "x, y: -1..1",
+     "形 (輪郭): 濃さ >= 0.4"),
+    ("block", "形 (立体): 濃さ * y >= 0.4", "x, y, z: -1..1",
+     "形 (立体): 濃さ >= 0.4"),
+    # 途中の量に混ぜた式
+    ("block", "形 (立体): 濃さ + 傾き >= 0.4", "x, y, z: -1..1\n傾き = 0.1 * y",
+     "形 (立体): 濃さ >= 0.4"),
+    ("block", "形 (立体): 傾けた >= 0.4", "x, y, z: -1..1\n傾けた = 濃さ * y",
+     "")
+])
+def test_array_and_places_do_not_mix(
+    name: str, line: str, rows: str, fixed: str
+) -> None:
+    """
+    範囲を決めた座標を配列に掛けた行では, 配列だけの書き方を伝え, 写すと読める
+
+    Parameters
+    ----------
+    name: str
+        課題の名前
+    line: str
+        学習の後に使う値の行
+    rows: str
+        「式で使うもの」に足してある行
+    fixed: str
+        直した行の例 (式に配列が無く, 例を作れなければ空)
+    """
+    found = read(name, line, rows).faults
+    assert [fault.example for fault in found] == [fixed]
+    assert "点ごとに決まる座標" in found[0].message
+    if fixed:
+        assert read(name, fixed, rows).faults == []
+
+
 @pytest.mark.parametrize(("name", "line", "part"), [
     # 立体でも輪郭でもない行
     ("plate", "形: 濃さ * y", "使える名前"),
     # 平面の形には無い座標と, ほかの名前も無い式
     ("plate", "形 (輪郭): 濃さ * z >= 0.5", "使える名前"),
     ("plate", "形 (輪郭): 濃さ * y * 高さ >= 0.5", "使える名前"),
+    # 座標を足しても, 点ごとの値にならない表
+    ("column", "形 (輪郭): 濃さ * y >= 0.5", "使える名前"),
     # 書き間違い
     ("plate", "形 (輪郭): 濃 >= 0.5", "近い名前: 濃さ"),
     ("table", "形 (立体): x^2 + z^2 <= 1", "近い名前: x2"),

@@ -1,14 +1,15 @@
 # 役割「式で組み立てる」の, 立体か輪郭を受け取る行で, 決めていない座標の名前
-# (x, y, z) を使った式. 座標の名前を書かずに済む式か, 足す行を伝える. 計算はしないの
-# で PyTorch を読まない
+# (x, y, z) を使った式と, 配列に座標を混ぜた式. 座標の名前を書かずに済む式か, 足す行
+# を伝える. 計算はしないので PyTorch を読まない
 import ast
 import copy
+import math
 from typing import Optional
 
-from ml_quest.compose_check import Checker, called_names
+from ml_quest.compose_check import Checker, called_names, used_names
 from ml_quest.compose_lines import FLAT, Form, form_of
 from ml_quest.compose_names import size_text
-from ml_quest.compose_shapes import OUTSIDE, Shapes
+from ml_quest.compose_shapes import OUTSIDE, ROWS, Shapes
 from ml_quest.compose_solids import given_names
 from ml_quest.compose_voxels import MIDDLE
 from ml_quest.formula_syntax import (
@@ -109,6 +110,9 @@ def axes_message(
     handed = Handed(checker, axes)
     turned = handed.visit(copy.deepcopy(tree))
     fixed, near = written(turned), "近い名前" in message
+    if relation_of(tree) is None:
+        # モデルの出す距離は, 中身のある所で 0 以下
+        fixed = f"{fixed} <= 0"
     row = f"「式で使うもの」に「{', '.join(axes)}: -1..1」のような行を足して"
     if handed.joined:
         return f"{told}{row}、", fixed
@@ -121,7 +125,16 @@ def axes_message(
     # 近い名前があれば, 書き間違いのこともある
     if near:
         return "", ""
-    part, text, sizes = array_part(checker, tree, lost, form)
+
+    # 座標を決めたとして, 1 つの点に 1 つの値になる式では, 途中に行列 (点を回す表な
+    # ど) があっても, 配列の形ではない
+    whole = Shapes(reading, checker.data, OUTSIDE, {
+        key: [ROWS, 1] for key in lost
+    }).tree(tree)
+    single = None not in (whole or [None]) and value_count(whole) == 1
+    part, text, sizes = (None, "", []) if single else array_part(
+        checker, tree, lost, form
+    )
     if part is not None:
         rows, meaning = axis_rows(sizes, lost, form)
         message = (
@@ -130,6 +143,11 @@ def axes_message(
             f"に{rows}の行を足してください。{'、'.join(lost)} を使わないなら、"
         )
         return message, f"{text} {level_text(checker, tree, part)}"
+    message = "" if single else flat_message(checker, name, tree, lost, form)
+    if message:
+        return f"{told}{message}", ""
+    if whole is not None and None in whole:
+        return "", ""
     others = [key for key in reading.places if key not in axes]
     if others or {*axes} & known - {*reading.places} or (
         {*called_names(tree)} & {*reading.models}
@@ -144,6 +162,112 @@ def axes_message(
     )
 
     return message, ""
+
+
+def value_count(sizes: list) -> int:
+    """
+    1 つの点にある値の数を返す関数
+
+    Parameters
+    ----------
+    sizes: list
+        点の並ぶ軸を含む大きさ
+
+    Returns
+    ----------
+    count: int
+        値の数 (長さの分からない軸は 1 とみなすので, 少なくともこれだけある)
+    """
+    count = math.prod(size for size in sizes if isinstance(size, int))
+
+    return count
+
+
+def flat_message(
+    checker: Checker, name: str, tree: ast.expr, lost: list[str], form: Form
+) -> str:
+    """
+    縦と横だけの配列を立体で受け取ろうとした式に, 輪郭の書き方を伝える文を返す関
+    数
+
+    座標の行を足しても, 配列は点ごとの座標と計算できないので, 立体にはならない
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    tree: ast.expr
+        使う値の式
+    lost: list[str]
+        座標の名前と, 座標から計算する名前
+    form: Form
+        受け取る形
+
+    Returns
+    ----------
+    message: str
+        画面の文 (縦と横だけの配列が無いか, 輪郭で受け取る行なら空)
+    """
+    part, text, sizes = (None, "", []) if form is FLAT else array_part(
+        checker, tree, lost, FLAT
+    )
+    message = "" if part is None else (
+        f"{text} ({size_text(sizes)}) は軸が 2 つなので、{form.mark}にはできませ"
+        f"ん。{FLAT.mark}なら「{name} ({FLAT.mark}): {text} "
+        f"{level_text(checker, tree, part)}」のように書きます。"
+    )
+
+    return message
+
+
+def mixed_message(checker: Checker, name: str, item: dict) -> tuple[str, str]:
+    """
+    範囲を決めた座標を配列に混ぜた, 立体か輪郭の式を伝える文を返す関数
+
+    座標の式では, 1 つの点に 1 つの値が要る. 配列に座標を掛けた値は, 点の数だけ配
+    列が並ぶか, 大きさが合わずに止まる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: dict
+        使う値 (座標から形を作る式)
+
+    Returns
+    ----------
+    message: str
+        画面の文 (1 つの点に 1 つの値になるか, 大きさの分からない式なら空)
+    fixed: str
+        直した式 (立体を輪郭に替えるときは文の中に書き, 式に配列が無ければ作れないの
+        で, どちらも空)
+    """
+    form, reading, data = form_of(item), checker.reading, checker.data
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    shapes = Shapes(reading, data, OUTSIDE)
+    if value_count(shapes.tree(tree) or []) == 1:
+        return "", ""
+    moving = {*reading.places, *({*data} - {*reading.defined})}
+    mixed = [key for key in formula_names(tree)
+             if used_names(ast.Name(id=key), shapes.book) & moving]
+    part, text, sizes = array_part(checker, tree, mixed, form)
+    if part is None:
+        message = flat_message(checker, name, tree, mixed, form) or (
+            f"1 点の値が 1 つに決まらないので、{form.edge}を決められません。マスの"
+            "並ぶ配列には、点ごとに決まる座標を混ぜられません。"
+        )
+        return message, ""
+    message = (
+        f"{text} ({size_text(sizes)}) はマスの並ぶ配列なので、点ごとに決まる座標"
+        f"とは計算できません。配列の{form.mark}は、座標を使わずに、マスの並びのま"
+        "ま描きます。"
+    )
+
+    return message, f"{text} {level_text(checker, tree, part)}"
 
 
 def written(tree: ast.AST) -> str:
@@ -169,7 +293,9 @@ def array_part(
     checker: Checker, tree: ast.expr, lost: list[str], form: Form
 ) -> tuple[Optional[ast.expr], str, list]:
     """
-    決めていない名前を使わずに, 形の軸の数だけ軸を持つ配列になる部分を返す関数
+    座標の名前を使わずに, 形の軸の数だけ軸を持つ配列になる部分を返す関数
+
+    合計や番号で選んだ値のように, 座標を使わない部分は, その中を調べない
 
     Parameters
     ----------
@@ -178,25 +304,21 @@ def array_part(
     tree: ast.expr
         使う値の式
     lost: list[str]
-        決めていない名前
+        座標の名前と, 座標から計算する名前
     form: Form
         受け取る形
 
     Returns
     ----------
     part: Optional[ast.expr]
-        式の部分 (外側のものから探す. 無ければ None)
+        式の部分 (左のものから探す. 無ければ None)
     text: str
         画面の書き方. 1 件に配列がいくつもあれば, 初めの 1 つを選ぶ
     sizes: list
         形 1 つ分の大きさ
     """
     shapes = Shapes(checker.reading, checker.data, OUTSIDE)
-    for part in ast.walk(tree):
-        if not isinstance(part, ast.expr) or isinstance(
-            part, (ast.Compare, ast.Constant)
-        ) or {*formula_names(part)} & {*lost}:
-            continue
+    for part in free_parts(tree, lost):
         whole = shapes.tree(part) or []
         sizes = whole[-form.size:]
         if len(whole) < form.size or not all(
@@ -211,6 +333,32 @@ def array_part(
             return part, text, sizes
 
     return None, "", []
+
+
+def free_parts(tree: ast.AST, lost: list[str]) -> list[ast.expr]:
+    """
+    座標の名前を使わない部分を, なるべく大きく取り出す関数
+
+    Parameters
+    ----------
+    tree: ast.AST
+        式の構文木
+    lost: list[str]
+        座標の名前と, 座標から計算する名前
+
+    Returns
+    ----------
+    parts: list[ast.expr]
+        式の部分 (左から並ぶ. 比べる式は, 両側に分ける)
+    """
+    if isinstance(tree, ast.expr) and not isinstance(tree, ast.Compare) and (
+        not {*formula_names(tree)} & {*lost}
+    ):
+        return [tree]
+    parts = [part for node in ast.iter_child_nodes(tree)
+             for part in free_parts(node, lost)]
+
+    return parts
 
 
 def is_unit(part: ast.expr) -> bool:
