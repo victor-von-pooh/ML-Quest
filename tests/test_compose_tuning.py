@@ -14,8 +14,8 @@ from unittest.mock import Mock
 import pandas as pd
 import pytest
 
-from ml_quest import make_project
-from speaking import save_speaker, tuned, write_talks
+from ml_quest import answer, get_value, make_project, stage_needs
+from speaking import PART, save_speaker, tuned, write_talks
 from test_assembly import load_script
 from test_compose_training import export_dataset
 
@@ -204,6 +204,41 @@ def test_model_writes_wanted_answers(
     table = pd.DataFrame({column: [row["prompt"] for row in rows]})
     frame = pytest.importorskip("ml_inference").predict(bundle, table)
     assert list(frame["prediction"]) == written
+
+
+def test_value_beside_texts_is_usable(speaker: Path, tmp_path: Path) -> None:
+    """
+    言語モデルを調整しながら, 数の列から点も学ぶ課題では, 点の値と, 調整した言語
+    モデルの両方が推論パッケージになる. 点の計算には, 文の列は要らない
+    """
+    problem = tuned("answers", write_talks(tmp_path), tmp_path / "copies",
+                    speaker)
+    for part, line in (("names", "R: モデル score -> 1"),
+                       ("terms", "点: mse(R(score), 2 * score + 1)"),
+                       ("uses", "見積もり: R(score)")):
+        path = f"{PART}.compose.{part}"
+        written = get_value(problem, path) or ""
+        problem = answer(problem, path, f"{written}\n{line}".strip())
+    needs = stage_needs(problem)["infer"]
+    assert needs["needed"] and needs["written"]
+    run = train(problem, tmp_path / "project")
+    inference = pytest.importorskip("ml_inference")
+    value, words = inference.read_formula_bundles(run / "inference")
+    assert [row["name"] for row in (value, words)] == [
+        "見積もり", "policy が書く文"
+    ]
+    assert value["reason"] is None and words["reason"] is None
+
+    # 学習に使っていない点と問いを渡す
+    scores = [0.125, 0.5, 0.875]
+    frame = inference.predict(value["bundle"], pd.DataFrame({"score": scores}))
+    assert frame["見積もり"].to_numpy(dtype=float) == pytest.approx(
+        [2 * score + 1 for score in scores], abs=0.2
+    )
+    frame = inference.predict(words["bundle"], pd.DataFrame(
+        {"question": ["4712>", "39>"]}
+    ))
+    assert frame["prediction"].str.len().gt(0).all()
 
 
 @pytest.mark.parametrize(("kind", "chat", "settings"), [

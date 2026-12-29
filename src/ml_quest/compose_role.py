@@ -86,8 +86,8 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
     学習の後に使う値のうち, 推論パッケージにできるものを返す関数
 
     新しいデータ, 座標, 乱数から計算する値だけが, 学習の後も計算し直せる. 求めた
-    半径そのもののように, 1 つに決まった値は, 学習の結果で見る. 1 件ごとに長さの
-    違う文の式は, まだ新しいデータで計算できない
+    半径そのもののように, 1 つに決まった値は, 学習の結果で見る. 文か言語モデルを
+    途中の量を通してでも使う値は, 読むときに直す所になるので, ここには残らない
 
     Parameters
     ----------
@@ -100,12 +100,12 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
     ----------
     names: list[str]
         使う値の名前 (直す所が残る間は, 何から計算する値かが分からないので, 学
-        習するモデルのある課題では全て)
+        習するモデルのある課題では全て. 文を学ぶ課題では, 文を使う値を断ってい
+        ることがあるので空)
     """
-    if reading.sequences:
-        return []
     if reading.faults:
-        return [*reading.uses] if reading.models else []
+        known = reading.models and not reading.sequences
+        return [*reading.uses] if known else []
     names = [name for name, kind in use_kinds(
         reading, read_shapes(problem, reading)
     ).items() if kind not in ("", FIXED)]

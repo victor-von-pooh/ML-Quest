@@ -18,6 +18,7 @@ from ml_quest import answer, check, make_project, stage_needs
 from ml_quest.compose import read_compose
 from ml_quest.compose_reasons import unbundled_reasons
 from ml_quest.compose_role import bundled_uses, read_composed
+from ml_quest.compose_uses import DATA, use_kinds
 from test_compose_training import TRAINING, export_dataset
 
 # 理由の文に続く, 値を見る場所
@@ -44,8 +45,17 @@ SINGLE = {"graph": {"per": "node", "shape": [], "points_to": "graph",
           "nodes": {"per": "graph", "shape": [1], "count": 9},
           "edges": {"per": "graph", "shape": [1], "count": 8}}
 
-# グラフの課題, 文を読む課題, 公開のモデルを調整する課題, 件ごとに値を求める課題
-# の, 式で使うもの, 小さくするもの, データの形, 学習の後に使う値, 理由
+# 問いへの答え方を調整しながら, 数の列から点も学ぶ課題の, 式で使うものと, 小さくす
+# るものと, データの形
+TALKS = ("qa: 文 question に続けて answer\n"
+         "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8\n"
+         "R: モデル length -> 1\n見積もり = R(length)\n"
+         "書きやすさ = logp(policy(qa, qa_mask), qa_labels)",
+         "a: ce(policy(qa, qa_mask), qa_labels) + mean(R(length)^2)",
+         {"question": [1], "answer": [1], "length": [1]})
+
+# グラフの課題, 公開のモデルを調整する課題, 件ごとに値を求める課題の, 式で使うもの,
+# 小さくするもの, データの形, 学習の後に使う値, 理由
 LEARNED = {
     "graph": ("P: モデル 量 -> 1\np = sigmoid(P)",
               "広がり: mean((p[始点] - p[終点])^2)",
@@ -53,14 +63,6 @@ LEARNED = {
               "点: p",
               "1 枚のグラフを分けずに使う課題の値なので、まだ推論パッケージにで"
               f"きません。{SEE}"),
-    "texts": ("qa: 文 question に続けて answer\n"
-              "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8\n"
-              "R: モデル length -> 1",
-              "a: ce(policy(qa, qa_mask), qa_labels) + mean(R(length)^2)",
-              {"question": [1], "answer": [1], "length": [1]},
-              "点: R(length)",
-              "長さの違う文を使う課題の値なので、まだ推論パッケージにできませ"
-              f"ん。{SEE}"),
     "tuned": ("E: 既製のモデル facebook/dinov2-small, LoRA 8",
               "a: mean(E(image)^2)", {"image": [3, 224, 224]}, "点: E(image)",
               "既製のモデルに部品を足して調整した E を使うので、まだ推論パッケー"
@@ -111,6 +113,29 @@ def test_values_of_parted_graphs_are_usable(
     assert [line.startswith(words or "") for line in lines] == (
         [True] if words else []
     )
+
+
+@pytest.mark.parametrize(("use", "usable"), [
+    ("点: R(length)", True), ("点 (length と並べる): 2 * 見積もり", True),
+    # 文か言語モデルを, 途中の量や横に並べる値を通して使う
+    ("点: 書きやすさ", False), ("点: 見積もり + 書きやすさ", False),
+    ("点 (書きやすさ と並べる): 見積もり", False),
+    ("点: mean(policy(qa, qa_mask), dim=2)", False)
+])
+def test_values_beside_texts_are_usable(use: str, usable: bool) -> None:
+    """
+    文を学ぶ課題でも, 計算に文の要らない値は推論パッケージになるので, 何も伝えな
+    い. 文か言語モデルを使う値は, 学習の前に直す所として伝える
+    """
+    names, terms, data = TALKS
+    reading = read_compose(names, terms, None, data, uses=use)
+    assert unbundled_reasons(reading, data) == []
+    if usable:
+        assert reading.faults == []
+        assert use_kinds(reading, data) == {"点": DATA}
+    else:
+        fault, = reading.faults
+        assert "この行を消してください" in fault.sentence
 
 
 def test_only_unusable_values_are_told() -> None:
