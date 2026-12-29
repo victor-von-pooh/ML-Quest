@@ -1684,6 +1684,12 @@ def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
                 "記録に報酬の列が無いので、報酬は、次の状態が「目標」に近いほど"
                 "大きい値を計算して使います。"
             )
+        if kind == "imitation":
+            sentences.append(
+                "「続けて 10 行動かしたときの実演とのずれ」は、「動かないとした"
+                "ときの 10 行先のずれ」と比べてください。学習の前のモデルは大き"
+                "く外れるので、それと比べるだけでは実際より良く見えます。"
+            )
         if kind == "model" or kind == "rewards" and not rated:
             sentences.append(
                 f"「{names}」の「目標」には、着いてほしい状態を、状態の列の順に"
@@ -1775,8 +1781,10 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     elif kind == "world":
         sentences.append(
             "動きのモデルは、続けて進めるほどずれがたまります。「10 行先の状態の"
-            "ずれ」で、何行先まで使えるかを確認してください。記録に無い状態では"
-            "、当てになりません。"
+            "ずれ」が「動かないとしたときの 10 行先のずれ」よりどれだけ小さいか"
+            "で、10 行先まで使えるかを確認してください。学習の前のモデルは大き"
+            "く外れるので、それと比べるだけでは実際より良く見えます。記録に無い"
+            "状態では、当てになりません。"
         )
         chosen = "、".join(
             f"「{BY_ID[f'{PART}.{axis}']['title']}」で「"

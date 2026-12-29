@@ -100,8 +100,17 @@ def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
     names = written_of(fitted)["names"]
     assert "次のstate_x, 次のstate_y: state_x, state_y の次の行" in names
     assert compose_faults(fitted) == compose_notes(fitted) == []
-    first = form_support(fitted)["next"][0]
-    assert "入れた記録の状態と操作の列に合わせて" in first
+    told = form_support(fitted)["next"]
+    assert "入れた記録の状態と操作の列に合わせて" in told[0]
+
+    # 続けて動かしたずれを確認する例では, 動かないときのずれとも比べる
+    measured = "動かないとしたときの 10 行先のずれ: " in (
+        written_of(fitted)["measures"]
+    )
+    assert measured == (kind in ("world", "imitation"))
+    assert ("「動かないとしたときの 10 行先のずれ」" in "".join(told)) == (
+        measured
+    )
 
     # 後から役割を選んでも同じ例になる
     later = attached(shaped(**FORMS[kind]), tmp_path / "later")
