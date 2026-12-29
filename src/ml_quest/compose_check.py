@@ -38,7 +38,9 @@ from ml_quest.compose_repair import (
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_named_rows
 )
-from ml_quest.compose_settled import settle_rows
+from ml_quest.compose_settled import (
+    moving_reason, settle_rows, unread_rows
+)
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, calls_of, fill_ports, followed, item_shape,
     model_example, opened, passed_places, passed_trees, read_data,
@@ -111,7 +113,8 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
-        usable = [*self.reading.constants, *sorted(self.reading.broken)]
+        usable = [*self.reading.constants, *sorted(self.reading.broken),
+                  *unread_rows(self.reading)]
         message = formula_error(text, usable, mixed=True)
         if message is None:
             return ""
@@ -685,20 +688,35 @@ def check_constants(checker: Checker) -> None:
     written = [
         *(("names", name, "", text)
           for name, text in reading.constants.items()),
-        *(("names", name, "始めの値の式: ", item.get("start"))
+        *(("names", name, "始めの値", item.get("start"))
           for name, item in reading.unknowns.items()),
-        *(("measures", name, "最良の値の式: ", item.get("known"))
+        *(("measures", name, "最良の値", item.get("known"))
           for name, item in reading.measures.items())
     ]
+    told = set()
     for place, name, label, text in written:
         message = checker.settled_message(text) if (
             isinstance(text, str)
         ) else ""
-        if message:
+        if not message:
+            continue
+        row, reason, example = moving_reason(
+            reading, text, f"{name} の{label}"
+        ) if label else ("", "", "")
+        if row in told:
+            continue
+        if row:
+            # 直すのは, 始めの値を書いた行でなく, 使った途中の量の行
+            told.add(row)
+            add_fault(reading, "names", row, reason, example)
+        elif label:
+            add_fault(reading, place, name,
+                      f"{label}の式: {reason or message}")
+        else:
             # 毎回変わる値を使う式は, 途中の量の書き間違い
-            moved = not label and not checker.formula_message(text)
+            moved = not checker.formula_message(text)
             add_fault(
-                reading, place, name, label + message
+                reading, place, name, message
                 + ("毎回計算する量は、「=」で書いてください。" if moved
                    else ""), f"{name} = {text}" if moved else ""
             )
