@@ -1785,8 +1785,50 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
             f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} が違いま"
             "す。" + ALIGN_HINT
         )
+        return message
 
-    return message
+    # 行列の前に並ぶ軸は, 後ろから順に, 同じ番号の行列どうしを掛ける
+    for sizes in zip(reversed(first[:-2]), reversed(second[:-2])):
+        if 1 not in sizes and differ(*sizes):
+            hint = stacked_hint([(left, first), (right, second)])
+            message = (
+                f"{pair} は、行列の積 @ で計算できません。行列を並べた軸の大きさ"
+                f"が、左は {sizes[0]}、右は {sizes[1]} で違います。{hint}"
+            )
+            return message
+
+    return ""
+
+
+def stacked_hint(pair: list[tuple[ast.expr, list]]) -> str:
+    """
+    行列を並べた軸の大きさが違う行列の積の, 直し方を返す関数
+
+    64 個の行列を, 64 x 5 個の行列に掛けるつもりの式では, 軸を後ろからそろえるの
+    で, 64 と 5 を比べることになる. 前の軸が同じなら, 足りない軸を足して合わせる
+
+    Parameters
+    ----------
+    pair: list[tuple[ast.expr, list]]
+        左と右の値と, その大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文
+    """
+    (few, count), (_, sizes) = sorted(pair, key=lambda item: len(item[1]))
+    front, lack = count[:-2], len(sizes) - len(count)
+    if not lack or None in count or sum(map(is_rows, count)) > 1 or (
+        front != sizes[:len(front)]
+    ):
+        return ALIGN_HINT
+    shape = ", ".join("-1" if is_rows(size) else str(size)
+                      for size in [*front, *[1] * lack, *count[-2:]])
+    text = ast.unparse(few).replace("**", "^")
+    hint = f"{text} を reshape({text}, {shape}) と書くと、軸がそろいます。"
+
+    return hint
 
 
 def index_message(

@@ -660,6 +660,52 @@ def test_size_of_eye_is_a_written_count(size: str, way: str) -> None:
     ).faults == []
 
 
+@pytest.mark.parametrize(("left", "right", "words"), [
+    # 並べた行列の数が違う (最後の 2 つの軸は合っている)
+    ("7, 4, 4", "64, 4, 1", "左は 7、右は 64 で違います。大きさをそろえて"),
+    ("9, 5, 3, 3", "9, 6, 3, 2", "左は 5、右は 6 で違います。大きさをそろえて"),
+    ("2, 4, 3, 3", "5, 4, 3, 2", "左は 2、右は 5 で違います。大きさをそろえて"),
+    # 軸の数も違い, 足りない軸を足せば計算できる
+    ("9, 3, 3", "9, 5, 3, 2",
+     "左は 9、右は 5 で違います。A を reshape(A, 9, 1, 3, 3) と書くと、"),
+    ("9, 5, 6, 3, 3", "9, 5, 3, 2",
+     "左は 6、右は 5 で違います。B を reshape(B, 9, 5, 1, 3, 2) と書くと、")
+])
+def test_stacked_products_are_told(left: str, right: str, words: str) -> None:
+    """
+    行列を並べた軸の大きさが違う行列の積は, 学習の始めで止まるので, 画面で伝える.
+    足りない軸を足す書き方を出したときは, そのとおりに直すと読める
+    """
+    names = f"k: 求める 0..1\nA = normal({left})\nB = normal({right})\n"
+    term = "a: sum((k * (A @ B))^2)"
+    fault, = read_compose(names, term).faults
+    assert "は、行列の積 @ で計算できません。行列を並べた軸の" in fault.message
+    assert words in fault.message
+    found = re.search(r"([AB]) を (reshape\(.+?\)) と書くと", fault.message)
+    if found:
+        assert read_compose(names, term.replace(*found.groups())).faults == []
+
+
+@pytest.mark.parametrize(("left", "right"), [
+    # 大きさ 1 の軸は広がり, 足りない軸は同じ値を使う
+    ("normal(7, 4, 4)", "normal(1, 4, 1)"),
+    ("normal(4, 4)", "normal(7, 4, 1)"),
+    ("normal(9, 1, 3, 3)", "normal(1, 6, 3, 2)"),
+    ("normal(9, 5, 3, 3)", "normal(5, 3, 2)"),
+    ("normal(7, 4, 4)", "normal(4)"), ("normal(4)", "normal(7, 4, 2)"),
+    # 1 回に渡す件数は, 学習を始めるまで決まらない
+    ("reshape(array, -1, 2, 2)", "normal(64, 2, 1)"),
+    ("normal(5, 2, 2)", "reshape(array, -1, 2, 2)")
+])
+def test_products_that_fit_pass(left: str, right: str) -> None:
+    """
+    広がって計算できる行列の積と, 件数が決まっていない行列の積は, 止めない
+    """
+    names = f"k: 求める 0..1\nA = {left}\nB = {right}"
+    term = "a: sum((k * (A @ B))^2)"
+    assert read_compose(names, term, data={"array": [4]}).faults == []
+
+
 # 3 台の位置と速さを, 2 つの強さで動かす課題
 CARTS = "始: [[1, 0], [-0.8, 0.5], [0.5, -1]]\nk: 求める 2\n"
 
@@ -676,6 +722,8 @@ EACH = "u: 0..1\nk: モデル u -> 1\n強さ = reshape(k, -1, 1, 1)\n"
     ("s: 9 回, 始め 始, 次 s @ ones(3, 3) + sum(k)", 3,
      "s (3 x 2) と ones(3, 3) (3 x 3) は、行列の積 @ で計算できません。"),
     # 一緒に進む, 始めの値が 1 つの数の状態があるとき
+    ("A = normal(7, 3, 3)\ns: 9 回, 始め zeros(5, 3, 2), 次 s + sum(k) * A @ s",
+     4, "左は 7、右は 5 で違います。"),
     ("s: 9 回, 始め 始, 次 s @ ones(3, 3) + v\n"
      "v: 9 回, 始め 0, 次 v + sum(k)", 3, "行列の積 @ で計算できません。"),
 ])
