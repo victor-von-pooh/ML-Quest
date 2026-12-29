@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Mapping, NamedTuple, Optional
 from ml_quest.compose_check import used_names
 from ml_quest.compose_counts import COUNT
 from ml_quest.compose_intent import written
+from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_lines import Reading, form_of
 from ml_quest.compose_names import size_text
 from ml_quest.compose_pooled import mixes
@@ -241,9 +242,10 @@ def ranged_note(reading: Reading, name: str) -> str:
         others.values()
     ):
         note += (
-            f"決めた場所の値だけが要るときは、「{ranged.line}」の行も書いてくださ"
-            f"い。表の {'、'.join(ranged.spots)} の列で渡した所の値が、1 行に 1 つ"
-            "ずつ出ます。"
+            "決めた場所の値だけが要るときは、「"
+            f"{plain_text(reading, ranged.line)}」の行も書いてください。表の "
+            f"{'、'.join(ranged.spots)} の列で渡した所の値が、1 行に 1 つずつ出ま"
+            "す。"
         )
 
     return note

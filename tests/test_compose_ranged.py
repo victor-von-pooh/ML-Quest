@@ -172,6 +172,30 @@ def test_shape_of_each_item_is_told() -> None:
     assert not used(fault.example).faults
 
 
+@pytest.mark.parametrize("given", ["始め", "始め, x, t", "x, t", "形"])
+def test_rows_that_hand_data_are_written_plainly(given: str) -> None:
+    """
+    データか座標を渡すと書いた行には, 「を渡す」を消した行を出す. その行なら, 範囲
+    全体の図になる. 途中の量を渡す行は, 消すと違う計算になるので勧めない
+    """
+    fault, = used(f"図 ({given} を渡す): U").faults
+    told = "「を渡す」を消すと、1 件につき 128 x 128 の、範囲全体の値になります。"
+    assert (told in fault.message) == (given != "形")
+    if given == "形":
+        return
+    assert ("始め は、書かなくても" in fault.message) == ("始め" in given)
+    assert fault.example == "図: U"
+    assert not used(fault.example).faults
+
+
+def test_handed_slopes_are_told_why() -> None:
+    """
+    範囲全体の図にできない式は, 「を渡す」を消しても使えないことを伝える
+    """
+    fault, = used("流れ (始め を渡す): d(U[:, :1], x)").faults
+    assert "両方は使えません" in fault.message and fault.example == ""
+
+
 def test_beside_values_are_spread_too() -> None:
     """
     横に並べる値も, 同じ点での値の図にする
