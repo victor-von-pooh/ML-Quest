@@ -234,11 +234,21 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     # 式や途中の量に直す所が残る間は, 何から決まる値かを決められない
     if reading.faults:
         return None
-    texts = [text for text in (formula, *item.get("beside", []))
+    if uses_text(checker, formula):
+        return Fault("uses", number, shown,
+                     text_message(checker, name, formula))
+    texts = [text for text in item.get("beside", [])
              if uses_text(checker, text)]
     if texts:
-        return Fault("uses", number, shown,
-                     text_message(checker, name, texts[0]))
+        plain = [text for text in item["beside"] if text not in texts]
+        return Fault(
+            "uses", number, shown,
+            f"並べる値「{'」と「'.join(texts)}」は、文か言語モデルを使うので、新"
+            f"しい文を渡す推論の段階では計算できません。「{name}」は、並べる値か"
+            "ら外せば使えます。",
+            taken_title(name, {**item, "beside": plain},
+                        item.get("takes", []))
+        )
     if name in checker.names and formula.strip() != name:
         return Fault(
             "uses", number, shown,

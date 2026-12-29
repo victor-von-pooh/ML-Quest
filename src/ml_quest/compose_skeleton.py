@@ -1674,11 +1674,13 @@ def compose_script(problem: dict, literal: Callable) -> str:
 
     # 頭
     talks = has_talks(reading)
+    makers = ["add_language_bundle"] * bool(writers) + (
+        ["make_formula_bundles"] * bundled
+    )
     modules = [
         *([f"from ml_eda import Dataset, {'conversations, ' * talks}"
            "load_dataset"] if names else []),
-        *(["from ml_inference import make_formula_bundles"] if bundled
-          else ["from ml_inference import add_language_bundle"] if writers
+        *([f"from ml_inference import {', '.join(makers)}"] if makers
           else []),
         *(["from ml_modelcontrol import (\n    build_model, default_spec, "
            f"dump_spec, {'load_spec, ' if ready else ''}"
@@ -1864,11 +1866,10 @@ def compose_script(problem: dict, literal: Callable) -> str:
         parts.append(BUNDLES_PART.substitute(
             dataset=", PROJECT_DIR / cfg.data.dataset" if names else ""
         ))
-    parts += [writer_part(reading), main_text(
+    parts += [writer_part(reading, bundled), main_text(
         rows, names, split, filled, shown,
-        BUNDLES_LINE if bundled else
-        UNBUNDLED_LINES * bool(told) + writer_line(reading), reading, heard,
-        roomy
+        BUNDLES_LINE * bundled + UNBUNDLED_LINES * bool(told) +
+        writer_line(reading, bundled), reading, heard, roomy
     )]
     script = "".join(parts)
 

@@ -856,7 +856,7 @@ def wrapped_uses(uses: list[str]) -> str:
     return text
 
 
-def writer_part(reading: Reading) -> str:
+def writer_part(reading: Reading, beside: bool = False) -> str:
     """
     書き出すコードの, 学習した言語モデルの推論パッケージを作る関数を作る関数
 
@@ -864,11 +864,14 @@ def writer_part(reading: Reading) -> str:
     ----------
     reading: Reading
         読んだ行
+    beside: bool = False
+        学習の後に使う値の推論パッケージも作るか
 
     Returns
     ----------
     text: str
-        make_inference の関数 (学習する言語モデルが無ければ空)
+        make_inference の関数 (使う値の推論パッケージも作るときは, その関数と
+        名前が重ならないように MAKE_WRITERS. 学習する言語モデルが無ければ空)
     """
     if not writing_names(reading):
         return ""
@@ -881,13 +884,14 @@ def writer_part(reading: Reading) -> str:
     )
     text = WRITER_BUNDLES.substitute(
         argument=WRITER_ARGUMENT * talk, document=WRITER_DOCUMENT * talk,
-        settings=settings.rstrip("\n")
+        settings=settings.rstrip("\n"),
+        maker=MAKE_WRITERS if beside else MAKE_INFERENCE
     )
 
     return text
 
 
-def writer_line(reading: Reading) -> str:
+def writer_line(reading: Reading, beside: bool = False) -> str:
     """
     main の中で, 学習した言語モデルの推論パッケージを作る行を返す関数
 
@@ -895,6 +899,8 @@ def writer_line(reading: Reading) -> str:
     ----------
     reading: Reading
         読んだ行
+    beside: bool = False
+        学習の後に使う値の推論パッケージも作るか
 
     Returns
     ----------
@@ -904,9 +910,10 @@ def writer_line(reading: Reading) -> str:
     if not writing_names(reading):
         return ""
     talk = "scored" in next(iter(reading.sequences.values()))
+    head = f"    {MAKE_WRITERS if beside else MAKE_INFERENCE}("
     line = (
-        "    make_inference(cfg, experiment, tokenizer, networks, samples,\n"
-        f"                   after{', given, tensors' * talk})\n"
+        f"{head}cfg, experiment, tokenizer, networks, samples,\n"
+        f"{' ' * len(head)}after{', given, tensors' * talk})\n"
     )
 
     return line
@@ -1019,10 +1026,12 @@ GIVEN_LINES = '''\
     given = tensors["train"]
 '''
 
-# 学習の終わりに, 新しい文の続きを書かせる推論パッケージを作る関数
+# 学習の終わりに, 新しい文の続きを書かせる推論パッケージを作る関数と, その名前
+# (使う値の推論パッケージも作るときは, 後ろの名前)
+MAKE_INFERENCE, MAKE_WRITERS = "make_inference", "make_language_inference"
 WRITER_BUNDLES = Template('''
 
-def make_inference(
+def $maker(
     cfg: Any, experiment: Experiment, tokenizer: Any, networks: dict,
     samples: list, after: dict$argument
 ) -> None:
