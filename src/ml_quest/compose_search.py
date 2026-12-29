@@ -552,7 +552,7 @@ def number_span(shapes: Shapes, node: ast.AST) -> Optional[tuple[int, int]]:
     Returns
     ----------
     span: Optional[tuple[int, int]]
-        最小と最大 (求める値で変わる番号でないか, 決められなければ None)
+        最小と最大 (求める値か種類ごとの番号でないか, 決められなければ None)
     """
     number = shapes.count(node, signed=True)
     if number is not None:
@@ -564,6 +564,8 @@ def number_span(shapes: Shapes, node: ast.AST) -> Optional[tuple[int, int]]:
             spans = [number_span(shapes, shapes.book.rows[node.id])]
         elif item is not None:
             spans = [searched_span(item)]
+        elif node.id in shapes.reading.kinds:
+            spans = [(0, len(shapes.reading.kinds[node.id]) - 1)]
     elif isinstance(node, ast.Subscript):
         spans = [number_span(shapes, node.value)]
     elif isinstance(node, ast.Call) and node.args:

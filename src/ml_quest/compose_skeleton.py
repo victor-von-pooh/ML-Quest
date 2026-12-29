@@ -33,7 +33,8 @@ from ml_quest.compose_language_skeleton import (
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, mark_groups, size_text
+    CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
+    size_text
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, fitting_text, image_side, kept_text, public_names
@@ -52,7 +53,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
 )
-from ml_quest.compose_rows import row_places
+from ml_quest.compose_rows import row_places, source_names
 from ml_quest.compose_search import (
     is_searched, search_config, searched_kind
 )
@@ -712,6 +713,8 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
     分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
 
+    正解の配列があれば, y の名前で取り出す
+
     Parameters
     ----------
     dataset: Dataset
@@ -727,8 +730,12 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
+    # 正解の配列は, 材料とは別に書き出される
+    parts, target = dataset.materials(split), dataset.arrays(split)[1]
+    if target is not None:
+        parts.setdefault("y", target)
+
     # 表の列は, 1 つの配列に並んでいる
-    parts = dataset.materials(split)
     table = parts.pop("$place", None)
     places = {} if table is None else {
         f"$place.{column}": index
@@ -2193,7 +2200,7 @@ def compose_text(
         )),
         sizes=sizes, networks=networks, data=data,
         trainer=TRAINER_LINES if ready else TUNED_LINES if tuned
-        else STOP_LINES if can_stop_early(reading, names) else "",
+        else STOP_LINES if can_stop_early(reading, batched) else "",
         language=language_config(reading)
     )
 
@@ -2282,7 +2289,7 @@ def compose_readme(problem: dict) -> str:
     )]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
-              *change_lines(reading, rows, names)]
+              *change_lines(reading, rows, names, bool(names) and not whole)]
     text = "\n".join(lines) + "\n"
 
     return text
@@ -2316,6 +2323,7 @@ def compose_steps(problem: dict) -> list[dict]:
     elif names:
         # 画像や音声と組にしたものと, データの形から決めたモデルの大きさ
         added = materials_text(problem, names)
+        numbered = numbers_text(problem, reading, names)
         fitting = fitting_text(reading, names, paired_files(problem, names))
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
@@ -2349,7 +2357,7 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": "入れたデータを、書き出したプロジェクトの "
                     f"`{COMPOSE_DATASET}` に書き出してください。タスクは"
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
-                    f"せん。{added}{fitting}{split}{sized}"
+                    f"せん。{added}{numbered}{fitting}{split}{sized}"
         })
     # 既製のモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)
@@ -2398,6 +2406,34 @@ def compose_steps(problem: dict) -> list[dict]:
         })
 
     return steps
+
+
+def numbers_text(problem: dict, reading: Reading, names: list[str]) -> str:
+    """
+    式で使う文字の列を, 種類ごとの番号に直すことを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        画面の文 (文字の列を使わなければ空)
+    """
+    traits = data_traits(problem)
+    text = "".join(
+        f"文字の列 `{traits[name]['column']}` は、「ラベルエンコード」の手順で、"
+        f"種類ごとの番号 ({kinds_text(reading.kinds[name])}) に直してください。"
+        for name in source_names(reading.rows, names) if name in reading.kinds
+    )
+
+    return text
 
 
 def graph_step(problem: dict, divides: bool) -> str:
@@ -3051,7 +3087,7 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
 
 
 def change_lines(
-    reading: Reading, rows: dict, names: list[str]
+    reading: Reading, rows: dict, names: list[str], batched: bool
 ) -> list[str]:
     """
     README の「直すときに変える所」の行を作る関数
@@ -3064,6 +3100,8 @@ def change_lines(
         config の networks
     names: list[str]
         式が使うデータの名前
+    batched: bool
+        データを小分けに渡すか
 
     Returns
     ----------
@@ -3095,12 +3133,13 @@ def change_lines(
         ]
     else:
         lines += [
-            "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす",
+            "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす. 早"
+            "く結果を見たいなら減らす",
             *(["  - 30 エポック続けて良くならなければ, 途中で終わる. 終わったエ"
                "ポックと, 答えに使った最も良いエポックは, 学習の終わりに端末の"
                "「Early Stopping」の行に出る. 最後まで続けるなら, `trainer.earl"
                "y_stopping.use` を false にする"]
-              if can_stop_early(reading, names) else []),
+              if can_stop_early(reading, batched) else []),
             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
             "んど動かないなら大きくする" + (
                 ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"

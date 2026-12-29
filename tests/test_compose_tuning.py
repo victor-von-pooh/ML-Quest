@@ -374,7 +374,8 @@ def test_repeated_questions_are_counted(speaker: Path, tmp_path: Path) -> None:
 def test_chat_form_wraps_question(speaker: Path, tmp_path: Path) -> None:
     """
     対話の書き方を持つモデルでは, 問いをその書き方で包み, 答えは終わりの印まで
-    を学ぶ. 使わないと決めれば, 問いのすぐ後に答えを続ける
+    を学ぶ. 前後の空白は除く. 使わないと決めれば, 問いのすぐ後に答えを続け, 空白
+    も残す
     """
     transformers = pytest.importorskip("transformers")
     table = write_talks(tmp_path, count=60)
@@ -393,6 +394,13 @@ def test_chat_form_wraps_question(speaker: Path, tmp_path: Path) -> None:
         0, 0, *ask, 1, 1
     ]
     assert script.numbered(tokenizer, "prompt", "72>", False) == ask
+    for use, chat, dropped in (("prompt", True, True), ("answer", True, True),
+                               ("prompt", False, False),
+                               ("answer", False, False),
+                               ("whole", True, False)):
+        ids, spaced = (script.numbered(tokenizer, use, text, chat)
+                       for text in ("72>", " 72> \n"))
+        assert (ids == spaced) is dropped
     assert script.numbered(tokenizer, "answer", "222", True) == [
         2, 2, 2, end
     ]

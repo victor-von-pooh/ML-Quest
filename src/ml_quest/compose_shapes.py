@@ -4,7 +4,9 @@
 import ast
 import math
 import re
-from typing import Callable, Container, Iterable, Mapping, Optional, Union
+from typing import (
+    Any, Callable, Container, Iterable, Mapping, Optional, Union
+)
 
 from ml_quest.compose_numbers import NAME, arithmetic, number_of
 from ml_quest.compose_lines import (
@@ -33,6 +35,14 @@ Sizes = Optional[list]
 
 # 繰り返しの外の式を表す名前 (繰り返しの名前には付けられない)
 OUTSIDE = ""
+
+# 軸の数とチャンネルの数を比べられる種類ごとの, チャンネルか列の軸の場所と, 1 件
+# の形に書く軸の数の下限と上限. 点の集まりのほかは, チャンネルか列が 1 つなら, そ
+# の軸を省いて書ける (下限は, 省いたときの数)
+CHANNEL_PLACES = {
+    "image": (0, 2, 3), "wave": (0, 1, 2), "grid": (0, 1, 4),
+    "series": (-1, 1, 2), "points": (-1, 2, 2)
+}
 
 # 引数と同じ大きさの値を返す関数 (引数が 2 つ以上なら, 広げてそろえた大きさ)
 SAME_SIZE = (
@@ -86,6 +96,11 @@ class Shapes:
         self.held = dict(held or {})
         self.found: dict[str, Sizes] = dict(self.held)
         self.busy: set[str] = set()
+
+        # 繰り返しの外でだけ使う途中の量 (場[-1] など) の, 大きさを求めるものの
+        # 入れ物を用意
+        self.outer: Optional[Shapes] = None
+        self.stepped: frozenset = frozenset()
 
     def named(self, name: str) -> Sizes:
         """
@@ -148,7 +163,8 @@ class Shapes:
             sizes = [*self.count_axis(item), *(item.get("shape") or []),
                      *([item["order"]] if "order" in item else [])]
         elif name in self.book.rows:
-            sizes = self.tree(self.book.rows[name])
+            shapes = self if self.place is not None else self.outside(name)
+            sizes = shapes.tree(self.book.rows[name])
         elif name in reading.constants:
             sizes = table_sizes(reading.constants[name])
         elif name in self.book.owners:
@@ -165,6 +181,30 @@ class Shapes:
             sizes = self.output(owner, name if name != owner else None, given)
 
         return sizes
+
+    def outside(self, name: str) -> "Shapes":
+        """
+        どの式の大きさかを決めていないときに, 途中の量の大きさを求めるものを返す
+        関数
+
+        Parameters
+        ----------
+        name: str
+            途中の量の名前
+
+        Returns
+        ----------
+        shapes: Shapes
+            繰り返しの中で使う途中の量なら, 状態を 1 回分の値とみなすもの (自分
+            自身). 外でだけ使うなら, 全ての回数の値を並べたものとみなすもの
+        """
+        if self.outer is None:
+            self.outer = self if not self.book.loops else Shapes(
+                self.reading, self.data, OUTSIDE, self.held
+            )
+            self.stepped = stepped_names(self.book)
+
+        return self if name in self.stepped else self.outer
 
     def count_axis(self, item: Mapping) -> list[Size]:
         """
@@ -842,6 +882,36 @@ def one_row(sizes: Sizes) -> Sizes:
             shape = None
 
     return shape
+
+
+def stepped_names(book: Book) -> frozenset:
+    """
+    繰り返しの次の値の式で使う名前を, 途中の量とモデルが受け取る名前もたどって集
+    める関数
+
+    Parameters
+    ----------
+    book: Book
+        途中の量と繰り返しの式
+
+    Returns
+    ----------
+    names: frozenset
+        名前 (繰り返しの状態も含む)
+    """
+    seen: set[str] = set()
+    waiting = [name for loop in book.loops.values()
+               for tree in loop.nexts.values() for name in formula_names(tree)]
+    while waiting:
+        name = waiting.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        waiting += book.models.get(book.outputs.get(name, name), ())
+        if name in book.rows:
+            waiting += formula_names(book.rows[name])
+
+    return frozenset(seen)
 
 
 def item_shape(sizes: Sizes) -> Sizes:
@@ -2072,21 +2142,76 @@ def size_mismatch(shapes: Shapes, name: str) -> tuple[str, str]:
     for (key, port), given in zip(ports.items(), trees):
         written = port.get("shape")
         for tree in given:
-            message = joined_message(shapes, name, written, tree)
+            there = called_from(shapes, name, tree)
+            message = joined_message(there, name, written, tree)
             if message:
                 return message, ""
-            shape = wrong_size(shapes, written, tree)
+            shape = wrong_size(there, written, tree, port.get("kind"))
             if shape is None:
                 continue
-            right = {**ports, key: {**port, "shape": shape}}
+            value = ast.unparse(tree)
             message = (
                 f"モデル {name} が受け取る大きさは {size_text(written)} と書い"
-                f"てありますが、渡している値 {ast.unparse(tree)} の 1 件の大"
-                f"きさは {size_text(shape)} です。"
+                f"てありますが、渡している値 {value} の 1 件の大きさは "
+                f"{size_text(shape)} です。"
             )
+            if port.get("kind") == "grid" and [1, *shape] == written and (
+                len(shape) == 3
+            ):
+                # 立体の格子は, 初めの軸をチャンネルと読むので省けない
+                axes = ", ".join(map(str, written))
+                message += (f"「reshape({value}, -1, {axes})」のように、1 つだ"
+                            "けのチャンネルの軸を足して渡してください。")
+                return message, ""
+            right = {**ports, key: resized_port(port, shape)}
             return message, model_example(reading, name, right)
 
     return "", ""
+
+
+def called_from(shapes: Shapes, name: str, tree: ast.AST) -> Shapes:
+    """
+    モデルに渡している値の大きさを, 繰り返しの中と外のどちらで求めるかを決める関
+    数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    name: str
+        モデルの名前
+    tree: ast.AST
+        渡している値の構文木
+
+    Returns
+    ----------
+    there: Shapes
+        繰り返しの次の値の式で渡しているなら, 状態を 1 回分の値とみなすもの (受け
+        取ったもの). 外でだけ渡しているなら, 全ての回の値を並べたものとみなすもの
+    """
+    book = shapes.book
+    if shapes.place is not None or not book.loops:
+        return shapes
+    inner = [item for loop in book.loops.values()
+             for item in loop.nexts.values()]
+    for loop in book.loops.values():
+        held = frozenset([*loop.starts, STEP])
+        inner += [
+            book.rows[row] for item in loop.nexts.values()
+            for child in formula_names(item)
+            for row in book.reach(child, held) if row in book.rows
+        ]
+    nodes = [node for item in inner for node in ast.walk(item)]
+    text = ast.unparse(tree)
+    # 括弧なしで呼ぶモデルでは, 行に書いた名前を渡す
+    inside = any(
+        isinstance(node, ast.Call) and node.func.id == name
+        and text in map(ast.unparse, node.args) for node in nodes
+    ) or text in book.models.get(name, ()) and any(
+        isinstance(node, ast.Name) and node.id == name for node in nodes
+    )
+
+    return shapes if inside else Shapes(shapes.reading, shapes.data, OUTSIDE)
 
 
 def joined_message(
@@ -2215,7 +2340,8 @@ def is_given_as(sizes: Sizes, written: list) -> bool:
 
 
 def wrong_size(
-    shapes: Shapes, written: Optional[list], tree: ast.AST
+    shapes: Shapes, written: Optional[list], tree: ast.AST,
+    kind: Optional[str] = None
 ) -> Optional[list]:
     """
     モデルに渡している値の 1 件の形を, 受け取る大きさと合わなければ返す関数
@@ -2228,22 +2354,148 @@ def wrong_size(
         受け取る 1 件の形 (決まっていなければ None)
     tree: ast.AST
         渡している値の構文木
+    kind: Optional[str] = None
+        モデルの行に書いた, 受け取るものの種類 (書いていなければ None)
 
     Returns
     ----------
     shape: Optional[list]
         渡している値の 1 件の形 (合っているか, 分からなければ None)
     """
-    # 画像や格子を読むモデルは, 縦と横や長さが違っても使える. 1 つの数と, 件数
-    # の軸の無い 1 件だけの値も渡せる
+    # 1 つの数と, 件数の軸の無い 1 件だけの値も渡せる
     sizes = shapes.tree(tree)
     shape = one_row(sizes)
-    if not (written and shape and sizes) or len(written) > 1 or (
-        sizes[-1] in (*written, None)
-    ):
+    if not (written and shape and sizes) or 0 in shape:
         return None
+    kind = kind or guessed_kind(written)
+    if kind in CHANNEL_PLACES:
+        fits = is_readable(sizes, written, kind)
+    else:
+        fits = len(written) > 1 or sizes[-1] in (*written, None)
 
-    return shape
+    return None if fits else shape
+
+
+def guessed_kind(written: list) -> Optional[str]:
+    """
+    種類を書いていない受け取るものを, ML-ModelControl が読む種類を返す関数
+
+    Parameters
+    ----------
+    written: list
+        受け取る 1 件の形
+
+    Returns
+    ----------
+    kind: Optional[str]
+        種類 (軸が 1 つの数の並びと, 軸の数から決まらない形なら None)
+    """
+    kind = {3: "image", 4: "grid"}.get(len(written))
+    if len(written) == 2:
+        kind = "series" if written[0] > written[1] else "wave"
+
+    return kind
+
+
+def is_readable(sizes: list[Size], written: list, kind: str) -> bool:
+    """
+    渡している値を, 画像, 波形, 時系列, 格子, 点の集まりを読むモデルが受け取れる
+    かを返す関数
+
+    縦と横, 長さ, 点の数は, 書いた大きさと違っていても使えることがある. 軸の数
+    と, チャンネルか列の数だけを比べる
+
+    Parameters
+    ----------
+    sizes: list[Size]
+        渡している値の, 件数の軸を含む大きさ
+    written: list
+        受け取る 1 件の形
+    kind: str
+        受け取るものの種類
+
+    Returns
+    ----------
+    readable: bool
+        受け取れるか, 分からなければ True
+    """
+    place, least, most = CHANNEL_PLACES[kind]
+    extra = len(sizes) - len(written)
+    if extra == 1 or extra == 0 and not is_rows(sizes[0]):
+        # 軸の数が合う値か, 件数の軸の無い 1 件だけの値. チャンネルの軸を省い
+        # て書いた行では, 縦と横を 1 列に並べた値だけを, 合わないとみなす
+        plain = len(written) == least and kind != "points"
+        flat = extra == 0 and sizes[1:] == [math.prod(written)]
+        readable = not flat if plain else (
+            sizes[extra:][place] == written[place]
+        )
+    else:
+        # 軸の数が違う値. ほかの軸も並べた値は, どこまでが 1 件かを決められない
+        readable = extra > 1 and len(sizes) - 1 > most
+
+    return readable
+
+
+def resized_port(port: Mapping[str, Any], shape: list) -> dict[str, Any]:
+    """
+    受け取るものの大きさを, 渡している値の 1 件の形に直した設定を返す関数
+
+    Parameters
+    ----------
+    port: Mapping[str, Any]
+        受け取るもの
+    shape: list
+        渡している値の 1 件の形
+
+    Returns
+    ----------
+    resized: dict[str, Any]
+        直したもの (written に, 元の種類と大きさを足す). 書いた種類で読めない軸
+        の数なら, 種類を消す
+    """
+    kind = port.get("kind")
+    resized = {**port, "shape": shape, "written": (kind, port["shape"])}
+    _, least, _ = CHANNEL_PLACES.get(kind, (0, 0, 0))
+    if len(shape) < least:
+        resized.pop("kind")
+    elif kind == "grid" and [1, *shape] == port["shape"] and len(shape) == 2:
+        # 縦と横だけの格子は, チャンネルの軸を省くと「64 x 64」が 64 チャンネル
+        # の 1 つの軸と読まれる. 同じように読む画像で書く
+        resized["kind"] = "image"
+
+    return resized
+
+
+def port_text(
+    kind: Optional[str], shape: Optional[list], source: Optional[str] = None,
+    imaginary: bool = False
+) -> str:
+    """
+    受け取るものか出すもの 1 つを, モデルの行の書き方にする関数
+
+    Parameters
+    ----------
+    kind: Optional[str]
+        種類 (書いていなければ None)
+    shape: Optional[list]
+        1 件の形 (書いていなければ None)
+    source: Optional[str] = None
+        渡す値の名前 (書いていなければ None)
+    imaginary: bool = False
+        複素数と書いてあるか
+
+    Returns
+    ----------
+    text: str
+        例: 複素数 波形 1 x 64
+    """
+    kinds = {key: word for word, key in reversed(PORT_KINDS.items())}
+    text = " ".join(filter(None, (
+        "複素数" if imaginary else "", kinds.get(kind), source,
+        "" if shape is None else size_text(shape)
+    )))
+
+    return text
 
 
 def model_example(
@@ -2264,20 +2516,27 @@ def model_example(
     Returns
     ----------
     example: str
-        モデルの行 (「->」の右は, 書いたまま)
+        モデルの行. 「->」の右は書いたまま. 1 つだけのチャンネルの軸を足すか消
+        すときは, 同じ大きさのものを出す所も一緒に直す
     """
     # 「波形」などの種類も, 書いたまま残す
-    kinds = {kind: word for word, kind in reversed(PORT_KINDS.items())}
-    pieces = []
-    for port in ports.values():
-        size = size_text(port["shape"]) if "shape" in port else ""
-        pieces.append(" ".join(filter(None, (
-            kinds.get(port.get("kind")), port.get("source"), size
-        ))))
+    pieces = [port_text(port.get("kind"), port.get("shape"),
+                        port.get("source"), port.get("complex", False))
+              for port in ports.values()]
     left = ", ".join(pieces)
     if len(pieces) > 1 and not reading.models[name].get("inputs"):
         left = f"({left})"
     shown = plain_line(reading.lines[("names", name)][1]).replace("=>", "->")
-    example = f"{name}: モデル {left} ->{shown.partition('->')[2]}"
+    after = shown.partition("->")[2]
+    for port in ports.values():
+        kind, before = port.get("written") or (None, [])
+        if kind and "kind" in port and len(before) != len(port["shape"]) and (
+            math.prod(before) == math.prod(port["shape"])
+        ):
+            after = re.sub(
+                rf"{port_text(kind, before)}(?! x|[\w.])",
+                port_text(port["kind"], port["shape"]), after
+            )
+    example = f"{name}: モデル {left} ->{after}"
 
     return example

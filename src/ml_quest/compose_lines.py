@@ -261,10 +261,17 @@ BESIDE = re.compile(
     r"(?:て(?:見る|比べる|出す|見せる)?|る)?(?:もの|値)?\s*[:は]?\s*"
 )
 
-# 使う値の名前の括弧に書く, 測った値を渡す名前の部分 (波, 条件 を渡す)
+# ファイルで渡す値の種類
+IMAGE, AUDIO = "image", "audio"
+
+# 使う値の名前の括弧に書く, 測った値を渡す名前の部分 (波, 条件 を渡す. 混ざった音
+# を音のファイルで渡す. 混ざった音 を 声 と同じ読み方で渡す)
 GIVEN = re.compile(
     r"\s*(?:に\s*[^\s,、()]*(?:値|データ|結果))?\s*を\s*"
-    r"渡(?:して(?:使う|計算する|計算)?|す|し)\s*(?:[,、]|$)"
+    r"(?:(?P<like>[^\s,、()]+)\s*と同じ(?:読み方|形|やり方|種類)?"
+    r"(?:の\s*(?:[^\s,、()]*の)?ファイル)?\s*で\s*|"
+    r"(?P<file>音声?|WAV|画像|写真|絵|PNG|JPEG)(?:の)?\s*(?:ファイル)?\s*で\s*)?"
+    r"渡(?:して(?:使う|計算する|計算)?|す|し)\s*(?:[,、]|$)", re.IGNORECASE
 )
 MEASURED = re.compile(r"^(?:実際に|本当に)?\s*(?:測った|受けた)(?:値の)?\s+")
 
@@ -551,6 +558,9 @@ class Reading:
     # グラフのデータの名前から, 何ごとの値か (per) と番号の指す相手
     # (points_to) などの記録. ほかのデータでは空
     graph: dict[str, Mapping] = field(default_factory=dict)
+
+    # 種類ごとの番号を付けた文字の列の, 式で使う名前から, 種類の並び (位置が番号)
+    kinds: dict[str, list[str]] = field(default_factory=dict)
 
     # 直す所と, 直す所のある行で付けようとした名前 (その名前を使う式まで
     # 「無い名前」と伝えないため)
@@ -3752,7 +3762,9 @@ def form_of(item: dict) -> Optional[Form]:
     return form
 
 
-def given_note(note: str, heads: set[str]) -> tuple[list[str], str]:
+def given_note(
+    note: str, heads: set[str]
+) -> tuple[list[str], Optional[str], str]:
     """
     名前の括弧の中から, 測った値を渡す名前を読む関数
 
@@ -3767,6 +3779,9 @@ def given_note(note: str, heads: set[str]) -> tuple[list[str], str]:
     ----------
     names: list[str]
         渡す名前 (書いていなければ空). 例: 波, 条件
+    lent: Optional[str]
+        ファイルで渡すときの, 読み方を借りるデータの名前か, 種類 (IMAGE か AUDIO.
+        配列か表で渡すなら None)
     rest: str
         残りの決まり. 例: 向き と並べる
 
@@ -3777,7 +3792,11 @@ def given_note(note: str, heads: set[str]) -> tuple[list[str], str]:
     """
     found = GIVEN.search(note)
     if found is None:
-        return [], note
+        return [], None, note
+    kind = (found["file"] or "").upper()
+    lent = found["like"] or (
+        None if not kind else AUDIO if kind[0] in "音W" else IMAGE
+    )
     before, after = note[:found.start()], note[found.end():].strip(" ,、")
 
     # 並べる値を先に書いた行
@@ -3799,7 +3818,7 @@ def given_note(note: str, heads: set[str]) -> tuple[list[str], str]:
         )
     rest = ", ".join(part for part in (kept.strip(" ,、"), after) if part)
 
-    return list(dict.fromkeys(names)), rest
+    return list(dict.fromkeys(names)), lent, rest
 
 
 def form_note(note: str) -> dict:
@@ -4007,7 +4026,7 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         並べる値, 形, 音, 道の決まりを除いた名前 (書いていなければ式)
     item: dict
         ML-Found の uses の 1 つ (formula, beside, takes, surface, outline, cell,
-        sound, path)
+        sound, path) と, ファイルで渡すなら lent
 
     Raises
     ----------
@@ -4033,10 +4052,13 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
         item["path"] = True
     if marks:
         title, note = f"{name} ({rest})" if rest else name, rest
-    names, note = given_note(note, reading.heads)
+    names, lent, note = given_note(note, reading.heads)
     if names:
-        # 値が None の名前は, 配列か表で渡す
+        # 値が None の名前は, 配列か表で渡す. ファイルで渡すときの読み方を借りるデ
+        # ータは, 入れたデータの種類が分かる所で決める (compose_takes.lend_files)
         item["takes"] = dict.fromkeys(names)
+    if lent:
+        item["lent"] = lent
     if "並べ" in note:
         rest = BESIDE.sub("", note, 1).strip(" ,")
         beside = split_outside(rest, ",")

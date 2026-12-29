@@ -52,6 +52,7 @@ def write_table(root: Path, files: list[Path]) -> Path:
         "明るさ": [None] * BLANKS
                 + [index / 4 for index in range(BLANKS, len(files))],
         "天気": ["晴れ", "雨"] * (len(files) // 2),
+        "メモ": [f"{index} 枚目に撮った写真" for index in range(len(files))],
         "空": [None] * len(files)
     }).to_csv(root / "metadata.csv", index=False)
 
@@ -73,8 +74,9 @@ def pictures(tmp_path: Path) -> Path:
 
 def test_number_columns_are_names(pictures: Path) -> None:
     """
-    数の列だけが式で使える名前になる. 値の無い件のある列には印が付き, 文字の
-    列は使えない列として残り, 値の無い列は残らない
+    数の列と, 種類ごとの番号を付けた文字の列が, 式で使える名前になる. 値の無い
+    件のある列には印が付き, どの件も違う文字の列は使えない列として残り, 値の無い
+    列は残らない
     """
     problem = attach_data(started(), str(pictures))
     shapes = problem["data"]["shapes"]
@@ -84,15 +86,19 @@ def test_number_columns_are_names(pictures: Path) -> None:
                "cast": "float"},
         "明るさ": {"shape": [1], "column": "明るさ", "beside": True,
                 "cast": "float", "lacking": True},
-        "天気": {"text": True, "column": "天気", "beside": True}
+        "天気": {"shape": [1], "column": "天気", "beside": True, "kinds": 2,
+               "names": ["晴れ", "雨"]},
+        "メモ": {"text": True, "column": "メモ", "beside": True}
     }
     assert {item["name"]: item["text"] for item in known_names(problem)} == {
         "image": "データの画像", "角度": "データの画像と一緒に置いた表の列",
-        "明るさ": "データの画像と一緒に置いた表の列"
+        "明るさ": "データの画像と一緒に置いた表の列",
+        "天気": "データの画像と一緒に置いた表の列。種類ごとの番号で、0: 晴れ、1: 雨"
     }
     assert names_text("image", [], shapes) == (
         "入れたデータで使える名前 (括弧の中は 1 件の形): image (3 x 12 x 16)、"
-        "角度 (表の列)、明るさ (表の列)。"
+        "角度 (表の列)、明るさ (表の列)、天気 (表の列、種類ごとの番号。0: 晴れ、"
+        "1: 雨)。"
     )
 
 
@@ -150,15 +156,15 @@ def test_used_columns_reach_the_dataset(
 
 def test_words_are_told_apart(pictures: Path) -> None:
     """
-    文字の列を式に書いたら, データにある文字の列だと伝える. 数を並べて書く案内
-    は出さない
+    種類に分けられない文字の列を式に書いたら, データにある文字の列だと伝える. 数
+    を並べて書く案内は出さない
     """
     problem = written(attach_data(started(), str(pictures)), (
-        "G: モデル 角度 -> 3 x 12 x 16", "差: mse(G(角度), image) + mean(天気)"
+        "G: モデル 角度 -> 3 x 12 x 16", "差: mse(G(角度), image) + mean(メモ)"
     ))
     [message] = [item["message"] for item in check(problem)
                  if "compose.terms" in str(item["id"])]
-    assert "天気 は、入れたデータの表の、文字の列です。" in message
+    assert "メモ は、入れたデータの表の、文字の列です。" in message
     assert "3, 5, 8" not in message
 
 
@@ -240,11 +246,11 @@ def test_plain_pictures_are_unchanged(tmp_path: Path) -> None:
     assert BESIDE_NAME not in script
 
 
-@pytest.mark.parametrize("kind", ["image", "audio"])
+@pytest.mark.parametrize("kind", ["image", "audio", "array", "single"])
 def test_train_with_columns(tmp_path: Path, kind: str) -> None:
     """
     表の数の列を渡すモデルの学習が, 書き出したまま終わりまで通り, 小さくする値
-    が半分より小さくなる
+    が半分より小さくなる. 正解の配列も, 1 件に 1 つの正解の列も使える
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -252,13 +258,20 @@ def test_train_with_columns(tmp_path: Path, kind: str) -> None:
         source = write_pictures(tmp_path / "data", ("shots", "other"))
         texts = ("G: モデル image, 角度 -> 1",
                  "差: mean((G(image, 角度 / 100) - 角度 / 50)^2)")
-    else:
+    elif kind == "audio":
         source = write_sounds(tmp_path / "data")
         texts = ("G: モデル audio, 角度 -> 1",
                  "差: mean((G(audio, 角度 / 100) - 角度 / 50)^2)")
-    write_table(source, sorted(
-        file for file in source.rglob("*") if file.is_file()
-    ))
+    else:
+        source = write_arrays(tmp_path / "data", "inputs", (8, 8))
+        texts = ("G: モデル array, 明るさ -> 1",
+                 "差: mse(G(array, 明るさ), 角度 / 50)")
+    files = sorted(file for file in source.rglob("*") if file.is_file())
+    if kind == "array":
+        write_arrays(source, "targets", (8, 8))
+        texts = ("G: モデル array, 角度 -> target と同じ",
+                 "差: mse(G(array, 角度 / 100), target)")
+    write_table(source, files)
     problem = written(attach_data(
         started(), str(source), copy_to=str(tmp_path / "copies")
     ), texts)

@@ -23,6 +23,7 @@ from ml_quest import (
     stale_reading
 )
 from ml_quest import compose_role
+from ml_quest.compose import can_stop_early
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_role import compose_faults, compose_notes, read_composed
 from ml_quest.compose_skeleton import (
@@ -321,7 +322,8 @@ def test_table_problem(tmp_path: Path) -> None:
     problem = composed("inverse", table(tmp_path), tmp_path / "copies")
     names = next(item for item in questions(problem) if item["id"] == KEYS[0])
     assert names["help"].endswith(
-        "入れたデータで使える名前: 場所、時刻、温度、計器。"
+        "入れたデータで使える名前: 場所、時刻、温度、計器 (種類ごとの番号。0: A、"
+        "1: B)。"
     )
     assert handoff(problem)["needs"]["data"]["needed"] is True
     recipe = recipe_from(problem)["recipe"]
@@ -476,10 +478,15 @@ def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
 
 def test_letter_columns_are_told(tmp_path: Path) -> None:
     """
-    式で使う列が文字の列なら, 学習を始める前に, 数に直す手順を伝える
+    式で使う列が, どの行も違う文字の列なら, 学習を始める前に, そのままでは使えな
+    いことを伝える
     """
     pytest.importorskip("ml_eda")
-    problem = composed("inverse", table(tmp_path), tmp_path / "copies")
+    source = table(tmp_path)
+    frame = pd.read_csv(source)
+    frame["計器"] = [f"{index} 番目の記録" for index in range(len(frame))]
+    frame.to_csv(source, index=False)
+    problem = composed("inverse", source, tmp_path / "copies")
     for used, words in (("温度", []), ("計器", ["計器"])):
         chosen = answer(problem, KEYS[1], (
             f"記録との差: mse(u(場所, 時刻), {used})\n"
@@ -670,6 +677,68 @@ def test_stops_early_only_when_total_tells_goodness(
     assert config["trainer"].get("early_stopping") == (
         {"use": True, "patience": 30} if able else None
     )
+
+
+@pytest.mark.parametrize(("names", "terms", "able"), [
+    # 表の全ての行を毎回使うので, 合計は揺れない
+    ("倉庫: 求める 2, 0..100",
+     "距離: mean(量 * sqrt((横 - 倉庫[0])^2 + (縦 - 倉庫[1])^2))", True),
+    # 1 件ごとに求める値も, 毎回全ての行を使う
+    ("直し: 求める 件ごと", "ずれ: mean((直し - 量[:, 0])^2)", True),
+    # 守る条件, 更新のたびに引き直す乱数, 学習するモデル
+    ("倉庫: 求める 2, 0..100",
+     "距離: mean((横 - 倉庫[0])^2 + (縦 - 倉庫[1])^2)\n北: 倉庫[1] >= 10",
+     False),
+    ("倉庫: 求める 1, 0..100\n揺れ = normal(3, 1)",
+     "距離: mean((横 + 揺れ - 倉庫[0])^2)", False),
+    ("f: モデル 横 -> 1", "差: mse(f(横), 量)", False)
+])
+def test_stops_early_on_whole_data(
+    names: str, terms: str, able: bool, tmp_path: Path
+) -> None:
+    """
+    データがあっても, 毎回全ての行から値を直接求める課題では, 良くならなくなった
+    ら途中で終わるように書き出す. 小分けに渡すと合計が揺れるので, 途中で終えない
+
+    Parameters
+    ----------
+    names: str
+        「式で使うもの」
+    terms: str
+        「小さくするものと、守る条件」
+    able: bool
+        途中で終えてよい課題か
+    tmp_path: Path
+        表を書く場所
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    data = tmp_path / "stores.csv"
+    pd.DataFrame({name: [1.0, 2.0, 3.0] for name in ("横", "縦", "量")}).to_csv(
+        data, index=False
+    )
+    problem = composed("stores", data, tmp_path / "copies")
+    for key, text in zip(KEYS, (names, terms, None, None)):
+        problem = answer(problem, key, text)
+    assert project_error(problem) is None
+    make_project(problem, tmp_path / "made")
+    config = yaml.safe_load(
+        (tmp_path / "made/configs/default/train.yaml")
+        .read_text(encoding="utf-8")
+    )
+    told = "「Early Stopping」の行に出る" in compose_readme(problem)
+    assert told is able
+    assert config["trainer"].get("early_stopping") == (
+        {"use": True, "patience": 30} if able else None
+    )
+
+    # 同じ式でも, 小分けに渡すなら途中で終えない
+    reading = read_composed(problem)
+    assert can_stop_early(reading, False) is able
+    assert can_stop_early(reading, True) is False
 
 
 def test_readme_tells_numbered_images() -> None:

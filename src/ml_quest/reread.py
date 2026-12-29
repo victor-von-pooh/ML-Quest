@@ -13,8 +13,8 @@ from typing import Any, Optional
 
 from ml_quest.data import (
     CAPTURE_LOADER, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS, STEPS_OPTION,
-    answered_loader, import_eda, needs_arrays, photos_changed, put_reading,
-    read_values
+    answered_loader, import_eda, kinds_changed, needs_arrays, photos_changed,
+    put_reading, read_values
 )
 from ml_quest.folder_pairs import (
     FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
@@ -118,8 +118,8 @@ def stale_reading(problem: dict) -> list[str]:
     ):
         keys.append(AHEAD)
 
-    # 撮影の写真を 1 枚ずつ読むか
-    if photos_changed(problem):
+    # 撮影の写真を 1 枚ずつ読むかと, 文字の列に種類ごとの番号を付けるか
+    if photos_changed(problem) or kinds_changed(problem):
         keys.append(ROLE)
 
     # フォルダに分けた画像か音声を, 組として読むか

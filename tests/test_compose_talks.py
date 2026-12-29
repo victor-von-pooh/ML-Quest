@@ -652,7 +652,7 @@ def test_shared_system_is_kept(
     cfg = omegaconf.OmegaConf.load(project / "configs/default/train.yaml")
     script.add_language_bundle = made = Mock(return_value={"reason": None})
     heads = [[{"role": "system", "content": text}] * bool(text)
-             for text in ("9>", others)]
+             for text in (" 9>\n", others)]
     name, answers = ("prompt", "completion") if parted else ("messages",) * 2
     talks = [head + spoken("12>", "2", AGAIN, "2") for head in heads]
     script.make_inference(
