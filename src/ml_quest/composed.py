@@ -25,7 +25,8 @@ from ml_quest.formula_syntax import FUNCTIONS
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
 # 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値を直接
-# 求める課題が動いている途中で終わったときだけにある, 動いていた値の表の名前
+# 求める課題が動いている途中で終わったときだけにある, 動いていた値の表, 乱数から
+# 絵などを作る課題だけにある, 学習のデータとの近さの表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
@@ -33,9 +34,11 @@ LAWS_EVALUATION = "laws"
 STARTS_EVALUATION = "starts"
 CALCULATED_EVALUATION = "calculated"
 MOVING_EVALUATION = "moving"
+COPIES_EVALUATION = "copies"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
-    STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION
+    STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION,
+    COPIES_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -73,6 +76,21 @@ SPREAD_COLUMNS = ("lowest", "highest", "mean", "count")
 
 # 動いていた値の表の列 (範囲の無い求める値では, 名前と種類のほかは空)
 MOVING_COLUMNS = ("name", "kind", "since", "until", "before", "after")
+
+# 近さの表の列. made は作った値, held は学習に使っていない件の, 一番近い学習のデ
+# ータとの差の中央値. form の値 (絵か, 絵にできない配列) から, 文での呼び方
+COPIES_COLUMNS = ("name", "form", "made", "held")
+COPIED_FORMS = {"picture": "絵", "array": "データ"}
+
+# 学習したデータの写しが多いとみなす, held に対する made の割合. 色の付いた図形
+# の絵で, 学習の枚数と長さを替えた 11 通りから決めた値 (絵の種類は 1 つ).
+# 作った絵の 3 割より多くが写しのモデルは 0.59 倍まで, 写しがほとんど無いモデル
+# は 0.79 倍から. 間には測った点が無い
+COPIED_SHARE = 0.7
+
+# 写しかどうかを決められない割合. 写しが多いモデルの絵でも, 値の範囲が学習の絵の
+# 2 倍に広がると 1.25 倍を超える. 崩れた絵も 1.3 倍ほどになる
+APART_TIMES = 1.2
 
 # 計算した式の表の kind の値 (学習の後に使う値. 値は見本に残る)
 USED_KIND = "学習の後に使う値"
@@ -242,6 +260,16 @@ class Breach(NamedTuple):
     aimed: bool
 
 
+class Copy(NamedTuple):
+    # 乱数から作った値と, 学習のデータの近さ. called は学習のデータの呼び方,
+    # made と held は近さの表の値, share は held に対する made の割合
+    name: str
+    called: str
+    made: float
+    held: float
+    share: float
+
+
 class Checked(NamedTuple):
     # 条件を見た結果. lost は破った量が数にならなかった名前, broken は守れてい
     # ない名前, kept は守れている条件の文, numbers は破った量の文
@@ -320,21 +348,26 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     found = found_of(terms.rows, told, traded, rival)
     lost = bool(found.names.get(LOST) or found.checked.lost)
     worse = bool(found.names.get(WORSE)) and not found.traded
-    caution = lost or worse or bool(found.checked.broken)
+    copies = [] if lost else copies_of(evaluations.get(COPIES_EVALUATION))
+    copied = [copy for copy in copies if copy.share < COPIED_SHARE]
+    caution = lost or worse or bool(found.checked.broken or copied)
     moving = [] if lost else moving_texts(
         evaluations.get(MOVING_EVALUATION), [*aims, *unaimed], found
     )
 
     # 始めの値の表があるのは, 値を直接求める課題. 途中で終わったかは ML-Found が
-    # 調べるので, 途中でなければ, 学習を長くしても変わらない
-    longer = found.short and not moving and (
+    # 調べるので, 途中でなければ, 学習を長くしても変わらない. 写しが多いモデル
+    # は, 長くすると写しが増えるので勧めない
+    longer = found.short and not moving and not copied and (
         evaluations.get(STARTS_TABLE) is None
     )
+    lengthened = bool(moving or found.checked.broken)
     tuned = getattr(evaluations.get(TUNED_TABLE), "rows", [])
     count = sum(map(len, found.names.values()))
     text = "".join([
         *conclusions_of(found, rival),
         *([] if lost else [seen_text(row, count) for row in tuned]), *moving,
+        *[copy_text(copy, lengthened) for copy in copies],
         *nexts_of(found, lost, worse, rival, bool(moving), longer),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
@@ -353,6 +386,8 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     title = title_of(found, lost, worse, rival)
     if moving and not worse:
         title = moving_title(terms.rows)
+    elif copied and not worse and not found.checked.broken:
+        title = f"学習した{copied[0].called}の写しが多く混じっています"
     reading = Reading(
         caution=caution, title=title, text=text, split=terms.split,
         unmet=unmet
@@ -1424,6 +1459,80 @@ def moving_title(rows: list[dict[str, Any]]) -> str:
     )
 
     return title
+
+
+def copies_of(table: Any) -> list[Copy]:
+    """
+    乱数から作った値と学習のデータの近さの表を読む関数
+
+    Parameters
+    ----------
+    table: Any
+        近さの表 (EvaluationLike. 無ければ None)
+
+    Returns
+    ----------
+    copies: list[Copy]
+        値ごとの近さ (表が無いか, 形が違えば空)
+    """
+    rows = getattr(table, "rows", None)
+    if table is None or table.kind != "table" or not isinstance(rows, list):
+        return []
+    copies = []
+    for row in rows:
+        if not isinstance(row, dict) or not {*COPIES_COLUMNS} <= {*row}:
+            continue
+        made, held = finite_of(row, "made"), finite_of(row, "held")
+        if made is None or not held or row["form"] not in COPIED_FORMS:
+            continue
+        copies.append(Copy(str(row["name"]), COPIED_FORMS[row["form"]], made,
+                           held, made / held))
+
+    return copies
+
+
+def copy_text(copy: Copy, lengthened: bool) -> str:
+    """
+    作った値が学習のデータの写しになっていないかの文を返す関数
+
+    差だけでは, 向きや値の範囲を変えただけの写しは見つからない. 差が小さくない
+    ときも, 写しでないとは言わない
+
+    Parameters
+    ----------
+    copy: Copy
+        近さ
+    lengthened: bool
+        ほかの文で, 学習を長くすることを勧めているか. 勧めているなら, 短くするこ
+        とは勧めない
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    name, called = copy.name, copy.called
+    gap = (f"一番近い学習の{called}との差は {amount(copy.made)} で、学習に使っ"
+           f"ていない{called}での差 {amount(copy.held)} の {copy.share:.2g} 倍"
+           "です")
+    if copy.share < COPIED_SHARE:
+        again = f"学習に使う{called}を増やして、学習し直してください。" if (
+            lengthened
+        ) else (f"学習に使う{called}を増やすか、「学習を起動」の画面で「エポッ"
+                "ク数」を減らして、学習し直してください。エポック数を減らすと、"
+                f"作る{called}は粗くなりやすいので、「見本」で見比べてくださ"
+                "い。")
+        text = (f"「{name}」には、学習した{called}とほとんど同じ{called}が多く"
+                f"混じっています。{gap}。新しい{called}を作りたいなら、{again}")
+    elif copy.share > APART_TIMES:
+        text = (f"「{name}」は、どの学習の{called}とも離れているので、写しかど"
+                f"うかは分かりません。{gap}。崩れていないかを「見本」で見て、"
+                f"値の範囲が学習の{called}と同じかを確認してください。")
+    else:
+        text = (f"「{name}」と{gap}。学習した{called}の写しが多いモデルでは、"
+                f"{COPIED_SHARE} 倍より小さくなります。")
+
+    return text
 
 
 def nexts_of(
