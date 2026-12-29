@@ -286,28 +286,35 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
     traits: dict[str, dict]
         式で使う名前から, text (True), column (列の名前), beside (True), classes
         (True) と, 表から付けたクラスなら written (表に書いてあった列の名前), ク
-        ラスの無い件があれば lacking. フォルダを組の片方として読んだデータ, クラ
-        スの無いデータ, 式で使える数の列から付けたクラスでは空
+        ラスの無い件があれば lacking, クラスの中のファイルの名前の順が数字の大き
+        さの順と違えば jumps (mark_jumps の記録). フォルダを組の片方として読んだ
+        データ, クラスの無いデータ, 1 種類だけのクラス, どの件も違うクラス, 式で
+        使える数の列から付けたクラスでは空
     """
     source = data.source or {}
     written = (source.get("label_table") or {}).get("label_column")
     renamed = (source.get("metadata") or {}).get("renamed") or {}
     if data.kind not in SIZE_COLUMNS or CLASS_COLUMN not in data.frame or (
         source.get("paired_files") or written in renamed
-    ) or data.frame[CLASS_COLUMN].isna().all():
+    ):
         return {}
-    lacking = bool(data.frame[CLASS_COLUMN].isna().any())
+    held = data.frame[CLASS_COLUMN]
+    if not 1 < held.nunique() < held.count():
+        return {}
+    lacking = bool(held.isna().any())
     traits = {usable_name(CLASS_COLUMN, shapes): {
         "text": True, "column": CLASS_COLUMN, "beside": True, "classes": True,
         **({"written": str(written)} if written else {}),
         **({"lacking": True} if lacking else {})
     }}
+    mark_jumps(traits, data.frame)
 
     return traits
 
 
 def mark_jumps(
-    traits: dict[str, dict], frame: pd.DataFrame, table: pd.DataFrame
+    traits: dict[str, dict], frame: pd.DataFrame,
+    table: Optional[pd.DataFrame] = None
 ) -> None:
     """
     値が同じ件の中で, ファイルの名前の順が時刻の順に見えない列に, 印を付ける関数
@@ -324,17 +331,18 @@ def mark_jumps(
         違えば table
     frame: pd.DataFrame
         ML-EDA が読んだ表 (path がファイルの場所)
-    table: pd.DataFrame
-        フォルダに置いた表
+    table: Optional[pd.DataFrame] = None
+        フォルダに置いた表 (無ければ, 名前の中の数字の順とだけ比べる)
 
     Returns
     ----------
     None
     """
-    if FILE_COLUMN not in table or "path" not in frame:
+    names = [] if table is None else table.get(FILE_COLUMN)
+    if names is None or "path" not in frame:
         return
     listed = {str(name).replace("\\", "/").removeprefix("./"): row
-              for row, name in enumerate(table[FILE_COLUMN])}
+              for row, name in enumerate(names)}
     order = frame["path"].map(listed)
     for trait in traits.values():
         if not trait.get("beside") or trait.get("column") not in frame:

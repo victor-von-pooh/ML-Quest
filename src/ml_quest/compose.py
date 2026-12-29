@@ -114,7 +114,7 @@ def check_rows(
     filed = not reading.graph and any(
         "column" not in trait for trait in traits.values()
     )
-    faults = row_faults(reading.rows, data, filed)
+    faults = row_faults(reading.rows, data, traits, filed)
     for fault in faults:
         add_fault(reading, "names", *fault)
     notes = [] if faults else [

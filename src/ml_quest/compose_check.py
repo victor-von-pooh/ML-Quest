@@ -44,6 +44,7 @@ from ml_quest.compose_repair import (
     label_places, like_written, moves_with, repaired, short_message,
     spelled_pointed, spelled_sides, split_rows, titled
 )
+from ml_quest.compose_rows import misused_class
 from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_many, note_named_rows
@@ -108,6 +109,10 @@ class Checker:
         # 一緒に置いた表の, 式では使えない文字の列
         self.words = [name for name, trait in traits.items()
                       if trait.get("text")]
+
+        # そのうち, 種類が多すぎて番号の付かないクラスの名前
+        self.classes = [name for name in self.words
+                        if traits[name].get("classes")]
 
         # 式で使える名前と, そのうち d と at で使える名前 (モデルのほか) を保存
         self.names = [*self.data, *reading.defined, *sorted(reading.broken)]
@@ -262,6 +267,8 @@ class Checker:
                 for key in ("rows", "columns")
                 if word in label_places(item.get(key, []))
             ), None)
+            if word in self.classes:
+                return misused_class(word)
             if word in self.words:
                 return (
                     f"{word} は、入れたデータの表の、文字の列です。式で使えるの"
