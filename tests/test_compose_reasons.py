@@ -54,8 +54,8 @@ TALKS = ("qa: 文 question に続けて answer\n"
          "a: ce(policy(qa, qa_mask), qa_labels) + mean(R(length)^2)",
          {"question": [1], "answer": [1], "length": [1]})
 
-# グラフの課題, 公開のモデルを調整する課題, 件ごとに値を求める課題の, 式で使うもの,
-# 小さくするもの, データの形, 学習の後に使う値, 理由
+# グラフの課題と, 件ごとに値を求める課題の, 式で使うもの, 小さくするもの, データの
+# 形, 学習の後に使う値, 理由
 LEARNED = {
     "graph": ("P: モデル 量 -> 1\np = sigmoid(P)",
               "広がり: mean((p[始点] - p[終点])^2)",
@@ -63,10 +63,6 @@ LEARNED = {
               "点: p",
               "1 枚のグラフを分けずに使う課題の値なので、まだ推論パッケージにで"
               f"きません。{SEE}"),
-    "tuned": ("E: 既製のモデル facebook/dinov2-small, LoRA 8",
-              "a: mean(E(image)^2)", {"image": [3, 224, 224]}, "点: E(image)",
-              "既製のモデルに部品を足して調整した E を使うので、まだ推論パッケー"
-              f"ジにできません。{SEE}"),
     "each": ("z: 求める 件ごと 4\nG: モデル z -> 1", "a: mse(G(z), 日数)",
              MACHINES, "点: G(z) - 日数",
              "学習に使った件と 1 つずつ対応する z を使うので、推論パッケージに"
@@ -158,6 +154,25 @@ def test_texts_beside_values_are_told_to_be_left_out(
     reading = read_compose(names, terms, None, data, uses=fault.example)
     assert reading.faults == []
     assert use_kinds(reading, data) == {"点": DATA}
+
+
+@pytest.mark.parametrize(("option", "feature"), [
+    ("", "E(image)"), (", LoRA 8", "E(image)"),
+    # 調整の前のモデルとの差
+    (", LoRA 8\n前: E の調整の前", "E(image) - 前(image)")
+])
+def test_values_of_public_models_are_usable(option: str, feature: str) -> None:
+    """
+    公開のモデルは, 固定しても, 部品を足して調整しても, 使う値が推論パッケージにな
+    るので, 何も伝えない
+    """
+    data = {"image": [3, 224, 224]}
+    reading = read_compose(
+        f"E: 既製のモデル facebook/dinov2-small{option}\nP: モデル f -> 2\n"
+        f"f = {feature}", "a: mean(P(f)^2)", None, data, uses="点: P(f)"
+    )
+    assert reading.faults == []
+    assert unbundled_reasons(reading, data) == []
 
 
 def test_only_unusable_values_are_told() -> None:
@@ -255,7 +270,7 @@ def test_found_values_alone_are_told_with_the_way_to_add() -> None:
     # 最後の回の値, 件を先頭に並べた全ての回の値, 全ての回の中で一番大きい値
     ("残り[-1]", True), ("einsum('abc->bac', 残り)", True),
     ("max(残り[:, :, 1], dim=0)", True),
-    # 件が先頭に無い値は, 直し方を学習の終わりに伝えるので, ここでは伝えない
+    # 件が先頭に無い値は, ML-Found が件を先頭に移して残す
     ("残り", True),
     # 全ての件をまとめた値
     ("mean(残り, dim=1)", False), ("mean(残り[-1])", False)

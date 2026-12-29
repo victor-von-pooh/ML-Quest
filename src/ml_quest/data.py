@@ -18,7 +18,9 @@ import pandas as pd
 import yaml
 
 from ml_quest.alike_rows import rows_alike
-from ml_quest.array_sets import forget_sets, sets_note, with_sets
+from ml_quest.array_sets import (
+    forget_sets, sets_note, sets_record, with_sets
+)
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
@@ -48,6 +50,7 @@ from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
 from ml_quest.long_sounds import (
     SECONDS_OPTION, recording_scenes, sounds_note, sounds_record
 )
+from ml_quest.loose_tables import loose_message
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
@@ -99,7 +102,7 @@ TIME_COLUMN_NAME = "日時の列"
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
-    "grouped_items",
+    "grouped_items", "unread_metadata",
 }
 
 # 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
@@ -3325,6 +3328,11 @@ def data_findings(
     if parts:
         found.append(finding("info", "data.source", parts))
 
+    # フォルダに置いた表を読み込んでいないとき
+    loose, level = loose_message(data, source)
+    if loose:
+        found.append(finding(level, "data.source", loose))
+
     # 音の波形かもしれない配列を, 音声と組にして入れたとき
     waves = wave_text(problem)
     if waves:
@@ -3399,6 +3407,11 @@ def data_findings(
         if item["code"] == "guessed_arrays" and valued and not (
             raw.get("array_choice") or {}
         ).get("missed"):
+            continue
+        # どの配列を使うかと, 求めたい配列は, 問いで選ぶ
+        if item["code"] == "guessed_arrays" and is_composed(problem) and (
+            sets_record(problem) is not None
+        ):
             continue
         message = item["message"]
         if item["code"] == "paired_zeros" and is_composed(problem):

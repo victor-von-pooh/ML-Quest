@@ -404,12 +404,15 @@ def test_train_links_pictures(
 ) -> None:
     """
     形が同じで色の違う 2 枚の画像を結び付ける学習が, 問いの答えだけで終わりまで
-    通り, 特徴の数を書かなくても, 受け取るモデルがその数になる
+    通り, 特徴の数を書かなくても, 受け取るモデルがその数になる. 固定したモデルも,
+    LoRA で調整したモデルも, 新しい画像の特徴を推論の段階で計算できる
     """
+    inference = pytest.importorskip("ml_inference")
     near = ("組を当てた割合 (大きいほど良い): mean(sum(za * zb, dim=1) >= "
             "max(za @ transpose(zb), dim=1) - 0.00001)")
     problem = picture_problem(tmp_path, linked(str(eyes), option),
                               measures=near, side=256)
+    problem = answer(problem, f"{PART}.compose.uses", "画像の特徴: za")
     project = tmp_path / "project"
     code, shown = train(problem, project, f"trainer.epochs={epochs}",
                         "optimizer.params.lr=0.01")
@@ -440,6 +443,15 @@ def test_train_links_pictures(
     assert [row["名前"] for row in rows] == ["E"]
     assert rows[0]["モデル"] == str(eyes.resolve())
     assert f"公開のモデル E ({eyes.resolve()}): " in shown
+
+    # 画像だけのフォルダを渡して計算した特徴 (長さが 1 の 8 つの値)
+    assert "「画像の特徴」: 推論の段階で使えます。" in shown
+    row, = inference.read_formula_bundles(run / "inference")
+    pictures = write_pictures(tmp_path / "new", 4, side=256, paired=False)
+    frame = inference.predict(row["bundle"], pictures / "images")
+    codes = frame.filter(like="画像の特徴").to_numpy(dtype=float)
+    assert codes.shape == (4, 8)
+    assert (codes**2).sum(axis=1) == pytest.approx(1, abs=1e-4)
 
 
 @pytest.mark.parametrize(("recipe", "words"), [

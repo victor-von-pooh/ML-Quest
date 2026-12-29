@@ -16,7 +16,8 @@ from ml_quest import (
     questions, recipe_from, reread_data, stale_reading
 )
 from ml_quest.array_sets import (
-    INPUT_OPTION, KINDS_WAY, SINGLE_WAY, SWAPPED_WAY, TARGET_OPTION
+    EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, INPUT_OPTION, KINDS_WAY,
+    SINGLE_WAY, SWAPPED_WAY, TARGET_OPTION
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_skeleton import data_names
@@ -71,6 +72,47 @@ def write_sets(
             np.save(path, numbers.normal(size=shape).astype("float32") * size)
 
     return root
+
+
+def write_packed(path: Path, kinds: dict) -> Path:
+    """
+    全ての種類の配列を 1 つの .npz に入れて書く関数
+
+    Parameters
+    ----------
+    path: Path
+        書くファイル
+    kinds: dict
+        種類の名前から値の大きさ (ファイルに入れる順)
+
+    Returns
+    ----------
+    path: Path
+        書いたファイル
+    """
+    numbers = np.random.default_rng(0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, **{
+        kind: numbers.normal(size=(ITEMS, 8, 8)).astype("float32") * size
+        for kind, size in kinds.items()
+    })
+
+    return path
+
+
+def packed_kinds() -> None:
+    """
+    .npz の残りの配列を読めない ML-EDA では, テストを飛ばす関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda.packed")
 
 
 def started(role: str = "compose") -> dict:
@@ -293,6 +335,109 @@ def test_kind_beside_a_pair_is_asked(
     assert list(problem["data"]["shapes"]) == ["array", "target", "mask"]
     names = problem["ml"]["parts"][0]["compose"]["names"]
     assert "inputs、mask から targets を求める" in names
+
+
+def test_packed_arrays_are_gathered(tmp_path: Path) -> None:
+    """
+    1 つの .npz に全ての種類の配列を入れたデータも, フォルダと同じ問いで, 同じ式の
+    例になる. 一緒に入れた 1 件に 1 つの値は, 表の列のまま
+    """
+    packed_kinds()
+    source = write_packed(tmp_path / "plate.npz",
+                          {"moved": 0.01, "force": 1.0, "heat": 300.0})
+    with np.load(source) as held:
+        np.savez(source, **held, speed=np.arange(ITEMS) / 7)
+    problem = attach_data(started(), str(source))
+    assert problem["data"]["loader"] == FILE_LOADER
+    assert problem["data"]["options"] == {EXTRA_OPTION: True}
+    assert reading(problem)["way"] == KINDS_WAY and notes(problem, SETS) == []
+    assert [item["label"] for item in asked(problem, SETS)["choices"]] == [
+        "moved、force、heat の 3 つで 1 件 (12 件として読みます)",
+        "moved の 1 つだけで 1 件 (12 件として読みます)"
+    ]
+    assert [*problem["data"]["shapes"]] == ["array", "force", "heat", "speed"]
+
+    # 先頭の配列を選んでも, 残りの配列が入力になる
+    problem = answered(problem, SOUGHT, "moved")
+    assert list(problem["data"]["shapes"]) == [
+        "array", "target", "heat", "speed"
+    ]
+    names = problem["ml"]["parts"][0]["compose"]["names"]
+    assert "force、heat から moved を求める" in names
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+    # 同じ種類のフォルダに入れ替えても, 答えは残る
+    folder = write_sets(tmp_path / "folder", "{kind}/{run}")
+    again = attach_data(problem, str(folder))
+    assert asked(again, SOUGHT)["value"] == "moved"
+    assert again["data"]["options"] == {FOLDERS_OPTION: "pair",
+                                        TARGET_OPTION: "moved"}
+
+    # 1 種類だけを使う読み方に戻す
+    problem = answered(problem, SETS, SINGLE_WAY)
+    assert problem["data"].get("options") is None
+    assert "heat" not in problem["data"]["shapes"]
+
+
+def test_packed_pair_is_kept(tmp_path: Path) -> None:
+    """
+    入力と正解の名前が分かる .npz は, 今までと同じ 2 つだけを読み, 残りの配列を使う
+    ときの答え方を伝える. 2 つだけの .npz では聞かない
+    """
+    packed_kinds()
+    source = write_packed(tmp_path / "grid.npz",
+                          {"x": 1.0, "y": 0.01, "heat": 300.0})
+    problem = attach_data(started(), str(source))
+    assert problem["data"].get("options") is None
+    assert list(problem["data"]["shapes"]) == ["array", "target"]
+    [text] = notes(problem, SETS)
+    assert text.startswith("x、y だけを使い、12 件として読みました。")
+
+    # 問いで選べることは, 読み込みの設定では伝えない
+    assert not [text for text in notes(problem, "data.source")
+                if "読み込みの設定" in text]
+    problem = answered(problem, SETS, KINDS_WAY)
+    assert list(problem["data"]["shapes"]) == ["array", "target", "heat"]
+    assert notes(problem, SETS) == []
+
+    # 予測する課題では, 読み方を変えず, 勧めもしない
+    problem = attach_data(started("predict"), str(source))
+    assert problem["data"].get("options") is None
+    assert not [text for text in notes(problem, "data.source")
+                if "式で組み立てる" in text]
+
+    plain = write_packed(tmp_path / "plain.npz", {"x": 1.0, "y": 0.01})
+    problem = attach_data(started(), str(plain))
+    assert reading(problem) == {} and not asked(problem, SETS)["applies"]
+
+
+def test_packed_arrays_in_prediction(tmp_path: Path) -> None:
+    """
+    予測する課題に, 正解の決まらない .npz を入れると, 残りの配列も使える役割を伝え
+    る
+    """
+    packed_kinds()
+    source = write_packed(tmp_path / "plate.npz", KINDS)
+    problem = attach_data(started("predict"), str(source))
+    assert problem["data"].get("options") is None
+    [text] = [text for text in notes(problem, "data.source")
+              if "式で組み立てる" in text]
+    assert text.startswith(
+        "1 件に使える配列が 3 つ (force、heat、moved) あります。"
+    )
+
+
+def test_packed_names_match_eda(tmp_path: Path) -> None:
+    """
+    .npz の読み込みの名前と設定の名前が, ML-EDA と同じ
+    """
+    packed_kinds()
+    eda = pytest.importorskip("ml_eda")
+    source = write_packed(tmp_path / f"plate{FILE_SUFFIX}", KINDS)
+    assert eda.detect(source)[0]["loader"] == FILE_LOADER
+    [entry] = [item for item in eda.describe_loaders()
+               if item["name"] == FILE_LOADER]
+    assert {EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION} <= {*entry["options"]}
 
 
 def test_classes_stay_classes(tmp_path: Path) -> None:
@@ -538,7 +683,7 @@ def test_kind_named_like_target_is_apart(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("dropped", ["shapes", "origin"])
-@pytest.mark.parametrize("place", [None, "{kind}/{run}"])
+@pytest.mark.parametrize("place", [None, "{kind}/{run}", "plate.npz"])
 def test_old_records_are_read(
     tmp_path: Path, place: Optional[str], dropped: str
 ) -> None:
@@ -553,7 +698,11 @@ def test_old_records_are_read(
         np.savez(path, x=wave.astype("float32"), y=wave.astype("float32"))
         problem = attach_data(started(), str(path))
     else:
-        path = write_sets(tmp_path / "data", place)
+        if place.endswith(FILE_SUFFIX):
+            packed_kinds()
+            path = write_packed(tmp_path / place, KINDS)
+        else:
+            path = write_sets(tmp_path / "data", place)
         problem = attach_data(started(), str(path))
         problem = answered(problem, SOUGHT, "moved")
     if dropped == "shapes":

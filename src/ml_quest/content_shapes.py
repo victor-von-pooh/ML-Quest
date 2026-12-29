@@ -2,6 +2,7 @@
 # を書かなくてよいように, データを入れたときに問題の設定の data.shapes に残す.
 # 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
 import copy
+import importlib
 import keyword
 import re
 from decimal import Decimal
@@ -167,7 +168,11 @@ def content_shapes(
         ])
         table = Path(source.get("root") or "") / BESIDE_TABLE
         if placed and table.is_file():
-            mark_jumps(shapes, data.frame, pd.read_csv(table, dtype=str))
+            # 表の文字コードは決まっていない (Windows の Excel で保存した表は cp932)
+            # ので, ML-EDA が値を読んだときと同じ関数で読む
+            media = importlib.import_module("ml_eda.media")
+            mark_jumps(shapes, data.frame,
+                       media.read_metadata(table, data.kind))
 
     # 1 つの .npy に並べた時刻ごとに分けたデータの, 計算の名前と時刻の番号
     choice = source.get("array_choice") or {}
@@ -179,6 +184,7 @@ def content_shapes(
     if choice.get("form") == PACKED:
         made = [column for column in ARRAY_COLUMNS
                 if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
+        made += [item["column"] for item in paired]
         shapes |= {name: {**trait, "packed": True} for name, trait
                    in beside_traits(data.frame, shapes, [
                        column for column in data.frame if column not in made

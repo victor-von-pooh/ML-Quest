@@ -11,9 +11,7 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.array_sets import (
-    INPUT_OPTION, TARGET_OPTION, sets_changed, sets_record
-)
+from ml_quest.array_sets import SET_OPTIONS, sets_changed, sets_record
 from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
     CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
@@ -281,7 +279,7 @@ def usable_options(problem: dict, location: Path) -> dict:
     if pairs_record(problem) is not None:
         options.pop(FOLDERS_OPTION, None)
     if sets_record(problem) is not None:
-        for key in (FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION):
+        for key in SET_OPTIONS:
             options.pop(key, None)
     if times_record(problem) is not None:
         options.pop(TIMES_OPTION, None)
@@ -338,7 +336,7 @@ def kept_columns(
                                  (saved_sounds(problem), SECONDS_OPTION))
     ) or sets_record(problem) is not None and any(
         (get_value(problem, "data.options") or {}).get(key) != options.get(key)
-        for key in (FOLDERS_OPTION, INPUT_OPTION, TARGET_OPTION)
+        for key in SET_OPTIONS
     )
     if not isinstance(current, list) or not current or divided or get_value(
         problem, "data.loader"

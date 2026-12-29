@@ -272,11 +272,14 @@ def test_train_links_sounds(
 ) -> None:
     """
     高さの並びが同じで音色の違う 2 本の音を結び付ける学習が, 問いの答えだけで終
-    わりまで通り, 特徴の数を書かなくても, 受け取るモデルがその数になる
+    わりまで通り, 特徴の数を書かなくても, 受け取るモデルがその数になる. 固定した
+    モデルも, LoRA で調整したモデルも, 新しい音の特徴を推論の段階で計算できる
     """
+    inference = pytest.importorskip("ml_inference")
     near = ("組を当てた割合 (大きいほど良い): mean(sum(za * zb, dim=1) >= "
             "max(za @ transpose(zb), dim=1) - 0.00001)")
     problem = sound_problem(tmp_path, str(ears), option, near, channels=2)
+    problem = answer(problem, f"{PART}.compose.uses", "音の特徴: za")
     project = tmp_path / "project"
     code, shown = train(problem, project, f"trainer.epochs={epochs}",
                         "optimizer.params.lr=0.01")
@@ -288,6 +291,16 @@ def test_train_links_sounds(
     losses = [float(line.split(",")[1]) for line in history[1:]]
     assert losses[-1] < losses[0] * 0.95
     assert f"公開のモデル E ({ears.resolve()}): " in shown
+
+    # 音だけのフォルダを渡して計算した特徴 (長さが 1 の 8 つの値)
+    assert "「音の特徴」: 推論の段階で使えます。" in shown
+    row, = inference.read_formula_bundles(run / "inference")
+    sounds = write_sounds(tmp_path / "new", count=4, channels=2) / "sounds"
+    codes = inference.predict(row["bundle"], sounds).filter(
+        like="音の特徴"
+    ).to_numpy(dtype=float)
+    assert codes.shape == (4, 8)
+    assert (codes**2).sum(axis=1) == pytest.approx(1, abs=1e-4)
 
 
 @pytest.mark.parametrize(("steps", "words"), [
