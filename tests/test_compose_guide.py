@@ -16,6 +16,8 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
     FIELD_NAME_SAMPLES, FIELD_USE_SAMPLES,
+    FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
+    FLOW_USE_SAMPLES,
     GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, GROW_USE_SAMPLES,
     LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, LAW_USE_SAMPLES, MEASURE_SAMPLES,
@@ -36,6 +38,9 @@ from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 # 撮っていない向きの写真を描く見本が使う, カメラの位置の付いた写真の値
 VIEWED = {"image": [3, 32, 32], "camera_pose": [3, 4],
           "camera_intrinsics": [4]}
+
+# 流れの計算の代わりのモデルの見本が使う, 形と結果の配列と, 件ごとの速さ
+FLOWS = {"array": [1, 24, 72], "target": [3, 24, 72], "速さ": [1]}
 
 # 式の 4 つの欄の問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
@@ -73,8 +78,8 @@ def test_samples_can_be_copied() -> None:
     谷を探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生成を
     学ぶ課題, 式を形から探す課題, 格子を育てる課題, 動きのモデルと動かし方を学
     ぶ課題, 障害物を避ける道を求める課題, 撮っていない向きの写真を描く課題, 電
-    波から向きを当てる課題, 自分どうしの対戦で手を学ぶ課題の見本は, それぞれだ
-    けで別の 1 つの課題として読める
+    波から向きを当てる課題, 自分どうしの対戦で手を学ぶ課題, 流れの計算の代わり
+    のモデルを学ぶ課題の見本は, それぞれだけで別の 1 つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
@@ -94,9 +99,11 @@ def test_samples_can_be_copied() -> None:
              WAVE_USE_SAMPLES)
     played = (PLAY_NAME_SAMPLES, PLAY_TERM_SAMPLES, PLAY_MEASURE_SAMPLES,
               PLAY_USE_SAMPLES)
+    flowed = (FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES, FLOW_MEASURE_SAMPLES,
+              FLOW_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
     others = (advanced, searched, valleys, scanned, latent, sought, grown,
-              moved, avoided, viewed, heard, played)
+              moved, avoided, viewed, heard, played, flowed)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
@@ -105,7 +112,8 @@ def test_samples_can_be_copied() -> None:
         (latent, {"image": [3, 64, 64]}),
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
-        (viewed, VIEWED), (heard, None), (played, None)
+        (viewed, VIEWED), (heard, None), (played, None),
+        (flowed, FLOWS)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)

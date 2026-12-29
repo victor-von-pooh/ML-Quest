@@ -13,8 +13,9 @@
 # さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本, PATH_ は, 障害物を避けて進
 # む道を求める見本, VIEW_ は, カメラの位置の付いた写真から, 撮っていない向きの写
 # 真を描く見本, WAVE_ は, 向きから受ける電波を式で作り, 電波から向きを当てるモデ
-# ルを学ぶ見本, PLAY_ は, 自分どうしの対戦で, ゲームの手を学ぶ見本. 同じように,
-# それぞれだけで 1 つの課題として読める
+# ルを学ぶ見本, PLAY_ は, 自分どうしの対戦で, ゲームの手を学ぶ見本, FLOW_ は, 時
+# 間のかかる流れの計算の代わりに, 物の形と入口の速さから流れと圧力の場を一度に出
+# すモデルを学ぶ見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -400,6 +401,42 @@ PLAY_USE_SAMPLES = [
      "means": "学習の後に石の数を渡すと、取る数が出ます。「石の数 と並べる」と"
               "書くと、結果の表で、取る数の横に石の数が並びます。"}
 ]
+FLOW_NAME_SAMPLES = [
+    {"write": "F: モデル array, 速さ -> target と同じ",
+     "means": "時間のかかる計算の代わりに、結果の場を一度に出すモデル。array "
+              "は、流れの中に置いた物の形の配列、速さ は、入口の速さのような 1 "
+              "件に 1 つの条件、target は、差分などで先に計算しておいた、流れと"
+              "圧力の配列です。"},
+    {"write": "予測 = reshape(cat(速さ, 速さ, 速さ^2, dim=1), -1, 3, 1, 1) * "
+              "F(array, 速さ)",
+     "means": "横の流れ、縦の流れ、圧力の、3 つの場。流れは入口の速さに、圧力は"
+              "その 2 乗に、ほぼ比例して大きくなります。分かっている比例を先に掛"
+              "けて、残りの違いだけを学びます。分からなければ、F(array, 速さ) だ"
+              "けにします。"},
+    {"write": "大きさ = norm(norm(target, dim=3), dim=2)",
+     "means": "先に計算した結果の、件ごと、場ごとの大きさ。小さくするもので、差"
+              "を割るのに使います。"}
+]
+FLOW_TERM_SAMPLES = [
+    {"write": "合わせる: mean(norm(norm(予測 - target, dim=3), dim=2) / max("
+              "大きさ, 0.1 * mean(大きさ, dim=0)))",
+     "means": "件ごとの大きさで割った誤差。mse では、値の大きい一部の件の差でほ"
+              "とんどが決まり、残りの件が合いにくくなります。0.1 を掛けた平均は"
+              "、0 に近い件が重くなり過ぎないための下限です。"}
+]
+FLOW_MEASURE_SAMPLES = [
+    {"write": "圧力の誤差 (小さいほど良い): norm(予測[:, 2] - target[:, 2]) / "
+              "norm(target[:, 2])",
+     "means": "圧力だけの相対誤差。流れが合っていても、圧力が外れていることがあ"
+              "るので、使う値ごとに確かめます。学習に無い形では、大きく外れるこ"
+              "とがあります。元の計算を置き換える前に、実際に使う形で、元の計算"
+              "の結果と比べてください。"}
+]
+FLOW_USE_SAMPLES = [
+    {"write": "圧力 (target[:, 2:3] と並べる): 予測[:, 2:3]",
+     "means": "モデルが出した圧力の場。先に計算した結果と並べた絵になります。新"
+              "しい形と速さを渡すと、元の計算をせずに場が出ます。"}
+]
 FIELD_NAME_SAMPLES = [
     {"write": "場所 = arange(128) / 64 - 1",
      "means": "-1 から 1 までを 128 マスに分けた、マスごとの場所。先の様子を計"
@@ -462,7 +499,8 @@ NAME_SAMPLES = [
     *PATH_NAME_SAMPLES,
     *VIEW_NAME_SAMPLES,
     *WAVE_NAME_SAMPLES,
-    *PLAY_NAME_SAMPLES
+    *PLAY_NAME_SAMPLES,
+    *FLOW_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -496,7 +534,8 @@ TERM_SAMPLES = [
     *PATH_TERM_SAMPLES,
     *VIEW_TERM_SAMPLES,
     *WAVE_TERM_SAMPLES,
-    *PLAY_TERM_SAMPLES
+    *PLAY_TERM_SAMPLES,
+    *FLOW_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -510,7 +549,8 @@ MEASURE_SAMPLES = [
     *PATH_MEASURE_SAMPLES,
     *VIEW_MEASURE_SAMPLES,
     *WAVE_MEASURE_SAMPLES,
-    *PLAY_MEASURE_SAMPLES
+    *PLAY_MEASURE_SAMPLES,
+    *FLOW_MEASURE_SAMPLES
 ]
 USE_SAMPLES = [
     {"write": "温度: u(x, t)",
@@ -531,5 +571,6 @@ USE_SAMPLES = [
     *PATH_USE_SAMPLES,
     *VIEW_USE_SAMPLES,
     *WAVE_USE_SAMPLES,
-    *PLAY_USE_SAMPLES
+    *PLAY_USE_SAMPLES,
+    *FLOW_USE_SAMPLES
 ]
