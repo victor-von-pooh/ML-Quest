@@ -4,6 +4,7 @@ import ast
 import copy
 from typing import Iterable, Mapping, Optional
 
+from ml_quest.compose_axes import axes_message, mixed_message
 from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
@@ -215,6 +216,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
                or checker.formula_message(formula))
     if message:
         fixed = like_written(repaired(checker, formula, mixed=True), shown)
+        told, plain = axes_message(checker, name, item, message)
+        if told:
+            message, fixed = told, plain
         return Fault(
             "uses", number, shown, short_message(message, fixed),
             titled(reading, "uses", name, fixed) if fixed else ""
@@ -270,6 +274,12 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     elif form:
         message = form_message(reading, checker.data, item, form)
         item.setdefault(form.key, True)
+        told, plain = ("", "") if message else mixed_message(
+            checker, name, item
+        )
+        if told:
+            return Fault("uses", number, shown, short_message(told, plain),
+                         titled(reading, "uses", name, plain) if plain else "")
     elif not message:
         message = line_message(reading, checker.data, item)
     others = [(text, *use_kind(checker, text))
