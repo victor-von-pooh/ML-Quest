@@ -36,7 +36,7 @@ from ml_quest.content_shapes import (
     CLASS_COLUMN, COMPLEX_DTYPE, SIZE_COLUMNS, class_traits, content_shapes
 )
 from ml_quest.demonstrations import demonstration_record
-from ml_quest.folder_pairs import separate_text, with_pairs
+from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
 from ml_quest.form import CONTENT_MATERIALS
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
@@ -3085,6 +3085,11 @@ def data_findings(
     separate = separate_text(problem)
     if separate:
         found.append(finding("info", "data.source", separate))
+
+    # 音の波形かもしれない配列を, 音声と組にして入れたとき
+    waves = wave_text(problem)
+    if waves:
+        found.append(finding("warning", "data.source", waves))
 
     # 分け方が書いてあるようでも, 使えないとき
     unused = get_value(problem, "data.unused_split")

@@ -23,6 +23,10 @@ FOLDER_KINDS = {"image_folder": "image", "audio_folder": "audio"}
 FOLDERS_OPTION = "folders"
 PAIR_WAY = "pair"
 
+# 音声と組にした 1 本の数の並びが, この個数より長ければ, 音の波形かもしれないと
+# みなす. 公開のモデルが出す 1 本の特徴は, 長くても 4,096 個ほど
+WAVE_SIZE = 8000
+
 
 def paired_files(problem: dict, names: list[str]) -> list[str]:
     """
@@ -246,6 +250,75 @@ def separate_text(problem: dict) -> str:
         f"相手の名前 {names} を式に書いてから、データを読み直してください。"
         f"{CONTENT_NAMES[kind]} が「{main}」の{noun}になり、{names} がその相手"
         "になります。"
+    )
+
+    return text
+
+
+def wave_arrays(problem: dict) -> dict[str, int]:
+    """
+    音声と組にした配列のうち, 音の波形に見えるものを返す関数
+
+    件の側の音声と同じ長さか, WAVE_SIZE より長い, 1 本の実数の並びを選ぶ. 周波
+    数と時刻の表のように, 軸が 2 つあるものは選ばない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    waves: dict[str, int]
+        式で使う名前から, 1 件の数の個数 (件ごとに違えば, 一番多い長さ)
+    """
+    traits = data_traits(problem)
+    own = (traits.get(CONTENT_NAMES["audio"]) or {}).get("shape") or [0]
+    waves = {}
+    for name, trait in traits.items():
+        if "material" not in trait or trait.get("kind") or (
+            trait.get("complex")
+        ):
+            continue
+        shapes = [trait["shape"]] if trait.get("shape") else (
+            trait.get("uneven") or [[]]
+        )
+        sizes = [size for size in shapes[0] if size > 1]
+        if len(sizes) == 1 and (sizes[0] == own[-1] or sizes[0] > WAVE_SIZE):
+            waves[name] = sizes[0]
+
+    return waves
+
+
+def wave_text(problem: dict) -> str:
+    """
+    音の波形を配列で入れたかもしれないときに, 入れ直し方を伝える文を返す関数
+
+    配列は, 波の形を扱うモデルでなく, 数の並びを出すモデルになる. 音を作る課題で
+    は, 学習しても無音に近い音しか作れない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        画面の文 (当てはまる配列が無いか, 音声を入れて式で組み立てる課題でなけれ
+        ば空)
+    """
+    sounded = FOLDER_KINDS.get(get_value(problem, "data.loader")) == "audio"
+    waves = wave_arrays(problem) if sounded and is_composed(problem) else {}
+    if not waves:
+        return ""
+    names = "".join(f"「{name}」" for name in waves)
+    size = next(iter(waves.values()))
+    text = (
+        f"{names}の 1 件は、{size:,} 個の数の並びです。これが音なら、.npy でな"
+        "く WAV などの音声のファイルにして、データを入れ直してください。数の並"
+        "びのままだと、波の形を扱わないモデルになり、学習しても無音に近い音しか"
+        "作れないことがあります。音でなければ、このまま使えます。"
     )
 
     return text

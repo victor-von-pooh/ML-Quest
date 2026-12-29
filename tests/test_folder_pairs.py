@@ -277,6 +277,33 @@ def test_sounds_are_read_as_pairs(tmp_path: Path) -> None:
                                atol=1e-3)
 
 
+@pytest.mark.parametrize(("shape", "told"), [
+    # 件の側の音声と同じ長さの波形と, 長い波形
+    ((64,), "64 個の数の並び"), ((1, 9000), "9,000 個の数の並び"),
+    # 公開のモデルの特徴と, 周波数と時刻の表
+    ((768,), ""), ((33, 9000), "")
+])
+def test_sounds_given_as_arrays_are_told(
+    shape: tuple, told: str, tmp_path: Path
+) -> None:
+    """
+    音声と組にした配列が音の波形に見えるときだけ, 音声のファイルで入れ直すことを
+    勧める. 式で組み立てない課題では何も言わない
+    """
+    source = write_sounds(tmp_path / "all")
+    shutil.copytree(source / "mix", tmp_path / "data" / "mix")
+    write_arrays(tmp_path / "data", "tone", shape)
+    problem = attach_data(started(), str(tmp_path / "data"))
+    assert problem["data"]["shapes"]["tone"]["shape"] == [*shape]
+    text = messages(problem)
+    assert (f"「tone」の 1 件は、{told}です。これが音なら、.npy でなく WAV" in
+            text) == bool(told)
+    assert ("音声のファイルにして" in text) == bool(told)
+    assert "音声のファイルにして" not in messages(
+        answer(problem, ROLE, "predict")
+    )
+
+
 def test_named_columns_are_pairs(tmp_path: Path) -> None:
     """
     正解の表の列で指した相手も, 分け方を選ばずに式で使える
