@@ -13,8 +13,10 @@ import yaml
 
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_lines import FIELDS
-from ml_quest.compose_motion_drafts import Columns
-from ml_quest.compose_names import column_names, names_text
+from ml_quest.compose_motion_drafts import Columns, Pictures
+from ml_quest.compose_names import (
+    ACTION, STATE, column_names, names_text
+)
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
@@ -1305,7 +1307,7 @@ def talk_names(problem: dict) -> dict[str, bool]:
     return names
 
 
-def recorded_columns(problem: dict) -> Optional[Columns]:
+def recorded_columns(problem: dict) -> Union[Columns, Pictures, None]:
     """
     入れたロボットの実演の記録の, 式の例に入れる列を返す関数
 
@@ -1316,12 +1318,14 @@ def recorded_columns(problem: dict) -> Optional[Columns]:
 
     Returns
     ----------
-    columns: Optional[Columns]
-        状態と行動と実演の番号の列 (行動は, まとめた歩のうち初めの 1 歩. 実演の
-        記録を入れていないか, 数の列だけを式で使えないカメラのある記録なら
-        None)
+    columns: Union[Columns, Pictures, None]
+        状態と行動と実演の番号の列 (行動は, まとめた歩のうち初めの 1 歩) か, カ
+        メラのある記録なら, 画像と, まとめた状態と行動の名前 (実演の記録を入れて
+        いないか, 値が 1 つも無い状態か行動の列があれば None)
     """
     record = demonstrations_of(problem)
+    if record.get("cameras"):
+        return recorded_pictures(problem)
     names = {column: name for name, column in column_names(
         get_value(problem, "information.columns")
     ).items()}
@@ -1340,6 +1344,43 @@ def recorded_columns(problem: dict) -> Optional[Columns]:
     )
 
     return columns
+
+
+def recorded_pictures(problem: dict) -> Optional[Pictures]:
+    """
+    入れたカメラのある実演の記録の, 式の例に入れる名前と数を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (カメラのある実演の記録を入れたもの)
+
+    Returns
+    ----------
+    pictures: Optional[Pictures]
+        名前と数 (名前の記録が無い前の問題の設定か, 値が 1 つも無い状態か行動の列
+        があれば None)
+    """
+    record = demonstrations_of(problem)
+    traits = get_value(problem, "data.shapes") or {}
+    names = {trait["group"]: name for name, trait in traits.items()
+             if "group" in trait}
+    images = tuple(name for name, trait in traits.items() if "camera" in trait)
+    actions = record["recipe"]["targets"][:len(record["action"]["names"])]
+    kept = record.get("sizes") or {}
+    if not images or ACTION not in names or not (
+        {*record["state"], *actions} <= set(kept)
+    ):
+        return None
+    sizes = {names[group]: [tuple(kept[name]) for name in columns]
+             for group, columns in ((STATE, record["state"]),
+                                    (ACTION, actions)) if columns}
+    pictures = Pictures(
+        images, names.get(STATE), names[ACTION], record["action"]["steps"],
+        sizes
+    )
+
+    return pictures
 
 
 def draft_kind(problem: dict) -> Optional[str]:
@@ -2375,7 +2416,11 @@ def forget_demonstrations(problem: dict) -> None:
 
 def fill_scenes(problem: dict, before: dict) -> None:
     """
-    場面のフォルダを並べたデータで, 場面ごとにまとめて分ける答えを入れる関数
+    場面のフォルダを並べたデータとカメラのある実演の記録で, まとめて分ける列の
+    答えを入れる関数
+
+    1 本の動画のコマは隣どうしがほとんど同じなので, 1 件ずつ分けると評価が実際よ
+    り良く出る. カメラの無い記録では, 式で使う前後の行から分け方が決まる
 
     使う人が決めた答えと, 同じデータを読み直す前に空にした答えは変えない. 別の
     データに替わったら, 前のデータで自動で入れた答えは消す
@@ -2391,13 +2436,35 @@ def fill_scenes(problem: dict, before: dict) -> None:
     ----------
     None
     """
-    old = (get_value(before, "data.scenes") or {}).get("column")
-    column = (get_value(problem, "data.scenes") or {}).get("column")
+    old, column = scene_column(before), scene_column(problem)
     current = get_value(problem, TOGETHER)
     if column == old or (is_answered(current) and current != old):
         return
     if column or current:
         set_value(problem, TOGETHER, column)
+
+
+def scene_column(problem: dict) -> Optional[str]:
+    """
+    入れたデータの, まとめて分けると良い件の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: Optional[str]
+        場面のフォルダを並べたデータなら場面の列, カメラのある実演の記録なら実
+        演の番号の列 (ほかのデータなら None)
+    """
+    record = demonstrations_of(problem)
+    column = record["recipe"]["split"]["column"] if (
+        record.get("cameras")
+    ) else (get_value(problem, "data.scenes") or {}).get("column")
+
+    return column
 
 
 def input_kind_of(problem: dict) -> Optional[str]:

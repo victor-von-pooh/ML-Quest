@@ -1814,8 +1814,13 @@ QUESTIONS: list[dict[str, Any]] = [
              "対象を選ぶか振り分けるなら分類。"},
     {"id": AHEAD, "section": 5, "kind": "number", "required": False,
      "when": [USES_ML, {"id": "data.loader", "in": [DEMONSTRATION_LOADER]},
-              {"id": f"{PART}.role", "equals": "predict"},
-              {"id": f"{PART}.clues", "has": ["human"]}],
+              {"any": [
+                  {"all": [{"id": f"{PART}.role", "equals": "predict"},
+                           {"id": f"{PART}.clues", "has": ["human"]}]},
+                  # 表の記録では, 何歩先までかを式に書ける
+                  {"all": [*COMPOSED, {"id": "data.demonstrations.cameras",
+                                       "filled": True}]}
+              ]}],
      "title": AHEAD_TITLE,
      "help": "答えなければ 1 歩分 (その時刻の行動だけ) です。8 と答えると、その"
              "時刻から 8 歩分の行動をまとめて出します (action chunking のチャ"
@@ -2107,9 +2112,10 @@ QUESTIONS: list[dict[str, Any]] = [
              "を無作為に分けると、学習に使った件とほとんど同じ件で確かめることにな"
              "り、値が実際より良く出ます。場所や動画を表す列を選ぶと、同じ値の件は"
              "いつも同じ側に入り、初めて見る場所や動画でも当たるかを確かめられま"
-             "す。場面のフォルダを並べた撮影のデータでは、場面の列が初めから入りま"
-             "す。例: scene、video_id。1 件ずつ独立したデータと、同じ場面を別の向き"
-             "から見た画像で確かめたい課題では、空のままにします。"},
+             "す。場面のフォルダを並べた撮影のデータでは場面の列が、カメラのあるロボ"
+             "ットの実演の記録では実演の番号の列が、初めから入ります。例: scene、vi"
+             "deo_id。1 件ずつ独立したデータと、同じ場面を別の向きから見た画像で確か"
+             "めたい課題では、空のままにします。"},
     {"id": f"{PART}.baseline", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "機械学習を使わない比べる相手は何ですか",
      "own_texts": {

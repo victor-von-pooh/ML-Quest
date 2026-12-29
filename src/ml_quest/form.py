@@ -310,8 +310,8 @@ LANGUAGE_KINDS = {"human": "preference", "teacher": "distill",
 # 動き方を決める課題のうち, 式の例から組み立てられるもの (compose_motion_drafts
 # の MOTION_DRAFTS のキー) ごとの, 部品の値. needs は, どれも選んでいるときだけ
 # 合う値で, 先に合ったものを使う. 記録は, 1 行が 1 つの時刻の, 数値の列の表とし
-# て読む. 画像や点群を見て動く課題は, 例の式を大きく書き替えることになるので
-# 入れない
+# て読む. 点群や文も見て動く課題は, 例の式を大きく書き替えることになるので入
+# れない
 RECORDS = ("trajectory", "table", "series")
 MOTION_FORMS = {
     # 記録から, 動きのモデルと動かし方を学ぶ
@@ -333,6 +333,12 @@ MOTION_FORMS = {
                   "shapes": ("motion", "value"),
                   "clues": ("human", "labels", "self"),
                   "needs": {"keeps": "behavior", "clues": "human"}},
+    # 写真も見て, 実演をまねる動かし方を学ぶ
+    "pictures": {"keeps": ("behavior", "model"),
+                 "materials": ("image", *RECORDS),
+                 "shapes": ("motion", "value"), "clues": ("human", "labels"),
+                 "needs": {"keeps": "behavior", "materials": "image",
+                           "clues": "human"}},
     # 記録から, 後の開発で使う動きのモデルを学ぶ
     "world": {"keeps": ("foundation", "model"),
               "materials": RECORDS,

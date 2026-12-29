@@ -26,6 +26,11 @@ from test_compose_training import TRAINING
 # 例の表の列の名前から, 1 件の形
 COLUMNS = {name: [1] for name in ("回", "位置", "速さ", "力", "行動", "報酬")}
 
+# 写真を見て動く例の, 写真のフォルダと表の列の名前から, 1 件の形
+SHOTS = {"image": [3, 24, 24], **{name: [1] for name in (
+    "肩の角度", "肘の角度", "肩の操作", "肘の操作"
+)}}
+
 # 例の名前から, その例が入る課題の形の答え
 FORMS = {
     "rewards": {"clues": ["reward"]},
@@ -34,6 +39,7 @@ FORMS = {
     "world": {"clues": ["self"], "keeps": ["foundation"],
               "shapes": ["environment"]},
     "imitation": {"clues": ["human"]},
+    "pictures": {"clues": ["human"], "materials": ["image", "series"]},
     "plan": {"clues": ["formula"], "keeps": ["solution"],
              "materials": ["model"]},
     "path": {"clues": ["formula"], "keeps": ["solution"],
@@ -119,6 +125,38 @@ def write_records(root: Path, kind: str) -> Path:
     return path
 
 
+def write_shots(root: Path) -> Path:
+    """
+    写真ごとの関節の角度と操作の表を置いた, 写真のフォルダを作る関数
+
+    Parameters
+    ----------
+    root: Path
+        フォルダを作る場所
+
+    Returns
+    ----------
+    folder: Path
+        写真のフォルダ
+    """
+    image = pytest.importorskip("PIL.Image")
+    dice, rows = np.random.default_rng(0), []
+    folder = root / "shots"
+    folder.mkdir()
+    for number in range(40):
+        red, *angles = dice.uniform(0, 1, 3)
+        name = f"{number:02}.png"
+        image.new("RGB", (24, 24), (int(red * 255), 80, 80)).save(
+            folder / name
+        )
+        rows.append((name, *angles, red - angles[0], red - angles[1]))
+    pd.DataFrame(rows, columns=["file_name", *list(SHOTS)[1:]]).to_csv(
+        folder / "metadata.csv", index=False
+    )
+
+    return folder
+
+
 def finished(problem: dict) -> dict:
     """
     残りの必須の問いに答え, 答え残しが無いことを確認する関数
@@ -152,7 +190,9 @@ def test_draft_is_correct(kind: str) -> None:
     """
     reading = read_compose(
         **{name: MOTION_DRAFTS[kind][name] for name in FIELDS},
-        data=None if kind in SOLVED else COLUMNS
+        data=None if kind in SOLVED else (
+            SHOTS if kind == "pictures" else COLUMNS
+        )
     )
     assert [fault.sentence for fault in reading.faults] == []
     assert [note.sentence for note in reading.notes] == []
@@ -194,12 +234,14 @@ def test_motion_is_guided_to_formulas(kind: str, form: dict) -> None:
     をまねる課題は雛形が合うので, 式で組み立てることを選んだときだけ例が入る
     """
     problem = shaped(**form)
-    if kind == "imitation":
+    told = {"imitation": "動きのモデルも学び",
+            "pictures": "モデルの定義も自動で決まる式の例"}.get(kind)
+    if told:
         assert get_value(problem, f"{PART}.role") == "predict"
         assert set(written_of(problem).values()) == {None}
         support = form_support(problem)
         assert support["status"] == "ready"
-        assert any("動きのモデルも学び" in note for note in support["notes"])
+        assert any(told in note for note in support["notes"])
         problem = answer(problem, f"{PART}.role", COMPOSE)
     assert get_value(problem, f"{PART}.role") == COMPOSE
     assert written_of(problem) == MOTION_DRAFTS[kind]
@@ -221,8 +263,8 @@ def test_motion_is_guided_to_formulas(kind: str, form: dict) -> None:
 ])
 def test_other_forms_have_no_draft(form: dict) -> None:
     """
-    試せる環境がある課題, 画像を見て動く課題, 順番を決める課題, 自分の言葉の手
-    がかりがある課題には, 式で組み立てることを選んでも例を入れない
+    試せる環境がある課題, 画像を見て報酬から学ぶ課題, 順番を決める課題, 自分の
+    言葉の手がかりがある課題には, 式で組み立てることを選んでも例を入れない
     """
     problem = shaped(**form)
     assert get_value(problem, f"{PART}.role") != COMPOSE
@@ -275,7 +317,10 @@ def test_draft_is_trained(kind: str, tmp_path: Path) -> None:
     problem = shaped(**FORMS[kind])
     problem = answer(problem, f"{PART}.role", COMPOSE)
     if kind != "path":
-        problem = attach_data(problem, str(write_records(tmp_path, kind)),
+        place = write_shots(tmp_path) if kind == "pictures" else (
+            write_records(tmp_path, kind)
+        )
+        problem = attach_data(problem, str(place),
                               copy_to=str(tmp_path / "copies"))
     problem = finished(problem)
     assert compose_faults(problem) == compose_notes(problem) == []

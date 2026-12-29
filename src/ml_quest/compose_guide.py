@@ -3,7 +3,8 @@
 import re
 
 from ml_quest.compose_names import (
-    KIND_WORDS, TARGET_NAME, graph_names, renamed_data
+    ACTION, KIND_WORDS, STATE, TARGET_NAME, graph_names, listed_names,
+    renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -13,7 +14,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
 from ml_quest.formula_syntax import FUNCTIONS
-from ml_quest.problem import content_kind_of
+from ml_quest.problem import content_kind_of, demonstrations_of
 
 # 1 件の中身で学ぶデータの種類から, 名前の意味
 CONTENT_TEXTS = {"image": "データの画像", "text": "データの文",
@@ -49,6 +50,7 @@ def known_names(problem: dict) -> list[dict]:
     paired = paired_names(problem, list(given))
     traits = data_traits(problem)
     renamed = renamed_data(traits)
+    recorded = bool(demonstrations_of(problem))
     known = [{"name": name, "text": reading.lines["names", name][1]}
              for name in (*reading.defined, *reading.rows)]
     if kind == "graph":
@@ -62,6 +64,8 @@ def known_names(problem: dict) -> list[dict]:
             continue
         if name == TARGET_NAME and kind in CONTENT_TEXTS:
             text = "正解の配列"
+        elif recorded and {"camera", "beside"} & {*traits.get(name, {})}:
+            text = recorded_text(problem, traits[name])
         elif name in paired:
             # 写真と一緒に入れたカメラの位置など. 名前を替えたら元の名前も.
             # 画像どうしや音声どうしの組では, どちらがどれか分かるように, フォル
@@ -85,6 +89,40 @@ def known_names(problem: dict) -> list[dict]:
         known.append({"name": name, "text": text})
 
     return known
+
+
+def recorded_text(problem: dict, trait: dict) -> str:
+    """
+    カメラのあるロボットの実演の記録で, 名前が何の値かを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    trait: dict
+        名前の記録 (content_shapes の結果)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    action = demonstrations_of(problem)["action"]
+    names, steps = action["names"], action["steps"]
+    if "camera" in trait:
+        text = f"記録のカメラ「{trait['camera']}」の画像"
+    elif trait.get("group") == STATE:
+        text = f"記録の状態 ({listed_names(trait['columns'])} の順)"
+    elif trait.get("group") == ACTION and steps > 1:
+        text = (f"その時刻から {steps} 歩分の操作。1 歩分は {len(names)} 個 ("
+                f"{listed_names(names)} の順) で、1 歩目の全て、2 歩目の全て、の"
+                "順に並ぶ")
+    elif trait.get("group") == ACTION:
+        text = f"その時刻の操作 ({listed_names(names)} の順)"
+    else:
+        text = f"記録の列「{trait['column']}」"
+
+    return text
 
 
 def own_samples(problem: dict) -> list[dict]:
