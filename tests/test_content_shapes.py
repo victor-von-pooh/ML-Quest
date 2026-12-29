@@ -639,11 +639,19 @@ def test_empty_selection_is_told() -> None:
     assert "2 つ目の軸にある番号は 0 から 2 までです。" in fault.message
     assert "モデル G の行に、変えた後の 上 の大きさを数で書いて" in fault.message
 
-    # 大きさを数で書けば, 知らせるだけで書き出せる
+    # 大きさを数で書けば, 知らせるだけで書き出せる. 色の軸に 6 番以降は無いので,
+    # リサイズしても選べない式は直す所にする
     sized = names.format("image").replace(
         "上 -> 上 と同じ", "上 6 x 8 x 8 -> 6 x 8 x 8"
     )
     reading = read_compose(sized, terms, None, {"image": [3, 8, 8]})
+    assert ["で選べる値がありません。" in fault.message
+            for fault in reading.faults] == [True]
+    assert reading.unfit == []
+    lower = sized.replace("[:, 6:12]", "[:, :, 9:12]").replace(
+        "6 x 8 x 8", "3 x 3 x 8"
+    )
+    reading = read_compose(lower, terms, None, {"image": [3, 8, 8]})
     assert reading.faults == []
     note, = reading.unfit
     assert unfit_sentence(note, "画像のリサイズ").endswith(
@@ -656,6 +664,57 @@ def test_empty_selection_is_told() -> None:
         "差: mean(G^2)", None, {"array": [4, 1]}
     )
     assert "決められませんでした" in reading.faults[0].message
+
+
+# 画像の全ての色で, 同じ場所の値を取り出す課題. 場所に色の軸が無い
+PLACED = ("横 = reshape(linspace(0, 7, 8), 1, 1, 8)\n"
+          "ずれ = uniform_noise(image[:, :1, :1, 0])\n"
+          "場所 = stack(ずれ * ones(1, 8, 8), 横 * ones(1, 8, 8) + ずれ, dim=3)\n"
+          "動いた = resample(image, 場所)\nE: モデル 画像 3 x 8 x 8 -> 1")
+
+
+@pytest.mark.parametrize("uses", [
+    None, "直した (動いた を画像のファイルで渡す): E(動いた)"
+])
+def test_missing_axis_stops(uses: Optional[str]) -> None:
+    """
+    画像の大きさをどう変えても合わない式は, 直す所として伝える. 使う値の行に, そ
+    の式から来る別の直す所があっても隠れない. 伝えた書き方にすると, 全て通る
+    """
+    given = {"data": {"image": [3, 8, 8]},
+             "traits": {"image": {"kind": "image"}}, "uses": uses}
+    terms = "差: mse(E(動いた), ずれ[:, :, 0])"
+    reading = read_compose(PLACED, terms, **given)
+    fault, = reading.faults
+    fixed = "reshape(場所, -1, 1, 8, 8, 2)"
+    assert (fault.field, fault.line, reading.unfit) == ("names", 4, [])
+    assert "その前の軸 (件数 x 3) を付けてください。" in fault.message
+    assert f"3 つのどれにも同じ場所を使うなら、{fixed} と書き" in fault.message
+
+    reading = read_compose(
+        PLACED.replace("(image, 場所)", f"(image, {fixed})"), terms, **given
+    )
+    assert reading.faults == reading.unfit == []
+
+
+@pytest.mark.parametrize("formula, fixed", [
+    ("image - C(image)", "image - reshape(C(image), -1, 1, 1, 1)"),
+    ("image * (1 + C(image))",
+     "image * reshape(1 + C(image), -1, 1, 1, 1)")
+])
+def test_value_per_photo_stops(formula: str, fixed: str) -> None:
+    """
+    1 枚に 1 つの値を, 軸を足さずに画像と計算する式は, 画像の大きさを変えても直ら
+    ないので, 直す所として伝える. 伝えた書き方にすると通る
+    """
+    names = "C: モデル image -> 1\n差 = "
+    given = {"data": {"image": [3, 8, 8]}}
+    reading = read_compose(names + formula, "平均: mean(差^2)", **given)
+    fault, = reading.faults
+    assert (fault.line, reading.unfit) == (2, [])
+    assert "と書くと、件の並ぶ軸がそろいます。" in fault.message
+    reading = read_compose(names + fixed, "平均: mean(差^2)", **given)
+    assert reading.faults == reading.unfit == []
 
 
 @pytest.mark.parametrize("count, ending", [
