@@ -157,6 +157,29 @@ def law_config(law: dict) -> dict:
     return config
 
 
+def has_learner(reading: Reading) -> bool:
+    """
+    学習するモデルのある課題かを返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    learned: bool
+        学習しないモデルと, ほかのモデルに付いていくモデルのほかに, モデルがある
+        なら True
+    """
+    learned = any(
+        not any(model.get(key) for key in ("frozen", "follows", "of"))
+        for model in reading.models.values()
+    )
+
+    return learned
+
+
 def balanced_names(reading: Reading, written: bool = False) -> list[str]:
     """
     ML-Found が重みを自動で決める条件の名前を返す関数
@@ -179,15 +202,13 @@ def balanced_names(reading: Reading, written: bool = False) -> list[str]:
         name for name, item in reading.terms.items()
         if relation_of(parse_formula(item["formula"], reading.models)) == "=="
     ]
-    learned = any(
-        not any(model.get(key) for key in ("frozen", "follows", "of"))
-        for model in reading.models.values()
-    )
     special = (
         is_searched(reading) or reading.sequences
         or any("moves" in item for item in reading.terms.values())
     )
-    if not (reading.places and learned) or special or len(names) < 2:
+    if not (reading.places and has_learner(reading)) or special or (
+        len(names) < 2
+    ):
         return []
     if not written and any("weight" in reading.terms[name] for name in names):
         return []
