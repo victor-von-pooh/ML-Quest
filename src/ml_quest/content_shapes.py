@@ -196,10 +196,10 @@ def recorded_traits(data: Any, record: dict) -> dict[str, dict]:
     traits: dict[str, dict]
         式で使う名前から, カメラの画像では shape (縮めた後の形), steps (縮める手
         順), camera (列の名前) と, 2 台目からは組にした画像と同じ material,
-        column, kind. 状態と操作では shape (数の個数), columns (列の並び. 操作
-        は 1 歩目の全て, 2 歩目の全て, の順), group (STATE か ACTION), beside
-        (True) と, 測れなかった値があれば lacking (その列の並び). ほかの列では
-        beside_traits の記録
+        column, kind. 目標の写真では, goal (その写真を撮ったカメラの列の名前) も.
+        状態と操作では shape (数の個数), columns (列の並び. 操作は 1 歩目の全て,
+        2 歩目の全て, の順), group (STATE か ACTION), beside (True) と, 測れなか
+        った値があれば lacking (その列の並び). ほかの列では beside_traits の記録
     """
     recipe = record["recipe"]
     drafts = {item["column"]: item["item_steps"]
@@ -215,6 +215,8 @@ def recorded_traits(data: Any, record: dict) -> dict[str, dict]:
         size = next(step for step in steps if step["op"] == "resize")
         trait = {"shape": [3, size["height"], size["width"]], "steps": steps,
                  "camera": camera}
+        if camera in record["goals"]:
+            trait["goal"] = record["goals"][camera]
         if traits:
             trait |= {"material": camera, "column": camera, "kind": "image"}
         name = usable_name(camera, traits) if traits else (

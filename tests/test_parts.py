@@ -344,7 +344,8 @@ def test_asked_questions() -> None:
     by_id = {question["id"]: question for question in QUESTIONS}
     assert ASKED == {
         "issue.kind", f"{PART}.target.steps", f"{PART}.target.extra",
-        f"{PART}.stacked", f"{PART}.frames", f"{PART}.horizon_mode",
+        f"{PART}.stacked", f"{PART}.frames", f"{PART}.goal",
+        f"{PART}.horizon_mode",
         f"{PART}.positive",
         f"{PART}.split_time_column", f"{PART}.group_column",
         "information.unknown", "action.current",

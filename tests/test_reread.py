@@ -736,8 +736,8 @@ def test_option_keys_are_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
             for key in entry["options"]}
     assert {"time_column", "input_axis", "chunk"} <= keys
 
-    # まとめる歩数は, 使う人が問いで答えたものなので伝えない
-    keys.remove("chunk")
+    # まとめる歩数と目標の写真のカメラは, 使う人が問いで答えたものなので伝えない
+    keys -= {"chunk", "goal"}
     values = {"kind": ["table"], "input_axis": ["none", "first", "last"],
               "target_axis": ["none", "first", "last"],
               "episode_end": ["repeat", "drop"], "cameras": ["none", "上"]}
