@@ -200,6 +200,7 @@ def test_measured_rows_are_usable(
     ----------
     None
     """
+    pytest.importorskip("ml_eda")
     problem = composed("wall", write_wall(tmp_path), tmp_path / "copies")
     problem = answer(problem, f"{PART}.compose.uses", uses)
     if names is not None:
@@ -301,7 +302,7 @@ def test_measured_table_is_usable(tmp_path: Path) -> None:
     ----------
     None
     """
-    for module in TRAINING:
+    for module in ("ml_eda", *TRAINING):
         pytest.importorskip(module)
     problem = composed("wall", write_wall(tmp_path), tmp_path / "copies")
     make_project(problem, tmp_path / "project")
