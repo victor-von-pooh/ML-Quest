@@ -97,6 +97,65 @@ def is_language(reading: Reading, name: str) -> bool:
     return language
 
 
+def ready_names(reading: Reading) -> list[str]:
+    """
+    既製の言語モデルの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    names: list[str]
+        重みを別に持つモデルの名前 (LoRA を切って呼ぶだけのものは除く)
+    """
+    names = [name for name, network in reading.networks.items()
+             if "of" not in network and is_language(reading, name)]
+
+    return names
+
+
+def learned_names(reading: Reading) -> list[str]:
+    """
+    学習する既製のモデルの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    names: list[str]
+        固定していないモデルの名前
+    """
+    names = [name for name in ready_names(reading)
+             if not reading.models[name].get("frozen")]
+
+    return names
+
+
+def writing_names(reading: Reading) -> list[str]:
+    """
+    学習の後に, 新しい文の続きを書かせる言語モデルの名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    names: list[str]
+        文か会話の行を学ぶモデルの名前 (手本にする固定したモデルは除く)
+    """
+    names = learned_names(reading) if reading.sequences else []
+
+    return names
+
+
 def text_uses(reading: Reading) -> dict[str, list[tuple[str, str]]]:
     """
     文と会話の行で使う列ごとの, 使い方を返す関数

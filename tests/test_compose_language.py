@@ -346,6 +346,8 @@ def test_project_files(kind: str, tmp_path: Path) -> None:
                     "Qwen/Large")
     needs = handoff(problem)["needs"]
     assert needs["data"]["needed"] and needs["train"]["needed"]
+    assert needs["infer"] == {"needed": True, "training": True,
+                              "written": True}
 
     # 使わない列だけを落として, 文は文のまま書き出す
     start = recipe_from(problem)
@@ -373,11 +375,17 @@ def test_project_files(kind: str, tmp_path: Path) -> None:
 
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert "written_test" in readme and "trained_weights.pt" in readme
+    assert "- `inference/`: 学習した言語モデル" in readme
+    assert "inference" in config["requires"]
 
     # 既製のモデルだけの課題では, モデルの段階ですることは無い
     steps = next_steps(problem)
     assert steps is not None
-    assert [step["stage"] for step in steps] == ["data", "train"]
+    assert [step["stage"] for step in steps] == ["data", "train", "infer"]
+    learned = "student" if kind == "distill" else "policy"
+    assert f"調整した言語モデル ({learned}) の推論パッケージ" in (
+        steps[2]["text"]
+    )
     assert "文の列は、文のまま書き出してください" in steps[0]["text"]
     assert "問いの列でグループごとにしてください" in readme
     assert ("teacher_text" in readme) is (kind == "distill")
