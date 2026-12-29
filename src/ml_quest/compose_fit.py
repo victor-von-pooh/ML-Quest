@@ -976,6 +976,37 @@ def crosses_rows(few: list, wide: list) -> bool:
     return crosses
 
 
+def crossed_lines(shapes: Shapes) -> set[tuple[str, int]]:
+    """
+    件の並ぶ軸が別の軸と重なる足し引きや掛け算のある行を集める関数
+
+    image - C(image) のように, 1 件に 1 つの値へ長さ 1 の軸を足し忘れた式は, 画像
+    をどの大きさにしても計算できない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+
+    Returns
+    ----------
+    lines: set[tuple[str, int]]
+        欄の名前と行の番号
+    """
+    lines = set()
+    for place, name, tree, sizes, _ in written_trees(shapes):
+        pairs = [(node.left, node.right) for node in ast.walk(tree)
+                 if isinstance(node, ast.BinOp)
+                 and not isinstance(node.op, ast.MatMult)]
+        given = [[sizes.tree(node) for node in pair] for pair in pairs]
+        if any(None not in pair and (
+            crosses_rows(*pair) or crosses_rows(*reversed(pair))
+        ) for pair in given):
+            lines.add((place, shapes.reading.lines[(place, name)][0]))
+
+    return lines
+
+
 def crossed_hint(
     shapes: Shapes, nodes: list[ast.expr], given: list[list], strict: bool
 ) -> str:
@@ -2118,8 +2149,11 @@ def places_message(shapes: Shapes, node: ast.Call) -> str:
     kept = int(is_rows(lead[0]) and is_rows(places[0]))
     form = [*places[:kept], *[1] * (len(lead) - kept), *places[kept:]]
     written = [size if isinstance(size, int) else -1 for size in form]
+    whole = "前の軸のどれにも" if len(lead) - kept != 1 or not isinstance(
+        lead[-1], int
+    ) else f"{lead[-1]} つのどれにも"
     fixed = "" if written.count(-1) > 1 else (
-        "前の軸のどれにも同じ場所を使うなら、"
+        f"{whole}同じ場所を使うなら、"
         f"reshape({text}, {', '.join(map(str, written))}) と書きます。"
     )
     message = (

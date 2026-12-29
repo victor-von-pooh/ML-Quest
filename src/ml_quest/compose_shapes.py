@@ -988,6 +988,9 @@ def slice_size(
     if not any(written):
         return size
     known = [end is not None for end in ends] == written
+    if known and size is None and (ends[0] or 0, ends[1]) == (0, 1):
+        # データの軸には値が 1 つはあるので, 始めの 1 つは必ず選べる
+        return 1
     if not known or not isinstance(size, int) or ends[2] == 0:
         return None
     chosen = len(range(*slice(*ends).indices(size)))

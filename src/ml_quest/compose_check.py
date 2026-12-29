@@ -2,6 +2,7 @@
 # 呼び方, 学ぶものと小さくするもののつながりを確かめ, 直した行の例を作る.
 # 画面が書いた行をその場で確かめるので, PyTorch を読まない
 import ast
+import itertools
 import re
 from collections import Counter
 from dataclasses import replace
@@ -16,7 +17,9 @@ from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_counts import counted_message
 from ml_quest.compose_fields import note_fields
-from ml_quest.compose_fit import empty_slices, misfits, outer_rows
+from ml_quest.compose_fit import (
+    crossed_lines, empty_slices, misfits, outer_rows
+)
 from ml_quest.compose_follow import follow_fault, follow_misfits
 from ml_quest.compose_gaps import check_gaps
 from ml_quest.compose_hints import (
@@ -88,6 +91,10 @@ UNEVEN_CHANNELS = {
     CONTENT_NAMES["audio"]: ("チャンネルの数が違う音声が混ざっている",
                              ("チャンネル数の統一",)),
 }
+
+# 画像と音声のチャンネルの数を, データの分析の手順で変えた後の数. ほかの数に合う
+# だけの式は, 軸を取り違えている
+CHANNELS = (1, 2, 3)
 
 # 値を直接求めるだけの課題の始めの値に, 決まっている値のほかに使えるもの
 EARLY_VALUES = "と、入れたデータと、それだけから計算する値"
@@ -434,6 +441,69 @@ class Checker:
         return ""
 
 
+def stuck_lines(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> set[tuple[str, int]]:
+    """
+    データの分析の手順で形をどう変えても, 大きさの合わない行を集める関数
+
+    軸の数が足りない式などは, 画像をリサイズしても直らない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形 (決まっていなければ None)
+
+    Returns
+    ----------
+    lines: set[tuple[str, int]]
+        欄の名前と行の番号
+    """
+    lines: Optional[set[tuple[str, int]]] = None
+    for forms in itertools.product(*(
+        moved_shapes(name, shape) for name, shape in data.items()
+    )):
+        shapes = Shapes(reading, dict(zip(data, forms)))
+        found = {(fault.field, fault.line)
+                 for fault in follow_misfits(shapes) or misfits(shapes)}
+        lines = found if lines is None else lines & found
+        if not lines:
+            break
+
+    return lines or set()
+
+
+def moved_shapes(
+    name: str, shape: Optional[list]
+) -> list[Optional[list]]:
+    """
+    データの分析の手順で変えられる, 1 件の形を並べる関数
+
+    Parameters
+    ----------
+    name: str
+        データの名前
+    shape: Optional[list]
+        今の 1 件の形 (決まっていなければ None)
+
+    Returns
+    ----------
+    shapes: list[Optional[list]]
+        形の候補. どの大きさにもできる軸は None (変えられないデータなら, 今の形
+        だけ)
+    """
+    if name not in UNEVEN_PARTS or not shape or shape == [1]:
+        return [shape]
+    if name not in UNEVEN_CHANNELS:
+        return [[None, *shape[1:]]]
+    shapes = [[count, *[None] * (len(shape) - 1)]
+              for count in sorted({shape[0], *CHANNELS})]
+
+    return shapes
+
+
 def check_reading(
     reading: Reading, data: Mapping[str, Optional[list]],
     traits: Mapping[str, Mapping]
@@ -514,7 +584,12 @@ def check_reading(
             add_fault(reading, "names", *fault)
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
-        reading.unfit += follow_misfits(today) or misfits(today)
+        found = follow_misfits(today) or misfits(today)
+        stuck = {*stuck_lines(reading, data),
+                 *crossed_lines(today)} if found else set()
+        for fault in found:
+            (reading.faults if (fault.field, fault.line) in stuck
+             else reading.unfit).append(fault)
     if (reading.graph or reading.marked) and not reading.faults:
         check_moments(Shapes(reading, data))
     if not reading.faults:
