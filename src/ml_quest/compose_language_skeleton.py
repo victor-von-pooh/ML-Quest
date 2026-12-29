@@ -5,7 +5,7 @@ import inspect
 import json
 from pathlib import Path
 from string import Template
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
@@ -1259,7 +1259,8 @@ def ready_spec(row: Any, root: Path) -> dict:
         config の networks の行 (pretrained に, Hugging Face の名前か重みのフォ
         ルダ. 言語モデル以外では, reads に読むもの (image, audio, text, latent),
         gives に出すもの, 画像の特徴を取り出すなら side に高さと幅, 画像の大き
-        さを自分で合わせるなら resize に True)
+        さを自分で合わせるなら resize に True, 途中の層の特徴を使うなら layer
+        に層の番号)
     root: Path
         フォルダの場所の元にするディレクトリ (学習のプロジェクト)
 
@@ -1288,6 +1289,8 @@ def ready_spec(row: Any, root: Path) -> dict:
             "outputs": {row["gives"]: "body"}
         }
         return spec
+    layer = row.get("layer")
+    picked = {} if layer is None else {"layer": int(layer)}
     if row.get("reads") == "image":
         # 出すものは, 位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
         fits = {"resize": True} if row.get("resize") else {}
@@ -1297,7 +1300,7 @@ def ready_spec(row: Any, root: Path) -> dict:
             "inputs": {"image": {"shape": [2, 3, row["side"], row["side"]]}},
             "nodes": {"body": {
                 "unit": "hf.ImageFeatures",
-                "params": {"model_name": place, **fits},
+                "params": {"model_name": place, **fits, **picked},
                 "inputs": {"image": "image"}
             }},
             "outputs": {row["gives"]: f"body:{row['gives']}"}
@@ -1311,7 +1314,8 @@ def ready_spec(row: Any, root: Path) -> dict:
             "inputs": {"audio": {"shape": [2, 16000]}},
             "nodes": {"body": {
                 "unit": "hf.AudioFeatures",
-                "params": {"model_name": place, "sampling_rate": 16000},
+                "params": {"model_name": place, "sampling_rate": 16000,
+                           **picked},
                 "inputs": {"audio": "audio"}
             }},
             "outputs": {row["gives"]: f"body:{row['gives']}"}
@@ -1325,7 +1329,8 @@ def ready_spec(row: Any, root: Path) -> dict:
             "inputs": {"text": {"shape": [2, 2, 16], "dtype": "int64",
                                 "fill": "ones"}},
             "nodes": {"body": {
-                "unit": "hf.TextFeatures", "params": {"model_name": place},
+                "unit": "hf.TextFeatures",
+                "params": {"model_name": place, **picked},
                 "inputs": {"text": "text"}
             }},
             "outputs": {row["gives"]: f"body:{row['gives']}"}
@@ -1378,52 +1383,66 @@ def ready_params(spec: dict) -> dict:
     return params
 
 
-def replaced_name(text: str, shown: str) -> str:
+def replaced_params(text: str, name: str, layer: Optional[int]) -> str:
     """
-    定義の文の, 既製のモデルの名前の所だけを書き替える関数
+    定義の文の, 既製のモデルの名前と層の番号の所だけを書き替える関数
 
     Parameters
     ----------
     text: str
         定義の文 (YAML. 既製のモデルの部品が 1 つで, 名前がある)
-    shown: str
-        新しい名前 (引用符で囲んだもの)
+    name: str
+        新しい名前
+    layer: Optional[int]
+        新しい層の番号 (最後の層なら None. 番号の行があれば null にする)
 
     Returns
     ----------
     fixed: str
-        名前だけが違う文
+        名前と層の番号だけが違う文
     """
     def parts(node: Any) -> dict:
-        found = {key.value: item for key, item in node.value} if (
+        found = {key.value: (key, item) for key, item in node.value} if (
             isinstance(node, yaml.MappingNode)
         ) else {}
         return found
 
-    fixed = text
-    nodes = parts(yaml.compose(text, yaml.SafeLoader)).get("nodes")
-    for node in map(parts, parts(nodes).values()):
-        name, unit = parts(node.get("params")).get("model_name"), (
-            getattr(node.get("unit"), "value", None)
-        )
-        if name is not None and unit in (
+    fixed, none = text, (None, None)
+    nodes = parts(yaml.compose(text, yaml.SafeLoader)).get("nodes", none)[1]
+    for node in (parts(item) for _, item in parts(nodes).values()):
+        params = node.get("params", none)[1]
+        held, unit = parts(params), node.get("unit", none)[1]
+        if "model_name" not in held or getattr(unit, "value", None) not in (
             "hf.AutoModelForCausalLM", "hf.ImageFeatures", "hf.AudioFeatures",
             "hf.TextFeatures", "hf.LatentEncoder", "hf.LatentDecoder"
         ):
-            fixed = "".join([text[:name.start_mark.index], shown,
-                             text[name.end_mark.index:]])
+            continue
+        key, item = held["model_name"]
+        changes = [(item.start_mark.index, item.end_mark.index,
+                    json.dumps(name, ensure_ascii=False))]
+        if "layer" in held:
+            old = held["layer"][1]
+            changes.append((old.start_mark.index, old.end_mark.index,
+                            json.dumps(layer)))
+        elif layer is not None:
+            # 名前の後ろのコメントを動かさないように, 名前の前に足す
+            place = key.start_mark
+            gap = ", " if params.flow_style else "\n" + " " * place.column
+            changes.append((place.index, place.index, f"layer: {layer}{gap}"))
+        for start, end, shown in sorted(changes, reverse=True):
+            fixed = "".join([fixed[:start], shown, fixed[end:]])
 
     return fixed
 
 
 def rename_ready(file: Path, row: dict, root: Path) -> bool:
     """
-    前に書き出した定義の, 既製のモデルの名前だけを新しくする関数
+    前に書き出した定義の, 既製のモデルの名前と層の番号だけを新しくする関数
 
-    定義は手で直せるので, 書き出し直しても残す. 名前まで残すと, 画面で選んだ
-    ものと違うモデルが学習される. モデルの種類か, 画像と音のモデルの出すもの
-    が替わったときと, 画像の大きさを自分で合わせるようになったときは, 定義の全体
-    を書き直す
+    定義は手で直せるので, 書き出し直しても残す. 名前と番号まで残すと, 画面で選
+    んだものと違うモデルや層が使われる. モデルの種類か, 画像と音のモデルの出す
+    ものが替わったときと, 画像の大きさを自分で合わせるようになったときは, 定義
+    の全体を書き直す
 
     Parameters
     ----------
@@ -1437,8 +1456,8 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
     Returns
     ----------
     renamed: bool
-        書き替えたか (同じモデルか, 既製のモデルの部品が 1 つに決まらなければ
-        False)
+        書き替えたか (同じモデルの同じ層か, 既製のモデルの部品が 1 つに決まらな
+        ければ False)
     """
     text = file.read_text(encoding="utf-8")
     try:
@@ -1447,19 +1466,23 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
         # 読めない定義は, 学習のコードが直す所を伝える
         return False
     params, fresh = ready_params(spec), ready_spec(row, root)
-    name = ready_params(fresh)["model_name"]
+    name, layer = map(ready_params(fresh).get, ("model_name", "layer"))
     if params and turned_ready(spec, fresh):
         file.write_text(
             yaml.safe_dump(fresh, allow_unicode=True, sort_keys=False),
             encoding="utf-8"
         )
         return True
-    if params.get("model_name", name) == name:
+    if not params or (
+        params.get("model_name", name), params.get("layer")
+    ) == (name, layer):
         return False
 
-    # 手で書いたコメントが消えないように, 名前の所だけを書き替える
+    # 手で書いたコメントが消えないように, 名前と番号の所だけを書き替える
     params["model_name"] = name
-    fixed = replaced_name(text, json.dumps(name, ensure_ascii=False))
+    if "layer" in params or layer is not None:
+        params["layer"] = layer
+    fixed = replaced_params(text, name, layer)
     try:
         kept = yaml.safe_load(fixed) == spec
     except yaml.YAMLError:
@@ -1528,10 +1551,11 @@ def build_ready(name: str, row: Any, spec: Path) -> torch.nn.Module:
     network: torch.nn.Module
         重みを読んだモデル
     """
-    # 名前が違うと, config に残る名前と違うモデルが学習される
-    place = row["pretrained"]
-    chosen = ready_params(ready_spec(row, PROJECT_DIR))["model_name"]
-    named = ready_params(load_spec(spec)).get("model_name", chosen)
+    # 名前か層が違うと, config に残るものと違うモデルの値で学習される
+    place, written = row["pretrained"], ready_params(load_spec(spec))
+    fresh = ready_params(ready_spec(row, PROJECT_DIR))
+    chosen = fresh["model_name"]
+    named = written.get("model_name", chosen)
     if named not in (place, chosen):
         stop(f"モデル {name} の名前が、設定と定義で違います。", [
             f"問題の設定から書いた名前は {place} (config の networks)、定義の名"
@@ -1539,6 +1563,17 @@ def build_ready(name: str, row: Any, spec: Path) -> torch.nn.Module:
             "使う方の名前を、問題の設定の「$title」の "
             f"{name} の行に書いて、同じ場所に書き出し直すと、両方がそろいま"
             "す。"
+        ])
+    layers = [params.get("layer") for params in (fresh, written or fresh)]
+    if layers[0] != layers[1]:
+        shown = ["最後の層" if layer is None else f" {layer} 番の層"
+                 for layer in layers]
+        stop(f"モデル {name} の層の番号が、設定と定義で違います。", [
+            f"問題の設定では{shown[0]} (config の networks)、定義では{shown[1]}"
+            f" ({spec.name} の layer) の特徴を使います。",
+            "使う方の番号を、問題の設定の「$title」の "
+            f"{name} の行に「, 層 6」の形で書いて、同じ場所に書き出し直すと、両"
+            "方がそろいます。最後の層を使うなら、「, 層」を消してください。"
         ])
     try:
         network = build_model(spec)
