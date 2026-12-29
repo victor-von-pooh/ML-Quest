@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from ml_quest.compose_names import TASK_COLUMN
 from ml_quest.problem import (
     active_value, demonstrations_of, follows_demonstrations, left_actions
 )
@@ -46,8 +47,8 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
         まとめる歩数 steps), episodes (実演の数), recipe (レシピの下書き),
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
         る辞書. どちらも無ければ空), sizes (状態と, 初めの歩の行動と, 報酬の列
-        の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空). 実演
-        の記録でなければ None
+        の, 値の中心と幅. 値が 1 つも無い状態か行動の列のある記録では空), tasks
+        (作業の文の種類の数. 作業の文が無ければ 0). 実演の記録でなければ None
     """
     found = (data.source or {}).get("demonstrations")
     if not isinstance(found, dict):
@@ -67,6 +68,9 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
 
     # 値が 1 つも無い状態か行動の列は式で使えないので, 例を記録に合わせない
     record["sizes"] = {} if None in sizes.values() else sizes
+    record["tasks"] = int(data.frame[TASK_COLUMN].nunique()) if (
+        TASK_COLUMN in data.frame
+    ) else 0
 
     return record
 

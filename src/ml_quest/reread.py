@@ -13,8 +13,8 @@ from typing import Any, Optional
 
 from ml_quest.data import (
     CAPTURE_LOADER, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS, STEPS_OPTION,
-    answered_loader, import_eda, kinds_changed, needs_arrays, photos_changed,
-    put_reading, read_values
+    answered_loader, classes_unread, import_eda, kinds_changed, needs_arrays,
+    photos_changed, put_reading, read_values
 )
 from ml_quest.folder_pairs import (
     FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
@@ -119,7 +119,9 @@ def stale_reading(problem: dict) -> list[str]:
         keys.append(AHEAD)
 
     # 撮影の写真を 1 枚ずつ読むかと, 文字の列に種類ごとの番号を付けるか
-    if photos_changed(problem) or kinds_changed(problem):
+    if photos_changed(problem) or kinds_changed(problem) or (
+        classes_unread(problem)
+    ):
         keys.append(ROLE)
 
     # フォルダに分けた画像か音声を, 組として読むか
@@ -150,13 +152,17 @@ def stale_message(problem: dict) -> Optional[str]:
         で読んだかの記録が無ければ None)
     """
     # 時刻の列に答えない課題では, 時刻の間隔を使わない. 記録の無い前の問題の設
-    # 定は, 合っていることも多いので止めない
+    # 定は, 合っていることも多いので止めない. クラスの名前を読んでいないだけなら,
+    # 今の式には出てこない
     problem = upgrade_problem(problem)
     recorded = isinstance(get_value(problem, "data.reading"), dict)
     timed = recorded and bool(active_value(problem, TIME_COLUMN))
+    skipped = {*(() if timed else (TIME_COLUMN,)), *((ROLE,) if (
+        classes_unread(problem) and not photos_changed(problem)
+        and pairs_changed(problem) != ROLE
+    ) else ())}
     names = "".join(f"「{worded(problem, BY_ID[key])['title']}」"
-                    for key in stale_reading(problem)
-                    if key != TIME_COLUMN or timed)
+                    for key in stale_reading(problem) if key not in skipped)
     message = (
         f"入れたデータの読み方が、{names}の今の答えと合っていません。問題の設定の"
         "段階で、データを読み直してください。読み直せないときは、答えを元に戻す"

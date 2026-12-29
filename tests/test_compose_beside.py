@@ -173,25 +173,6 @@ def test_any_column_beside_flat_pictures(
     np.testing.assert_array_equal(values[:, 1], values[:, 0] * 3)
 
 
-def test_classes_beside_pictures_stay_classes(tmp_path: Path) -> None:
-    """
-    写真と一緒に置いた表の target が種類の名前なら, 今までどおり写真のクラスと
-    して読み, 式の名前にはしない. 一緒に書いた数の列は使える
-    """
-    source = write_pictures(tmp_path / "data", ("shots", "other"))
-    root = source / "shots"
-    files = sorted(root.iterdir())
-    pd.DataFrame({
-        "file_name": [file.name for file in files],
-        "target": (["猫", "犬"] * len(files))[:len(files)],
-        "高さ": range(len(files))
-    }).to_csv(root / "metadata.csv", index=False)
-    problem = attach_data(started(), str(root))
-    assert list(problem["data"]["shapes"]) == ["image", "高さ"]
-    columns = problem["information"]["columns"]
-    assert "label" in columns and "target" not in columns
-
-
 def test_used_columns_reach_the_dataset(
     pictures: Path, tmp_path: Path
 ) -> None:

@@ -222,8 +222,10 @@ def test_train_links_pictures_and_texts(tmp_path: Path) -> None:
     texts = write_captions(tmp_path / "new")
     place = save_reader(tmp_path / "reader", texts)
     problem = picture_problem(tmp_path, str(place))
+
+    # 学習率を 0.02 まで上げると, 始めの値によっては特徴を見分けないまま終わる
     run = trained(problem, tmp_path / "project", "trainer.epochs=300",
-                  "optimizer.params.lr=0.02")
+                  "optimizer.params.lr=0.005")
 
     # 違う文は違う番号の並びになり, 同じ文は同じ並びになる
     place = record_project(problem, tmp_path / "project")["project"]["dataset"]
@@ -249,7 +251,9 @@ def test_train_links_pictures_and_texts(tmp_path: Path) -> None:
         sides.append(values / np.linalg.norm(values, axis=1, keepdims=True))
     best = np.argmax(sides[0] @ sides[1].T, axis=1)
     found = [texts[index] == text for index, text in zip(best, texts)]
-    assert np.mean(found) >= 0.5
+
+    # 文は 12 種類なので, でたらめに選ぶと 0.08 ほどになる
+    assert np.mean(found) >= 0.75
 
 
 def test_train_texts_in_a_table(tmp_path: Path) -> None:
@@ -279,7 +283,7 @@ def test_train_texts_in_a_table(tmp_path: Path) -> None:
     }.items():
         problem = answer(problem, f"{PART}.compose.{part}", text)
     run = trained(problem, tmp_path / "project", "trainer.epochs=300",
-                  "optimizer.params.lr=0.02")
+                  "optimizer.params.lr=0.005")
     rows = inference.predict(run / "inference/1", table[["説明", "長さ"]])
     assert [*rows["status"]].count("skipped") == 1
     kept = rows["status"] == "ok"

@@ -1318,12 +1318,40 @@ def picked_sizes(sizes: Sizes, places: Sizes) -> Sizes:
         格子の軸を, 場所の数に替えた大きさ (分からなければ None)
     """
     axes = places[-1] if places else None
-    if sizes is None or not isinstance(axes, int) or axes > len(sizes):
+    if sizes is None or not isinstance(axes, int) or (
+        axes > len(sizes) or not is_placed(sizes, places)
+    ):
         return None
     front = sizes[:len(sizes) - axes]
     picked = [*front, *places[len(front):-1]]
 
     return picked
+
+
+def is_placed(sizes: list, places: list) -> bool:
+    """
+    値の前の軸 (件や色) が, 取り出す場所にも付いているかを返す関数
+
+    Parameters
+    ----------
+    sizes: list
+        格子の値の大きさ
+    places: list
+        場所の大きさ (最後の軸が, 格子の軸の数)
+
+    Returns
+    ----------
+    placed: bool
+        前の軸がどれも同じ大きさか, 場所の側が 1 なら True (分からない軸は, 合う
+        とみなす)
+    """
+    front = sizes[:len(sizes) - places[-1]]
+    placed = len(places) > len(front) and all(
+        given == wanted or given == 1 or None in (given, wanted)
+        for given, wanted in zip(places, front)
+    )
+
+    return placed
 
 
 def first_axis(sizes: Sizes, *others: Sizes) -> Sizes:
@@ -1486,20 +1514,25 @@ def paired(first: Sizes, second: Sizes = None) -> Sizes:
     Parameters
     ----------
     first: Sizes
-        点の集まりの大きさ
+        点の集まりの大きさ (最後の 2 つの軸が, 点の数と次元)
     second: Sizes = None
         もう 1 つの点の集まりの大きさ (1 つの中の全ての組なら None)
 
     Returns
     ----------
     sizes: Sizes
-        距離の並びか表の大きさ (分からなければ None)
+        距離の並びか表の大きさ. 件ごとなら, 前に件の軸が付く (分からなければ
+        None)
     """
-    if not first or second is not None and not second:
+    if any(sizes is not None and len(sizes) < 2
+           for sizes in (first, second)) or first is None:
         return None
-    count = first[0]
-    pairs = count * (count - 1) // 2 if isinstance(count, int) else None
-    sizes = [pairs] if second is None else [count, second[0]]
+    count = first[-2]
+    if second is None:
+        pairs = count * (count - 1) // 2 if isinstance(count, int) else None
+        return [*first[:-2], pairs]
+    items = spread(first[:-2], second[:-2])
+    sizes = None if items is None else [*items, count, second[-2]]
 
     return sizes
 

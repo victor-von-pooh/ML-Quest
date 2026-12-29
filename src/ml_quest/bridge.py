@@ -8,6 +8,7 @@ from ml_quest.check import (
     is_group_part, is_items_part, is_policy_part, is_price_part,
     is_uplift_part, split_errors, undecided_columns
 )
+from ml_quest.compose_clouds import even_count
 from ml_quest.compose_language import asked_name
 from ml_quest.compose_letters import token_step, tokens_text
 from ml_quest.compose_lines import Reading
@@ -146,8 +147,8 @@ COMPOSE_NOTES = {
             "を、式に書いた大きさに合わせてください。",
     "audio": "音声の長さとチャンネルの数がそろわないなら、1 件ごとの前処理でそろ"
              "えてください。式の audio は、-1 から 1 の波形の値になります。",
-    "pointcloud": "点の数がそろわないなら、1 件ごとの前処理で点の数をそろえてく"
-                  "ださい。",
+    "pointcloud": "点の数がそろわないなら、1 件ごとの前処理に「点の数の統一」を"
+                  "足してください。",
     "array": ARRAY_GROUP_NOTE,
     "graph": "書き出す列には、式で使うものだけを選んであります。グラフのデータで"
              "は、「標準化」などの手順をまだ使えません。値が 0 から大きく離れてい"
@@ -169,6 +170,10 @@ COMPOSE_CAMERA_NOTE = (
     "カメラの画像の大きさと色をそろえる手順を入れてあります ({sizes})。細かい所を"
     "見分ける課題なら、「画像のリサイズ」の幅と高さを大きくしてください。式の画像"
     "は 0 から 1 の画素の値になるので、「画素の正規化」は足さないでください。"
+)
+COMPOSE_CLOUD_NOTE = (
+    "点の数が点群ごとに違うので、{count:,} 点にそろえる手順を入れてあります。細か"
+    "い形まで比べる課題なら、「点の数の統一」の点の数を大きくしてください。"
 )
 COMPOSE_SCALE_NOTE = (
     "モデルに当てさせる値が 0 から大きく離れているなら、「標準化」の手順を足し"
@@ -1362,6 +1367,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     shots = {name: camera_steps(reading, name, trait)
              for name, trait in traits.items() if "camera" in trait}
     basics = COMPOSE_NOTES[kind]
+    count = even_count(reading, traits.get(CONTENT_NAMES["pointcloud"])) if (
+        kind == "pointcloud"
+    ) else None
+    if count is not None:
+        recipe["item_steps"] = [{"op": "sample_points", "points": count}]
+        basics = COMPOSE_CLOUD_NOTE.format(count=count)
     if shots:
         sizes = "、".join(
             f"{traits[name]['camera']} は {step['width']} x {step['height']}"

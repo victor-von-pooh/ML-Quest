@@ -30,7 +30,9 @@ from test_compose_training import TRAINING
 KINDS = ("rewards", "model", "world", "imitation")
 
 
-def attached(problem: dict, root: Path, cameras: tuple = ()) -> dict:
+def attached(
+    problem: dict, root: Path, cameras: tuple = (), tasks: int = 1
+) -> dict:
     """
     問題の設定に, 小さな LeRobot の形のフォルダを入れる関数
 
@@ -42,13 +44,16 @@ def attached(problem: dict, root: Path, cameras: tuple = ()) -> dict:
         フォルダを作る場所
     cameras: tuple = ()
         カメラの名前
+    tasks: int = 1
+        作業の文の種類の数
 
     Returns
     ----------
     problem: dict
         データを入れた問題の設定
     """
-    records = test_demonstrations.write_records(root / "robot", cameras)
+    records = test_demonstrations.write_records(root / "robot", cameras,
+                                                tasks)
     problem = attach_data(problem, str(records), copy_to=str(root / "copies"))
 
     return problem
@@ -174,7 +179,7 @@ def test_unmeasured_rows_are_attached(
     1 つも無ければ, 記録に合わせない
     """
     pytest.importorskip("ml_eda")
-    root = test_demonstrations.write_records(tmp_path / "robot")
+    root = test_demonstrations.write_records(tmp_path / "robot", tasks=1)
     file = next((root / "data").rglob("*.parquet"))
     table = pd.read_parquet(file)
     table["observation.state"] = [
@@ -202,7 +207,7 @@ def test_unmeasured_rows_cut_the_episode(
 
     # 状態は, 動作の番号と, その中の行の番号
     monkeypatch.setattr(test_demonstrations, "LENGTH", 40)
-    root = test_demonstrations.write_records(tmp_path / "robot")
+    root = test_demonstrations.write_records(tmp_path / "robot", tasks=1)
     file = next((root / "data").rglob("*.parquet"))
     table = pd.read_parquet(file)
     for row, name, value in (
@@ -276,7 +281,7 @@ def test_recorded_rewards_are_used(sparse: bool, tmp_path: Path) -> None:
     報酬の入った記録では, 記録の報酬の列をそのまま使い, 目標を書かせない
     """
     pytest.importorskip("ml_eda")
-    root = test_demonstrations.write_records(tmp_path / "robot")
+    root = test_demonstrations.write_records(tmp_path / "robot", tasks=1)
     for file in (root / "data").rglob("*.parquet"):
         table = pd.read_parquet(file)
         step = table["frame_index"]

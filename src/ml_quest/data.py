@@ -33,7 +33,9 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
-from ml_quest.content_shapes import COMPLEX_DTYPE, content_shapes
+from ml_quest.content_shapes import (
+    CLASS_COLUMN, COMPLEX_DTYPE, SIZE_COLUMNS, class_traits, content_shapes
+)
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import separate_text, with_pairs
 from ml_quest.form import CONTENT_MATERIALS
@@ -1587,7 +1589,11 @@ def read_values(
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
-    if lettered(data, shapes):
+    # 画像などのクラスの名前は, 番号を付けて読んだときだけ残す (分類などの課題の
+    # 記録には, 使わないことも書かない)
+    if lettered(data, shapes) or (
+        is_composed(problem) and data.kind in SIZE_COLUMNS
+    ):
         reading["kinds"] = is_composed(problem)
     values = {
         **source_of(data),
@@ -1657,11 +1663,19 @@ def with_kinds(
     """
     if not is_composed(problem):
         return shapes
-    kinds = kind_traits(data.frame, lettered(data, shapes))
+    # 画像などのクラスの名前は, 番号を付けられるときだけ足す
+    classes = class_traits(data, shapes) if shapes else {}
+    kinds = kind_traits(data.frame, lettered(data, {**(shapes or {}),
+                                                    **classes}))
     if data.kind in ROW_KINDS:
         traits = table_traits(data.frame.columns, kinds) or None
+    elif shapes:
+        traits = beside_kinds({**shapes, **{
+            name: trait for name, trait in classes.items()
+            if "names" in kinds.get(trait["column"], {})
+        }}, kinds)
     else:
-        traits = beside_kinds(shapes, kinds) if shapes else shapes
+        traits = shapes
 
     return traits
 
@@ -1977,6 +1991,33 @@ def kinds_changed(problem: dict) -> bool:
     )
 
     return changed
+
+
+def classes_unread(problem: dict) -> bool:
+    """
+    クラスの名前を式で使えるようにする前に読んだデータかを返す関数
+
+    分類などの課題の記録には, クラスの名前を使うかどうかを残さない. 式で組み立て
+    る役割に替えたときと, 前のバージョンで保存した問題の設定が当たる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    unread: bool
+        読み直すと, クラスの名前を式で使えるようになるか
+    """
+    reading = get_value(problem, "data.reading")
+    columns = get_value(problem, "information.columns")
+    loader = CONTENT_LOADERS.get(get_value(problem, "data.loader"))
+    unread = isinstance(reading, dict) and "kinds" not in reading and (
+        is_composed(problem) and loader in SIZE_COLUMNS
+    ) and isinstance(columns, list) and CLASS_COLUMN in columns
+
+    return unread
 
 
 def array_loader(

@@ -4,7 +4,7 @@
 """
 
 import re
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 
@@ -66,6 +66,9 @@ FORMULAS = [
     "where(a > 0, a, b)",
     "ce(縦長[0:7], 番号)", "diff(波)", "transpose(a)", "trace(束)",
     "det(正方)", "logdet(eye(3))", "inv(束)", "dist(a)", "dist(a, 縦長)",
+    # 前に件の軸があれば, 件ごとの点の集まり
+    "dist(束)", "dist(束, transpose(束の表))", "dist(束, a)",
+    "dist(a, 束)", "chamfer(束, 束)", "chamfer(束, a)",
     "cosine(a, b)", "normal(5, 2)", "uniform(5, 2)",
     # まとめた軸を残す
     "sum(a, dim=1, keepdim=True)", "mean(a, dim=0, keepdim=True)",
@@ -275,3 +278,65 @@ def test_last_step_is_given_to_a_model(names: str, shape: list) -> None:
                            "合わせる: mse(G(後), 始めの場)")
     assert reading.faults == []
     assert reading.networks["G"]["inputs"]["in1"]["shape"] == shape
+
+
+# 取り出す場所の軸が足りない式. 1 件ごとの場所と, 共通の値から取り出す場所
+PLACES = """
+絵: 求める 6 x 3 x 8 x 9
+流れ: 求める 6 x 8 x 9 x 2
+動き: 求める 6 x 2 x 8 x 9
+地図: 求める 4 x 8 x 9
+点: 求める 7 x 2
+"""
+
+
+@pytest.mark.parametrize(("formula", "words", "fixed", "shape"), [
+    ("resample(絵, 流れ)", "絵 (6 x 3 x 8 x 9) の最後の 2 つの軸から",
+     "resample(絵, reshape(流れ, 1, 1, 6, 8, 9, 2))", [6, 3, 6, 8, 9]),
+    ("resample(地図, 点)", "その前の軸 (4) を付けて",
+     "resample(地図, reshape(点, 1, 7, 2))", [4, 7]),
+    ("resample(地図[0], 動き)", "2 つ目の軸に縦と横の番号が並ぶなら",
+     "resample(地図[0], einsum('abcd->acdb', 動き))", [6, 8, 9]),
+    ("resample(地図[0], 地図)", "並べてください (縦と横なら 2 つ)。", None, None)
+])
+def test_places_need_every_axis(
+    formula: str, words: str, fixed: Optional[str], shape: Optional[list]
+) -> None:
+    """
+    取り出す場所の軸が足りない式は, 学習の前に直し方を伝える. 伝えた書き方は, 計
+    算できて, 大きさも合う
+    """
+    names = "\n".join(line for line in PLACES.split("\n")
+                      if line and line.split(":")[0] in formula)
+    [fault] = read_compose(names, f"小さく: sum({formula}^2)").faults
+    assert words in fault.message
+    compute = pytest.importorskip("ml_modelcontrol.formula.compute")
+    scope = pytest.importorskip("ml_modelcontrol.formula.scope")
+    values = values_of(names)
+    with pytest.raises(ValueError):
+        compute.compute(parse_formula(formula), scope.Scope(values))
+    if fixed is None:
+        return
+    assert fixed.split(", ", 1)[1][:-1] in fault.message
+    assert not read_compose(names, f"小さく: sum({fixed}^2)").faults
+    result = compute.compute(parse_formula(fixed), scope.Scope(values))
+    assert [*result.shape] == shape
+
+
+def test_places_of_each_item() -> None:
+    """
+    画像ごとに求めた場所には, 件の軸を残したまま, 色の軸を足す書き方を伝える
+    """
+    data = {"image": [3, 32, 32], "next": [3, 32, 32]}
+    names = "F: モデル image, next -> 32 x 32 x 2\n場所 = F(image, next)"
+    reading = read_compose(
+        names, "差: mse(resample(next, 場所), image)", data=data
+    )
+    [fault] = reading.faults
+    assert "その前の軸 (件数 x 3) を付けて" in fault.message
+    fixed = "reshape(場所, -1, 1, 32, 32, 2)"
+    assert fixed in fault.message
+    reading = read_compose(
+        names, f"差: mse(resample(next, {fixed}), image)", data=data
+    )
+    assert not reading.faults and not reading.unfit

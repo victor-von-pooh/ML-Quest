@@ -13,7 +13,8 @@ from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROWS, SAME_SIZE, SOLVERS,
-    Shapes, Size, Sizes, followed, is_listed, is_rows, mixes_channels, spread
+    Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
+    mixes_channels, spread
 )
 from ml_quest.compose_sides import (
     count_message, given_message, grouped_sides_message, number_message,
@@ -32,8 +33,9 @@ PAIRED = ("mse", "mae", "huber")
 AXES = {
     **dict.fromkeys(("between", "conv", "cross", "diff", "fft", "ifft", "put",
                      "resample", "roll"), 1),
-    **dict.fromkeys(("det", "eigh", "expm", "fft2", "ifft2", "inv", "istft",
-                     "logdet", "svd", "trace", "transpose"), 2)
+    **dict.fromkeys(("chamfer", "det", "dist", "eigh", "expm", "fft2",
+                     "ifft2", "inv", "istft", "logdet", "svd", "trace",
+                     "transpose"), 2)
 }
 
 # dim= を書かなければ, 最後の軸に沿って計算する関数. 表の列 (件数 x 1) にその
@@ -1077,7 +1079,7 @@ def point_table_hint(
              and len(item.args) == 1]
     for call in calls:
         points = shapes.tree(call.args[0])
-        if points and points[:1] * 2 in given:
+        if points and [*points[:-2], *points[-2:-1] * 2] in given:
             text = ast.unparse(call.args[0]).replace("**", "^")
             hint = (
                 f"dist({text}) は、2 点の組を 1 回ずつ並べた値です。全ての点ど"
@@ -1496,7 +1498,9 @@ def axes_message(shapes: Shapes, node: ast.Call) -> str:
     """
     name = node.func.id
     need = AXES.get(name, 0)
-    given = node.args[:2 if name in ("conv", "cross", "resample") else 1]
+    given = node.args[:2 if name in (
+        "chamfer", "conv", "cross", "dist", "resample"
+    ) else 1]
     for item in given:
         sizes = shapes.tree(item)
         if sizes is not None and len(sizes) < need:
@@ -1551,6 +1555,86 @@ def filter_message(shapes: Shapes, node: ast.Call) -> str:
         )
 
     return message
+
+
+def places_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    値を取り出す場所に, 縦と横の番号の軸か, 値の前の軸が足りないことを伝える関数
+
+    画像の値には色の軸があるので, 1 件ごとに 縦 x 横 x 2 の場所を求めたモデルは,
+    そのままでは使えない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        resample の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    sizes, places = (shapes.tree(item) for item in node.args[:2])
+    if not sizes or not places or places[-1] is None:
+        return ""
+    value, spots = map(value_text, node.args, (sizes, places))
+    text = ast.unparse(node.args[1]).replace("**", "^")
+    axes = places[-1]
+    if is_rows(axes) or axes > min(3, len(sizes)):
+        message = (
+            f"{spots} の最後の軸には、取り出す場所の番号を並べてください (縦と横"
+            f"なら 2 つ)。{moved_text(text, places)}"
+        )
+        return message
+    if is_placed(sizes, places):
+        return ""
+    lead = sizes[:len(sizes) - axes]
+    kept = int(is_rows(lead[0]) and is_rows(places[0]))
+    form = [*places[:kept], *[1] * (len(lead) - kept), *places[kept:]]
+    written = [size if isinstance(size, int) else -1 for size in form]
+    fixed = "" if written.count(-1) > 1 else (
+        "前の軸のどれにも同じ場所を使うなら、"
+        f"reshape({text}, {', '.join(map(str, written))}) と書きます。"
+    )
+    message = (
+        f"resample は、{value} の最後の{f' {axes} つの' if axes > 1 else ''}軸か"
+        f"ら値を取り出します。{spots} にも、その前の軸 ({size_text(lead)}) を付け"
+        f"てください。{fixed}"
+    )
+
+    return message
+
+
+def moved_text(text: str, places: list) -> str:
+    """
+    縦と横の番号が途中の軸に並ぶ場所の, 最後の軸に移す書き方の文を作る関数
+
+    Parameters
+    ----------
+    text: str
+        場所の式
+    places: list
+        場所の大きさ
+
+    Returns
+    ----------
+    hint: str
+        書き方の文 (どの軸に並ぶかを 1 つに決められなければ空)
+    """
+    found = [place for place, size in enumerate(places) if size == 2]
+    if len(found) != 1:
+        return ""
+    letters = "abcdefgh"[:len(places)]
+    letter = letters[found[0]]
+    hint = (
+        f"{found[0] + 1} つ目の軸に縦と横の番号が並ぶなら、"
+        f"einsum('{letters}->{letters.replace(letter, '')}{letter}', {text}) で"
+        "最後の軸に移せます。"
+    )
+
+    return hint
 
 
 def rays_message(shapes: Shapes, node: ast.Call) -> str:
@@ -1990,6 +2074,43 @@ def solved_message(shapes: Shapes, node: ast.Call) -> str:
     return message
 
 
+def clouds_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    比べる 2 つの点の集まりの, 大きさの食い違いを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        dist か chamfer の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    name, sizes = node.func.id, [shapes.tree(item) for item in node.args]
+    if len(sizes) < 2 or None in sizes:
+        return ""
+    texts = [value_text(*pair) for pair in zip(node.args, sizes)]
+    if differ(sizes[0][-1], sizes[1][-1]):
+        message = (
+            f"{name} で比べる {texts[0]} と {texts[1]} は、点の座標の数が違い"
+            "ます。最後の軸を、点の座標にしてください。"
+        )
+        return message
+    items = (reversed(size[:-2]) for size in sizes)
+    message = "" if not any(
+        differ(*pair) and 1 not in pair for pair in zip(*items)
+    ) else (
+        f"{name} で比べる {texts[0]} と {texts[1]} は、件の数が違います。形は、"
+        "件 × 点の数 × 次元 の順にしてください。"
+    )
+
+    return message
+
+
 def solved_text(node: ast.Call, right: str, form: str = "{}") -> str:
     """
     右の値を書き換えた, 方程式を解く式を返す関数
@@ -2065,10 +2186,11 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
 
 # 関数から, 渡した値の大きさの確かめ方
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
-    "rays": rays_message,
+    "chamfer": clouds_message, "dist": clouds_message, "rays": rays_message,
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
+    "resample": places_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }
