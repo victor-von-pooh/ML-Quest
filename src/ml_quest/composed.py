@@ -22,16 +22,18 @@ from ml_quest.formula_syntax import FUNCTIONS
 
 # 式ごとの値の表, 測る値の表, 勾配を使わずに探した課題だけにある, 試した回数の
 # 表, 式を形から探した課題だけにある, 長さごとの式の表, 始めの値を何通りも試した
-# 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表の名前
+# 課題だけにある, 組ごとの表, 計算だけの課題だけにある, 計算した式の表, 値を直接
+# 求める課題が動いている途中で終わったときだけにある, 動いていた値の表の名前
 TERMS_EVALUATION = "terms"
 MEASURES_EVALUATION = "measures"
 SEARCH_EVALUATION = "search"
 LAWS_EVALUATION = "laws"
 STARTS_EVALUATION = "starts"
 CALCULATED_EVALUATION = "calculated"
+MOVING_EVALUATION = "moving"
 COMPOSED_EVALUATIONS = (
     TERMS_EVALUATION, MEASURES_EVALUATION, SEARCH_EVALUATION, LAWS_EVALUATION,
-    STARTS_EVALUATION, CALCULATED_EVALUATION
+    STARTS_EVALUATION, CALCULATED_EVALUATION, MOVING_EVALUATION
 )
 
 # 求めた値が範囲の端で止まったかを数えた表の名前 (ml_quest.range_ends が数え
@@ -41,6 +43,9 @@ RANGES_TABLE = "求めた値の範囲"
 # 始めの値を何通り試したかと, 同じ良さの答えの数の表の名前 (ml_quest.start_rows
 # が数える). 始めの値を何通りも試せる課題にだけある
 STARTS_TABLE = "始めの値"
+
+# 守る条件の守り具合だけを測る値の表の名前 (ml_quest.compose_kept が選ぶ)
+KEPT_TABLE = "条件の守り具合を測る値"
 
 # 答えが割れて, 残した答えに着いたものがこの数以下なら, 試す数を増やすことを勧め
 # る. 何度も着いた答えなら, 数を増やしても変わりにくい
@@ -59,6 +64,9 @@ LAW_COLUMNS = ("chosen", "formula", "size", "error", "exact")
 # 計算した式の表の列と, 乱数を使う計算だけにある, 乱数を変えて計算した値の幅の列
 CALCULATED_COLUMNS = ("name", "formula", "kind", "value")
 SPREAD_COLUMNS = ("lowest", "highest", "mean", "count")
+
+# 動いていた値の表の列 (範囲の無い求める値では, 名前と種類のほかは空)
+MOVING_COLUMNS = ("name", "kind", "since", "until", "before", "after")
 
 # 計算した式の表の kind の値 (学習の後に使う値. 値は見本に残る)
 USED_KIND = "学習の後に使う値"
@@ -129,6 +137,7 @@ TOLD_KINDS = (OVER, REACHED, MATCHED, BETTER, WORSE, SAME, ALONE, APART)
 LOST_TITLE = "計算できなかった値があります"
 HELD_TITLE = "条件を守れています"
 CALCULATED_TITLE = "計算が終わりました"
+MOVING_TITLE = "一番良い値には届いていないかもしれません"
 USABLE_NEXT = (
     "値が悪くても使えることはあるので、結果の中身も見て決めてください。"
 )
@@ -261,6 +270,17 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     if laws is not None and is_laws(laws):
         return law_reading(laws, numbers_of(measured, rival))
 
+    # 条件の守り具合だけを測る値は, 小さくなっても良い答えとは限らないので, 数
+    # だけを出す
+    kept = {row["name"] for row in getattr(
+        evaluations.get(KEPT_TABLE), "rows", []
+    )}
+    measured = [
+        line._replace(kind=PLAIN, known=False)
+        if line.name in kept and line.kind != LOST else line
+        for line in measured
+    ]
+
     # 向きのある測る値があればそれだけを比べ, 無ければ小さくする式の値を比べる
     aims = [line for line in measured if line.kind not in UNAIMED_KINDS]
     unaimed = [line for line in measured if line.kind in UNAIMED_KINDS]
@@ -276,8 +296,12 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     lost = bool(found.names.get(LOST) or found.checked.lost)
     worse = bool(found.names.get(WORSE)) and not found.traded
     caution = lost or worse or bool(found.checked.broken)
+    moving = [] if lost else moving_texts(
+        evaluations.get(MOVING_EVALUATION), [*aims, *unaimed], found
+    )
     text = "".join([
-        *conclusions_of(found, rival), *nexts_of(found, lost, worse, rival),
+        *conclusions_of(found, rival), *moving,
+        *nexts_of(found, lost, worse, rival, bool(moving)),
         *([] if lost else range_texts(
             evaluations.get(RANGES_TABLE), [*aims, *unaimed], found, rival
         )),
@@ -289,9 +313,12 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     ])
     unmet = (LOST_REASON if lost else
              BROKEN_REASON if found.checked.broken else None)
+    title = title_of(found, lost, worse, rival)
+    if moving and not worse:
+        title = moving_title(terms.rows)
     reading = Reading(
-        caution=caution, title=title_of(found, lost, worse, rival), text=text,
-        split=terms.split, unmet=unmet
+        caution=caution, title=title, text=text, split=terms.split,
+        unmet=unmet
     )
 
     return reading
@@ -1257,8 +1284,104 @@ def conclusions_of(found: Found, rival: Rival) -> list[str]:
     return texts
 
 
+def is_moving(evaluation: Any) -> bool:
+    """
+    動いている途中で学習が終わった値の表の形かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Any
+        評価 (EvaluationLike. 無ければ None)
+
+    Returns
+    ----------
+    shaped: bool
+        列がそろい, 全ての行が名前を持てば True
+    """
+    rows = getattr(evaluation, "rows", None)
+    shaped = (
+        evaluation is not None and evaluation.kind == "table"
+        and isinstance(rows, list) and bool(rows) and all(
+            isinstance(row, dict) and set(MOVING_COLUMNS) <= set(row)
+            and isinstance(row["name"], str) for row in rows
+        )
+    )
+
+    return shaped
+
+
+def moving_texts(table: Any, lines: list[Line], found: Found) -> list[str]:
+    """
+    値が動いている途中で学習が終わったことと, 確かめ方の文を並べる関数
+
+    合っている答えでも最後の桁が動いていることはあるので, 間違いとは言わない.
+    条件を守れていないときは, 守れるまで学習することを別に勧める. 既知の最良の
+    値に届いたか超えたときは, 学習を続けても良くならない
+
+    Parameters
+    ----------
+    table: Any
+        動いていた値の表 (ML-Found が, 途中で終わったと判定したときだけ書く)
+    lines: list[Line]
+        比べた値と, 向きを書いていない値
+    found: Found
+        結論にすること
+
+    Returns
+    ----------
+    texts: list[str]
+        文 (伝えることが無ければ空)
+    """
+    if not is_moving(table) or found.checked.broken or found.still \
+            or OVER in found.names or is_reached(lines, found):
+        return []
+    row = table.rows[0]
+    since, until, before, after = (
+        finite_of(row, column) for column in MOVING_COLUMNS[2:]
+    )
+    if None in (since, until, before, after):
+        names = [item["name"] for item in table.rows]
+        texts = [
+            f"求める値{listed(names)}は、動いている途中で学習が終わりました。",
+            "答えの入りそうな範囲を、求める値の行に「"
+            f"{names[0]}: 求める 0..100」のように書いて、学習し直してください。"
+        ]
+        return texts
+    tenths = max(round(10 * (until - since) / max(until, 1)), 1)
+    texts = [
+        f"「{row['name']}」は、学習の終わりの {tenths} 割でも {amount(before)} "
+        f"から {amount(after)} に変わっています。",
+        f"エポックを今の {amount(until)} より増やして学習し直し、値が変わらなく"
+        "なるかを確認してください。"
+    ]
+
+    return texts
+
+
+def moving_title(rows: list[dict[str, Any]]) -> str:
+    """
+    値が動いている途中で学習が終わったときの見出しを決める関数
+
+    Parameters
+    ----------
+    rows: list[dict[str, Any]]
+        式ごとの値の表の行
+
+    Returns
+    ----------
+    title: str
+        見出し. 守る条件があれば, 守れていることも伝える
+    """
+    limited = any(row["kind"] == CONDITION_KIND for row in rows)
+    title = f"条件は守れていますが、{MOVING_TITLE}" if limited else (
+        MOVING_TITLE
+    )
+
+    return title
+
+
 def nexts_of(
-    found: Found, lost: bool, worse: bool, rival: Rival
+    found: Found, lost: bool, worse: bool, rival: Rival, moving: bool
 ) -> list[str]:
     """
     次にすることの文を並べる関数
@@ -1273,6 +1396,8 @@ def nexts_of(
         注意する悪い値があるか
     rival: Rival
         比べる相手
+    moving: bool
+        動いている途中で終わったので, エポックを増やすことをもう勧めたか
 
     Returns
     ----------
@@ -1306,7 +1431,7 @@ def nexts_of(
         again = "試す回数を増やして、探し直すこともできます。" if (
             rival.searched
         ) else "学習の回数や学習率を変えて、学習し直すこともできます。"
-        texts = [USABLE_NEXT, again]
+        texts = [USABLE_NEXT] if moving else [USABLE_NEXT, again]
     elif OVER in found.names:
         texts = [OVER_NEXT]
     elif found.unfair:
@@ -1543,6 +1668,8 @@ def title_of(found: Found, lost: bool, worse: bool, rival: Rival) -> str:
         title = f"{rival.name}とほぼ同じ値です"
     elif ALONE in names:
         title = f"{rival.name}とは比べていません"
+    elif found.unfair:
+        title = f"{rival.name}では守れなかった条件を守れています"
     else:
         title = HELD_TITLE
 

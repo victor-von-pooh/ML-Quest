@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_motion_drafts import Columns
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
@@ -21,7 +22,8 @@ from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
     demonstrations_of, follows_demonstrations, form_answers, get_value,
-    holds_graphs, is_answered, picks_behavior, steps_fault, talk_names
+    holds_graphs, is_answered, picks_behavior, recorded_columns, steps_fault,
+    talk_names
 )
 from ml_quest.questions import AHEAD_TITLE, BY_ID, PART
 from ml_quest.verdict import spaced
@@ -1642,6 +1644,63 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
     return sentences
 
 
+def placed_sentences(kind: str, columns: Optional[Columns]) -> list[str]:
+    """
+    動き方を決める課題で欄に入れた式の例と, 例のどこを直すかの文を作る関数
+
+    Parameters
+    ----------
+    kind: str
+        例の名前 (form.motion_kind の値)
+    columns: Optional[Columns]
+        例を合わせた記録の列 (合わせていなければ None)
+
+    Returns
+    ----------
+    sentences: list[str]
+        文の並び
+    """
+    names, terms = (BY_ID[f"{PART}.compose.{name}"]["title"]
+                    for name in ("names", "terms"))
+    text = MOTION_DRAFTS[kind][0]
+    if columns is not None:
+        rated = columns.reward or columns.success
+        sentences = [
+            f"{text}の例を、入れた記録の状態と操作の列に合わせて入れました。確"
+            "認に使うずれと差は、記録の値のばらつきを 1 とした大きさです。"
+        ]
+        if kind == "rewards" and columns.reward:
+            sentences.append(f"報酬には、記録の {rated} の列を使います。")
+        elif kind == "rewards" and columns.success:
+            sentences.append(
+                f"記録の {rated} の列を、成功した行にだけ付く報酬として使います"
+                "。"
+            )
+        elif kind == "rewards":
+            sentences.append(
+                "記録に報酬の列が無いので、報酬は、次の状態が「目標」に近いほど"
+                "大きい値を計算して使います。"
+            )
+        if kind == "model" or kind == "rewards" and not rated:
+            sentences.append(
+                f"「{names}」の「目標」には、着いてほしい状態を、状態の列の順に"
+                "書いてください。"
+            )
+    elif kind == "path":
+        sentences = [
+            f"{text}の例を入れました。「{names}」と「{terms}」で、障害物の場所、"
+            "始めと終わりの場所、離す距離を、自分のものに書き直してください。"
+        ]
+    else:
+        sentences = [
+            f"{text}の例を入れました。「{names}」で、列の名前と、モデルが受け取"
+            "る数と出す数を、自分のものに書き直してください。値が数十や数百に"
+            "なる列は、1 ほどの大きさになるように割ってからモデルに渡します。"
+        ]
+
+    return sentences
+
+
 def motion_guides(problem: dict, answers: dict) -> list[str]:
     """
     動き方を決める課題で, 式の例のどこを直すかと, 例のままでは分からないことと,
@@ -1660,28 +1719,22 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         次にできることの文の並び
     """
     kind = motion_kind(answers)
-    names, terms = (BY_ID[f"{PART}.compose.{name}"]["title"]
-                    for name in ("names", "terms"))
     clues = BY_ID[f"{PART}.clues"]["title"]
+    columns = recorded_columns(problem) if (
+        kind not in ("path", "choices")
+    ) else None
     drafted = placed_kind({
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
-    }) is not None
+    }, columns=columns) is not None
 
     # 例に手を入れた後は, 例の話をしない
-    sentences = [] if not drafted else [
-        f"{MOTION_DRAFTS[kind][0]}の例を入れました。" + (
-            f"「{names}」と「{terms}」で、障害物の場所、始めと終わりの場所、離"
-            "す距離を、自分のものに書き直してください。" if kind == "path" else
-            f"「{names}」で、列の名前と、モデルが受け取る数と出す数を、自分のも"
-            "のに書き直してください。"
-        )
-    ]
+    sentences = placed_sentences(kind, columns) if drafted else []
     if kind == "path":
         sentences.append(
             "ロボットの腕なら、関節の角度を求める値にして、そこから手先や肘の位"
             "置を計算します。"
         )
-    else:
+    elif columns is None:
         sentences.append(
             "表は、1 行が 1 つの時刻の記録です。続けて動かした 1 回ごとの番号と"
             f"、状態と操作{'と報酬' if kind in RATED else ''}の列が要ります。"
@@ -1708,16 +1761,19 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
             "記録に無い状態では当てにならないので、うまくいった動かし方も、実機"
             "かシミュレータで確認してください。"
         )
-    if kind == "rewards":
-        sentences += [
+    if kind == "rewards" and columns is None:
+        sentences.append(
             "成功した行にだけ報酬 1 が付く記録なら、報酬の行を「次の報酬: 報酬"
             " の次の行, 回 ごと」で取り出し、「0.1 * 報酬 + 0.95 * 遅いQ(…)」"
             "を「次の報酬 + 0.95 * (1 - 次の報酬) * 遅いQ(…)」と書き直してく"
-            "ださい。",
+            "ださい。"
+        )
+    if kind == "rewards":
+        sentences.append(
             f"良さを位置や操作の式で書けるなら、「{clues}」で「"
             f"{answer_names('clues', ['self'])[0]}」も選ぶと、動きのモデルを記録"
             "から学び、その中で動かし方を学ぶ例に替わります。"
-        ]
+        )
     sentences.append("残りの問いに答えると、学習のコードを書き出せます。")
 
     return sentences

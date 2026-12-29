@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
+import yaml
 
 from ml_quest.composed import has_aim
 from ml_quest.verdict import (
@@ -720,7 +721,7 @@ def test_rival_that_breaks_conditions_is_not_better() -> None:
                 "使った量": ("lower", 1.0, 2.0)}
     verdict = judge(rows, measures, TRIED)
     assert verdict.level == "unknown"
-    assert verdict.title == "条件を守れています"
+    assert verdict.title == "ランダム探索では守れなかった条件を守れています"
     assert verdict.text == (
         "ランダム探索の最良解は条件「需要」を守れていないので、値の良し悪しは"
         "比べられません。条件「需要」は守れています。値と結果の中身を見て決め"
@@ -733,6 +734,190 @@ def test_rival_that_breaks_conditions_is_not_better() -> None:
     for row in (condition("需要", 0.0, 0.0, 0.0),
                 condition("需要", 1.0, 0.04, 1.0)):
         assert judge([rows[0], row], rival=TRIED).level == "unclear"
+
+
+@pytest.mark.parametrize(("base", "broken", "title", "text"), [
+    # 小さくする式の値を, 無作為に試した値と比べる
+    (-3.5, 0.0, "ランダム探索より良い値になりました",
+     "「遅い方へ」はランダム探索より良い値です。条件「行き」は守れています。"),
+    (-31.2, 1.0, "ランダム探索では守れなかった条件を守れています",
+     "ランダム探索の最良解は条件「行き」を守れていないので、値の良し悪しは比べ"
+     "られません。条件「行き」は守れています。"),
+])
+def test_kept_measure_is_not_called_better(
+    base: float, broken: float, title: str, text: str, tmp_path: Path
+) -> None:
+    """
+    条件の守り具合だけを測る値が小さくなっても, 良い値になったとは言わず, 小さ
+    くする式の値を比べることを確かめる関数
+
+    Parameters
+    ----------
+    base: float
+        無作為に試した中で最も良い解の, 小さくする式の値
+    broken: float
+        その解が条件を破った量
+    title: str
+        見出し
+    text: str
+        文の始まり
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    rows = [aim("遅い方へ", -5.9, base), condition("行き", 0.0, broken, 0.0)]
+    write_run(tmp_path, tables(rows, {"破った量": ("lower", 0.0, broken)},
+                               TRIED), {
+        "terms": {"遅い方へ": {"formula": "-mean(到着)"},
+                  "行き": {"formula": "到着[終点] - 到着[始点] <= 分"}},
+        "measures": {"破った量": {
+            "formula": "max(relu(到着[終点] - 到着[始点] - 分))"
+        }}
+    })
+    verdict = read_verdict(tmp_path)
+    assert (verdict.level, verdict.title) == ("unknown", title)
+    assert verdict.text.startswith(text)
+    assert f"「破った量」が 0 (ランダム探索は {broken:g}) です。" in (
+        verdict.text
+    )
+
+    # 条件とは別の量を測る値なら, その値を比べる
+    config = tmp_path / "config.yaml"
+    config.write_text(config.read_text(encoding="utf-8").replace(
+        "relu(到着[終点] - 到着[始点] - 分)", "relu(到着 - 分)"
+    ), encoding="utf-8")
+    assert "「破った量」は" in read_verdict(tmp_path).text
+
+
+def moved(*rows: tuple) -> Evaluation:
+    """
+    動いている途中で学習が終わった値の表を作る関数
+
+    Parameters
+    ----------
+    rows: tuple
+        名前, 前と後のエポック, 前と後の値. 範囲の無い求める値は名前だけ
+
+    Returns
+    ----------
+    evaluation: Evaluation
+        評価
+    """
+    columns = ["name", "since", "until", "before", "after"]
+    empty = {"kind": "値", **dict.fromkeys(columns)}
+    filled = [{**empty, **dict(zip(columns, row))} for row in rows]
+    evaluation = Evaluation(
+        name="moving", split="valid", kind="table", rows=filled,
+        total_rows=len(filled), columns=[*columns, "kind"]
+    )
+
+    return evaluation
+
+
+STILL = ("費用", 180, 300, -5.39, -5.742)
+FAR = "一番良い値には届いていないかもしれません"
+AGAIN = ("「費用」は、学習の終わりの 4 割でも -5.39 から -5.742 に変わっています"
+         "。エポックを今の 300 より増やして学習し直し、値が変わらなくなるかを確"
+         "認してください。")
+
+
+@pytest.mark.parametrize(("base", "limits", "title"), [
+    (-3.5, [], FAR),
+    (-3.5, [condition("行き", 0.0, 1.0, 0.0)],
+     f"条件は守れていますが、{FAR}"),
+    # 良し悪しを比べられないときも同じ
+    (-9.0, [condition("行き", 0.0, 1.0, 0.0)],
+     f"条件は守れていますが、{FAR}"),
+    # 悪い値があれば, その見出しのまま, エポックを増やすことを 1 回だけ勧める
+    (-9.0, [], "ランダム探索より悪い値があります"),
+])
+def test_unfinished_training_is_told(
+    base: float, limits: list[dict[str, Any]], title: str
+) -> None:
+    """
+    値が動いている途中で学習が終わったら, 良い結果とは言わず, エポックを増やし
+    て確かめることを勧めることを確かめる関数
+
+    Parameters
+    ----------
+    base: float
+        比べる相手の値
+    limits: list[dict[str, Any]]
+        満たす式の行
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("費用", -5.742, base), *limits], None, TRIED)
+    before, after = verdict_of(found), verdict_of([*found, moved(STILL)])
+    assert (after.title, after.level) == (title, before.level)
+    assert after.text.count(AGAIN) == 1 and AGAIN not in before.text
+    assert "学習の回数や学習率を変えて" not in after.text
+    assert "間違" not in after.text
+
+
+def test_values_without_range_are_told() -> None:
+    """
+    範囲の無い求める値が動いている途中なら, 範囲を書くことを勧めることを確かめ
+    る関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("費用", 2.0, 3.0)], None, TRIED)
+    verdict = verdict_of([*found, moved(("人数",), ("単価",))])
+    assert verdict.title == FAR
+    assert (
+        "求める値「人数」「単価」は、動いている途中で学習が終わりました。答えの入"
+        "りそうな範囲を、求める値の行に「人数: 求める 0..100」のように書いて、"
+        "学習し直してください。"
+    ) in verdict.text
+
+
+@pytest.mark.parametrize(("row", "measures", "title"), [
+    # 守れていない条件があるときと, 計算できないとき
+    (condition("行き", 1.0, 4.0, 1.0), None, "守れていない条件があります"),
+    (condition("行き", None, 4.0, None), None, "計算できなかった値があります"),
+    # 既知の最良の値に届いたときと, 超えたとき
+    (condition("行き", 0.0, 1.0, 0.0), {"費用": ("lower", 2.0, 3.0, 2.0)},
+     "既知の最良の値に届きました"),
+    (condition("行き", 0.0, 1.0, 0.0), {"費用": ("lower", 1.0, 3.0, 2.0)},
+     "既知の最良の値を超えました"),
+])
+def test_unfinished_training_is_not_always_told(
+    row: dict[str, Any], measures: Optional[dict[str, tuple]], title: str
+) -> None:
+    """
+    先に直すことがあるときと, もう届いているときは, 動いている途中だったことを
+    伝えないことを確かめる関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        満たす式の行
+    measures: Optional[dict[str, tuple]]
+        測る値
+    title: str
+        見出し
+
+    Returns
+    ----------
+    None
+    """
+    found = tables([aim("費用", 2.0, 3.0), row], measures, TRIED)
+    verdict = verdict_of([*found, moved(STILL)])
+    assert verdict == verdict_of(found) and verdict.title == title
 
 
 def test_many_conditions_are_shortened() -> None:
@@ -916,6 +1101,40 @@ def test_missing_evaluations_keep_the_text() -> None:
     assert "「出力の図」ができていません。" in verdict.text
 
 
+def write_run(
+    run_dir: Path, evaluations: list[Evaluation],
+    compose: Optional[dict[str, Any]] = None
+) -> None:
+    """
+    実験のディレクトリに, 評価の表と設定を書く関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+    evaluations: list[Evaluation]
+        評価
+    compose: Optional[dict[str, Any]] = None
+        設定の compose (None なら設定を書かない)
+
+    Returns
+    ----------
+    None
+    """
+    folder = run_dir / "evaluations"
+    folder.mkdir()
+    for item in evaluations:
+        (folder / f"{item.name}.json").write_text(json.dumps({
+            "name": item.name, "split": item.split, "kind": item.kind,
+            "columns": item.columns, "rows": item.rows, "better": item.better,
+            "baseline": item.baseline
+        }, ensure_ascii=False), encoding="utf-8")
+    if compose is not None:
+        (run_dir / "config.yaml").write_text(yaml.safe_dump(
+            {"compose": compose}, allow_unicode=True, width=1000
+        ), encoding="utf-8")
+
+
 def test_run_directory_is_read(tmp_path: Path) -> None:
     """
     実験のディレクトリの表を, 図の表がいくつあっても読むことを確かめる関数
@@ -929,8 +1148,6 @@ def test_run_directory_is_read(tmp_path: Path) -> None:
     ----------
     None
     """
-    folder = tmp_path / "evaluations"
-    folder.mkdir()
     found = tables(
         [aim("分布の差", 0.1, 2.0), condition("端", 1e-6, 1.0, 1e-3)],
         {"ずれ": ("lower", 0.5, 0.3)}, TRIED, True
@@ -940,19 +1157,14 @@ def test_run_directory_is_read(tmp_path: Path) -> None:
                    rows=[{"u": 0.0}], total_rows=1, columns=["u"])
         for index in range(MAX_COMPARE_FILES + 1)
     ]
-    for item in [*found, *fields]:
-        (folder / f"{item.name}.json").write_text(json.dumps({
-            "name": item.name, "split": item.split, "kind": item.kind,
-            "columns": item.columns, "rows": item.rows, "better": item.better,
-            "baseline": item.baseline
-        }, ensure_ascii=False), encoding="utf-8")
+    write_run(tmp_path, [*found, *fields])
     verdict = read_verdict(tmp_path)
     assert verdict == verdict_of(found)
     assert verdict.title == "守れていない条件があります"
     assert "試す回数を増やして探し直してください。" in verdict.text
 
     # 式ごとの値の表が無ければ, 今までどおり記録していない
-    (folder / "terms.json").unlink()
+    (tmp_path / "evaluations/terms.json").unlink()
     assert read_verdict(tmp_path).reason == NOT_RECORDED
 
 
