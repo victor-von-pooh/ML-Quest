@@ -204,7 +204,7 @@ def is_held(reading: Reading) -> bool:
     return held
 
 
-def can_stop_early(reading: Reading, names: list[str]) -> bool:
+def can_stop_early(reading: Reading, batched: bool) -> bool:
     """
     良くならなくなったら, 学習を途中で終えてよい課題かを返す関数
 
@@ -212,8 +212,8 @@ def can_stop_early(reading: Reading, names: list[str]) -> bool:
     ----------
     reading: Reading
         読んだ行 (直す所の無いもの)
-    names: list[str]
-        式が使うデータの名前
+    batched: bool
+        データを小分けに渡すか (毎回全ての行を使うか, データが無ければ False)
 
     Returns
     ----------
@@ -222,10 +222,11 @@ def can_stop_early(reading: Reading, names: list[str]) -> bool:
         True. 次の課題は, 値が止まって見えた後に良くなるので, 最後まで続ける.
         守る条件のある課題 (条件を守らせる強さが後から上がる), 学習の進み具合で
         式が変わる課題, 式ごとに動かすものを分けた課題と stop を使う課題 (合計
-        が良さを表さない), 乱数を引く課題 (学習率が下がるまで値が揺れる)
+        が良さを表さない), 乱数を引く課題とデータを小分けに渡す課題 (学習率が
+        下がるまで値が揺れる)
     """
     direct = bool(reading.unknowns) and not (
-        reading.models or reading.places or reading.sequences or names
+        reading.models or reading.places or reading.sequences or batched
     )
     if not direct or is_searched(reading):
         return False
