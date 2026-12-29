@@ -10,7 +10,8 @@
 # の表 (x, z, y の列) に合う式を形から探す見本, GROW_ は, 近くのマスだけを見る規
 # 則を繰り返して, 格子の絵を育てる見本, MOVE_ は, 動かした記録の表 (回, 位置, 速
 # さ, 力 の列) から, 動きのモデルと動かし方を学ぶ見本, PATH_ は, 障害物を避けて進
-# む道を求める見本. 同じように, それぞれだけで 1 つの課題として読める
+# む道を求める見本, VIEW_ は, カメラの位置の付いた写真から, 撮っていない向きの写
+# 真を描く見本. 同じように, それぞれだけで 1 つの課題として読める
 SEARCH_NAME_SAMPLES = [
     {"write": "距離: [[0, 2, 9, 4], [2, 0, 6, 3], [9, 6, 0, 8], [4, 3, 8, 0]]",
      "means": "数の表。[ ] の 1 組が 1 行です。1 行目は、0 番の場所から 0〜3 番"
@@ -221,6 +222,69 @@ PATH_MEASURE_SAMPLES = [
 PATH_USE_SAMPLES = [
     {"write": "進み方: 道", "means": "20 個の時刻の位置の表と図。"}
 ]
+VIEW_NAME_SAMPLES = [
+    {"write": "F: モデル 27 -> 4, 幅 128, 深さ 4",
+     "means": "場所を渡すと、そこの濃さと色 (赤、緑、青) を出すモデル (放射輝度"
+              "場、NeRF)。カメラの位置の付いた写真から、撮っていない向きの写真"
+              "を描くときに使います。"},
+    {"write": "光線 = rays(image, camera_pose, camera_intrinsics, randint(32 "
+              "* 32, 64))",
+     "means": "写真の画素を通る光線。32 x 32 の写真から、64 個の画素を更新のた"
+              "びに引き直します。光線[0] が始点、光線[1] が向き、光線[2] が画"
+              "素の色です。写真の大きさに合わせて、32 を変えます。"},
+    {"write": "奥行き = 1.5 + 2.5 * (reshape(arange(32), 1, 1, 32, 1) + "
+              "uniform(1, 1, 32, 1)) / 32",
+     "means": "光線の上で場を調べる、32 か所の奥行き。カメラから 1.5 の所から "
+              "2.5 の幅を 32 に分け、間も学べるように、更新のたびに少しずらし"
+              "ます。写したものがどこからどこまでにあるかに合わせて、1.5 と 2."
+              "5 を変えます。"},
+    {"write": "点 = reshape(光線[0], -1, 64, 1, 3) + 奥行き * reshape(光線[1]"
+              ", -1, 64, 1, 3)",
+     "means": "調べる場所。1 枚に 64 本、1 本に 32 か所です。"},
+    {"write": "場 = F(cat(点, sin(点), cos(点), sin(2 * 点), cos(2 * 点), "
+              "sin(4 * 点), cos(4 * 点), sin(8 * 点), cos(8 * 点), dim=-1))",
+     "means": "場所ごとの濃さと色。場所を細かい波にも変えて渡すと (positional "
+              "encoding)、細かい模様まで学べます。"},
+    {"write": "厚み = softplus(場[:, :, :, 0:1]) * 2.5 / 32",
+     "means": "濃さに、1 か所分の幅を掛けた値。"},
+    {"write": "描いた色 = sum(exp(厚み - cumsum(厚み, dim=2)) * (1 - exp(-厚"
+              "み)) * sigmoid(場[:, :, :, 1:4]), dim=2)",
+     "means": "光線の先に見える色。手前で遮られずに届いた割合を掛けて、色を合"
+              "計します (volume rendering)。"},
+    {"write": "全ての光線 = rays(image, camera_pose, camera_intrinsics)",
+     "means": "写真の全ての画素の光線。1 枚を描くときと、確かめるときに使いま"
+              "す。下の「全ての…」の行は、上の 4 行の 64 を、画素の数の 1024 "
+              "に変えたものです。大きい写真ではメモリが足りなくなるので、データ"
+              "の分析で 100 x 100 ほどまでに縮めておきます。"},
+    {"write": "全ての点 = reshape(全ての光線[0], -1, 1024, 1, 3) + 奥行き * r"
+              "eshape(全ての光線[1], -1, 1024, 1, 3)",
+     "means": "全ての画素の光線の上の、調べる場所。"},
+    {"write": "全ての場 = F(cat(全ての点, sin(全ての点), cos(全ての点), "
+              "sin(2 * 全ての点), cos(2 * 全ての点), sin(4 * 全ての点), cos(4 "
+              "* 全ての点), sin(8 * 全ての点), cos(8 * 全ての点), dim=-1))",
+     "means": "その場所の濃さと色。"},
+    {"write": "全ての厚み = softplus(全ての場[:, :, :, 0:1]) * 2.5 / 32",
+     "means": "濃さに、1 か所分の幅を掛けた値。"},
+    {"write": "全ての色 = sum(exp(全ての厚み - cumsum(全ての厚み, dim=2)) * ("
+              "1 - exp(-全ての厚み)) * sigmoid(全ての場[:, :, :, 1:4]), dim=2)",
+     "means": "全ての画素の、描いた色。"}
+]
+VIEW_TERM_SAMPLES = [
+    {"write": "色の差: mse(描いた色, 光線[2])",
+     "means": "描いた色を、写真の画素の色に近づけます。写真が 100 枚より少なけ"
+              "れば、学習の設定の data.batch_size を 8 ほどに小さくすると、更新"
+              "の回数が増えて、早く近づきます。"}
+]
+VIEW_MEASURE_SAMPLES = [
+    {"write": "PSNR (大きいほど良い): -10 * log(mse(全ての色, 全ての光線[2])) "
+              "/ log(10)",
+     "means": "学習に使わなかった向きの写真との近さ。"}
+]
+VIEW_USE_SAMPLES = [
+    {"write": "描いた写真 (image と並べる): reshape(transpose(全ての色), 件数,"
+              " 3, 32, 32)",
+     "means": "カメラの位置から描いた写真。元の写真の横に並びます。"}
+]
 FIELD_NAME_SAMPLES = [
     {"write": "場所 = arange(128) / 64 - 1",
      "means": "-1 から 1 までを 128 マスに分けた、マスごとの場所。先の様子を計"
@@ -279,7 +343,8 @@ NAME_SAMPLES = [
     *LAW_NAME_SAMPLES,
     *GROW_NAME_SAMPLES,
     *MOVE_NAME_SAMPLES,
-    *PATH_NAME_SAMPLES
+    *PATH_NAME_SAMPLES,
+    *VIEW_NAME_SAMPLES
 ]
 TERM_SAMPLES = [
     {"write": "費用: sum(c * p^2)",
@@ -309,7 +374,8 @@ TERM_SAMPLES = [
     *LAW_TERM_SAMPLES,
     *GROW_TERM_SAMPLES,
     *MOVE_TERM_SAMPLES,
-    *PATH_TERM_SAMPLES
+    *PATH_TERM_SAMPLES,
+    *VIEW_TERM_SAMPLES
 ]
 MEASURE_SAMPLES = [
     {"write": "相対誤差 (小さいほど良い): norm(u - exact) / norm(exact)",
@@ -320,7 +386,8 @@ MEASURE_SAMPLES = [
     {"write": "着いた位置: v[-1]",
      "means": "値だけを見るもの。どちらが良いかを書かなければ、良し悪しは比べ"
               "ません。"},
-    *PATH_MEASURE_SAMPLES
+    *PATH_MEASURE_SAMPLES,
+    *VIEW_MEASURE_SAMPLES
 ]
 USE_SAMPLES = [
     {"write": "温度: u(x, t)",
@@ -338,5 +405,6 @@ USE_SAMPLES = [
     *LAW_USE_SAMPLES,
     *GROW_USE_SAMPLES,
     *MOVE_USE_SAMPLES,
-    *PATH_USE_SAMPLES
+    *PATH_USE_SAMPLES,
+    *VIEW_USE_SAMPLES
 ]

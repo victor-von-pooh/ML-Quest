@@ -44,6 +44,9 @@ LAST_AXIS = ("roll", "diff", "cumsum", "sort", "argsort", "fft", "ifft",
 # なって黙って進む
 EMPTY_HINT = "で選べる値がありません。"
 
+# 画素の数より小さい範囲から光線を引くときの文. 学習は止まらずに進む
+PARTLY_HINT = "個だけから選んでいます。"
+
 # 食い違いの文の終わりに付ける, 式の直し方
 ALIGN_HINT = "大きさをそろえてください。"
 SINGLE_HINT = (
@@ -53,7 +56,8 @@ SINGLE_HINT = (
 # いくつかの値を返す関数の, よく使う値の番号と, 番号ごとの中身
 PART_TEXTS = {
     "svd": (1, "特異値は [1]、左と右の特異ベクトルは [0] と [2] です。"),
-    "eigh": (0, "固有値は [0]、固有ベクトルは [1] です。")
+    "eigh": (0, "固有値は [0]、固有ベクトルは [1] です。"),
+    "rays": (0, "光線の始点は [0]、向きは [1]、画素の色は [2] です。")
 }
 
 
@@ -1299,6 +1303,73 @@ def filter_message(shapes: Shapes, node: ast.Call) -> str:
     return message
 
 
+def rays_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    光線を作る関数に, 画像, カメラの位置, 焦点距離と主点を, この順で渡していな
+    いことと, 写真の画素の数と違う範囲から画素を引いていることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        rays の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 大きさが分からなければ空)
+    """
+    wanted = (("画像", ("色", "縦", "横")),
+              ("カメラの位置 (camera_pose)", (3, 4)),
+              ("焦点距離と主点 (camera_intrinsics)", (4,)))
+    for place, (item, (name, form)) in enumerate(zip(node.args, wanted), 1):
+        sizes = shapes.tree(item)
+        if sizes is None:
+            continue
+        tail = sizes[len(sizes) - len(form):] if len(sizes) >= len(form) else (
+            None
+        )
+        if tail is None or place > 1 and any(map(differ, tail, form)):
+            message = (
+                f"rays の {place} つ目には、{name}を渡してください。1 件が "
+                f"{' x '.join(map(str, form))} の値です。{value_text(item, sizes)}"
+                " は使えません。"
+            )
+            return message
+
+    # 数を 1 つだけ書いたら, 選ぶ数を書いたつもりとみなす
+    if len(node.args) < 4:
+        return ""
+    if shapes.drawn(node.args[3]) == []:
+        return (
+            "rays の 4 つ目には、使う画素の番号を並べて渡してください。32 x 32 の"
+            "画像から 64 本を選ぶなら、randint(32 * 32, 64) と書きます。"
+        )
+
+    # 画素の数より小さい範囲から引くと, 写真の上の方だけを学んで進む
+    source = node.args[3]
+    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
+        source = shapes.book.rows[source.id]
+    limit = shapes.count(source.args[0]) if (
+        isinstance(source, ast.Call) and source.func.id == "randint"
+    ) else None
+    high, wide = (shapes.tree(node.args[0]) or [None] * 3)[-2:]
+    message = ""
+    if limit is not None and isinstance(high, int) and isinstance(
+        wide, int
+    ) and limit != high * wide:
+        message = (
+            f"縦 {high}、横 {wide} の画像の画素は {high * wide:,} 個 ({high} * "
+            f"{wide}) なのに、{limit:,} "
+        ) + (
+            PARTLY_HINT if limit < high * wide else
+            "個から選ぶので、無い画素の番号が出ます。"
+        )
+
+    return message
+
+
 def lone_axis_message(shapes: Shapes, node: ast.Call) -> str:
     """
     最後の軸に値が 1 つしか無いのに, その軸に沿って計算することを伝える関数
@@ -1744,6 +1815,7 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
 
 # 関数から, 渡した値の大きさの確かめ方
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
+    "rays": rays_message,
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,

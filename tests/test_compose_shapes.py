@@ -42,6 +42,8 @@ v: 求める 3
 場所: 求める 2 x 5 x 2
 見込み: 求める 2 x 3 x 4
 正しい番号: [[0, 1, 2], [3, 0, 1]]
+カメラ: 求める 6 x 3 x 4
+レンズ: 求める 6 x 4
 """
 
 # 引数と同じ形の値を返す関数と, 1 つの数を返す関数
@@ -110,6 +112,11 @@ FORMULAS = [
     "resample(絵, 場所)", "resample(波, 場所[:, :, 0:1])",
     "resample(正方, a[:, 0:2])", "between(a, 5)", "between(絵[0, :, 0], 1)",
     "between(束, 4)",
+    # カメラと光線. 使う画素の番号は, 書いた数だけ並ぶ
+    "rays(束の絵, カメラ, レンズ)[0]", "rays(束の絵, カメラ, レンズ)[2]",
+    "rays(絵, カメラ[0], レンズ[0])[1]", "rays(絵, カメラ, レンズ)[2]",
+    "rays(束の絵, カメラ, レンズ, [0, 9])[1]",
+    "rays(束の絵, カメラ, レンズ, randint(72, 6, 5))[2]",
     # 確率と乱数
     "logp(見込み, 正しい番号)", "kl(a, b, a[:, 0] > 0)", "pick(a)",
     "uniform_noise(a)", "cumsum(a, dim=0)", "cumprod(a)", "cumprod(a, dim=0)"
@@ -150,11 +157,19 @@ def test_every_function_has_a_shape() -> None:
     shapes = Shapes(read_compose(NAMES, ""), {})
     used = {name for formula in FORMULAS
             for name in re.findall(r"(\w+)\(", formula)}
-    assert set(FUNCTIONS) - used == {"d", "at", "randint"}
+    assert set(FUNCTIONS) - used == {"d", "at"}
     for formula in FORMULAS:
         sizes = shapes.tree(parse_formula(formula))
         assert sizes is not None and None not in sizes, formula
     assert shapes.tree(parse_formula("randint(3, 5, 2)")) == [ROWS, 2]
+
+    # 画素の番号の乱数は, 名前を付けても, 書いた数だけ並ぶ
+    named = Shapes(read_compose(
+        f"{NAMES}光線 = rays(束の絵, カメラ, レンズ, 画素)\n"
+        "画素 = randint(9 * 8, 5)", ""
+    ), {})
+    assert named.tree(parse_formula("光線[0]")) == [6, 5, 3]
+    assert named.tree(parse_formula("光線[2]")) == [6, 5, 2]
 
 
 @pytest.mark.parametrize("formula", FORMULAS)

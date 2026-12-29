@@ -22,7 +22,8 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_CHANNELS, UNEVEN_PARTS
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import (
-    FIT_HINT, LOST_HINT, RESIZE_HINT, STOP_HINT, movable_step, unfit_sentence
+    FIT_HINT, LOST_HINT, PART_HINT, RESIZE_HINT, STOP_HINT, movable_step,
+    unfit_sentence
 )
 from ml_quest.content_shapes import content_shapes
 
@@ -652,6 +653,28 @@ def test_empty_selection_is_told() -> None:
         "差: mean(G^2)", None, {"array": [4, 1]}
     )
     assert "決められませんでした" in reading.faults[0].message
+
+
+@pytest.mark.parametrize("count, ending", [
+    ("64 * 64", None), ("32 * 32", PART_HINT), ("99 * 99", STOP_HINT)
+])
+def test_rays_of_part_of_photo_are_told(
+    count: str, ending: Optional[str]
+) -> None:
+    """
+    写真の画素の数と違う範囲から光線を引くと, 一部だけで学習することか, 学習の
+    始めに止まることを伝える. 写真を縮めれば合うので, 書き出しは止めない
+    """
+    reading = read_compose(
+        "F: モデル 3 -> 3\n光線 = rays(image, camera_pose, camera_intrinsics, "
+        f"randint({count}, 8))", "差: mse(F(光線[1]), 光線[2])", None,
+        {"image": [3, 64, 64], "camera_pose": [3, 4], "camera_intrinsics": [4]}
+    )
+    assert reading.faults == []
+    told = [unfit_sentence(note, "画像のリサイズ") for note in reading.unfit]
+    assert len(told) == (ending is not None)
+    assert all("4,096 個 (64 * 64) なのに" in text and text.endswith(ending)
+               for text in told)
 
 
 def test_fixed_sizes_still_stop() -> None:
