@@ -137,12 +137,17 @@ def content_shapes(
                if item.get("steps") else {})
         }
 
-    # 深度つきの撮影では, カメラの位置の無い深度の画像も写真と一緒に並ぶ. 配列
-    # の無い件を除くと形がそろうなら, その形を残す
-    if partial and "uneven" in shapes.get(name, {}):
-        trait = table_trait(data.kind, data.frame.dropna(subset=partial))
+    # 撮影のフォルダには, 小さくした写真など, カメラの位置の無い画像も並ぶ. 組の
+    # 相手の無い件を除くと形がそろうなら, その形を残す. 式で使わない相手の無い件ま
+    # で除かないように, 見る列は, そろう所まで 1 つずつ足す
+    for count in range(1, len(partial) + 1):
+        if "uneven" not in shapes.get(name, {}):
+            break
+        trait = table_trait(
+            data.kind, data.frame.dropna(subset=partial[:count])
+        )
         if "shape" in trait:
-            shapes[name] = {**trait, "whole": partial}
+            shapes[name] = {**trait, "whole": partial[:count]}
     if shapes:
         placed = (source.get("metadata") or {}).get("columns") or []
         shapes |= beside_traits(data.frame, shapes, [

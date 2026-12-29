@@ -26,6 +26,10 @@ from ml_quest.given_split import given_split, unused_text
 VIEW = ("F: モデル camera_pose -> image と同じ",
         "色の差: mse(F(camera_pose), image)", "")
 
+# 写真だけを使う式
+REDRAW = ("E: モデル image -> 4\nG: モデル 4 -> image と同じ",
+          "差: mse(G(E(image)), image)", "")
+
 # 写真 1 枚を 1 件とした読み方と, 場面を 1 件とした読み方の名前
 PHOTOS, CAPTURE = "image_folder", "capture"
 
@@ -299,18 +303,56 @@ def test_reading_is_not_repeated(tmp_path: Path) -> None:
     assert stale_reading(answer(photos, f"{PART}.role", "generate")) == []
 
 
-@pytest.mark.parametrize("texts", [
-    VIEW, ("E: モデル image -> 4\nG: モデル 4 -> image と同じ",
-           "差: mse(G(E(image)), image)", "")
+@pytest.mark.parametrize("texts, used", [
+    (VIEW, ["camera_pose"]), (REDRAW, []),
+    (("D: モデル image -> depth と同じ",
+      "差: sum((depth > 0) * abs(D(image) - depth)) / count(depth > 0)", ""),
+     ["depth"])
 ])
-def test_depth_images_are_left_out(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, texts: tuple
+def test_depth_images_are_partners(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, texts: tuple,
+    used: list[str]
 ) -> None:
     """
-    深度つきの撮影では, 位置の無い深度の画像を除いた写真の形を使い, 書き出しで
-    も除いて, 除くことを伝える
+    transforms.json に場所を書いた深度の画像は, 件に数えず, 写真の組の相手として
+    式で使える
     """
     source = write_scene(tmp_path / "scene", depth=True)
+    problem = view_problem(monkeypatch, tmp_path, source, texts)
+    shapes = problem["data"]["shapes"]
+    assert shapes["image"] == {"shape": [3, 16, 16]}
+    assert shapes["depth"]["shape"] == [1, 16, 16]
+    assert "label" not in shapes
+    assert errors(problem) == []
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["steps"] == []
+    assert [item["name"] for item in recipe.get("materials", [])] == used
+    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
+    texts = [item["message"] for item in inspect_data(problem)["findings"]]
+    assert not any("カメラの位置がありません" in text
+                   or "1 つずつ別のデータ" in text for text in texts)
+
+
+@pytest.mark.parametrize("texts", [VIEW, REDRAW])
+@pytest.mark.parametrize("listed", [False, True])
+def test_images_without_pose_are_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, texts: tuple,
+    listed: bool
+) -> None:
+    """
+    transforms.json に場所を書いていない深度や, 大きさの違う写真が並ぶ撮影では, 位
+    置の無い画像を除いた写真の形を使い, 書き出しでも除いて, 除くことを伝える. 深度
+    の無い写真は, 式で深度を使わなければ除かない
+    """
+    source = write_scene(tmp_path / "scene", depth=True)
+    file = source / "transforms.json"
+    content = json.loads(file.read_text())
+    for frame in content["frames"][3 if listed else 0:]:
+        del frame["depth_file_path"]
+    if listed:
+        image_module = pytest.importorskip("PIL.Image")
+        image_module.new("RGB", (8, 8)).save(source / "images" / "more.png")
+    file.write_text(json.dumps(content))
     problem = view_problem(monkeypatch, tmp_path, source, texts)
     assert problem["data"]["shapes"]["image"] == {
         "shape": [3, 16, 16], "whole": ["camera_pose"]
