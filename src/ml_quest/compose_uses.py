@@ -17,7 +17,7 @@ from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
 from ml_quest.compose_routes import name_columns, route_message, route_note
-from ml_quest.compose_row_names import rows_side
+from ml_quest.compose_row_names import is_parted, rows_side
 from ml_quest.compose_shapes import (
     OUTSIDE, Shapes, formula_texts, is_rows, opened, passed_trees
 )
@@ -350,7 +350,8 @@ def use_kinds(
         使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
         算する値は, 何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
         つ対応する値, 既製のモデルに部品を足して調整した値, 作る数を「件数」で書
-        いていない乱数の値は, 計算し直せないので空
+        いていない乱数の値は, 計算し直せないので空. グラフのデータから計算する値
+        は, 1 枚ずつに分けて学習し, 1 行が何の値かが分かるときだけ DATA
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
     each = each_names(reading)
@@ -366,6 +367,8 @@ def use_kinds(
             kind = DATA
         held = used & tuned or kind == DATA and used & each or (
             kind == DRAWN and COUNT not in used
+        ) or reading.graph and kind == DATA and not (
+            is_parted(reading) and item.get("rows")
         )
         kinds[name] = "" if held else kind
 

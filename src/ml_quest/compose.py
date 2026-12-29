@@ -15,6 +15,7 @@ from ml_quest.compose_letters import (
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
+from ml_quest.compose_row_names import TABLES, is_parted
 from ml_quest.compose_rows import row_faults, row_notes, row_shapes
 from ml_quest.compose_search import is_searched, search_config
 from ml_quest.compose_shapes import Shapes
@@ -335,6 +336,32 @@ def has_own_rate(reading: Reading) -> bool:
     return own
 
 
+def use_config(reading: Reading, item: Mapping[str, Any]) -> dict:
+    """
+    学習の後に使う値 1 つを, ML-Found の config の形にする関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+    item: Mapping[str, Any]
+        使う値の設定
+
+    Returns
+    ----------
+    config: dict
+        式を config の書き方にした設定. グラフを 1 枚ずつ学習する課題では, 新しい
+        グラフの答えを並べる表の名前 (table) も
+    """
+    config = {key: list(map(config_formula, value)) if key == "beside"
+              else config_formula(value) if key == "formula" else value
+              for key, value in item.items()}
+    if is_parted(reading) and item.get("rows"):
+        config["table"] = TABLES[item["rows"]]
+
+    return config
+
+
 def compose_config(reading: Reading, restart: bool = False) -> dict:
     """
     読んだ行を, ML-Found の config の compose の形にする関数
@@ -377,10 +404,7 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
             name: {**item, "formula": config_formula(item["formula"])}
             for name, item in reading.measures.items()
         },
-        "uses": {name: {key: list(map(config_formula, value))
-                        if key == "beside" else config_formula(value)
-                        if key == "formula" else value
-                        for key, value in item.items()}
+        "uses": {name: use_config(reading, item)
                  for name, item in reading.uses.items()},
         "best": reading.best, "search": search_config(reading),
         "starts": count if restart or count > 1 else None,

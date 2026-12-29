@@ -6,6 +6,8 @@ from typing import Mapping, Optional
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_lines import Reading
+from ml_quest.compose_names import is_one_network
+from ml_quest.compose_row_names import is_parted
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
 from ml_quest.compose_uses import each_names, use_kinds
 from ml_quest.compose_voxels import FIXED
@@ -47,22 +49,19 @@ def unbundled_reasons(
     fixed = FIXED_REASON + more_text(reading, data) if (
         settled and learns_from(reading, data)
     ) else ""
-    source = "グラフのデータ" if reading.graph else (
-        "長さの違う文" if reading.sequences else ""
-    )
     told: dict[str, list[str]] = {}
     for name, kind in kinds.items():
         tree = parse_formula(reading.uses[name]["formula"], reading.models,
                              mixed=True)
         if kind == FIXED:
             reason = fixed
-        elif source:
-            reason = (f"{source}を使う課題の値なので、まだ推論パッケージにでき"
-                      f"ません。{SEE}")
+        elif reading.sequences:
+            reason = ("長さの違う文を使う課題の値なので、まだ推論パッケージにで"
+                      f"きません。{SEE}")
+        elif kind:
+            reason = ""
         else:
-            reason = "" if kind else held_reason(
-                reading, tree, book, {*data}
-            )
+            reason = held_reason(reading, tree, book, {*data})
         if reason:
             told.setdefault(reason, []).append(f"「{name}」")
     lines = [f"{'と'.join(names)}は、{reason}"
@@ -99,6 +98,31 @@ def learns_from(
     return learns
 
 
+def graph_reason(reading: Reading) -> str:
+    """
+    グラフのデータを使うのに, 計算し直せない値の理由を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    reason: str
+        理由の文
+    """
+    if is_one_network(reading.graph):
+        cause = "1 枚のグラフを分けずに使う課題の値なので"
+    elif not is_parted(reading):
+        cause = "全てのグラフをまとめて使う課題の値なので"
+    else:
+        cause = "1 行が頂点、辺、グラフのどれの値かが式から決まらないので"
+    reason = f"{cause}、まだ推論パッケージにできません。{SEE}"
+
+    return reason
+
+
 def held_reason(
     reading: Reading, tree: ast.expr, book: Book, given: set[str]
 ) -> str:
@@ -132,6 +156,8 @@ def held_reason(
     elif paired:
         reason = (f"学習に使った件と 1 つずつ対応する {paired[0]} を使うので、推"
                   f"論パッケージになりません。{SEE}")
+    elif reading.graph and used & given:
+        reason = graph_reason(reading)
     elif used & given:
         reason = ("データと乱数の両方から計算するので、まだ推論パッケージにでき"
                   f"ません。{SEE}")
