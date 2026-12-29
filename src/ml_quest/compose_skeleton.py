@@ -1162,9 +1162,9 @@ def main() -> None:
     # config$read_note
     cfg, diff = load_project_config(str(PROJECT_DIR))
 $read
-    # 出力先を作る前に, 全ての式を 1 回計算して確認
+    # 出力先を作る前に, 全ての式を, 学習と同じ件数で 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
-    errors = definition_errors(definition$given)
+    errors = definition_errors(definition$given, cfg=cfg)
     if errors:$advice
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
