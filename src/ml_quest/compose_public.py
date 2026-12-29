@@ -625,6 +625,37 @@ def latent_size(shape: Optional[list]) -> list[int]:
     return size
 
 
+def own_sides(reading: Reading) -> dict[str, int]:
+    """
+    渡された画像の大きさを自分で合わせる, 画像の特徴のモデルを返す関数
+
+    大きさの違うモデルに同じ画像を渡す課題では, データの分析の手順で 1 つの大き
+    さにそろえても, どちらかが読めない. VAE は渡した画像と同じ大きさで計算する
+    ので, 特徴のモデルに合わせて広げると, 時間とメモリが何倍にもなる. VAE で作っ
+    た画像は, 途中で大きさを変える手順も挟めない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    sides: dict[str, int]
+        モデルの名前から, 合わせる高さと幅 (VAE も使わず, モデルの大きさも 1 つ
+        なら, 今までどおりデータの分析の手順でそろえるので空)
+    """
+    networks = {name: reading.networks[name]
+                for name in public_names(reading, IMAGE)}
+    sides = {name: image_side(network["pretrained"])
+             for name, network in networks.items() if "part" not in network}
+    paired = any("part" in network for network in reading.networks.values())
+    if not paired and len({*sides.values()}) < 2:
+        sides = {}
+
+    return sides
+
+
 def fed_names(reading: Reading, kind: str) -> dict[str, dict]:
     """
     公開のモデルに, そのまま渡しているデータを返す関数
@@ -645,9 +676,12 @@ def fed_names(reading: Reading, kind: str) -> dict[str, dict]:
     """
     fed: dict[str, dict] = {}
 
-    # VAE はいくつもの大きさを読めるので, 大きさの決まったモデルを先に見る
-    for name in sorted(public_names(reading, kind),
-                       key=lambda name: "part" in reading.networks[name]):
+    # 特徴のモデルは自分で大きさを合わせられるので, VAE か, 大きいモデルを先に見
+    # る (渡す画像は, 先に見つけた方に合わせる)
+    sides = own_sides(reading)
+    for name in sorted(public_names(reading, kind), key=lambda name: (
+        "part" not in reading.networks[name], -sides.get(name, 0)
+    )):
         for tree in [tree for given in passed_trees(reading, name)
                      for tree in given]:
             if isinstance(tree, ast.Name):
@@ -693,7 +727,9 @@ def fitting_steps(
     given = [fed[name] for name in pictures if name in fed]
     if not given:
         return steps
-    network = min(given, key=lambda item: "part" in item)
+    network = max(given, key=lambda item: (
+        "part" in item, image_side(item["pretrained"])
+    ))
     size = latent_size(shape) if "part" in network else (
         [image_side(network["pretrained"])] * 2
     )
@@ -729,9 +765,12 @@ def fitting_text(
         network["pretrained"]
     ) for name, network in fed_names(reading, IMAGE).items()}
     texts = []
+    fitted = own_sides(reading)
     models = "、".join(public_names(reading, IMAGE))
     if models and picture in names:
         side = sides.get(picture)
+        turned = "、".join(f"{name} は {own} x {own}"
+                          for name, own in fitted.items() if own != side)
         size = f"「画像のリサイズ」で {side} x {side} に、" if side else (
             f"「画像のリサイズ」で高さと幅を {LATENT_STEP} の倍数に、"
             if side == "" else ""
@@ -740,7 +779,11 @@ def fitting_text(
             f"公開の画像のモデル {models} に渡せるように、画像は、{size}「"
             f"{COLOR_STEP}」で 3 つの色にそろえてください。値の範囲は学習のコー"
             "ドがモデルに合わせるので、「画素の正規化」と「既製のモデルの画像の"
-            "前処理」は足さないでください。"
+            "前処理」は足さないでください。" + (
+                f"{turned} の画像を読むので、学習のコードが大きさを変えてから渡"
+                "します。小さい画像を広げても、細かい所は増えません。"
+                if turned and side is not None else ""
+            )
         )
     models = "、".join(public_names(reading, SOUND))
     if models and sound in names:
@@ -755,7 +798,8 @@ def fitting_text(
     # 画像や音と組にした配列の形は, 手順で変えられない
     texts += [
         f"{name} は、" + (
-            f"3 x {side} x {side} の形" if side else
+            f"3 x {side} x {side} の形" if side and not fitted else
+            "3 x 高さ x 幅の形" if side else
             f"3 x 高さ x 幅 (高さと幅は {LATENT_STEP} の倍数) の形"
         ) + "で、値が 0 から 1 の配列にしておいてください。"
         for name, side in sides.items()

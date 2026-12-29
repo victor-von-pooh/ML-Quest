@@ -15,7 +15,7 @@ from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
 from ml_quest.compose_rows import row_faults, row_notes, row_shapes
-from ml_quest.compose_search import is_searched
+from ml_quest.compose_search import is_searched, search_config
 from ml_quest.compose_shapes import Shapes
 from ml_quest.compose_starts import starts_count
 from ml_quest.compose_uses import check_uses
@@ -69,14 +69,19 @@ def read_compose(
     read_formulas(terms, "terms", reading)
     read_formulas(measures, "measures", reading)
     read_formulas(uses, "uses", reading)
-    noted = check_rows(reading, data or {})
+    given, held = data or {}, traits or {}
+    noted = check_rows(reading, given, held)
 
     # 前後の行の値は, 書き出した後はデータの列と同じ
-    data = {**(data or {}), **row_shapes(reading.rows)}
-    data = settle_letters(reading, data, traits or {})
-    settle_kinds(reading, data, traits or {})
-    check_reading(reading, data, traits or {})
-    check_uses(reading, data, traits or {})
+    data = {**given, **row_shapes(reading.rows, given)}
+    data = settle_letters(reading, data, held)
+    traits = {**held, **{
+        name: {"complex": True} for name, item in reading.rows.items()
+        if held.get(item["data"], {}).get("complex")
+    }}
+    settle_kinds(reading, data, held)
+    check_reading(reading, data, traits)
+    check_uses(reading, data, traits)
     check_draws(reading, data)
     if not reading.faults:
         reading.faults += letter_faults(reading, data) or kind_faults(reading)
@@ -89,7 +94,8 @@ def read_compose(
 
 
 def check_rows(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, dict]
 ) -> list[Fault]:
     """
     前後の行の値に名前を付ける行の直す所を足し, 確認を求める所を返す関数
@@ -100,20 +106,25 @@ def check_rows(
         読んだ行 (直す所を faults に足す)
     data: Mapping[str, Optional[list]]
         入れたデータの名前から, 1 件の形
+    traits: Mapping[str, dict]
+        入れたデータの名前ごとの記録 (表では, 文字の列だけ)
 
     Returns
     ----------
     notes: list[Fault]
         確認を求める所 (直す所があれば空)
     """
-    # 表の列はどれも, 1 件に 1 つの値
-    table = all(shape == [1] for shape in data.values())
-    faults = row_faults(reading.rows, data, table)
+    # 写真や音のデータでは, 表の列でない, 1 件の中身の記録がある. 表の記録は, 文字
+    # の列だけにあり, どれも表の列
+    filed = not reading.graph and any(
+        "column" not in trait for trait in traits.values()
+    )
+    faults = row_faults(reading.rows, data, filed)
     for fault in faults:
         add_fault(reading, "names", *fault)
     notes = [] if faults else [
         Fault("names", *reading.lines["names", note.name], note.message)
-        for note in row_notes(reading.rows, data)
+        for note in row_notes(reading.rows, data, traits)
     ]
 
     return notes
@@ -345,7 +356,7 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
                         if key == "formula" else value
                         for key, value in item.items()}
                  for name, item in reading.uses.items()},
-        "best": reading.best, "search": bool(reading.stepped),
+        "best": reading.best, "search": search_config(reading),
         "starts": count if restart or count > 1 else None,
         "unknown_lr": FOUND_RATE if has_own_rate(reading) else None
     }

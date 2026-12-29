@@ -179,13 +179,29 @@ def test_unread_rows_tell_how_to_write(names: str, words: str) -> None:
 
 def test_rows_need_a_table() -> None:
     """
-    前後の行の値は, 表を入れてから使える. 画像などの, 行が時刻でないデータでは断
-    る
+    前後の行の値は, データを入れてから使える. グラフなどの, 1 行も 1 件も時刻でな
+    いデータでは断る
     """
     names = "a: 位置 の次の行, 回 ごと"
     assert "先にデータを入れて" in read(names, {}).faults[0].message
     pictures = {"image": [3, 8, 8], "位置": [3], "回": [1]}
-    assert "表だけです" in read(names, pictures).faults[0].message
+    assert "写真や音や配列のデータだけです" in read(names, pictures).faults[0].message
+
+
+def test_text_columns_keep_the_table() -> None:
+    """
+    文の列のある表も, 写真や音のデータと間違えない. 回の分け方を書いていなくても
+    断らず, 確認だけを求める
+    """
+    reading = read_compose(
+        names="次: 位置 の次の行\nF: モデル 位置 -> 1",
+        terms="予測: mse(F(位置), 次)", measures="差: mse(F(位置), 次)", uses="",
+        data={"位置": [1], "メモ": [1], "材質": [1]},
+        traits={"メモ": {"text": True, "column": "メモ"},
+                "材質": {"column": "材質", "kinds": 2, "names": ["木", "鉄"]}}
+    )
+    assert reading.faults == [] and len(reading.notes) == 1
+    assert "全体で 1 回" in reading.notes[0].message
 
 
 @pytest.mark.parametrize("columns,ways", [
@@ -356,7 +372,7 @@ def test_unknown_next_name_tells_the_row(
         *names[1:4], "変化 = 次の今 - 今", *names[5:]
     ]))
     texts = " ".join(text for _, text in compose_faults(problem))
-    assert "入れた表の列ごとに行を足し" in texts
+    assert "使う値ごとに行を足し" in texts
 
 
 def test_known_names_show_rows(

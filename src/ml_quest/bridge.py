@@ -17,12 +17,13 @@ from ml_quest.compose_names import (
 from ml_quest.compose_public import READS, fitting_steps, fitting_text
 from ml_quest.compose_role import (
     RESIZE_HINT, beside_columns, beside_name, data_columns, data_shapes,
-    data_traits, is_composed, is_single_graph, letter_materials,
-    movable_shapes, paired_names, read_composed, takes_all_rows, used_data,
-    used_rows, written_split
+    data_traits, file_columns, is_composed, is_single_graph, is_target_array,
+    letter_materials, movable_shapes, paired_names, place_column,
+    read_composed, takes_all_rows, used_data, used_rows, written_split
 )
 from ml_quest.compose_rows import (
-    blank_text, lost_rows, row_places, row_steps, row_text, run_column
+    blank_text, far_rows, lost_rows, place_steps, row_places, row_steps,
+    row_text, run_column, source_names
 )
 from ml_quest.compose_talks import asked_talk, has_talks, has_texts
 from ml_quest.data import (
@@ -40,8 +41,8 @@ from ml_quest.handoff import (
 )
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, answer, content_kind_of, data_location, get_value,
-    questions, set_value, upgrade_problem, version_message, worded
+    active_value, answer, content_kind_of, data_location, demonstrations_of,
+    get_value, questions, set_value, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS, TOGETHER
@@ -152,8 +153,17 @@ COMPOSE_NOTES = {
              "は、「標準化」などの手順をまだ使えません。値が 0 から大きく離れてい"
              "るなら、式の中で「x / 1000」のように割ってください。",
 }
+LOST_ROWS_NOTE = (
+    "式で使う {names} を作る手順が、レシピにありません。「前後の行の値を並べる」の"
+    "手順を元に戻してください。"
+)
 COMPOSE_BLANK_NOTE = (
     "状態か操作の測れなかった値がある時刻は、書き出すときに除きます (列 {columns})。"
+)
+COMPOSE_NEAR_NOTE = (
+    "{names} は、同じ回の前後の行の値です。写真や音は 1 回だけ書き出し、学習のコ"
+    "ードが、使う件の分だけを読みます。前後の行が同じ回に無い件は、学習を始めると"
+    "きに除きます (1 回の記録につき {lost} 件{total})。"
 )
 COMPOSE_CAMERA_NOTE = (
     "カメラの画像の大きさと色をそろえる手順を入れてあります ({sizes})。細かい所を"
@@ -228,6 +238,10 @@ COMPOSE_HELD_NOTE = (
     "証用の両方に分かれて、検証用の値が実際より良く出ることがあります。避けるに"
     "は、検証用にする件を valid と書いた分け方にしてから、データを入れ直してくだ"
     "さい。"
+)
+COMPOSE_HELD_RUNS_NOTE = (
+    "その分け方には検証用が無いので、学習のコードが、学習用から無作為に選んだ一部"
+    "の回を検証用に使います。1 回の記録は、学習用と検証用に分かれません。"
 )
 COMPOSE_SINGLE_NOTE = (
     "その分け方には検証用が無く、学習用も 1 件だけなので、検証用に使う件が無く、"
@@ -1231,7 +1245,9 @@ def camera_steps(reading: Reading, name: str, trait: dict) -> list[dict]:
         ML-EDA の手順. 公開のモデルに渡すカメラは, そのモデルに合う大きさにする
     """
     # 下書きの大きさがモデルに合えば, 大きさの手順は返らない
-    fitted = fitting_steps(reading, "image", trait["shape"], [name])
+    fitted = fitting_steps(reading, "image", trait["shape"], [name, *(
+        row for row, item in reading.rows.items() if item["data"] == name
+    )])
     changed = {step["op"] for step in fitted}
     steps = fitted + [copy.deepcopy(step) for step in trait["steps"]
                       if step["op"] not in changed]
@@ -1263,6 +1279,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
+    near = used_rows(reading, names)
     whole = takes_all_rows(problem, reading)
     given = None if whole else written_split(problem)
     split: dict[str, Any] = {"method": "none"}
@@ -1287,7 +1304,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif kind is None:
         # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
         # と, 書き出しで止まる. 文のモデルに渡す列は, 落としても材料に入る)
-        columns, near = data_columns(problem), used_rows(reading, names)
+        columns = data_columns(problem)
         used = [columns[name] for name in names
                 if name not in (*near, *reading.encoded)]
         for place in row_places(near, columns).values():
@@ -1305,7 +1322,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             split.update(method="group", column=run)
         notes += row_text(near, run is not None,
                           "" if together else split["method"])
-    elif TARGET_NAME in names:
+    elif any(is_target_array(problem, name) for name in names):
         recipe.update({"target": ARRAY_TARGET, "task": "regression",
                        "target_steps": copy.deepcopy(ARRAY_TARGET_STEPS)})
     if kind == "text":
@@ -1314,12 +1331,31 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             token_step(reading, main) if main in reading.encoded
             else {"op": "vocabulary"}
         ]
+    if kind in CONTENT_NAMES and near:
+        # 前後の行がどの写真のものかだけを並べる. 式が使うのは, 元の行の値
+        columns = file_columns(problem)
+        beside = place_steps(near, columns, place_column(problem))
+
+        # フォルダに置いた表の値は文字のまま読むので, 時刻は先に数か日時にする
+        clock = next((item["time"] for item in near.values()), None)
+        trait = data_traits(problem).get(clock, {})
+        if "cast" in trait or "text" in trait:
+            beside.insert(0, {
+                "op": "cast", "columns": [trait["column"]],
+                "to": trait.get("cast", "datetime")
+            })
+        recipe["steps"] = [*beside]
+        if split["method"] == "random":
+            split.update(
+                method="group", column=run_column(near, columns, True)
+            )
+        names = source_names(near, names)
     traits, files = data_traits(problem), paired_files(problem, names)
     fitting = fitting_text(reading, names, files) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])
         recipe["item_steps"] = fitting_steps(
-            reading, kind, shape, [CONTENT_NAMES["image"], *files]
+            reading, kind, shape, [CONTENT_NAMES["image"], *files, *near]
         )
 
     # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
@@ -1422,8 +1458,19 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         notes.append(COMPOSE_LACKING_NOTE.format(columns="」「".join(lacking)))
     if blank:
         notes.append(COMPOSE_BLANK_NOTE.format(columns=listed_names(blank)))
-    if beside and not whole:
-        notes.append(blank_text(near, columns, names))
+    if beside and kind is not None:
+        episodes = demonstrations_of(problem).get("episodes")
+        lost = far_rows(near)
+        notes.append(COMPOSE_NEAR_NOTE.format(
+            names="、".join(near), lost=lost,
+            total=f"。{episodes:,} 回で {episodes * lost:,} 件" if episodes
+            else ""
+        ))
+    elif beside and not whole:
+        notes.append(blank_text(near, columns, [
+            reading.encoded.get(name, {}).get("column", name)
+            for name in names
+        ]))
     if given:
         counts = given["counts"]
         notes.append(COMPOSE_SPLIT_NOTE.format(counts="、".join(
@@ -1432,6 +1479,8 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         )))
         if "valid" not in counts:
             notes.append(COMPOSE_SINGLE_NOTE if counts["train"] < 2
+                         else COMPOSE_HELD_RUNS_NOTE
+                         if near and kind in CONTENT_NAMES
                          else COMPOSE_HELD_NOTE)
     unused = None if whole else get_value(problem, "data.unused_split")
     if unused:
@@ -2101,9 +2150,9 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
         absent = lost_rows(near, columns, recipe)
         if absent:
             conflicts.append(finding(
-                "error", "data.recipe",
-                f"式で使う {'、'.join(absent)} を作る手順が、レシピにありません"
-                "。「前後の行の値を並べる」の手順を元に戻してください。"
+                "error", "data.recipe", LOST_ROWS_NOTE.format(
+                    names="、".join(absent)
+                )
             ))
         if lost:
             conflicts.append(finding(
@@ -2111,8 +2160,22 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
                 f"レシピが、式で使う列 {'、'.join(lost)} を削除しています。削除"
                 "する手順から外してください。"
             ))
-    elif TARGET_NAME in names and recipe.get("target") != ARRAY_TARGET:
+    elif recipe.get("target") != ARRAY_TARGET and any(
+        is_target_array(problem, name) for name in names
+    ):
         conflicts.append(finding("error", "data.recipe", COMPOSE_TARGET_NOTE))
+    if content_kind_of(problem) in CONTENT_NAMES:
+        near, place = used_rows(reading, names), place_column(problem)
+        absent = lost_rows({
+            name: {**item, "data": place} for name, item in near.items()
+        }, {place: place}, recipe)
+        if absent:
+            conflicts.append(finding(
+                "error", "data.recipe", LOST_ROWS_NOTE.format(
+                    names="、".join(absent)
+                )
+            ))
+        names = source_names(near, names)
     conflicts += kind_conflicts(problem, reading, names, recipe)
     conflicts += token_conflicts(problem, reading, names, recipe)
 

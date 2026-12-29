@@ -14,7 +14,8 @@ from ml_quest.compose_uses import use_kinds, use_samples
 # 向きから受ける電波を作る課題, 少ない測定から信号を戻す課題, 隠した画像を戻す
 # 課題, 腕の先の位置から角度を出す課題, 動きの記録からばねの強さを出す課題, 重な
 # った音から声を取り出す課題, 毎回作る乱数を測った値から当てる課題, 残りの成分を引
-# いて戻す課題の, 式で使うもの, 小さくするもの, データの形, 使う値, 案内する行
+# いて戻す課題, モデルに渡す値を定義の行だけに書いた課題, 答えをもう 1 度モデルに
+# 渡す課題の, 式で使うもの, 小さくするもの, データの形, 使う値, 案内する行
 GUESSED = {
     "waves": ("向き: -60..60\n受信機: [[0, 1, 2, 3]]\n"
               "届く波 = exp(1j * sin(向き * pi / 180) * 受信機)\n"
@@ -52,7 +53,14 @@ GUESSED = {
     "residual": ("受け = 信号 + 0.1 * noise(信号)\nG: モデル 受け -> 64\n"
                  "戻し = 受け - G(受け)", "差: mse(戻し, 信号)",
                  {"信号": [64]}, "戻した信号: 戻し",
-                 "戻した信号 (受け を渡す): 戻し")
+                 "戻した信号 (受け を渡す): 戻し"),
+    "named": ("B: normal(16, 64)\n測定 = 信号 @ transpose(B)\n"
+              "G: モデル 測定 -> 64", "差: mse(G, 信号)", {"信号": [64]},
+              "戻した信号: G", "戻した信号 (測定 を渡す): G"),
+    "twice": ("B: normal(64, 64)\n測定 = 信号 @ transpose(B)\n"
+              "G: モデル 測定 -> 64", "差: mse(G(G(測定)), 信号)",
+              {"信号": [64]}, "戻した信号: G(G(測定))",
+              "戻した信号 (測定 を渡す): G(G(測定))")
 }
 
 # 新しいデータか座標から計算すればよく, 測った値を渡す所の無い課題
@@ -211,6 +219,48 @@ def test_other_tasks_are_not_told(name: str) -> None:
     assert [note for note in reading.notes if note.field == "uses"] == []
     samples = use_samples(reading, PLAIN[name][2] or {})
     assert samples and "を渡す" not in str(samples)
+
+
+@pytest.mark.parametrize(("following", "term"), [
+    ("D(r, 1 - step / 40)", "D"),
+    ("D(D(r, 1 - step / 40), 0 * t)", "D(D(x, t), 0 * t)")
+], ids=["once", "again"])
+def test_generation_is_not_told(following: str, term: str) -> None:
+    """
+    混ぜる前の画像を当てるモデルで, 雑音から画像を作る値には案内しない. モデルを
+    呼ぶときに別の値を渡せば, 定義の行に書いた, 混ぜた画像は要らない
+
+    Parameters
+    ----------
+    following: str
+        繰り返しの中の, モデルの呼び方
+    term: str
+        小さくするものの中の, モデルの呼び方
+    """
+    reading = read_compose(
+        "t = uniform(256, 1)\nw = reshape(t, -1, 1, 1, 1)\n"
+        "x = (1 - w) * image + w * noise(image)\n"
+        "D: モデル x, t -> image と同じ\nr: 40 回, 始め noise(image), "
+        f"次 r - (r - {following}) / (40 - step)",
+        f"元の絵: mean(({term} - image)^2)", data={"image": [1, 8, 8]},
+        uses="作った絵: r[-1]"
+    )
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.notes == []
+
+
+def test_called_value_is_told() -> None:
+    """
+    定義の行と違う値を渡してモデルを呼ぶ課題では, 呼ぶときに渡した値だけを案内する
+    """
+    names, terms, data, *_ = GUESSED["named"]
+    reading = read_compose(
+        f"{names}\n粗い = floor(測定)", f"{terms} + mse(G(粗い), 信号)",
+        data=data, uses="戻した信号: G(粗い)"
+    )
+    assert [fault.sentence for fault in reading.faults] == []
+    note, = reading.notes
+    assert note.example == "戻した信号 (粗い を渡す): G(粗い)"
 
 
 @pytest.mark.parametrize(("name", "line", "part", "fixed"), [

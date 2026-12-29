@@ -79,7 +79,7 @@ def condition(
 
 def tables(
     rows: list[dict[str, Any]], measures: Optional[dict[str, tuple]] = None,
-    rival: str = BEFORE, searched: bool = False
+    rival: str = BEFORE, searched: bool = False, broken: float = 0.0
 ) -> list[Evaluation]:
     """
     ML-Found が残す表を作る関数
@@ -95,6 +95,8 @@ def tables(
         比べる相手の名前
     searched: bool = False
         勾配を使わずに探した課題の, 試した回数の表も作るか
+    broken: float = 0.0
+        試した回数の表の, 条件を破った量 (守れたとみなすずれは 0)
 
     Returns
     ----------
@@ -118,7 +120,8 @@ def tables(
             total_rows=1, columns=list(row), better=better, baseline=rival
         ))
     if searched:
-        row = {"method": "anneal", "tried": 2000, "cost": 1.0, "broken": 0.0}
+        row = {"method": "anneal", "tried": 2000, "cost": 1.0,
+               "broken": broken}
         evaluations.append(Evaluation(
             name="search", split="train", kind="table", rows=[row],
             total_rows=1, columns=list(row), baseline=rival
@@ -636,7 +639,9 @@ def test_solution_must_keep_conditions(worst: float, held: bool) -> None:
     (5e-5, None, False, "unclear", None),
     # 個数を探す課題では, 2,000 個のうちの 1 個も破ったことになる
     (1.0, 5e-4, True, "unclear", None),
-    (6e-5, 7e-8, True, "unknown", "は守れています。")
+    (6e-5, 7e-8, True, "unknown", "は守れています。"),
+    # 連続の値を探す課題では, 探すときに守れたとみなしたずれなら守れている
+    (0.085, 1e-4, True, "unknown", "はほぼ守れています。")
 ])
 def test_breach_is_seen_by_its_share(
     worst: float, share: Optional[float], searched: bool, level: str,
@@ -663,7 +668,8 @@ def test_breach_is_seen_by_its_share(
     None
     """
     row = condition("需要", worst ** 2, 0.0, worst, worst_share=share)
-    verdict = judge([aim("費用", 2.0, 3.0), row], None, TRIED, searched)
+    verdict = judge([aim("費用", 2.0, 3.0), row], None, TRIED, searched,
+                    broken=worst if held is None else 0.0)
     assert verdict.level == level
     if held is None:
         again = "探し直して" if searched else "学習し直して"

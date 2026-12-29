@@ -285,3 +285,50 @@ def test_train_texts_in_a_table(tmp_path: Path) -> None:
     kept = rows["status"] == "ok"
     gap = np.abs(rows["押す力"][kept].astype(float) - table["力"][kept])
     assert gap.mean() < np.abs(table["力"] - table["力"].mean()).mean() / 2
+
+
+def test_train_texts_with_next_rows(tmp_path: Path) -> None:
+    """
+    文の列と回の列のある普通の表で, 文の特徴と次の行の値を一緒に使える. 回の最後の
+    行は次の行が無いので除き, 回をまたいだ行は組にしない
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    moves = {"右へ速く": 2.0, "右へ": 1.0, "止まる": 0.0, "左へ": -1.0}
+    rng = np.random.default_rng(0)
+    rows = []
+    for run in range(24):
+        place = rng.uniform(-50, 50)
+        for step in range(6):
+            word = str(rng.choice([*moves]))
+            rows.append((run, step, f"{word}動く {step}", place))
+            place += moves[word]
+    table = pd.DataFrame(rows, columns=["回", "番", "指示", "位置"])
+    table.to_csv(tmp_path / "moves.csv", index=False)
+    reader = save_reader(tmp_path / "reader", table["指示"])
+    problem = composed("squeeze", tmp_path / "moves.csv", tmp_path / "copies")
+    for part, text in {
+        "names": f"T: 既製のモデル {reader}\nW: モデル t -> 1\nt = T(指示)\n"
+                 "次の位置: 位置 の次の行, 回 ごと",
+        "terms": "合わせる: mse(W(t), 次の位置 - 位置)",
+        "measures": "差 (小さいほど良い): mse(W(t), 次の位置 - 位置)",
+        "uses": "進む長さ: W(t)"
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{part}", text)
+    reading = read_composed(problem)
+    assert reading.faults == reading.notes == []
+    run = trained(problem, tmp_path / "project", "trainer.epochs=200",
+                  "optimizer.params.lr=0.02")
+
+    # 1 回 6 行のうち, 次の行のある 5 行だけが残る
+    place = record_project(problem, tmp_path / "project")["project"]["dataset"]
+    dataset = pytest.importorskip("ml_eda").load_dataset(place)
+    kept = [len(dataset.materials(split)["text"])
+            for split in ("train", "valid", "test")]
+    assert sum(kept) == 24 * 5 and min(kept) > 0
+    said = pytest.importorskip("ml_inference").predict(
+        run / "inference/1", pd.DataFrame({
+            "指示": [f"{word}動く 1" for word in moves]
+        })
+    )
+    assert np.abs(said["進む長さ"] - [*moves.values()]).max() < 0.5

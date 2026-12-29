@@ -16,16 +16,21 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_samples import (
     FIELD_NAME_SAMPLES, FIELD_USE_SAMPLES,
+    FLOW_MEASURE_SAMPLES, FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES,
+    FLOW_USE_SAMPLES,
     GROW_NAME_SAMPLES, GROW_TERM_SAMPLES, GROW_USE_SAMPLES,
     LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, LATENT_USE_SAMPLES,
     LAW_NAME_SAMPLES, LAW_TERM_SAMPLES, LAW_USE_SAMPLES, MEASURE_SAMPLES,
     MOVE_NAME_SAMPLES, MOVE_TERM_SAMPLES, MOVE_USE_SAMPLES,
     NAME_SAMPLES, PATH_MEASURE_SAMPLES, PATH_NAME_SAMPLES, PATH_TERM_SAMPLES,
-    PATH_USE_SAMPLES, SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
+    PATH_USE_SAMPLES, PLAY_MEASURE_SAMPLES, PLAY_NAME_SAMPLES,
+    PLAY_TERM_SAMPLES, PLAY_USE_SAMPLES,
+    SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES,
     SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, SEARCH_USE_SAMPLES,
     TERM_SAMPLES, TEXT_NAME_SAMPLES, TEXT_TERM_SAMPLES, TEXT_USE_SAMPLES,
-    USE_SAMPLES, VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES,
-    VIEW_TERM_SAMPLES, VIEW_USE_SAMPLES,
+    USE_SAMPLES, VALLEY_NAME_SAMPLES, VALLEY_TERM_SAMPLES,
+    VIEW_MEASURE_SAMPLES, VIEW_NAME_SAMPLES, VIEW_TERM_SAMPLES,
+    VIEW_USE_SAMPLES,
     WAVE_MEASURE_SAMPLES, WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES,
     WAVE_USE_SAMPLES
 )
@@ -34,6 +39,9 @@ from ml_quest.formula_syntax import FUNCTIONS, parse_formula
 # 撮っていない向きの写真を描く見本が使う, カメラの位置の付いた写真の値
 VIEWED = {"image": [3, 32, 32], "camera_pose": [3, 4],
           "camera_intrinsics": [4]}
+
+# 流れの計算の代わりのモデルの見本が使う, 形と結果の配列と, 件ごとの速さ
+FLOWS = {"array": [1, 24, 72], "target": [3, 24, 72], "速さ": [1]}
 
 # 式の 4 つの欄の問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]
@@ -67,15 +75,18 @@ def items_of(problem: dict) -> dict[str, dict]:
 def test_samples_can_be_copied() -> None:
     """
     4 つの欄の見本を全て写すと, 直す所の無い 1 つの課題として読める. 後に並ぶ,
-    格子の値を時刻の順に進める課題, 試しながら探す課題, スキャンした点から表面を学
-    ぶ課題, 潜在表現の中で画像の生成を学ぶ課題, 画像と文を結び付ける課題, 式を形か
-    ら探す課題, 格子を育てる課題, 動きのモデルと動かし方を学ぶ課題, 障害物を避ける
-    道を求める課題, 撮っていない向きの写真を描く課題, 電波から向きを当てる課題の見
-    本は, それぞれだけで別の 1 つの課題として読める
+    格子の値を時刻の順に進める課題, 順番や選択を探す課題, 谷の多い式の一番深い
+    谷を探す課題, スキャンした点から表面を学ぶ課題, 潜在表現の中で画像の生成を
+    学ぶ課題, 画像と文を結び付ける課題, 式を形から探す課題, 格子を育てる課題,
+    動きのモデルと動かし方を学ぶ課題, 障害物を避ける道を求める課題, 撮っていな
+    い向きの写真を描く課題, 電波から向きを当てる課題, 自分どうしの対戦で手を学
+    ぶ課題, 流れの計算の代わりのモデルを学ぶ課題の見本は, それぞれだけで別の 1
+    つの課題として読める
     """
     advanced = (FIELD_NAME_SAMPLES, [], [], FIELD_USE_SAMPLES)
     searched = (SEARCH_NAME_SAMPLES, SEARCH_TERM_SAMPLES, [],
                 SEARCH_USE_SAMPLES)
+    valleys = (VALLEY_NAME_SAMPLES, VALLEY_TERM_SAMPLES, [], [])
     scanned = (SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, [], SCAN_USE_SAMPLES)
     latent = (LATENT_NAME_SAMPLES, LATENT_TERM_SAMPLES, [],
               LATENT_USE_SAMPLES)
@@ -89,18 +100,23 @@ def test_samples_can_be_copied() -> None:
               VIEW_USE_SAMPLES)
     heard = (WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_MEASURE_SAMPLES,
              WAVE_USE_SAMPLES)
+    played = (PLAY_NAME_SAMPLES, PLAY_TERM_SAMPLES, PLAY_MEASURE_SAMPLES,
+              PLAY_USE_SAMPLES)
+    flowed = (FLOW_NAME_SAMPLES, FLOW_TERM_SAMPLES, FLOW_MEASURE_SAMPLES,
+              FLOW_USE_SAMPLES)
     samples = (NAME_SAMPLES, TERM_SAMPLES, MEASURE_SAMPLES, USE_SAMPLES)
-    others = (advanced, searched, scanned, latent, texted, sought, grown,
-              moved, avoided, viewed, heard)
+    others = (advanced, searched, valleys, scanned, latent, texted, sought,
+              grown, moved, avoided, viewed, heard, played, flowed)
     first = [rows[:len(rows) - sum(map(len, more))]
              for rows, *more in zip(samples, *others)]
     for each, data in (
-        (first, None), (advanced, None), (searched, None),
+        (first, None), (advanced, None), (searched, None), (valleys, None),
         (scanned, {name: [1] for name in SCANNED}),
         (latent, {"image": [3, 64, 64]}), (texted, {"image": [3, 64, 64]}),
         (sought, {name: [1] for name in ("x", "z", "y")}), (grown, None),
         (moved, {name: [1] for name in MOVED}), (avoided, None),
-        (viewed, VIEWED), (heard, None)
+        (viewed, VIEWED), (heard, None), (played, None),
+        (flowed, FLOWS)
     ):
         reading = read_compose(**{
             field: "\n".join(row["write"] for row in rows)

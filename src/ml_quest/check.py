@@ -4,7 +4,8 @@ import re
 from typing import Any, Optional
 
 from ml_quest.compose_role import (
-    compose_faults, compose_notes, is_composed, unneeded_keys
+    compose_faults, compose_notes, is_composed, needed_keys, unneeded_keys,
+    waiting_names
 )
 from ml_quest.form import (
     FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
@@ -30,7 +31,7 @@ from ml_quest.problem import (
     get_value, holds_graphs, input_fits, input_kind_of, is_answered,
     is_part_item, lacking_needs, left_actions, metric_range,
     metric_recorded, role_name, steps_fault, unused_answers, upgrade_problem,
-    used_value, version_message, worded
+    used_value, version_message, waiting_text, worded
 )
 from ml_quest.questions import (
     AHEAD, ANOMALY_ASSIGNED, ANOMALY_SCORES, BASED_TEXT, BY_ID,
@@ -590,20 +591,25 @@ def check_missing(problem: dict) -> list[dict]:
     """
     # 今の答えのもとで要る問いだけ
     found: list[dict] = []
-    unneeded = unneeded_keys(problem)
+    needed, unneeded = needed_keys(problem), unneeded_keys(problem)
     for question in QUESTIONS:
-        if not question["required"] or question["id"] in unneeded or (
-            not applies(problem, question)
-        ):
+        required = question["id"] in needed or (
+            question["required"] and question["id"] not in unneeded
+        )
+        if not required or not applies(problem, question):
             continue
         # 手元に残したいものは, 役割だけに答えた問題なら役割から決まる
         value = (used_value(problem, KEEPS_KEY)
                  if question["id"] == KEEPS_KEY
                  else get_value(problem, question["id"]))
         if not is_answered(value):
+            title = worded(problem, question)["title"]
+            told = waiting_text(waiting_names(problem)) if (
+                question["id"] in needed
+            ) else ""
             found.append(finding(
-                "error", question["id"],
-                f"「{worded(problem, question)['title']}」に答えてください"
+                "error", question["id"], f"「{title}」に答えてください"
+                + (f"。{told}" if told else "")
             ))
 
     return found

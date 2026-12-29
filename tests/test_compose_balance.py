@@ -282,8 +282,10 @@ def test_questions_do_not_suggest_weights() -> None:
     """
     問いの画面の見本に, 重みを掛けた条件を出さず, 書かなくてよいことを伝える
     """
-    assert not [sample for sample in TERM_SAMPLES
-                if "* (" in sample["write"] and "=" in sample["write"]]
+    limits = [sample["write"] for sample in TERM_SAMPLES
+              if any(mark in sample["write"] for mark in (" = ", "<=", ">="))]
+    assert limits
+    assert not [write for write in limits if "* (" in write]
     text = BY_ID[KEYS[1]]["help"]
     assert "守る条件の重みは、初めは書きません。" in text
     assert "ほとんどの課題で自動で決まります。" in text

@@ -5,15 +5,16 @@ import functools
 import pickle
 import re
 from dataclasses import dataclass, field, replace
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_PARTS
+from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, PARTLY_HINT, SINGLE_HINT, index_message
 )
 from ml_quest.compose_joined import joins_rows
-from ml_quest.compose_language import talk_columns, talk_fronts
+from ml_quest.compose_language import talk_columns, talk_fronts, text_uses
 from ml_quest.compose_laws import splits_rows
 from ml_quest.compose_letters import letter_shapes, token_step
 from ml_quest.compose_lines import (
@@ -31,12 +32,19 @@ from ml_quest.compose_voxels import FIXED
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import FormulaError, parse_formula, relation_of
 from ml_quest.problem import (
-    active_value, content_kind_of, get_value, reading_options
+    active_value, content_kind_of, demonstrations_of, get_value,
+    reading_options
 )
 from ml_quest.questions import PART
 
+# 写真や音などのファイルのフォルダを読んだ表の, 1 件ごとのファイルの場所の列
+PLACE = "path"
+
 # 欄の名前から, 問いの識別子
 COMPOSE_KEYS = {name: f"{PART}.compose.{name}" for name in FIELDS}
+
+# 手元のデータの場所の問いの識別子
+SOURCE_KEY = "data.source"
 
 # 読んだ式を残しておく件数. 画面は答えを 1 つ変えるたびに, 確認と問いの一覧で同
 # じ式を何度も読む. 段に分けた問題では, 段ごとの式を順に読む
@@ -260,10 +268,52 @@ def read_shapes(problem: dict, reading: Reading) -> dict:
         data_shapes の結果に, 前後の行の値と, 文のモデルに渡す所の名前を足したも
         の
     """
-    shapes = {**data_shapes(problem), **row_shapes(reading.rows),
+    given = data_shapes(problem)
+    shapes = {**given, **row_shapes(reading.rows, given),
               **letter_shapes(reading)}
 
     return shapes
+
+
+def place_column(problem: dict) -> str:
+    """
+    写真や音のあるデータの, 1 件ごとのファイルの場所の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: str
+        ML-EDA が読んだ表の列の名前 (実演の記録では 1 台目のカメラの列)
+    """
+    cameras = demonstrations_of(problem).get("cameras")
+    column = cameras[0] if cameras else PLACE
+
+    return column
+
+
+def file_columns(problem: dict) -> dict[str, str]:
+    """
+    写真や音のあるデータの, 式で使う名前から, 表の列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        名前から, 列の名前 (1 件の中身と, 何列かをまとめた名前は入らない)
+    """
+    columns = {name: trait["column"]
+               for name, trait in data_traits(problem).items()
+               if "column" in trait}
+
+    return columns
 
 
 def used_rows(reading: Reading, names: list[str]) -> dict[str, dict]:
@@ -288,7 +338,7 @@ def used_rows(reading: Reading, names: list[str]) -> dict[str, dict]:
     return rows
 
 
-def read_composed(problem: dict) -> Reading:
+def read_composed(problem: dict, names: Sequence[str] = ()) -> Reading:
     """
     4 つの欄の答えを読み, 直す所を確かめる関数
 
@@ -296,6 +346,9 @@ def read_composed(problem: dict) -> Reading:
     ----------
     problem: dict
         問題の設定 (段に分けた問題は, 段を取り出した問題)
+    names: Sequence[str] = ()
+        データを入れる前に, 入れるデータにあるとみなす名前 (waiting_names の結果.
+        どれも 1 件に 1 つの数として読む)
 
     Returns
     ----------
@@ -305,7 +358,8 @@ def read_composed(problem: dict) -> Reading:
     texts = {name: active_value(problem, key)
              for name, key in COMPOSE_KEYS.items()}
     given = {
-        "data": data_shapes(problem), "traits": data_traits(problem),
+        "data": data_shapes(problem) or {name: [1] for name in names},
+        "traits": data_traits(problem),
         **{name: text if isinstance(text, str) else None
            for name, text in texts.items()}
     }
@@ -379,6 +433,79 @@ def unneeded_keys(problem: dict) -> tuple[str, ...]:
     return keys
 
 
+def needed_keys(problem: dict) -> tuple[str, ...]:
+    """
+    手元のデータを読む式を書いた課題で, 必ず答える問いの識別子を返す関数
+
+    表の列を読む行 (文, 会話, 前後の行の値) か, 画像などのデータの名前があれば,
+    データを入れるまで書き出せない. 表の列の名前だけを書いた式は, 書き間違いと
+    見分けられないので, 必ず答える問いにしない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    keys: tuple[str, ...]
+        問いの識別子 (データを読む式と分からなければ空)
+    """
+    if not is_composed(problem):
+        return ()
+    reading = read_composed(problem)
+    contents = set(read_data(reading, CONTENT_NAMES.values()))
+    keys = (SOURCE_KEY,) if (
+        reading.sequences or reading.rows or contents - set(reading.defined)
+    ) else ()
+
+    return keys
+
+
+def waiting_names(problem: dict) -> list[str]:
+    """
+    データを入れるまで有るかを確かめられない, 式に書いた名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    names: list[str]
+        入れるデータの名前とみなすもの (データを入れたか, 書き間違いと見分けら
+        れない課題なら空)
+    """
+    if get_value(problem, SOURCE_KEY) or not needed_keys(problem):
+        return []
+    reading = read_composed(problem)
+    drafted = placed_kind({name: get_value(problem, key) for name, key
+                           in COMPOSE_KEYS.items()}) is not None
+    if not (reading.sequences or reading.rows or drafted):
+        return []
+    names = [*text_uses(reading)]
+    for item in reading.rows.values():
+        names += [item["data"], *item["by"], *filter(None, [item["time"]])]
+    names = list(dict.fromkeys(names))
+
+    # 式ごとに, 知らない名前の初めの 1 つだけが分かるので, 増えなくなるまで読み
+    # 直す. 書いた名前に近い名前は, 手を入れていない例でなければ, 書き間違いなの
+    # で直す所に残す
+    labels = ("使える名前", "近い名前") if drafted else ("使える名前",)
+    while True:
+        found = [UNKNOWN_NAME.search(fault.message)
+                 for fault in read_composed(problem, names).faults]
+        added = [name.group(1) for name in found
+                 if name and name.group(2) in labels
+                 and name.group(1) not in names]
+        if not added:
+            break
+        names += dict.fromkeys(added)
+
+    return names
+
+
 def compose_faults(problem: dict) -> list[tuple[str, str]]:
     """
     4 つの欄の直す所を, 画面の文で返す関数
@@ -392,15 +519,22 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     ----------
     faults: list[tuple[str, str]]
         問いの識別子と文 (直す所が無ければ空). 答えていない欄は, 答えの抜け
-        の確認が伝えるので除く
+        の確認が伝えるので除く. 入れるデータの名前が無いことも, データを入れる
+        前は除く (することはデータを入れることだけで, 書いた行は間違っていない
+        ため)
     """
-    reading = read_composed(problem)
-    given, columns = bool(get_value(problem, "data.source")), data_columns(
+    reading = read_composed(problem, waiting_names(problem))
+    given, columns = bool(get_value(problem, SOURCE_KEY)), data_columns(
         problem
+    )
+
+    # 写真や音のあるデータでは, 1 件の中身の名前 (並びの初め) を例に使う
+    names = [*columns] if content_kind_of(problem) not in CONTENT_NAMES else (
+        [*reversed(data_shapes(problem))]
     )
     faults = [
         (COMPOSE_KEYS[fault.field], fault.sentence + (
-            next_hint(unknown_name(fault), columns)
+            next_hint(unknown_name(fault), names)
             or name_hint(fault, given)
         ) + column_hint(fault, columns))
         for fault in reading.faults
@@ -775,6 +909,32 @@ def beside_columns(
     }
 
     return columns
+
+
+def is_target_array(problem: dict, name: str) -> bool:
+    """
+    式で使うデータの名前が, 正解の配列を指すかを返す関数
+
+    target という名前の, 1 件に 1 つの数の列は, ほかの列と同じに使う
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    name: str
+        式で使うデータの名前
+
+    Returns
+    ----------
+    found: bool
+        正解の配列なら True
+    """
+    trait = data_traits(problem).get(name, {})
+    found = name == TARGET_NAME and "beside" not in trait and (
+        content_kind_of(problem) in CONTENT_NAMES
+    )
+
+    return found
 
 
 def letter_materials(

@@ -7,7 +7,9 @@ from collections import Counter
 from dataclasses import replace
 from typing import Mapping, Optional
 
-from ml_quest.compose_begin import given_reason
+from ml_quest.compose_begin import (
+    begins_from_data, begun_names, given_reason
+)
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_fit import empty_slices, misfits, outer_rows
@@ -42,8 +44,9 @@ from ml_quest.compose_repair import (
     label_places, like_written, moves_with, repaired, short_message,
     spelled_pointed, spelled_sides, split_rows, titled
 )
+from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
-    check_searched, check_stepped, note_named_rows
+    check_searched, check_stepped, note_many, note_named_rows
 )
 from ml_quest.compose_settled import (
     moving_reason, settle_rows, unread_rows
@@ -54,6 +57,7 @@ from ml_quest.compose_shapes import (
     size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
+from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
 from ml_quest.compose_starts import starts_faults
 from ml_quest.formula_book import PROGRESS, STEP, Book
@@ -78,6 +82,9 @@ UNEVEN_CHANNELS = {
     CONTENT_NAMES["audio"]: ("チャンネルの数が違う音声が混ざっている",
                              ("チャンネル数の統一",)),
 }
+
+# 値を直接求めるだけの課題の始めの値に, 決まっている値のほかに使えるもの
+EARLY_VALUES = "と、入れたデータと、それだけから計算する値"
 
 
 class Checker:
@@ -111,7 +118,7 @@ class Checker:
         still = (*reading.models, *reading.outputs, *reading.texts)
         self.moving = [name for name in self.names if name not in still]
 
-    def settled_message(self, text: str) -> str:
+    def settled_message(self, text: str, begins: bool = False) -> str:
         """
         学習の前に 1 回だけ計算する式の, 直す所を確かめる関数
 
@@ -119,14 +126,20 @@ class Checker:
         ----------
         text: str
             決まっている値か, 始めの値か, 既知の値の式
+        begins: bool = False
+            求める値の始めの値の式か (値を直接求めるだけの課題では, データと, デー
+            タから計算する途中の量も使える)
 
         Returns
         ----------
         message: str
             直す所の文 (無ければ空)
         """
+        columns = [
+            *self.data, *self.reading.rows, *begun_names(self.reading)
+        ] if begins and begins_from_data(self.reading) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
-                  *unread_rows(self.reading)]
+                  *unread_rows(self.reading), *columns]
         message = formula_error(text, usable, mixed=True)
         if message is None:
             return ""
@@ -142,7 +155,7 @@ class Checker:
         if moving is not None:
             message = (
                 f"{moving} は、学習の間に変わる値です。ここで使えるのは、決まっ"
-                "ている値だけです。"
+                f"ている値{EARLY_VALUES if columns else ''}だけです。"
             )
 
         return message
@@ -432,6 +445,7 @@ def check_reading(
     if reading.law is None:
         check_searched(reading)
         note_named_rows(reading)
+        note_many(reading)
     elif not reading.faults:
         check_law(reading)
     if not reading.faults:
@@ -454,6 +468,7 @@ def check_reading(
         note_whole(Shapes(reading, data))
         note_ordered(Shapes(reading, data))
         check_intent(Shapes(reading, data))
+        note_scales(Shapes(reading, data), traits)
     if not reading.faults:
         check_gaps(Shapes(reading, data, OUTSIDE))
 
@@ -473,7 +488,9 @@ def check_reading(
     if (reading.graph or reading.marked) and not reading.faults:
         check_moments(Shapes(reading, data))
     if not reading.faults:
-        reading.notes += filter(None, [choice_note(Shapes(reading, data))])
+        shapes = Shapes(reading, data)
+        reading.notes += filter(None, [choice_note(shapes),
+                                       spread_note(shapes)])
 
     # 直す所のある式には, 確認を求める文を出さない. 直す前の式から作った文なの
     # で, そのとおりに書くと別の間違いになることがある
@@ -741,7 +758,7 @@ def check_constants(checker: Checker) -> None:
     ]
     told = set()
     for place, name, label, text in written:
-        message = checker.settled_message(text) if (
+        message = checker.settled_message(text, label == "始めの値") if (
             isinstance(text, str)
         ) else ""
         if not message:

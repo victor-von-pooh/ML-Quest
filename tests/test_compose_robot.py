@@ -127,18 +127,24 @@ def test_records_fit_draft(kind: str, tmp_path: Path) -> None:
     assert written_of(other) == MOTION_DRAFTS[kind]
 
 
-def test_camera_records_keep_sample(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["model", "rewards", "choices"])
+def test_camera_records_keep_sample(kind: str, tmp_path: Path) -> None:
     """
-    次の行の値を使う例は, カメラのある記録には合わせず, 使えないことを伝える
+    カメラのある記録に合わせた例の無い種類では, 初めの例を残し, 書き直す名前と, 次
+    の時刻の写真の書き方を伝える
     """
     pytest.importorskip("ml_eda")
-    problem = answer(shaped(**FORMS["world"]), f"{PART}.role", COMPOSE)
+    problem = answer(shaped(**FORMS[kind]), f"{PART}.role", COMPOSE)
     seen = attached(problem, tmp_path, ("top",))
-    assert written_of(seen) == MOTION_DRAFTS["world"]
+    assert written_of(seen) == MOTION_DRAFTS[kind]
     told = form_support(seen)["next"]
     assert "合わせて" not in told[0]
-    assert any("カメラのある記録では、次の行の値を使う式を書けません" in text
-               for text in told)
+    assert (
+        "カメラのある記録に合わせた例は、まだありません。例の列の名前を、入れた記"
+        "録の名前 (state、action) に書き直してください。1 回の実演ごとの番号は "
+        "episode です。次の時刻の写真は「次の写真: image の次の行, episode ごと」"
+        "と書くと使えます。"
+    ) in told
 
 
 @pytest.mark.parametrize(("values", "spread"), [

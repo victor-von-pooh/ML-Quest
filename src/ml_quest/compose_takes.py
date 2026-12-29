@@ -344,10 +344,15 @@ def passed_values(
         trees += trees_of(name, book)
     passed = []
     for part in trees:
+        # 渡す値を ( ) に書いたモデルには, 定義の行に書いた値を渡さない
+        called = {node.func for node in ast.walk(part)
+                  if isinstance(node, ast.Call)}
         for node in ast.walk(part):
             if isinstance(node, ast.Call) and node.func.id in book.models:
                 passed += [(node.func.id, item) for item in node.args]
-            elif isinstance(node, ast.Name) and node.id in book.models:
+            elif isinstance(node, ast.Name) and node.id in book.models and (
+                node not in called
+            ):
                 passed += [(node.id, ast.Name(id=item))
                            for item in book.models[node.id]]
 
@@ -392,7 +397,14 @@ def aimed_roots(
                 if not used_names(side, book) & {*book.models}:
                     continue
                 roots = plain_roots(reading, other, book, moving)
-                for name, _ in passed_values(side, book) if roots else ():
+                passed = passed_values(side, book) if roots else []
+
+                # 次の行の値を当てる課題の「次 - 今」の今は, 当てる量ではない
+                given = {part for _, value in passed
+                         for part in used_names(value, book)}
+                if roots & {*reading.rows} - given:
+                    continue
+                for name, _ in passed:
                     aims.setdefault(name, set()).update(roots)
 
     return aims

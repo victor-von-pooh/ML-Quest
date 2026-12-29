@@ -28,7 +28,8 @@ PUBLIC_NOTE = (
     "# (image は画像, audio は音, text は文, latent は潜在表現), gives は出すもの"
     "\n"
     "# (summary は 1 件に 1 本の特徴, features は画像の位置か音の刻みごとの\n"
-    "# 特徴), side は画像の高さと幅\n"
+    "# 特徴), side は画像の高さと幅. resize が true なら, 違う大きさの画像も,\n"
+    "# モデルの中で side に合わせてから読む\n"
 )
 FED_NOTE = (
     "# formula は, その式の値と同じ形にする所. 公開のモデルの特徴の数で決まるの"

@@ -11,11 +11,13 @@ import pytest
 import yaml
 
 from composed import PART, composed
-from looking import save_vae, write_pictures
+from looking import save_eyes, save_vae, write_pictures
 from ml_quest import answer, make_project, next_steps, recipe_from
 from ml_quest.compose import read_compose
-from ml_quest.compose_public import latent_size
-from ml_quest.compose_skeleton import compose_libraries
+from ml_quest.compose_language_skeleton import ready_spec, rename_ready
+from ml_quest.compose_public import latent_size, own_sides
+from ml_quest.compose_role import read_composed
+from ml_quest.compose_skeleton import compose_libraries, network_rows
 from test_compose_images import TRAINING, train
 
 # 小さい公開の VAE と, 画像, 画像と組にした配列, 列のデータ
@@ -25,6 +27,11 @@ IMAGES = {"image": [3, 64, 64], "views": [3, 224, 224], "age": [1]}
 # 潜在表現の中で, 雑音から画像までの流れ (flow matching) を学ぶ
 FLOW = "流れ: mean((V(x, t) - (e - z))^2)"
 MADE = "作った画像: Dec(r[-1])\n戻した画像: Dec(z)"
+
+# 画像の特徴も使う行と, もっと大きい画像を読むモデルの特徴を当てる行
+SEEN = "\nE: 既製のモデル facebook/dinov2-small, 全体\nf = E(image)"
+BIGGER = ("\nB: 既製のモデル google/vit-base-patch16-384, 全体\ng = B(image)\n"
+          "P: モデル f -> g と同じ")
 
 
 def flowing(place: str = TAESD, steps: int = 4) -> str:
@@ -200,9 +207,10 @@ def test_size_for_vae(shape: Optional[list], size: list) -> None:
     ({"side": 64}, flowing(), []),
     ({"side": 100}, flowing(), [{"op": "resize", "width": 96, "height": 96}]),
     ({"side": 64, "mode": "L"}, flowing(), [{"op": "rgb"}]),
-    # 大きさの決まったモデルにも渡すなら, そちらに合わせる
-    ({"side": 64}, flowing() + "\nE: 既製のモデル facebook/dinov2-small\n"
-     "f = E(image)", [{"op": "resize", "width": 224, "height": 224}])
+    # 特徴のモデルにも渡す画像は, 広げない (特徴のモデルが自分で広げる)
+    ({"side": 64}, flowing() + SEEN, []),
+    ({"side": 100}, flowing() + SEEN,
+     [{"op": "resize", "width": 96, "height": 96}])
 ])
 def test_recipe_fits_pictures_to_vae(
     pictures: dict, names: str, steps: list, tmp_path: Path
@@ -214,7 +222,57 @@ def test_recipe_fits_pictures_to_vae(
     start = recipe_from(latent_problem(tmp_path, names, terms, count=6,
                                        **pictures))
     assert start["recipe"]["item_steps"] == steps
-    assert any("公開の画像のモデル Enc" in note for note in start["notes"])
+    note = next(note for note in start["notes"] if "公開の画像のモデル" in note)
+    assert "「画像のリサイズ」で高さと幅を 8 の倍数に、" in note
+    told = ("E は 224 x 224 の画像を読むので、学習のコードが大きさを変えてから"
+            "渡します。小さい画像を広げても、細かい所は増えません。")
+    assert (told in note) is ("f = " in names)
+
+
+@pytest.mark.parametrize(("names", "terms", "sizes", "side"), [
+    # VAE に渡す画像と, VAE で作った画像の, 両方の特徴を使う
+    (flowing() + SEEN, FLOW + " + mean((E(Dec(x)) - f)^2)", {"E": 224}, None),
+    # 大きさの違う 2 つのモデルに, 同じ画像を渡す
+    (SEEN + BIGGER, "差: mse(P(f), g)", {"E": 224, "B": 384}, 384),
+    # 大きさが 1 つなら, 今までどおりデータの分析の手順でそろえる
+    (SEEN + BIGGER.replace("384", "224"), "差: mse(P(f), g)", {}, 224)
+])
+def test_feature_models_fit_pictures(
+    names: str, terms: str, sizes: dict, side: Optional[int], tmp_path: Path
+) -> None:
+    """
+    同じ画像を, 大きさの違う公開のモデルにも渡す課題だけ, 特徴のモデルが自分で
+    大きさを合わせる
+    """
+    problem = latent_problem(tmp_path, names, terms, None, count=6, side=64)
+    reading = read_composed(problem)
+    assert own_sides(reading) == sizes
+    rows = network_rows(problem, reading)
+    fitting = {name: row["side"] for name, row in rows.items()
+               if row.get("resize")}
+    assert fitting == sizes
+    steps = recipe_from(problem)["recipe"]["item_steps"]
+    assert steps == ([] if side is None else [
+        {"op": "resize", "width": side, "height": side}
+    ])
+
+
+def test_old_definition_learns_to_fit(tmp_path: Path) -> None:
+    """
+    前に書き出した, 決まった大きさしか読めない定義は, 自分で合わせる定義に書き
+    直す. 合わせる定義は, 手で足した所を残す
+    """
+    control = pytest.importorskip("ml_modelcontrol")
+    row = {"pretrained": "one/model", "reads": "image", "side": 224,
+           "gives": "summary"}
+    spec = tmp_path / "E.yaml"
+    control.dump_spec(ready_spec(row, tmp_path), spec)
+    fitting = {**row, "resize": True}
+    assert rename_ready(spec, fitting, tmp_path)
+    [body] = yaml.safe_load(spec.read_text("utf-8"))["nodes"].values()
+    assert body["params"] == {"model_name": "one/model", "resize": True}
+    assert not rename_ready(spec, fitting, tmp_path)
+    assert not rename_ready(spec, row, tmp_path)
 
 
 @pytest.fixture(scope="module")
@@ -257,6 +315,30 @@ def test_train_makes_pictures(vae: Path, tmp_path: Path) -> None:
     losses = [float(line.split(",")[1]) for line in history[1:]]
     assert losses[-1] < losses[0] * 0.9
     assert list((run / "samples").rglob("*.png"))
+
+
+def test_train_with_two_sizes(vae: Path, tmp_path: Path) -> None:
+    """
+    同じ画像を, VAE と大きさの違う特徴のモデルに渡す課題が, 画像を広げずに, 問い
+    の答えだけで終わりまで通る. VAE で作った画像の特徴も測れる
+    """
+    eyes = save_eyes(tmp_path / "eyes")
+    names = flowing(str(vae)).replace(
+        "V: モデル x, t ->", "V: モデル x, t, f ->"
+    ).replace("1 - step / 4)", "1 - step / 4, f)")
+    problem = latent_problem(
+        tmp_path, names + SEEN.replace("facebook/dinov2-small", str(eyes)),
+        FLOW.replace("V(x, t)", "V(x, t, f)"), side=64
+    )
+    problem = answer(problem, f"{PART}.compose.measures",
+                     "特徴の近さ (大きいほど良い): mean(E(Dec(r[-1])) * f)")
+    project = tmp_path / "project"
+    code, shown = train(problem, project, "trainer.epochs=2")
+    assert code == 0, shown[-3000:]
+    run = next((project / "outputs/compose").glob("*/*"))
+    spec = yaml.safe_load((run / "models/V.yaml").read_text("utf-8"))
+    assert spec["inputs"]["x"]["shape"][1:] == [4, 8, 8]
+    assert "特徴の近さ" in shown
 
 
 def test_train_stops_on_other_pictures(vae: Path, tmp_path: Path) -> None:

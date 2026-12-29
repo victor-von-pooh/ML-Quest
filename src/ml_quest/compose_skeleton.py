@@ -38,7 +38,7 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_public import (
-    IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text,
+    IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
     public_names
 )
 from ml_quest.compose_public_skeleton import (
@@ -48,15 +48,24 @@ from ml_quest.compose_public_skeleton import (
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
-    data_columns, data_traits, is_single_graph, letter_materials,
-    movable_shapes, paired_names, read_composed, read_shapes, takes_all_rows,
-    used_data, used_rows, written_split
+    data_columns, data_traits, file_columns, is_single_graph,
+    letter_materials, movable_shapes, paired_names, place_column,
+    read_composed, read_shapes, takes_all_rows, used_data, used_rows,
+    written_split
 )
 from ml_quest.compose_row_names import (
     listed_text, names_argument, names_part
 )
-from ml_quest.compose_rows import row_places, source_names
-from ml_quest.compose_search import is_searched, searched_kind
+from ml_quest.compose_rows import (
+    offset_columns, row_places, run_column, source_names
+)
+from ml_quest.compose_rows_skeleton import (
+    COMPLEX_LINE, NEAR_ALL, NEAR_FIRST, NEAR_HELD_SPLITS, NEAR_SPLITS,
+    NEAR_VALUES
+)
+from ml_quest.compose_search import (
+    is_searched, search_config, searched_kind
+)
 from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.compose_sounds import RATES_PART, sound_text
 from ml_quest.compose_starts import (
@@ -1177,9 +1186,9 @@ def main() -> None:
     # config$read_note
     cfg, diff = load_project_config(str(PROJECT_DIR))
 $read
-    # 出力先を作る前に, 全ての式を 1 回計算して確認
+    # 出力先を作る前に, 全ての式を, 学習と同じ件数で 1 回計算して確認
     definition = OmegaConf.to_container(cfg.compose, resolve=True)
-    errors = definition_errors(definition$given)
+    errors = definition_errors(definition$given, cfg=cfg)
     if errors:$advice
         stop("式に、直す所があります。configs/default/train.yaml の compose を直"
              "してください。", errors)
@@ -1294,12 +1303,18 @@ DRAWN_POINTS = (
 )
 
 # 試しながら探す課題の, 進み具合を記録する回数と, 試す回数の変え方. 試す回数
-# は, 書かなければ ML-Found が求める値の数から決める
+# は, 書かなければ ML-Found が求める値の数から決める. search: true を書いた課題で
+# は, search を 2 度書かないように, その行を消してもらう
 SEARCH_EPOCHS = 50
-SEARCH_SIZE = '''  # 試す回数は, 求める値の数から自動で決まる. 増やすなら, 次の 2 行の # を外す
+SEARCH_SIZE = Template('''  # 試す回数は, 求める値の数から自動で決まる.
+  # 増やすなら, $change次の 2 行の # を外す
   # search:
-  #   budget: 100000
-'''
+  #   budget: 1000000
+''')
+SEARCH_BUDGET = (
+    "  # 試す回数は search の budget. 増やすほど良い答えが見つかりやすく, 時間は"
+    "回数に比例\n  # して延びる\n"
+)
 
 
 def file_name(name: str, taken: list[str]) -> str:
@@ -1349,8 +1364,8 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
         ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
         デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
-        の特徴を取り出すモデルでは side も) で, LoRA を切って呼ぶだけのモデル
-        の行は無い
+        の特徴を取り出すモデルでは side と, 画像の大きさを自分で合わせるなら
+        resize も) で, LoRA を切って呼ぶだけのモデルの行は無い
     """
     data = read_shapes(problem, reading)
     shapes = Shapes(reading, data)
@@ -1368,7 +1383,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
             if "reads" in network:
                 rows[name].update({
                     "reads": network["reads"],
-                    **({"side": image_side(network["pretrained"])}
+                    **({"side": image_side(network["pretrained"]),
+                        **({"resize": True} if name in own_sides(reading)
+                           else {})}
                        if network["reads"] == IMAGE and "part" not in network
                        else {}),
                     "gives": PARTS[network["part"]][1] if "part" in network
@@ -1532,7 +1549,11 @@ def compose_script(problem: dict, literal: Callable) -> str:
     single = is_single_graph(problem)
     marked = single and bool(part_settings(data_traits(problem), names))
     lettered = bool(letter_materials(problem, reading, names))
-    paired = bool(paired_names(problem, names)) or lettered
+
+    # 写真などの前後の行の値は, 元の値を読んでから学習のコードが引く
+    near = {} if table else used_rows(reading, names)
+    read = source_names(near, names)
+    paired = bool(paired_names(problem, read)) or lettered
     split = bool(names) and not takes_all_rows(problem, reading)
     own = [row for row in rows.values() if "inputs" in row]
     public, texts = public_names(reading), bool(reading.sequences)
@@ -1609,15 +1630,16 @@ def compose_script(problem: dict, literal: Callable) -> str:
             collect=(
                 split_lines(problem, reading) if split
                 else ONE_GRAPH + ONE_MARKS * marked if single
-                else ALL_GRAPHS if graph else ALL_ROWS
+                else ALL_GRAPHS if graph else NEAR_ALL if near else ALL_ROWS
             ),
             values=text_values(reading) if texts
             else column_values(reading, lettered) if table
             else ONE_VALUES if single else GRAPH_VALUES if graph
             else (BESIDE_VALUES.substitute(place=beside_name(problem))
-                  if beside_columns(problem, names)
+                  if beside_columns(problem, read)
                   else MATERIAL_VALUES if paired
                   else CONTENT_VALUES) + OPEN_VALUES
+            + NEAR_VALUES * bool(near)
         ))
     if marked:
         parts.append(MARKS_PART)
@@ -1651,6 +1673,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
         if graph:
             # グラフの値は, 選んでから使う入れ物
             fill = fill.replace("[data]\n", "[data][:]\n")
+        elif near:
+            fill = fill.replace(COMPLEX_LINE, NEAR_FIRST + COMPLEX_LINE)
         parts.append(WRITER_PART.substitute(
             argument=(", tensors: dict" if filled and names else "") + (
                 ", cfg: Any, networks: dict" if fed else ""
@@ -1958,6 +1982,12 @@ def split_lines(problem: dict, reading: Reading) -> str:
         分けると検証用が無くなることがあれば, 学習用の一部を検証用にする行も)
     """
     graph, texts = content_kind_of(problem) == "graph", bool(reading.sequences)
+    if content_kind_of(problem) in CONTENT_NAMES and reading.rows:
+        run = run_column(reading.rows, file_columns(problem), True)
+        lines = HELD_CHECK + NEAR_HELD_SPLITS.substitute(
+            run=json.dumps(run, ensure_ascii=False), ratio=HELD_RATIO
+        ) if lacks_valid(problem) else SPLIT_CHECK + NEAR_SPLITS
+        return lines
     held = lacks_valid(problem) or bool(reading.rows)
     if graph:
         lines = (GRAPH_HELD_CHECK if held else GRAPH_CHECK) + GRAPH_ROWS
@@ -2120,7 +2150,13 @@ def compose_text(
     searched = is_searched(reading) or law
     sizes = "".join(text for name, text in SIZES.items() if (
         reading.places if name == "points" else not (batched or searched)
-    )) + (SEARCH_SIZE if searched and not law else "")
+    ))
+    if searched and not law:
+        search = search_config(reading)
+        sizes += SEARCH_BUDGET if isinstance(search, dict) else (
+            SEARCH_SIZE.substitute(change="search: true を消して, " if search
+                                   else "")
+        )
     if reading.calculated:
         sizes = DRAWN_POINTS if reading.places else ""
 
@@ -2145,23 +2181,29 @@ def compose_text(
     marks = part_settings(data_traits(problem), names) if (
         is_single_graph(problem)
     ) else []
+    near = {} if kind not in CONTENT_NAMES else used_rows(reading, names)
+    read = source_names(near, names)
     data = "" if not names else (
         "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
         "ら, データの\n# 中の名前" + (
             " (列)" if kind not in CONTENT_NAMES
             else " (頂点と辺とグラフの値)" if kind == "graph"
             else f" (x は 1 件の中身, {beside_name(problem)}. の後ろは表の列)"
-            if beside_columns(problem, names)
+            if beside_columns(problem, read)
             else " (x は 1 件の中身, ほかは組にした配列か文の列)"
-            if paired_names(problem, names) or reading.encoded
+            if paired_names(problem, read) or reading.encoded
             else " (x は 1 件の中身, y は正解)"
-        ) + "\n"
+        ) + ("" if not near else (
+            ".\n# of と rows のある名前は, 同じ回の前後の行の値 (of は元の値, "
+            "rows は並べる行が\n# どの件かの列). place は, 行がどの件かの列"
+        )) + "\n"
         + compose_yaml("data", {
             "dataset": COMPOSE_DATASET,
             **({"batch_size": LANGUAGE_BATCH if ready
                 else TUNED_BATCH if tuned else size}
                if batched and not law else {}),
             "names": data_names(problem, names),
+            **({"place": place_column(problem)} if near else {}),
             **({"parts": marks} if marks else {})
         })
         + ("" if not reading.measured else (
@@ -2238,7 +2280,9 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
         ータなら x (中身) か y (正解) か, 組にした配列と文の列の材料の名前か,
         beside_name と「.」の後ろに付けた, 一緒に置いた表の列の名前 (何列かを
-        まとめた名前では, その並び). グラフなら, 書き出した値の名前
+        まとめた名前では, その並び). 1 件の中身で学ぶデータの, 前後の行の値に付
+        けた名前では, of (元の値の, データの中の名前) と rows (並べる行がどの件
+        かの列の並び). グラフなら, 書き出した値の名前
     """
     letters = letter_materials(problem, read_composed(problem), names)
     if content_kind_of(problem) == "graph":
@@ -2247,14 +2291,21 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
         places = {name: traits.get(name, {}).get("array", name)
                   for name in names if "part" not in traits.get(name, {})}
     elif content_kind_of(problem) in CONTENT_NAMES:
-        paired = paired_names(problem, names) | {
+        near = used_rows(read_composed(problem), names)
+        read = source_names(near, names)
+        paired = paired_names(problem, read) | {
             name: placed[0] if len(placed) == 1 else placed
-            for name, columns in beside_columns(problem, names).items()
+            for name, columns in beside_columns(problem, read).items()
             for placed in [[f"{beside_name(problem)}.{column}"
                             for column in columns]]
         } | {name: item["name"] for name, item in letters.items()}
         places = {name: paired.get(name, "y" if name == TARGET_NAME else "x")
-                  for name in names}
+                  for name in read}
+        place = place_column(problem)
+        places = {name: places[name] if name not in near else {
+            "of": places[near[name]["data"]],
+            "rows": offset_columns(place, near[name]["offsets"])
+        } for name in names}
     else:
         columns, reading = data_columns(problem), read_composed(problem)
         made = row_places(used_rows(reading, names), columns)
@@ -2340,9 +2391,11 @@ def compose_steps(problem: dict) -> list[dict]:
                       "text": graph_step(problem, divides)})
     elif names:
         # 画像や音声と組にしたものと, データの形から決めたモデルの大きさ
-        added = materials_text(problem, names)
+        read = source_names({} if content_kind_of(problem) is None
+                            else reading.rows, names)
+        added = materials_text(problem, read)
         numbered = numbers_text(problem, reading, names)
-        fitting = fitting_text(reading, names, paired_files(problem, names))
+        fitting = fitting_text(reading, read, paired_files(problem, read))
         tokens = tokens_text(reading, names)
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in movable_shapes(reading).items())
@@ -2874,7 +2927,7 @@ def can_restart(reading: Reading) -> bool:
     """
     able = bool(reading.unknowns) and not starts_fault(
         reading.unknowns, reading.models, reading.terms, reading.best,
-        bool(reading.stepped)
+        bool(reading.stepped or reading.tries)
     )
 
     return able
