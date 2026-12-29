@@ -13,10 +13,14 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import like_written, titled
 from ml_quest.compose_shapes import OUTSIDE, REDUCED, Shapes, is_rows
-from ml_quest.formula_syntax import parse_formula
+from ml_quest.formula_syntax import constant_number, parse_formula
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
+
+# 1 つの軸に沿って計算し, 大きさを変えない関数と隣との差. 軸を書かなければ最後の軸
+ALONG = ("softmax", "log_softmax", "sort", "argsort", "cumsum", "cumprod",
+         "roll", "diff", "fft", "ifft")
 
 # 書いた式に平均が無いときに出す, 1 つに決まる値にする書き方
 SETTLED = ("この計算を外すか、平均のように、学習で 1 つに決まる値に替えてくだ"
@@ -148,8 +152,8 @@ def pooled_message(checker: "Checker", name: str) -> tuple[str, str]:
     if sloped:
         return sloped_message(reading, name, tree, sloped)
     told = "と".join(f"「{written(part.node)}」" for part in found)
-    head = (f"{told}は、ほかの件の値もまとめて計算するので、1 件だけを渡す推論"
-            "の段階では答えが変わります。")
+    head = (f"{told}は、ほかの件の値も使って計算するので、1 件だけを渡す推論の"
+            "段階では答えが変わります。")
     rest = settled_rows(checker, shapes, found)
     if rest is None:
         return f"{head}{SETTLED}", ""
@@ -237,8 +241,9 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
                 seen.add(node.id)
                 waiting.append((shapes.book.rows[node.id], node.id, sloped))
             continue
-        part = pooled_part(shapes, node, row)
-        if part is not None and sloped:
+        mixed = mixes(shapes, node)
+        part = Pooled(node, row) if mixed else pooled_part(shapes, node, row)
+        if part is not None and sloped and not mixed:
             part = None if is_call(node, "sum") else Pooled(node, row,
                                                             sloped=True)
         if part is not None:
@@ -416,6 +421,48 @@ def gathers(shapes: Shapes, node: ast.AST) -> bool:
     found = any(map(is_rows, sizes if dim is None else [sizes[axis]]))
 
     return found
+
+
+def mixes(shapes: Shapes, node: ast.AST) -> bool:
+    """
+    件の間で並べ替えるか, 足し合わせるか, 決まった件を選ぶ計算かを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        構文木
+
+    Returns
+    ----------
+    mixed: bool
+        そうなら True. 例: sort(z, dim=0), transpose(z) @ z, z[0], z[2:5] (大きさ
+        が分からなければ False)
+    """
+    picked, axis = None, -1
+    if isinstance(node, ast.Call) and node.func.id in ALONG:
+        picked = node.args[0]
+        axis = next((shapes.count(item.value, signed=True)
+                     for item in node.keywords if item.arg == "dim"), -1)
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.MatMult):
+        picked = node.left
+    elif isinstance(node, ast.Subscript):
+        index = node.slice
+        first = index.elts[0] if isinstance(index, ast.Tuple) else index
+        low, high = (constant_number(end) if end else None for end in (
+            (first.lower, first.upper) if isinstance(first, ast.Slice)
+            else (first, None)
+        ))
+        # z[:8] のように始めから選ぶ範囲は, 1 件だけでもその件の値になる
+        picked, axis = (node.value, 0) if low or high == 1 or (
+            low is not None and not isinstance(first, ast.Slice)
+        ) else (None, 0)
+    sizes = None if picked is None else shapes.tree(picked)
+    if not sizes or axis is None or not -len(sizes) <= axis < len(sizes):
+        return False
+
+    return is_rows(sizes[axis])
 
 
 def is_even(node: ast.Call) -> bool:
