@@ -1,10 +1,10 @@
 # 役割「式で組み立てる」の, 行と列の数が同じ表を, 行ごとにまとめた値で割ったり引
 # いたりする式を伝える部分. 数が違う表では大きさが合わず, 直す所になる. 数が同じ
 # だと計算できてしまい, 1 列目を 1 行目の合計で割る別の計算のまま学習が終わる
-# 値が 1 つしか無い軸に沿った計算も, 同じように止まらないので, ここで伝える
+# ほかにも, 書いたつもりと違う計算が止まらずに進む式 (NOTED) を, ここで伝える
 import ast
 import copy
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 from ml_quest.compose_fit import (
     AxisKeeper, single_axis_message, written_trees
@@ -12,6 +12,7 @@ from ml_quest.compose_fit import (
 from ml_quest.compose_intent import POOLED_WORDS, read_part, written
 from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE, Shapes
+from ml_quest.formula_syntax import formula_names
 
 # 表を渡しても, 行と列の並びが変わらない関数 (行列として計算する関数と, 向きの計算
 # は除く)
@@ -23,8 +24,7 @@ def note_crossed(
     reading: Reading, data: Mapping[str, Optional[list]]
 ) -> None:
     """
-    行ごとにまとめた値を列にそろえている式と, 値が 1 つしか無い軸に沿って計算す
-    る式を, 確認を求める所に足す関数
+    書いたつもりと違う計算が止まらずに進む式を, 確認を求める所に足す関数
 
     わざとそう計算する式もあるので, 直す所にはしない
 
@@ -48,9 +48,9 @@ def note_crossed(
         Shapes(reading, data), FIELDS[1:]
     ):
         number, shown = reading.lines[(place, name)]
-        message = "" if (place, number) in told else (
-            crossed_message(sizes, tree) or single_axis_message(sizes, tree)
-        )
+        message = "" if (place, number) in told else next(filter(None, (
+            find(sizes, tree) for find in NOTED
+        )), "")
         if message:
             told.add((place, number))
             found.append(Fault(
@@ -81,13 +81,7 @@ def crossed_message(shapes: Shapes, tree: ast.expr) -> str:
         確認を求める文 (そう計算する所が無ければ空)
     """
     for node in ast.walk(tree):
-        pair = []
-        if isinstance(node, ast.BinOp) and not (
-            isinstance(node.op, ast.MatMult)
-        ):
-            pair = [node.left, node.right]
-        elif isinstance(node, ast.Compare):
-            pair = [node.left, node.comparators[0]]
+        pair = sides_of(node)
         for table, line in (pair, pair[::-1]) if pair else ():
             changes = crossed_calls(shapes, tree, table, line)
             if not changes:
@@ -112,6 +106,131 @@ def crossed_message(shapes: Shapes, tree: ast.expr) -> str:
             return message
 
     return ""
+
+
+def sides_of(node: ast.AST) -> list[ast.expr]:
+    """
+    位置ごとに計算する 2 つの値を返す関数
+
+    Parameters
+    ----------
+    node: ast.AST
+        式の部分
+
+    Returns
+    ----------
+    pair: list[ast.expr]
+        左と右の値 (位置ごとの計算でなければ空)
+    """
+    pair = []
+    if isinstance(node, ast.BinOp) and not isinstance(node.op, ast.MatMult):
+        pair = [node.left, node.right]
+    elif isinstance(node, ast.Compare):
+        pair = [node.left, node.comparators[0]]
+
+    return pair
+
+
+def pairs_message(shapes: Shapes, tree: ast.expr) -> str:
+    """
+    2 点の組を 1 回ずつ並べた dist(p) を, 点どうしの表にそろえている所を伝える
+    関数
+
+    点が 4 つなら, 組は 6 つで大きさが合わず, 直す所になる. 点が 3 つのときだけ,
+    組も 3 つなので計算できてしまい, 別の組の距離のまま学習が終わる
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        式の構文木
+
+    Returns
+    ----------
+    message: str
+        確認を求める文 (そう計算する所が無ければ空)
+    """
+    for node in ast.walk(tree):
+        pair = sides_of(node)
+        for table, line in (pair, pair[::-1]) if pair else ():
+            sizes = shapes.tree(table)
+            if shapes.tree(line) != [3] or not sizes or sizes[:2] != [3, 3]:
+                continue
+            for text in sorted(tables_of(shapes, line, [3])):
+                points = pair_points(read_part(text))
+                if points is None or not is_pair_table(shapes, table):
+                    continue
+                name = written(points)
+                message = (
+                    f"dist({name}) は、2 点の組を 1 回ずつ並べた値です。点が 3 "
+                    f"つなので組も 3 つになり、{written(table)} と "
+                    f"{written(line)} の計算は止まりませんが、別の組の距離を使い"
+                    "ます。全ての点どうしの表にするなら、"
+                    f"dist({name}, {name}) と書きます。"
+                )
+                return message
+
+    return ""
+
+
+def pair_points(tree: ast.expr) -> Optional[ast.expr]:
+    """
+    1 つの点の並びだけを渡した dist の, 点の並びを返す関数
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の部分
+
+    Returns
+    ----------
+    points: Optional[ast.expr]
+        点の並びの式 (ほかの式なら None)
+    """
+    points = tree.args[0] if isinstance(tree, ast.Call) and (
+        tree.func.id == "dist" and len(tree.args) == 1
+    ) else None
+
+    return points
+
+
+def is_pair_table(shapes: Shapes, table: ast.expr) -> bool:
+    """
+    点どうしの表か, 自分どうしの組を外す表から作った値かを返す関数
+
+    ほかの表なら, 3 つの組を列に並べた正しい計算のことがある (座標 x 組 の表を,
+    組ごとの距離で割る式など)
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    table: ast.expr
+        表の式
+
+    Returns
+    ----------
+    found: bool
+        点どうしの表なら True
+    """
+    book = shapes.book
+    used = {name for word in formula_names(table) for name in book.reach(word)
+            if name in book.rows}
+    for tree in (table, *(book.rows[name] for name in sorted(used))):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and (
+                node.func.id == "eye"
+                or node.func.id == "dist" and len(node.args) == 2
+            ):
+                return True
+
+            # reshape(p, 3, 1, 2) - reshape(p, 1, 3, 2) のように, 全ての組を作る
+            sizes = [(shapes.tree(side) or [])[:2] for side in sides_of(node)]
+            if sorted(sizes, key=str) == [[1, 3], [3, 1]]:
+                return True
+
+    return False
 
 
 def crossed_calls(
@@ -252,3 +371,9 @@ def pooled_calls(shapes: Shapes, tree: ast.expr) -> list[ast.Call]:
                 calls.append(node)
 
     return calls
+
+
+# 確認を求める文を作る関数. 1 つの行には, 初めに見つけた 1 つだけを伝える
+NOTED: tuple[Callable[[Shapes, ast.expr], str], ...] = (
+    crossed_message, pairs_message, single_axis_message
+)
