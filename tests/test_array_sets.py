@@ -347,7 +347,7 @@ def test_kind_beside_a_pair_is_asked(
 def test_packed_arrays_are_gathered(tmp_path: Path) -> None:
     """
     1 つの .npz に全ての種類の配列を入れたデータも, フォルダと同じ問いで, 同じ式の
-    例になる. 一緒に入れた 1 件に 1 つの値は, 表の列のまま
+    例になる. 一緒に入れた 1 件に 1 つの値は, 表の列のまま例に入る
     """
     packed_kinds()
     source = write_packed(tmp_path / "plate.npz",
@@ -370,7 +370,7 @@ def test_packed_arrays_are_gathered(tmp_path: Path) -> None:
         "array", "target", "heat", "speed"
     ]
     names = problem["ml"]["parts"][0]["compose"]["names"]
-    assert "force、heat から moved を求める" in names
+    assert "force、heat、speed から moved を求める" in names
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
     # 同じ種類のフォルダに入れ替えても, 答えは残る
