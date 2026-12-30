@@ -20,7 +20,7 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_uses import use_samples
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
-TRAINING = ("torch", "ml_found.compose.outlines", "ml_modelcontrol")
+TRAINING = ("torch", "ml_found.compose.drawings", "ml_modelcontrol.shapes")
 
 # 板の形を学ぶ課題, 場所と時刻から温度を出す課題, 梁のたわみの課題, 時刻で動く形
 # の課題, 測った点から形を学ぶ課題, 物の置き方を求める課題, 担当の割合を求める課
