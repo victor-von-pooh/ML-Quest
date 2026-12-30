@@ -6,6 +6,7 @@ import ast
 import copy
 from typing import Callable, Mapping, Optional
 
+from ml_quest.compose_deviation import latent_message
 from ml_quest.compose_fit import (
     AxisKeeper, single_axis_message, written_trees
 )
@@ -376,6 +377,6 @@ def pooled_calls(shapes: Shapes, tree: ast.expr) -> list[ast.Call]:
 
 # 確認を求める文を作る関数. 1 つの行には, 初めに見つけた 1 つだけを伝える
 NOTED: tuple[Callable[[Shapes, ast.expr], str], ...] = (
-    crossed_message, pairs_message, corner_message,
+    crossed_message, pairs_message, corner_message, latent_message,
     single_axis_message
 )

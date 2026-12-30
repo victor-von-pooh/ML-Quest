@@ -65,6 +65,9 @@ SINGLE_HINT = (
     "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
 )
 
+# 全ての要素の平均を返す関数
+AVERAGED = ("mse", "mae", "huber", "bce", "gauss_kl")
+
 # いくつかの値を返す関数の, よく使う値の番号と, 番号ごとの中身
 PART_TEXTS = {
     "svd": (1, "特異値は [1]、左と右の特異ベクトルは [0] と [2] です。"),
@@ -2210,9 +2213,50 @@ def dim_message(shapes: Shapes, node: ast.Call, dim: ast.expr) -> str:
             + (f"から dim={last} まで" if last else "だけ") + "です。"
             if sizes else
             f"{ast.unparse(node.args[0])} は 1 つの数なので、dim は要りません。"
+            f"{averaged_text(shapes, node, axis)}"
         )
 
     return message
+
+
+def averaged_text(shapes: Shapes, node: ast.Call, axis: int) -> str:
+    """
+    要素ごとの平均を返す関数の値を, 軸に沿って合計するつもりの式の, 書き方の文を
+    作る関数
+
+    dim を外すだけだと, 合計のつもりの値が平均になり, 論文の重みのままでは効きが弱
+    くなる (6 次元なら 1/6)
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        dim= を書いた呼び出し
+    axis: int
+        dim= に書いた番号
+
+    Returns
+    ----------
+    text: str
+        書き方の文 (合計でないか, 平均の関数でないか, 数が分からなければ空)
+    """
+    source = node.args[0]
+    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
+        source = shapes.book.rows[source.id]
+    if node.func.id != "sum" or not isinstance(source, ast.Call) or (
+        source.func.id not in AVERAGED
+    ):
+        return ""
+    sizes = shapes.tree(source.args[0]) or []
+    count = sizes[axis] if -len(sizes) <= axis < len(sizes) else None
+    name = ast.unparse(node.args[0])
+    text = (
+        f"要素ごとの平均なので、その軸の合計にするなら、{count} * {name} と書きま"
+        "す。"
+    ) if isinstance(count, int) and count > 1 else ""
+
+    return text
 
 
 def axes_message(shapes: Shapes, node: ast.Call) -> str:
