@@ -26,7 +26,9 @@ from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_pooled import is_call, opened_row, pooled_message
-from ml_quest.compose_ranged import ranged_note, ranged_use, spread_use
+from ml_quest.compose_ranged import (
+    mixed_places_text, ranged_note, ranged_use, spread_places, spread_use
+)
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, titled
 )
@@ -288,8 +290,14 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         message, example = dropped_message(checker, name, item)
         if not message and kind == DATA and places:
             message, example = untaken_message(checker, name, item, places)
+        spread = spread_places(checker, item)
+        if not message and kind == DATA and {*places} - {*spread}:
+            message, example = mixed_takes_message(checker, name, item)
+        places = spread
         if not message:
-            message, example = taken_message(reading, checker.data, name, item)
+            message, example = taken_message(
+                reading, checker.data, name, item, places
+            )
         if message:
             return Fault("uses", number, shown, message, example)
     message = "" if kind == FIXED else gathered_message(checker, formula, kind)
@@ -299,7 +307,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             message, example = pooled_message(checker, name)
         if message:
             return Fault("uses", number, shown, message, example)
-    if kind == DATA and places and not message:
+    if places and not message and (kind == DATA or item.get("takes")):
         message, example = spread_use(checker, name, item, places)
         if message:
             return Fault("uses", number, shown, message, example)
@@ -449,6 +457,47 @@ def untaken_message(
     return message, plain_text(checker.reading, line)
 
 
+def mixed_takes_message(
+    checker: Checker, name: str, item: Mapping
+) -> tuple[str, str]:
+    """
+    データから決まる値と, 範囲から取る座標を一緒に渡す行の, 直す所を伝える文を返す
+    関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    example: str
+        座標を渡さず, 範囲全体の図にした行 (図にできなければ空)
+    """
+    reading = checker.reading
+    given = [key for key in item["takes"] if key not in reading.places]
+    placed = [key for key in item["takes"] if key in reading.places]
+    kept = {**item, "takes": dict.fromkeys(given)}
+    places = spread_places(checker, kept) if given and placed else []
+    if not places:
+        return mixed_places_text(use_kind(checker, item["formula"])[1]), ""
+    ranged = ranged_use(checker, item["formula"], places, given)
+    message = (
+        f"{'、'.join(placed)} は範囲から取る座標なので、データから計算する "
+        f"{'、'.join(given)} と一緒には渡せません。{'、'.join(placed)} を渡す名前か"
+        f"ら外すと、1 件につき {size_text(ranged.counts)} の、範囲全体の値になりま"
+        "す。"
+    )
+
+    return message, plain_text(reading, taken_title(name, item, given))
+
+
 def dropped_message(
     checker: Checker, name: str, item: Mapping
 ) -> tuple[str, str]:
@@ -517,11 +566,16 @@ def spread_beside(checker: Checker, item: dict) -> list[str]:
     texts: list[str]
         並べる値の式 (無ければ空)
     """
-    texts = []
+    texts, takes = [], item.get("takes")
+    main = checker.reading.ranged.get(item["formula"])
     for text in item.get("beside", []):
         kind, places = use_kind(checker, text)
-        ranged = ranged_use(checker, text, places) if (
-            kind == DATA and places
+        if takes:
+            # 測った値を渡す行では, 並べる値も, 主な値の図にした座標だけを広げる
+            axes = {axis.name for axis in main.axes} if main else {}
+            places = [name for name in places if name in axes]
+        ranged = ranged_use(checker, text, places, takes or ()) if (
+            places and (kind == DATA or takes)
         ) else None
         texts.append(text if ranged is None else ranged.formula)
     if texts:

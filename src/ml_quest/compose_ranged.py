@@ -6,7 +6,7 @@
 import ast
 import copy
 import math
-from typing import TYPE_CHECKING, Mapping, NamedTuple, Optional
+from typing import TYPE_CHECKING, Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_counts import COUNT
@@ -16,7 +16,7 @@ from ml_quest.compose_lines import Reading, form_of
 from ml_quest.compose_names import size_text
 from ml_quest.compose_pooled import mixes
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
-from ml_quest.compose_takes import cut_book
+from ml_quest.compose_takes import cut_book, is_wave, taken_title
 from ml_quest.formula_syntax import DRAWS, formula_names, parse_formula
 
 if TYPE_CHECKING:
@@ -132,29 +132,51 @@ def spread_use(
     example: str
         直した行 (決まらなければ空)
     """
-    ranged = None if {"takes", "rate", "path"} & {*item} else ranged_use(
-        checker, item["formula"], places
+    takes = [*item.get("takes", ())]
+    ranged = None if {"rate", "path"} & {*item} else ranged_use(
+        checker, item["formula"], places, takes
     )
     form = form_of(item)
     if ranged is None:
-        return (
-            f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えませ"
-            "ん。どちらか一方だけの式にしてください。"
-        ), ""
+        return mixed_places_text(places), ""
     if form is not None:
         size = size_text(ranged.counts)
         return (
             f"1 件ごとの{form.mark}は、まだ受け取れません。名前の後の「({form.mark}"
             f")」を消すと、1 件につき {size} の、条件を満たす所が 1、ほかが 0 の値に"
             "なります。"
-        ), f"{name}: {item['formula']}"
+        ), taken_title(name, {"formula": item["formula"]}, takes)
     item["formula"] = ranged.formula
 
     return "", ""
 
 
+def mixed_places_text(places: list[str]) -> str:
+    """
+    データと範囲の座標の両方を使い, 範囲全体の図にもできない式の, 直す所の文を返す
+    関数
+
+    Parameters
+    ----------
+    places: list[str]
+        式が使う座標の名前
+
+    Returns
+    ----------
+    text: str
+        文
+    """
+    text = (
+        f"データと、範囲から取る座標 ({'、'.join(places)}) の両方は使えません。どち"
+        "らか一方だけの式にしてください。"
+    )
+
+    return text
+
+
 def ranged_use(
-    checker: "Checker", text: str, places: list[str]
+    checker: "Checker", text: str, places: list[str],
+    takes: Iterable[str] = ()
 ) -> Optional[Ranged]:
     """
     データと範囲の座標の両方を使う式を, 点を並べる式に書き換える関数
@@ -167,6 +189,8 @@ def ranged_use(
         使う値の式
     places: list[str]
         式が使う座標の名前
+    takes: Iterable[str] = ()
+        測った値を渡す名前 (その値を計算する式の中はたどらない)
 
     Returns
     ----------
@@ -175,12 +199,14 @@ def ranged_use(
         式, 件や点をまとめる式, 繰り返しの中で座標を使う式, グラフのデータ, 1 件の
         値が 1 つの並びでないデータを組にする式は書き換えない
     """
-    reading = checker.reading
-    shapes = Shapes(reading, checker.data, OUTSIDE)
+    reading, takes = checker.reading, [*takes]
+    shapes = taken_shapes(checker, takes)
     tree = parse_formula(text, reading.models, mixed=True)
     used = used_names(tree, shapes.book)
     axes = axes_of(reading, places)
-    row = row_text(checker, used)
+    row = row_text(checker, shapes, takes or [
+        name for name in checker.data if name in used
+    ])
     if reading.graph or not row or COUNT in used:
         return None
     opener, unfolder = Opener(shapes, axes, row), Unfolder(shapes, places)
@@ -198,10 +224,92 @@ def ranged_use(
     sizes = shapes.tree(tree) or [None]
     ranged = Ranged(written(made), plain_text(reading, text.strip()), axes,
                     sizes[-1] if len(sizes) > 1 else 1,
-                    *spot_line(shapes, tree, places))
+                    *spot_line(shapes, tree, places, takes))
     reading.ranged[ranged.formula] = ranged
 
     return ranged
+
+
+def taken_shapes(checker: "Checker", takes: list[str]) -> Shapes:
+    """
+    測った値を渡す名前を, 計算しない値とみなした大きさの表を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表と, データの形を持つもの
+    takes: list[str]
+        測った値を渡す名前
+
+    Returns
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ. 渡す名前の大きさは, 計算する式から先に決めておく
+    """
+    reading, data = checker.reading, checker.data
+    shapes = Shapes(reading, data, OUTSIDE)
+    if takes:
+        shapes = Shapes(reading, data, OUTSIDE,
+                        {name: shapes.named(name) for name in takes})
+        shapes.book = cut_book(shapes.book, takes)
+
+    return shapes
+
+
+def spread_places(checker: "Checker", item: Mapping) -> list[str]:
+    """
+    途中の量に測った値を渡す行で, 範囲全体に並べる座標を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表と, データの形を持つもの
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    places: list[str]
+        渡す値の計算の外で使い, 一緒には渡さない座標の名前. 範囲全体の図にできない
+        式と, 途中の量を渡さない行では空
+    """
+    reading, takes = checker.reading, [*item["takes"]]
+    if {*takes} <= {*reading.places, *checker.data} or not all(
+        is_whole_rows(sizes) for sizes in map(
+            taken_shapes(checker, takes).named, takes
+        )
+    ):
+        return []
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    used = used_names(tree, taken_shapes(checker, takes).book)
+    places = [name for name in reading.places
+              if name in used and name not in takes]
+    ranged = ranged_use(checker, item["formula"], places, takes) if (
+        places and not {"rate", "path"} & {*item}
+    ) else None
+
+    return places if ranged is not None else []
+
+
+def is_whole_rows(sizes: Optional[list]) -> bool:
+    """
+    先頭に件が並び, ほかの軸の数が決まっている値かを返す関数
+
+    Parameters
+    ----------
+    sizes: Optional[list]
+        値の大きさ (分からなければ None)
+
+    Returns
+    ----------
+    whole: bool
+        1 件の形が決まっていれば True
+    """
+    whole = bool(sizes) and is_rows(sizes[0]) and all(
+        isinstance(size, int) for size in sizes[1:]
+    )
+
+    return whole
 
 
 def ranged_config(reading: Reading, text: str) -> dict:
@@ -341,34 +449,40 @@ def axes_of(reading: Reading, places: list[str]) -> list[Axis]:
     return axes
 
 
-def row_text(checker: "Checker", used: set[str]) -> str:
+def row_text(checker: "Checker", shapes: Shapes, names: list[str]) -> str:
     """
-    件の数だけ値の並ぶ式を, 計算に使うデータから作る関数
+    件の数だけ値の並ぶ式を, 学習の後に渡す値から作る関数
 
     Parameters
     ----------
     checker: Checker
         名前の表と, データの形を持つもの
-    used: set[str]
-        使う値の計算に要る名前
+    shapes: Shapes
+        名前ごとの大きさ
+    names: list[str]
+        計算に使うデータか, 測った値を渡す名前
 
     Returns
     ----------
     row: str
-        例: 場所[:, 0] (使うデータの形がどれも分からなければ空)
+        例: 場所[:, 0] (値の形がどれも分からなければ空)
     """
-    shapes = {name: shape for name, shape in checker.data.items()
-              if name in used and shape is not None}
-    if not shapes:
+    sizes = {name: size[1:] for name, size in zip(
+        names, map(shapes.named, names)
+    ) if size}
+    if not sizes:
         return ""
-    name = min(shapes, key=lambda key: math.prod(
-        size or 1 for size in shapes[key]
+    name = min(sizes, key=lambda key: math.prod(
+        size if isinstance(size, int) else 1 for size in sizes[key]
     ))
-    rest = "".join(", 0" for _ in shapes[name])
+    rest = "".join(", 0" for _ in sizes[name])
     row = f"{name}[:{rest}]" if rest else name
 
-    # 座標は実数なので, 複素数のデータなら実部だけを使う
-    if checker.traits.get(name, {}).get("complex"):
+    # 座標は実数なので, 複素数の値なら実部だけを使う
+    if checker.traits.get(name, {}).get("complex") or (
+        name not in checker.data
+        and is_wave(checker.reading, checker.data, checker.traits, name)
+    ):
         row = f"real({row})"
 
     return row
@@ -603,7 +717,7 @@ def parsed(text: str) -> ast.expr:
 
 
 def spot_line(
-    shapes: Shapes, tree: ast.expr, places: list[str]
+    shapes: Shapes, tree: ast.expr, places: list[str], takes: list[str]
 ) -> tuple[list[str], str]:
     """
     範囲の全体でなく, 決めた場所の値だけを計算する行を作る関数
@@ -618,6 +732,8 @@ def spot_line(
         使う値の構文木 (座標を使う途中の量は, その式に替えたもの)
     places: list[str]
         式が使う座標の名前
+    takes: list[str]
+        測った値を渡す名前
 
     Returns
     ----------
@@ -641,14 +757,18 @@ def spot_line(
         return [], ""
     tree = Renamed(bound).visit(copy.deepcopy(tree))
 
-    # 行ごとに引いた座標は, 引いた値の代わりに, 知りたい場所を渡す
-    drawn = [name for name in dict.fromkeys(bound.values()) if name in rows]
+    # 行ごとに引いた座標は, 引いた値の代わりに, 知りたい場所を渡す. 1 つでも測った
+    # 値を渡す行では, 計算に要る全ての値を渡す
+    spots = [*dict.fromkeys(bound.values())]
+    drawn = [name for name in spots if name in rows]
     used = used_names(tree, cut_book(shapes.book, drawn))
-    given = [*drawn, *(name for name in shapes.data if name in used)]
-    taken = f" ({', '.join(given)} を渡す)" if drawn else ""
-    line = f"好きな場所の値{taken}: {written(tree)}"
+    given = dict.fromkeys([
+        *takes, *(spots if takes else drawn),
+        *(name for name in shapes.data if name in used)
+    ]) if drawn or takes else {}
+    line = taken_title("好きな場所の値", {"formula": written(tree)}, given)
 
-    return [*dict.fromkeys(bound.values())], line
+    return spots, line
 
 
 def calls_in(reading: Reading, tree: ast.AST) -> list[ast.Call]:
