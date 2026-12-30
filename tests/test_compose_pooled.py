@@ -292,8 +292,9 @@ def test_slope_of_mean_becomes_a_sum() -> None:
     assert "「mean(D(x)^2)」の微分は、一緒に渡した件の数で変わる" in (
         fault.message
     )
-    assert fault.example == "変えた絵: x - d(sum(D(x)^2), x)"
-    assert used("x - d(sum(D(x)^2), x)").faults == []
+    assert fault.example == "変えた絵: x - d(sum(D(x)^2) / 3, x)"
+    assert "合計を 3 で割ると、1 件だけを渡したときと同じ" in fault.message
+    assert used("x - d(sum(D(x)^2) / 3, x)").faults == []
     fault, = used("x - d(大きさ, x)", "大きさ = mean(D(x)^2)").faults
     assert "合計 (sum) を微分すると" in fault.message and not fault.example
 

@@ -3,6 +3,8 @@
 書き出す前に伝えることを確認するテスト
 """
 
+import re
+
 import pytest
 
 from ml_quest.compose import read_compose
@@ -18,9 +20,32 @@ NEAR = "差: mse(A(見た), 元)"
 # 渡した件の間で混ぜる式と, 直した行の式 (この行だけでは直せなければ空)
 MIXED = [
     ("A(見た) - mean(見た, dim=0)", "A(見た) - 平均"),
-    ("d(mean(A(見た)^2), 見た)", "d(sum(A(見た)^2), 見た)"),
-    ("d(mean(A(見た)^2) / 2, 見た)", "d(sum(A(見た)^2) / 2, 見た)"),
-    ("d(sum(A(見た)) * sum(見た), 見た)", ""), ("d(sum(A(見た))^2, 見た)", ""),
+    # 1 件の中の値の数で割っていた平均は, 合計をその数で割る
+    ("d(mean(A(見た)^2), 見た)", "d(sum(A(見た)^2) / 3, 見た)"),
+    ("d(mean(A(見た)^2) / 2, 見た)", "d(sum(A(見た)^2) / 3 / 2, 見た)"),
+    ("d(mean(sum(A(見た)^2, dim=1)), 見た)",
+     "d(sum(sum(A(見た)^2, dim=1)), 見た)"),
+    ("d(mean(A(見た)^2, dim=0)[0], 見た)", "d(sum(A(見た)^2, dim=0)[0], 見た)"),
+    ("見た - 0.1 * d(mse(A(見た), 0 * 見た), 見た)",
+     "見た - 0.1 * d(sum((A(見た) - 0 * 見た)^2) / 3, 見た)"),
+    ("d(mae(A(見た), 見た), 見た)", "d(sum(abs(A(見た) - 見た)) / 3, 見た)"),
+    ("d(huber(A(見た), 0 * 見た), 見た)", ""),
+    # 平均を求める値に替えると微分が 0 になる式は, 1 件の中だけでまとめる
+    ("d(log(mean(A(見た)^2)), 見た)",
+     "d(sum(log(mean(A(見た)^2, dim=1))), 見た)"),
+    ("d(1 / mse(A(見た), 見た), 見た)",
+     "d(sum(1 / mean((A(見た) - 見た)^2, dim=1)), 見た)"),
+    ("d(log(huber(A(見た), 見た)), 見た)", ""),
+    ("A(見た) - 0.1 * mse(A(見た), 見た)", ""),
+    # 件の軸に違う文字を付けた積は, 全ての件どうしを掛けて足す
+    ("einsum('ij,kj->i', A(見た), 見た)", "einsum('ij,ij->i', A(見た), 見た)"),
+    ("A(見た) * reshape(einsum('ij, kj -> i', A(見た), 見た), -1, 1)",
+     "A(見た) * reshape(einsum('ij,ij->i', A(見た), 見た), -1, 1)"),
+    ("A(見た) - einsum('ij->j', A(見た))", ""),
+    ("d(einsum('ij,kj->', A(見た), 見た), 見た)", ""),
+    ("d(sum(A(見た)) * sum(見た), 見た)",
+     "d(sum(sum(A(見た), dim=1) * sum(見た, dim=1)), 見た)"),
+    ("d(sum(A(見た))^2, 見た)", "d(sum(sum(A(見た), dim=1)^2), 見た)"),
     ("A(見た) @ transpose(見た)", "sum(A(見た) * 見た, dim=1)"),
     ("sort(A(見た), dim=0)", ""), ("sort(A(見た), dim=0)[:5]", ""),
     ("cumsum(A(見た), dim=0)", ""), ("A(見た) / std(見た, dim=0)", ""),
@@ -33,6 +58,10 @@ ALONE = ["sort(A(見た), dim=1)", "A(見た) - mean(見た, dim=1, keepdim=True
          "A(見た) - mean(1.0 * 番)", "A(見た) + 0 * mean(見た, dim=0)",
          # 合計に決まった数を掛けても, 1 件ずつの傾きのまま
          "d(sum(A(見た)^2) / 16 - 2 * sum(見た), 見た)",
+         "d(sum((A(見た) - 見た)^2) / 3, 見た)", "A(見た) + mse(軸, 0 * 軸)",
+         # 件の軸に同じ文字を付けた積と, 件ではない表との積
+         "einsum('ij,ij->i', A(見た), 見た)", "einsum('ij,kj->ik', A(見た), 軸)",
+         "d(einsum('ij,ij->', A(見た), 見た), 見た)",
          "d(-sum(A(見た)^2, dim=0)[0], 見た)",
          "d(sum(sum(A(見た)^2, dim=0) * mean(軸, dim=0)), 見た)"]
 
@@ -144,6 +173,69 @@ def test_told_rows_leave_nothing_to_fix() -> None:
                     names).faults
 
 
+def test_size_of_the_slope_is_kept() -> None:
+    """
+    平均の微分を合計の微分に直すと, 1 件の中の値の数だけ大きくなる. 1 件の中の値の数
+    でも割っていたときだけ, その数で割る理由を伝えること
+
+    Returns
+    ----------
+    None
+    """
+    fault, = read("d(mean(A(見た)^2), 見た)").faults
+    assert fault.message.endswith(
+        "1 件の中の 3 個の値でも割っているので、合計を 3 で割ると、1 件だけを渡し"
+        "たときと同じ大きさになります。"
+    )
+    fault, = read("d(mean(A(見た)^2, dim=0)[0], 見た)").faults
+    assert fault.message.endswith("1 件ごとの傾きになります。")
+
+    # 複素数の差は, 大きさの 2 乗を合計する
+    names = ("元 = uniform(16, 3)\n見た = 元 * exp(1j * 元)\n"
+             "A: モデル 3 -> 3, 複素数")
+    fault, = read("d(mse(A(見た), 見た), 見た)", names=names).faults
+    assert "d(sum(abs(A(見た) - 見た)^2) / 3, 見た)" in fault.example
+
+
+def test_lost_slopes_are_not_told() -> None:
+    """
+    平均の log の微分で, 平均を求める値に替えると微分が 0 になる. 1 件の中だけでまと
+    めるように伝えること. 件ごとの値から平均を引く式なら, 今までどおり, 平均を求める
+    値に替えること
+
+    Returns
+    ----------
+    None
+    """
+    told = ("平均や合計は、まず 1 件の中だけで取ってください。それを全ての件で合"
+            "計 (sum) してから微分すると、1 件ごとの傾きになります。")
+    fault, = read("d(log(mean(A(見た)^2)), 見た)").faults
+    assert fault.message.endswith(told)
+
+    # 足し引きした項のうち, 平均を使う項だけを直す
+    fault, = read("d(log(mean(A(見た)[:, 0] + 2) * 3) - sum(見た), 見た)").faults
+    fixed = "d(sum(log((A(見た)[:, 0] + 2) * 3)) - sum(見た), 見た)"
+    assert fault.example == f"結果 (見た を渡す): {fixed}"
+    assert not read(fixed).faults
+
+    # 途中の量の行に書いた平均は, 書き方だけを伝える
+    fault, = read("見た - 傾き", "量 = mean(A(見た)^2)\n傾き = d(log(量), 見た)"
+                  ).faults
+    assert "「mean(A(見た)^2)」は" in fault.message and not fault.example
+    assert f"{told}例えば、d(log(mean(z^2)), x) は、" in fault.message
+    fault, = read("d(sum((A(見た) - mean(A(見た), dim=0))^2), 見た)").faults
+    assert "「平均: 求める 3」を足し" in fault.message
+    assert fault.example.endswith("d(sum((A(見た) - 平均)^2), 見た)")
+
+    # 画像のように軸の多い値は, 1 列に並べてからまとめる
+    names = ("元 = uniform(8, 1, 4, 4)\n見た = 元 + 1\n"
+             "A: モデル 1 x 4 x 4 -> 1 x 4 x 4")
+    fault, = read("d(log(mean(A(見た)^2)), 見た)", names=names).faults
+    fixed = "d(sum(log(mean(reshape(A(見た)^2, -1, 16), dim=1))), 見た)"
+    assert fault.example == f"結果 (見た を渡す): {fixed}"
+    assert not read(fixed, names=names).faults
+
+
 def test_whole_pictures_keep_the_written_formula() -> None:
     """
     渡した値から範囲全体の図を作る行でも, 点を並べた長い式でなく, 書いた式を直した行
@@ -220,7 +312,8 @@ def test_told_formulas_are_stopped_by_training() -> None:
                   "平均を求める": {"formula": "mean((見た - 平均)^2)"}}
     }
     nets = {"A": torch.nn.Linear(3, 3)}
-    refused = [formula for formula, _ in MIXED if "d(mean" not in formula]
+    refused = [formula for formula, _ in MIXED
+               if not re.search(r"d\((mean|mse|mae|huber)", formula)]
     allowed = [*ALONE, *(fixed for _, fixed in MIXED if fixed)]
     stopped = [formula for formula in [*refused, *allowed]
                if found.definition_errors({**definition, "uses": {

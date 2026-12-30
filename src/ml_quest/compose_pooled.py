@@ -5,6 +5,7 @@
 import ast
 import copy
 import itertools
+import math
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from ml_quest.compose_check import used_names
@@ -14,7 +15,9 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import like_written, titled
 from ml_quest.compose_shapes import OUTSIDE, REDUCED, Shapes, is_rows
-from ml_quest.formula_syntax import constant_number, parse_formula
+from ml_quest.formula_syntax import (
+    constant_number, formula_names, parse_formula
+)
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
@@ -22,6 +25,9 @@ if TYPE_CHECKING:
 # 1 つの軸に沿って計算し, 大きさを変えない関数と隣との差. 軸を書かなければ最後の軸
 ALONG = ("softmax", "log_softmax", "sort", "argsort", "cumsum", "cumprod",
          "roll", "diff", "fft", "ifft")
+
+# 2 つの値から, 全ての件の平均を 1 つ返す関数
+COMPARED = ("mse", "mae", "huber", "ce", "bce", "kl", "gauss_kl")
 
 # 書いた式に平均が無いときに出す, 1 つに決まる値にする書き方
 SETTLED = ("この計算を外すか、平均のように、学習で 1 つに決まる値に替えてくだ"
@@ -151,10 +157,28 @@ def pooled_message(checker: "Checker", name: str) -> tuple[str, str]:
         return "", ""
     sloped = [part for part in found if part.sloped]
     if sloped:
-        return sloped_message(reading, name, tree, sloped)
+        return sloped_message(checker, name, tree, sloped)
     told = "と".join(f"「{written(part.node)}」" for part in found)
     head = (f"{told}は、ほかの件の値も使って計算するので、1 件だけを渡す推論の"
             "段階では答えが変わります。")
+    paired = {id(part.node): paired_rows(shapes, part.node) for part in found}
+    if all(paired.values()):
+        # 件の軸に違う文字を付けると, 全ての件どうしを掛けて足し合わせる
+        ways = "と".join(f"「{text}」" for text in dict.fromkeys(
+            paired.values()
+        ))
+        message = (f"{head}同じ件どうしを掛けるなら、件の並ぶ軸に同じ文字を付け"
+                   f"て、{ways}と書いてください。")
+        example = "" if any(part.row for part in found) else titled(
+            reading, "uses", name, like_written(
+                swapped(tree, paired), reading.lines["uses", name][1]
+            )
+        )
+        return message, example
+    lost = lost_slopes(shapes, tree, found)
+    if lost:
+        way, example = alone_line(checker, name, tree, found, lost)
+        return f"{head}{way}", example
     rest = settled_rows(checker, shapes, found)
     if rest is None:
         return f"{head}{SETTLED}", ""
@@ -179,15 +203,15 @@ def pooled_message(checker: "Checker", name: str) -> tuple[str, str]:
 
 
 def sloped_message(
-    reading: Reading, name: str, tree: ast.expr, found: list[Pooled]
+    checker: "Checker", name: str, tree: ast.expr, found: list[Pooled]
 ) -> tuple[str, str]:
     """
     件をまとめた値を微分する使う値に, 合計の微分に直すように伝える文を作る関数
 
     Parameters
     ----------
-    reading: Reading
-        読んだ行
+    checker: Checker
+        名前の表を持つもの
     name: str
         使う値の名前
     tree: ast.expr
@@ -200,19 +224,314 @@ def sloped_message(
     message: str
         直す所の文
     example: str
-        直した行 (平均の微分でないか, 途中の量の行に書いていれば空)
+        直した行 (合計に書き直せないか, 途中の量の行に書いていれば空)
     """
+    reading = checker.reading
+    totals = [summed(checker, part.node) for part in found]
     told = "と".join(f"「{written(part.node)}」" for part in found)
+    counts = "と".join(dict.fromkeys(
+        str(count) for text, count in totals if text and count > 1
+    ))
+    kept = (
+        f"1 件の中の {counts} 個の値でも割っているので、合計を {counts} で割る"
+        "と、1 件だけを渡したときと同じ大きさになります。"
+    ) if counts else ""
     message = (f"{told}の微分は、一緒に渡した件の数で変わるので、1 件だけを渡す"
                "推論の段階では答えが変わります。合計 (sum) を微分すると、1 件ご"
-               "との傾きになります。")
+               f"との傾きになります。{kept}")
     example = titled(reading, "uses", name, like_written(
-        swapped(tree, {id(part.node.func): "sum" for part in found}),
+        swapped(tree, {id(part.node): text
+                       for part, (text, _) in zip(found, totals)}),
         reading.lines["uses", name][1]
-    )) if all(is_call(part.node, "mean") and not part.row
-              for part in found) else ""
+    )) if all(text and not part.row
+              for part, (text, _) in zip(found, totals)) else ""
 
     return message, example
+
+
+def summed(checker: "Checker", node: ast.expr) -> tuple[str, int]:
+    """
+    件の平均を, 1 件だけのときに同じ値になる合計に書き直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    node: ast.expr
+        件をまとめる関数の呼び出し. 例: mean(A(x)^2), mse(A(x), y)
+
+    Returns
+    ----------
+    text: str
+        合計の式. 例: sum(A(x)^2) / 3 (合計で書けない関数なら空)
+    count: int
+        1 件の中の, 割っていた値の数 (割っていないか, 分からなければ 1)
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    inner, text = averaged_part(checker, shapes, node)
+    if inner is None or is_call(node, "sum"):
+        return "", 1
+    options = [f"{item.arg}={written(item.value)}" for item in node.keywords]
+    text = f"sum({', '.join([text, *options])})"
+    sizes = [size for size in shapes.tree(inner) or [None]
+             if not is_rows(size)]
+    count = 1 if options or None in sizes else math.prod(sizes)
+    text += f" / {count}" if count > 1 else ""
+
+    return text, count
+
+
+def averaged_part(
+    checker: "Checker", shapes: Shapes, node: ast.expr
+) -> tuple[Optional[ast.expr], str]:
+    """
+    平均か合計を取る前の, 要素ごとの値の式を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.expr
+        件をまとめる関数の呼び出し. 例: mean(A(x)^2), mse(A(x), y)
+
+    Returns
+    ----------
+    inner: Optional[ast.expr]
+        要素ごとの値と同じ大きさの構文木 (要素ごとの式に書き直せない関数なら
+        None)
+    text: str
+        要素ごとの値の式. 例: A(x)^2, (A(x) - y)^2
+    """
+    if is_call(node, "mean") or is_call(node, "sum"):
+        return node.args[0], written(node.args[0])
+    if not is_call(node, "mse") and not is_call(node, "mae"):
+        return None, ""
+    inner = ast.BinOp(node.args[0], ast.Sub(), node.args[1])
+    waves = complex_names(shapes, {
+        key for key, trait in checker.traits.items() if trait.get("complex")
+    })
+    turned = node.func.id == "mae" or is_complex(
+        checker.reading, inner, waves
+    )
+    text = f"abs({written(inner)})" if turned else f"({written(inner)})"
+    text += "^2" if node.func.id == "mse" else ""
+
+    return inner, text
+
+
+def lost_slopes(
+    shapes: Shapes, tree: ast.expr, found: list[Pooled]
+) -> list[ast.expr]:
+    """
+    件をまとめた値を 1 つに決まる値に替えると, 微分が 0 になる項を集める関数
+
+    d(log(mean(f(x))), x) の平均を求める値に替えると, x を使わない式の微分にな
+    り, 学習は終わっても, 答えが全て 0 になる
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        使う値の構文木
+    found: list[Pooled]
+        件をまとめている所
+
+    Returns
+    ----------
+    lost: list[ast.expr]
+        微分する式の項. 例: log(mean(f(x)))
+    """
+    rows = shapes.book.rows
+    parts = {id(part.node) for part in found
+             if gathers(shapes, part.node) or averages(shapes, part.node)}
+    used = {name for word in formula_names(tree)
+            for name in shapes.book.reach(word) if name in rows}
+    lost = []
+    for item in (tree, *(rows[name] for name in sorted(used))):
+        for call in ast.walk(item):
+            if not is_call(call, "d") or len(call.args) < 2:
+                continue
+            goal = written(call.args[1])
+            lost += [
+                term for term in added_terms(shapes, call.args[0], goal)
+                if needs(shapes, term, goal, set())
+                and not needs(shapes, term, goal, parts)
+            ]
+
+    return lost
+
+
+def added_terms(shapes: Shapes, tree: ast.expr, goal: str) -> list[ast.expr]:
+    """
+    式を, 足し引きしている項に分ける関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        微分する式
+    goal: str
+        微分する名前 (その行の式まではたどらない)
+
+    Returns
+    ----------
+    terms: list[ast.expr]
+        途中の量の行までたどった項
+    """
+    terms, waiting, seen = [], [tree], {goal}
+    while waiting:
+        node = waiting.pop(0)
+        if isinstance(node, ast.UnaryOp):
+            waiting.insert(0, node.operand)
+        elif isinstance(node, ast.BinOp) and isinstance(
+            node.op, (ast.Add, ast.Sub)
+        ):
+            waiting[:0] = [node.left, node.right]
+        elif isinstance(node, ast.Name) and node.id not in seen and (
+            node.id in shapes.book.rows
+        ):
+            seen.add(node.id)
+            waiting.insert(0, shapes.book.rows[node.id])
+        else:
+            terms.append(node)
+
+    return terms
+
+
+def needs(
+    shapes: Shapes, tree: ast.expr, goal: str, skipped: set[int]
+) -> bool:
+    """
+    式の値が, 決めた所を除いても, 名前の値で変わるかを返す関数 (途中の量と繰り返
+    しもたどる)
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    tree: ast.expr
+        式の構文木
+    goal: str
+        名前
+    skipped: set[int]
+        除く構文木の番号 (id)
+
+    Returns
+    ----------
+    needed: bool
+        変わるなら True
+    """
+    book = shapes.book
+    waiting, seen = [tree], set()
+    while waiting:
+        node = waiting.pop()
+        if id(node) in skipped:
+            continue
+        if isinstance(node, ast.Name):
+            if node.id == goal:
+                return True
+            if node.id in seen:
+                continue
+            seen.add(node.id)
+            if node.id in book.rows:
+                waiting.append(book.rows[node.id])
+            elif node.id in book.owners:
+                loop = book.owners[node.id]
+                waiting += [*loop.starts.values(), *loop.nexts.values()]
+        waiting += ast.iter_child_nodes(node)
+
+    return False
+
+
+def alone_line(
+    checker: "Checker", name: str, tree: ast.expr, found: list[Pooled],
+    lost: list[ast.expr]
+) -> tuple[str, str]:
+    """
+    1 件の中だけでまとめてから, 全ての件を合計して微分する書き方を伝える関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    tree: ast.expr
+        その構文木
+    found: list[Pooled]
+        件をまとめている所
+    lost: list[ast.expr]
+        微分する式の項. 例: log(mean(f(x)))
+
+    Returns
+    ----------
+    way: str
+        書き方の文
+    example: str
+        直した行 (途中の量の行に書いているか, 書き直せなければ空)
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    texts = {id(part.node): alone(checker, shapes, part.node)
+             for part in found}
+    example = ""
+    if all(texts.values()) and not any(part.row for part in found):
+        changed = swapped(tree, {
+            id(term): f"sum({swapped(term, texts)})" for term in lost
+        })
+        made = parse_formula(changed, reading.models, mixed=True)
+        if not pooled_parts(shapes, made):
+            example = titled(reading, "uses", name, like_written(
+                written(made), reading.lines["uses", name][1]
+            ))
+    way = ("平均や合計は、まず 1 件の中だけで取ってください。それを全ての件で合"
+           "計 (sum) してから微分すると、1 件ごとの傾きになります。")
+    way += "" if example else (
+        "例えば、d(log(mean(z^2)), x) は、d(sum(log(mean(z^2, dim=1))), x) と"
+        "書きます。"
+    )
+
+    return way, example
+
+
+def alone(checker: "Checker", shapes: Shapes, node: ast.expr) -> str:
+    """
+    全ての件の平均か合計を, 1 件の中だけの平均か合計に書き直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.expr
+        件をまとめる関数の呼び出し
+
+    Returns
+    ----------
+    text: str
+        例: mean(A(x)^2) なら mean(A(x)^2, dim=1) (軸を決めた計算か, 大きさが分か
+        らなければ空)
+    """
+    inner, text = averaged_part(checker, shapes, node)
+    sizes = (shapes.tree(inner) or []) if inner is not None else []
+    if node.keywords or not sizes or not is_rows(sizes[0]) or not all(
+        isinstance(size, int) for size in sizes[1:]
+    ):
+        return ""
+    if len(sizes) == 1:
+        # 1 件に 1 つの値なので, まとめる軸が無い
+        return f"({text})"
+    if len(sizes) > 2:
+        text = f"reshape({text}, -1, {math.prod(sizes[1:])})"
+    text = f"{'sum' if is_call(node, 'sum') else 'mean'}({text}, dim=1)"
+
+    return text
 
 
 def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
@@ -250,8 +569,9 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
         mixed = mixes(shapes, node)
         part = Pooled(node, row) if mixed else pooled_part(shapes, node, row)
         if part is not None and sloped and not mixed:
-            part = None if is_call(node, "sum") else Pooled(node, row,
-                                                            sloped=True)
+            part = None if is_call(node, "sum") or is_call(
+                node, "einsum"
+            ) else Pooled(node, row, sloped=True)
         if part is not None:
             found.append(part)
             continue
@@ -333,6 +653,11 @@ def pooled_part(
     if gathers(shapes, node):
         keeps = node.func.id == "mean" and is_even(node)
         return Pooled(node, row, node.args[0] if keeps else None)
+    lines = row_letters(shapes, node)
+    if averages(shapes, node) or lines and not (
+        lines & set(node.args[0].value.split("->")[1])
+    ):
+        return Pooled(node, row)
 
     # sum(値 * 重み, dim=0) / sum(重み) は, 重みの付いた平均
     if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Div):
@@ -474,6 +799,91 @@ def gathers(shapes: Shapes, node: ast.AST) -> bool:
     return found
 
 
+def averages(shapes: Shapes, node: ast.AST) -> bool:
+    """
+    2 つの値の違いを, 全ての件で平均する関数の呼び出しかを返す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        構文木
+
+    Returns
+    ----------
+    found: bool
+        比べる値に件が並んでいれば True (大きさが分からなければ False)
+    """
+    found = isinstance(node, ast.Call) and node.func.id in COMPARED and any(
+        any(map(is_rows, shapes.tree(value) or [])) for value in node.args[:2]
+    )
+
+    return found
+
+
+def row_letters(shapes: Shapes, node: ast.AST) -> set[str]:
+    """
+    einsum で, 件の並ぶ軸に付けた文字を集める関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        構文木
+
+    Returns
+    ----------
+    letters: set[str]
+        例: einsum('ij,kj->i', A(x), x) なら i と k (einsum でないか, 件の並ぶ値
+        が無ければ空)
+    """
+    if not is_call(node, "einsum"):
+        return set()
+    terms = node.args[0].value.replace(" ", "").split("->")[0].split(",")
+    letters = {
+        letter for term, value in zip(terms, node.args[1:])
+        for letter, size in zip(term, shapes.tree(value) or [])
+        if is_rows(size)
+    }
+
+    return letters
+
+
+def paired_rows(shapes: Shapes, node: ast.expr) -> str:
+    """
+    全ての件どうしを掛けて足す einsum を, 同じ件どうしを掛ける式に直す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.expr
+        件をまとめている式
+
+    Returns
+    ----------
+    text: str
+        例: einsum('ij,kj->i', a, b) なら einsum('ij,ij->i', a, b) (件の軸を 1 つ
+        だけ残す einsum でなければ空)
+    """
+    letters = row_letters(shapes, node)
+    if len(letters) < 2:
+        return ""
+    before, after = node.args[0].value.replace(" ", "").split("->")
+    kept = [letter for letter in after if letter in letters]
+    if len(kept) != 1:
+        return ""
+    named = "".join(kept[0] if letter in letters else letter
+                    for letter in before)
+    text = written(ast.Call(
+        node.func, [ast.Constant(f"{named}->{after}"), *node.args[1:]], []
+    ))
+
+    return text
+
+
 def mixes(shapes: Shapes, node: ast.AST) -> bool:
     """
     件の間で並べ替えるか, 足し合わせるか, 決まった件を選ぶ計算かを返す関数
@@ -488,9 +898,12 @@ def mixes(shapes: Shapes, node: ast.AST) -> bool:
     Returns
     ----------
     mixed: bool
-        そうなら True. 例: sort(z, dim=0), transpose(z) @ z, z[0], z[2:5] (大きさ
-        が分からなければ False)
+        そうなら True. 例: sort(z, dim=0), transpose(z) @ z, z[0], z[2:5],
+        einsum('ij,kj->i', z, z) (大きさが分からなければ False)
     """
+    if len(row_letters(shapes, node)) > 1:
+        # 違う文字を付けた件どうしは, 全ての組で掛ける
+        return True
     picked, axis = None, -1
     if isinstance(node, ast.Call) and node.func.id in ALONG:
         picked = node.args[0]
