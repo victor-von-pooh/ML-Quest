@@ -1,7 +1,7 @@
 import copy
 from typing import Any, Optional
 
-from ml_quest.base_model import based_method
+from ml_quest.base_model import base_of, based_method
 from ml_quest.form import (
     AXES, TEMPLATES, WIDER_TEMPLATES, matched_values, own_words
 )
@@ -143,11 +143,19 @@ def fitted_type(problem: dict, index: int, item: dict) -> dict:
     fitted: dict
         answers と shown を合わせた型の定義. 記録を使わなければ, 同じ中身
     """
-    # 型の答えを入れる前の段. 役割に答える前でも決まる
-    part = part_problem(problem, index)
-    method = based_method(part, item["answers"].get("task"),
-                          not is_chained(problem))
+    # 記録が無いか, 役割を課題の形から選べない型は, そのまま
     fitted = copy.deepcopy(item)
+    before = part_problem(problem, index)
+    if base_of(before) is None or not form_allows(
+        before, f"{PART}.role", item["answers"].get("role")
+    ):
+        return fitted
+
+    # 使えるデータかは, 型の答えを入れた後に聞く問いの答えでも変わる
+    after = part_problem(with_type_answers(problem, index, item), index)
+    method = based_method(after, item["answers"].get("task"),
+                          get_value(before, f"{PART}.method"),
+                          not is_chained(problem))
     if method is not None:
         fitted["answers"]["method"] = method
         fitted["shown"] = shown_list(fitted)
@@ -370,8 +378,8 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         )
 
     # 型の答えを順に入れてから型の値
-    item = fitted_type(problem, index, TYPES_BY_VALUE[value])
-    updated = without_unfit_keeps(problem, index, item)
+    updated = without_unfit_keeps(problem, index, TYPES_BY_VALUE[value])
+    item = fitted_type(updated, index, TYPES_BY_VALUE[value])
     updated = with_type_answers(updated, index, item)
     updated = with_type(updated, index, value)
 

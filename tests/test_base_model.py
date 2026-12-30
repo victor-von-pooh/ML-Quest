@@ -695,6 +695,17 @@ def test_table_does_not_use_base(tmp_path: Path) -> None:
             texts = told_unused(problem, kind)
             assert len(texts) == 1 and f"{name}の{unused}" in texts[0]
 
+            # 表に既製のモデルの作り方が残ると学習が始まらないので, 直す所を
+            # 警告で伝える
+            based = with_base(problem, BASES[kind])
+            found = next(item for item in check(based)
+                         if item["message"] == texts[0])
+            stuck = method != "scratch"
+            assert found["level"] == ("warning" if stuck else "info")
+            assert found["id"] == f"{PART}.method"
+            assert ("作り方を「一から学習」に直してください"
+                    in texts[0]) == stuck
+
 
 def untyped_problem(root: Path, kind: str) -> dict:
     """
@@ -839,6 +850,32 @@ def test_type_ignores_unfit_base(tmp_path: Path) -> None:
     empty = with_base(new_problem("空の問題"), BASES["audio"])
     typed = apply_type(empty, 0, "classification")
     assert get_value(typed, key) == "head"
+
+
+def test_type_returns_after_another(tmp_path: Path) -> None:
+    """
+    文の列のほかに数の列も使う表では, 使ってよい列を聞かない型に替えてから戻
+    しても, 使えない記録のための作り方を入れず, 選んだ直後に答えを直したこと
+    にならないのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = based_problem(tmp_path, "text_table")
+    for key, value in (("columns", ["text", "size", "label"]),
+                       ("known", ["text", "size"])):
+        problem = answer(problem, f"information.{key}", value)
+    problem = with_base(problem, BASES["text"])
+    for value in ("classification", "uplift", "classification"):
+        problem = apply_type(problem, 0, value)
+        assert get_value(problem, f"{PART}.method") == "scratch"
+        assert part_type(problem, 0)["changed"] == []
 
 
 def test_type_in_chained_problem(tmp_path: Path) -> None:

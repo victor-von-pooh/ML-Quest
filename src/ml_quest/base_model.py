@@ -307,7 +307,9 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     return text
 
 
-def based_method(problem: dict, task: Any, alone: bool) -> Optional[str]:
+def based_method(
+    problem: dict, task: Any, answered: Any, alone: bool
+) -> Optional[str]:
     """
     元にする公開のモデルの記録を使う, 作り方の答えを返す関数
 
@@ -316,9 +318,12 @@ def based_method(problem: dict, task: Any, alone: bool) -> Optional[str]:
     Parameters
     ----------
     problem: dict
-        問題の設定 (バージョン 3. 段に分けた問題は, 段を取り出した問題)
+        型の答えを入れた後の問題の設定 (バージョン 3. 段に分けた問題は, 段を
+        取り出した問題). 入れる前の設定では, まだ聞いていない答えを見落とす
     task: Any
         型が入れるタスク. 入れない型なら None
+    answered: Any
+        型の答えを入れる前の, 作り方の答え
     alone: bool
         段が 1 つだけか. 段に分けた問題では, 入れたデータの種類が記録と同じ
         段だけが記録を使う
@@ -338,7 +343,6 @@ def based_method(problem: dict, task: Any, alone: bool) -> Optional[str]:
     waiting = kind is None and alone and not is_table(problem, base)
     if kind != base["kind"] and not waiting:
         return None
-    answered = get_value(problem, f"{PART}.method")
     method = answered if answered in BASED_METHODS else BASED_METHODS[0]
 
     return method
@@ -392,6 +396,7 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     open_task = applies(parts[0], BY_ID[f"{PART}.task"]) and (
         active_value(parts[0], f"{PART}.task") is None
     )
+    level = "info"
     if len(parts) > 1:
         reason = "どの段でも使いません"
     elif is_table(parts[0], base) or (
@@ -399,6 +404,12 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     ):
         reason = (f"{BASE_KIND_NAMES[base['kind']]}のモデルなので、入れた"
                   "データでは使いません")
+        if is_table(parts[0], base) and method in BASED_METHODS:
+            # 表には, 代わりに使う既製のモデルの例が無く, 学習が始まらない
+            level = "warning"
+            reason += ("。このままでは学習が始まりません。使う既製のモデルを"
+                       "自分で足すのでなければ、作り方を"
+                       f"「{METHOD_NAMES['scratch']}」に直してください")
     elif isinstance(method, str) and method not in BASED_METHODS:
         reason = (f"作り方が「{METHOD_NAMES.get(method, method)}」なので、"
                   f"使いません。使うなら、{BASED_TEXT}のどれかを選んでくださ"
@@ -413,7 +424,7 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
         reason = "この課題では使いません"
     else:
         return []
-    faults = [("info", place, text + reason)]
+    faults = [(level, place, text + reason)]
 
     return faults
 
