@@ -4368,8 +4368,72 @@ def recipe_problems(spec: Path, path: Path, based: list[str]) -> Optional[str]:
             if item.get(key):
                 problem = problem or recipe_problem(spec, index, key,
                                                     item[key], based)
+    problem = problem or rate_problem(spec, path, based)
     for note in METHOD_NOTES:
         print(note)
+
+    return problem
+
+
+def rate_problem(spec: Path, path: Path, based: list[str]) -> Optional[str]:
+    """
+    書き出した音声の周波数を, その波形を読むノードの sampling_rate と比べる
+    関数
+
+    ノードは渡された波形の周波数を知れないので, 違っていても止まらず, 高さと
+    速さの違う音として学習してしまう
+
+    Parameters
+    ----------
+    spec: Path
+        プロジェクトのモデルの定義
+    path: Path
+        データセットの場所
+    based: list[str]
+        既製の重みを読むノードの名前
+
+    Returns
+    ----------
+    problem: Optional[str]
+        周波数が違えば止める文 (無ければ None. レシピから周波数が分からな
+        ければ METHOD_NOTES に文を足す)
+    """
+    # 波形を直に読むノードと, 受け取る周波数
+    definition = load_spec(spec)
+    nodes = definition.get("nodes") or {}
+    linked = {name for source in definition.get("inputs") or {}
+              for name in linked_nodes(nodes, str(source), True)}
+    wanted = {name: (nodes[name].get("params") or {}).get("sampling_rate")
+              for name in based if name in linked}
+    wanted = {name: rate for name, rate in wanted.items() if rate is not None}
+    if not wanted:
+        return None
+
+    # 最後にそろえた周波数. そろえていなければ, 元のファイルの周波数のまま
+    recipe = load_dataset(path).recipe or {}
+    rates = [step.get("rate") for step in recipe.get("item_steps") or []
+             if step.get("op") == "resample"]
+    problem = None
+    for name, rate in wanted.items():
+        if not rates:
+            METHOD_NOTES.append(
+                f"定義のノード {name} は {rate} Hz の音声を受け取りますが "
+                "(sampling_rate), データセットのレシピに周波数をそろえる手順 "
+                "resample が無いので, 合っているかを確かめられません. 違う周波"
+                "数の音声は, 高さと速さの違う音として読みます. データの分析の"
+                f"段階で resample の rate を {rate} にして書き出し直すことを"
+                "勧めます"
+            )
+        elif int(rates[-1]) != int(rate):
+            problem = problem or (
+                f"データセットの音声は {rates[-1]} Hz にそろえてありますが, "
+                f"定義のノード {name} は {rate} Hz の音声を受け取ります "
+                "(sampling_rate). 違う周波数の音声は, 高さと速さの違う音と"
+                "して読みます. データの分析の段階でレシピの resample の rate "
+                f"を {rate} にして書き出し直すか, モデルが {rates[-1]} Hz の"
+                f"音声で学習したものなら, ノード {name} の sampling_rate を "
+                f"{rates[-1]} にしてください"
+            )
 
     return problem
 
@@ -7162,8 +7226,9 @@ def base_lines(problem: dict) -> list[str]:
         for key, value in example_params(problem, kind)[LAYER_NODE].items()
     )
     given = {
-        "audio": ("周波数, チャンネル, 長さをそろえた波形を渡す. 特徴を取り出す"
-                  "前処理は部品の中で行うので, 既製のモデルの特徴の抽出 "
+        "audio": ("周波数を `sampling_rate` に, チャンネルを 1 つに, 長さを同じ"
+                  "にそろえた波形を渡す. 特徴を取り出す前処理は部品の中で行う"
+                  "ので, 既製のモデルの特徴の抽出 "
                   "`pretrained_feature_extractor` はかけない"),
         "image": ("大きさをそろえた 3 チャンネルの, 0 から 1 の画像を渡す. "
                   "平均と標準偏差は部品の中で合わせるので, 画素の正規化と"

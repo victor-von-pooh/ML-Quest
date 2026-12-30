@@ -1,6 +1,7 @@
 import copy
 from pathlib import Path
 import sys
+from typing import Any, Optional
 
 import pytest
 import yaml
@@ -16,6 +17,7 @@ from ml_quest import (
 # データを入れた問題, 保存する小さなモデル, 学習の呼び方は, ほかのテストと
 # 同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_assembly import load_script  # noqa: E402
 from test_based_layers import HIDDEN, save_layers  # noqa: E402
 from test_based_skeleton import run_train  # noqa: E402
 from test_based_text import LENGTH  # noqa: E402
@@ -164,6 +166,14 @@ def test_project_follows_base(tmp_path: Path, kind: str) -> None:
     assert f"`pretrained_layer_{kind}_classifier`" in readme
     assert f"`layer: {BASES[kind]['layer']}`" in readme
     assert "openai/whisper-tiny}]" not in readme
+
+    # 部品に渡す形は, その種類のものだけ
+    line = next(line for line in readme.splitlines()
+                if "元にする公開のモデルと層を選んである" in line)
+    given = {"audio": "`sampling_rate` に, チャンネルを 1 つに",
+             "image": "0 から 1 の画像を渡す",
+             "text": "同じモデルの tokenizer"}
+    assert [name for name, words in given.items() if words in line] == [kind]
     config = yaml.safe_load((project / "configs/default/train.yaml")
                             .read_text(encoding="utf-8"))
     assert config["requires"].count("huggingface") == 1
@@ -282,10 +292,33 @@ def test_used_base_has_no_finding(tmp_path: Path) -> None:
     assert ("6 番目の層の後 (層 6)) は、作り方で「既製の特徴の上に頭だけ学習」"
             in found[0]["message"])
 
+    # タスクもまだ答えていなければ, 同じことを伝える
+    for item in (waiting, before):
+        item["ml"]["parts"][0].pop("task")
+    message = found[0]["message"]
+    found = [item for item in check(waiting) if item not in check(before)]
+    assert [item["message"] for item in found] == [message]
+
+    # 列でないものを当てるなら, タスクが無くても伝えない
+    for item in (waiting, before):
+        item["ml"]["parts"][0]["target"]["kind"] = "text"
+    assert not [item for item in check(waiting) if item not in check(before)
+                and "選ぶと使います" in item["message"]]
+
     # 何を当てるかが決まる前は, 作り方の問いも無いので伝えない
     for item in (waiting, before):
+        item["ml"]["parts"][0]["target"]["kind"] = "column"
         item["ml"]["parts"][0].pop("role")
     assert check(waiting) == check(before)
+
+    # 作り方を聞かない課題 (自分で書く)
+    for item in (waiting, before):
+        item["ml"]["parts"][0]["role"] = "own"
+    found = [item for item in check(waiting) if item not in check(before)]
+    assert [(item["level"], item["id"]) for item in found] == [
+        ("info", "base")
+    ]
+    assert "この課題では使いません" in found[0]["message"]
 
     # 手で書いて崩れた記録
     broken = {**plain, "base": {"kind": "video", "name": "someone/speech"}}
@@ -470,6 +503,197 @@ def test_base_survives_later_steps(tmp_path: Path) -> None:
     )
 
 
+def told(problem: dict, plain: dict) -> list[str]:
+    """
+    比べる問題には無い確認の文を返す関数. 同じ文が, 反映したレシピを開くとき
+    の通知と, もう一度反映したときの食い違いにもあることを確かめる
+
+    Parameters
+    ----------
+    problem: dict
+        レシピを反映した問題
+    plain: dict
+        比べる問題
+
+    Returns
+    ----------
+    texts: list[str]
+        確認の文
+    """
+    found = [item for item in check(problem) if item not in check(plain)]
+    assert all((item["level"], item["id"]) == ("warning", f"{PART}.method")
+               for item in found)
+    texts = [item["message"] for item in found]
+    drafted = recipe_from(problem)
+    applied = apply_recipe(problem, drafted["recipe"])["conflicts"]
+    for messages in (drafted["notes"],
+                     [item["message"] for item in applied]):
+        assert [text for text in messages
+                if text.startswith("反映したレシピは")] == texts
+
+    return texts
+
+
+@pytest.mark.parametrize("kind, late, other", [
+    ("audio",
+     "「既製のモデルの特徴の抽出」を「長さの統一」に替え、「リサンプリング」の"
+     "「標本化の周波数」を 24000 にし、データ",
+     "段階で、「リサンプリング」の「標本化の周波数」を 8000 にし、データ"),
+    ("image",
+     "「既製のモデルの画像の前処理」を「画像のリサイズ」に替え、データ", None),
+    ("text",
+     "「既製のモデルの tokenizer でトークン化」を足して、「既製のモデルの名前」"
+     "を someone/words、「モデルのリビジョン」を c0ffee にし、データ",
+     "段階で、「既製のモデルの tokenizer でトークン化」の「既製のモデルの名前」"
+     "を someone/other にし、データ"),
+])
+def test_applied_recipe_must_fit_base(
+    tmp_path: Path, kind: str, late: str, other: Optional[str]
+) -> None:
+    """
+    レシピを反映した後にモデルを選ぶか選び直すと, レシピは替わらないので,
+    直す所を伝えることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        データの種類
+    late: str
+        反映した後にモデルを選んだときの文の一部
+    other: Optional[str]
+        反映した後に別のモデルを選び直したときの文の一部 (レシピが合ったま
+        まなら None)
+
+    Returns
+    ----------
+    None
+    """
+    # 反映した後にモデルを選ぶ
+    plain = based_problem(tmp_path, kind)
+    recipe = recipe_from(plain)["recipe"]
+    if kind == "image":
+        recipe["item_steps"] = [{"op": "pretrained_image_processor",
+                                 "model": "someone/picture"}]
+    applied = apply_recipe(plain, recipe)["problem"]
+    assert told(applied, plain) == []
+    texts = told(with_base(applied, BASES[kind]), applied)
+    assert len(texts) == 1 and late in texts[0]
+    assert f"元にする公開のモデル ({BASES[kind]['name']} の" in texts[0]
+    assert texts[0].endswith("データセットを書き出し直してください。")
+
+    # 選んでから反映すれば合う. 層だけを選び直しても合ったまま
+    chosen = with_base(plain, BASES[kind])
+    fitted = apply_recipe(chosen, recipe_from(chosen)["recipe"])["problem"]
+    assert told(fitted, chosen) == []
+    assert told(with_base(fitted, {**BASES[kind], "layer": 1}), chosen) == []
+
+    # 別のモデルを選び直す
+    changed = {**BASES[kind], "name": "someone/other"}
+    if kind == "audio":
+        changed["rate"] = 8000
+    texts = told(with_base(fitted, changed), chosen)
+    if other is None:
+        assert texts == []
+    else:
+        assert len(texts) == 1 and other in texts[0]
+
+    # 使わない作り方では, 直す所は伝えない
+    scratch = answer(with_base(fitted, changed), f"{PART}.method", "scratch")
+    assert not [item for item in check(scratch)
+                if "反映したレシピは" in item["message"]]
+
+
+def test_applied_recipe_edge_cases(tmp_path: Path) -> None:
+    """
+    番号を書いていない手順は main とみなすこと, 周波数をそろえる手順が無け
+    れば足すように伝えること, 手で書いて崩れた手順でも止まらないことを確か
+    める関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    words = with_base(based_problem(tmp_path / "text", "text"),
+                      {**BASES["text"], "revision": "main"})
+    recipe = recipe_from(words)["recipe"]
+    recipe["item_steps"][0].pop("revision")
+    assert told(apply_recipe(words, recipe)["problem"], words) == []
+
+    # 最後にそろえた周波数を見る
+    sound = with_base(based_problem(tmp_path / "audio", "audio"),
+                      BASES["audio"])
+    recipe = recipe_from(sound)["recipe"]
+    recipe["item_steps"].insert(0, {"op": "resample", "rate": 8000})
+    assert told(apply_recipe(sound, recipe)["problem"], sound) == []
+    for steps in ([], None, 3, "resample", ["resample"]):
+        written = copy.deepcopy(sound)
+        written["data"]["recipe"] = {**recipe, "item_steps": steps}
+        texts = [item["message"] for item in check(written)
+                 if "「リサンプリング」を足して、「標本化の周波数」を 24000 に"
+                 in item["message"]]
+        assert len(texts) == 1
+
+
+def check_rates(project: Path, modelcontrol: Any) -> None:
+    """
+    書き出した音声の周波数が部品の受け取る周波数と違えば, 学習の前に止まり,
+    レシピから分からなければ, 止まらずに伝えることを確かめる関数
+
+    Parameters
+    ----------
+    project: Path
+        データセットとモデルの定義 (どちらも 16000 Hz) を置いたプロジェクト
+    modelcontrol: Any
+        ML-ModelControl
+
+    Returns
+    ----------
+    None
+    """
+    # 重みの無い部品の後ろにあっても, 波形を読むノードと分かる
+    path = project / "models" / "model.yaml"
+    good = path.read_text(encoding="utf-8")
+    spec = modelcontrol.load_spec(path)
+    spec["nodes"]["backbone"]["params"]["sampling_rate"] = 8000
+    spec["nodes"]["same"] = {"unit": "op.Scale", "inputs": "x",
+                             "params": {"factor": 1.0}}
+    spec["nodes"]["backbone"]["inputs"] = "same"
+    modelcontrol.dump_spec(spec, path)
+    done = run_train(project, "trainer.epochs=1")
+    assert done.returncode == 1, done.stdout[-2000:] + done.stderr[-2000:]
+    assert "データセットの音声は 16000 Hz にそろえてありますが" in done.stdout
+    assert "backbone は 8000 Hz" in done.stdout
+    assert [item.name for item in (project / "outputs").iterdir()] == [
+        "dataset"
+    ]
+    path.write_text(good, encoding="utf-8")
+
+    # そろえた手順が無ければ, 止めずに伝える
+    script = load_script(project, "rates_script")
+    recipe = project / "outputs" / "dataset" / "recipe.yaml"
+    kept = recipe.read_text(encoding="utf-8")
+    content = yaml.safe_load(kept)
+    content["item_steps"] = [step for step in content["item_steps"]
+                             if step["op"] != "resample"]
+    for text, count in ((kept, 0),
+                        (yaml.safe_dump(content, allow_unicode=True), 1)):
+        recipe.write_text(text, encoding="utf-8")
+        assert script.recipe_problems(path, recipe.parent, ["backbone"]) is (
+            None
+        )
+        assert len([note for note in script.METHOD_NOTES
+                    if "backbone は 16000 Hz" in note
+                    and "resample の rate を 16000 に" in note]) == count
+    recipe.write_text(kept, encoding="utf-8")
+
+
 @pytest.mark.parametrize("kind", ["text", "image", "audio"])
 def test_chosen_layer_trains(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -536,6 +760,9 @@ def test_chosen_layer_trains(
     path = project / "models" / "model.yaml"
     path.parent.mkdir(parents=True, exist_ok=True)
     modelcontrol.dump_spec(spec, path)
+
+    if kind == "audio":
+        check_rates(project, modelcontrol)
 
     # 1 エポックで推論パッケージまで. 本体は読んだ重みのまま
     done = run_train(project, "trainer.epochs=1")

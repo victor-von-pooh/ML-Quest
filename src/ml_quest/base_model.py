@@ -12,7 +12,9 @@ from typing import Any, Optional
 
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import is_chained, part_problem, parts_of
-from ml_quest.problem import active_value, content_kind_of
+from ml_quest.problem import (
+    BY_ID, active_value, applies, content_kind_of, get_value
+)
 from ml_quest.questions import BASED_METHODS, BASED_TEXT, PART
 
 # 記録の場所
@@ -39,6 +41,29 @@ LAYER_NODE = "backbone"
 # レシピの下書きでそろえる値. 音声の周波数は記録に無いときの既定, 秒数,
 # 画像の 1 辺, 文の番号の並びの長さは, どれも同梱の例の入力の形と同じ
 BASE_RATE, BASE_SECONDS, BASE_SIDE, BASE_LENGTH = 16000, 5, 224, 128
+
+# 反映したレシピの直す所を伝える文で, 手順と引数を呼ぶ画面の名前. 持ち主は
+# ML-EDA の STEP_NAMES と PARAM_NAMES (同じことを tests/test_names.py で確か
+# める)
+BASE_STEP_NAMES = {
+    "fix_length": "長さの統一",
+    "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
+    "pretrained_image_processor": "既製のモデルの画像の前処理",
+    "pretrained_tokenizer": "既製のモデルの tokenizer でトークン化",
+    "resample": "リサンプリング",
+    "resize": "画像のリサイズ",
+}
+BASE_PARAM_NAMES = {
+    "model": "既製のモデルの名前", "rate": "標本化の周波数",
+    "revision": "モデルのリビジョン",
+}
+
+# 層を選べる部品が中で行うので, レシピでかけない前処理と, 代わりに大きさか
+# 長さをそろえる手順
+BASE_REPLACED_STEPS = {
+    "audio": ("pretrained_feature_extractor", "fix_length"),
+    "image": ("pretrained_image_processor", "resize"),
+}
 
 
 def is_whole(value: Any, minimum: int) -> bool:
@@ -216,9 +241,69 @@ def used_base(problem: dict, input_kind: Optional[str]) -> Optional[dict]:
     return found
 
 
+def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
+    """
+    データの分析の段階から反映したレシピが, 元にする公開のモデルに合わない
+    とき, 直す所を伝える文を返す関数
+
+    反映したレシピは, モデルを後から選んでも選び直しても替わらない. 合わない
+    まま学習へ進むと, 書き出したデータセットを作り直すことになる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 1 つ)
+    recipe: Any
+        反映したレシピ (無ければ None)
+
+    Returns
+    ----------
+    text: Optional[str]
+        直す所の文. レシピが無いか, 記録を使わないか, 合っていれば None
+    """
+    base = used_base(problem, content_kind_of(problem))
+    if base is None or not isinstance(recipe, dict):
+        return None
+    listed = recipe.get("item_steps")
+    steps = [step for step in (listed if isinstance(listed, list) else [])
+             if isinstance(step, dict)]
+
+    # 部品の中で行う前処理
+    fixes = []
+    done, instead = BASE_REPLACED_STEPS.get(base["kind"], (None, None))
+    if done is not None and any(step.get("op") == done for step in steps):
+        fixes.append(f"「{BASE_STEP_NAMES[done]}」を"
+                     f"「{BASE_STEP_NAMES[instead]}」に替え")
+
+    # 音声の周波数か, 文を番号にするモデル (それぞれ最後の手順の値. 変更の
+    # 番号は, 書いていなければ main)
+    wanted = {step["op"]: step for step in base_item_steps(base)}
+    for op, names in (("resample", ("rate",)),
+                      ("pretrained_tokenizer", ("model", "revision"))):
+        if op not in wanted:
+            continue
+        found = [{"revision": "main", **step} for step in steps
+                 if step.get("op") == op]
+        wrong = [name for name in names if name in wanted[op]
+                 and (not found or found[-1].get(name) != wanted[op][name])]
+        if wrong:
+            values = "、".join(f"「{BASE_PARAM_NAMES[name]}」を "
+                              f"{wanted[op][name]}" for name in wrong)
+            fixes.append(f"「{BASE_STEP_NAMES[op]}」"
+                         + ("の" if found else "を足して、")
+                         + f"{values} にし")
+    if not fixes:
+        return None
+    text = (f"反映したレシピは、元にする公開のモデル ({base_text(base)}) に"
+            f"合っていません。データの分析の段階で、{'、'.join(fixes)}、"
+            "データセットを書き出し直してください")
+
+    return text
+
+
 def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     """
-    元にする公開のモデルの記録を使えない理由を返す関数
+    元にする公開のモデルの記録を使えない理由と, 使うために直す所を返す関数
 
     選んだモデルと層を, 知らないうちに使わないままにしないため
 
@@ -231,8 +316,8 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     ----------
     faults: list[tuple[str, str, str]]
         確認の強さ (warning か info), 直す所, 文. 記録が無いか, どれかの段で
-        使うか, 使うかを決める答えがまだ無ければ空. 作り方をまだ選んでいなけ
-        れば, 使う作り方を伝える
+        使い, 反映したレシピも合うか, 使うかを決める答えがまだ無ければ空.
+        作り方をまだ選んでいなければ, 使う作り方を伝える
     """
     # 記録の形
     if BASE_KEY not in problem:
@@ -248,13 +333,21 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     parts = ([part_problem(problem, index)
               for index in range(len(parts_of(problem)))]
              if is_chained(problem) else [problem])
+    place = f"{PART}.method" if len(parts) == 1 else BASE_KEY
     if any(used_base(part, content_kind_of(part)) for part in parts):
-        return []
+        texts = [recipe_fault(part, get_value(part, "data.recipe"))
+                 for part in parts]
+        faults = [("warning", place, text) for text in texts if text]
+        return faults
 
     # 使わない理由. 段に分けた問題では, どの段の理由かが決まらない
     text = f"元にする公開のモデル ({base_text(base)}) は、"
     kind, method = content_kind_of(parts[0]), active_value(
         parts[0], f"{PART}.method"
+    )
+    asked = applies(parts[0], BY_ID[f"{PART}.method"])
+    open_task = applies(parts[0], BY_ID[f"{PART}.task"]) and (
+        active_value(parts[0], f"{PART}.task") is None
     )
     if len(parts) > 1:
         reason = "どの段でも使いません"
@@ -265,14 +358,17 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
         reason = (f"作り方が「{METHOD_NAMES.get(method, method)}」なので、"
                   f"使いません。使うなら、{BASED_TEXT}のどれかを選んでくださ"
                   "い")
-    elif method is None and has_layer_example(parts[0], base):
+    elif not asked and active_value(parts[0], f"{PART}.role") is not None:
+        # 式で組み立てるか, 自分で書く
+        place, reason = BASE_KEY, "この課題では使いません"
+    elif method is None and (has_layer_example(parts[0], base)
+                             or open_task):
         reason = f"作り方で{BASED_TEXT}のどれかを選ぶと使います"
     elif kind is not None and method is not None:
         reason = "この課題では使いません"
     else:
         return []
-    faults = [("info", f"{PART}.method" if len(parts) == 1 else BASE_KEY,
-               text + reason)]
+    faults = [("info", place, text + reason)]
 
     return faults
 

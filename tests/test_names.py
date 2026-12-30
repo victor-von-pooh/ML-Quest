@@ -683,6 +683,20 @@ def test_eda_length_step_names_match():
     assert SECONDS_PARAM_NAME == names.PARAM_NAMES["seconds"]
 
 
+def test_eda_base_step_names_match():
+    """
+    元にする公開のモデルに合わないレシピの直す所を伝える文の, 手順と引数の
+    名前は, ML-EDA の名前と同じ (ML-EDA を入れた環境で確かめる)
+    """
+    from ml_quest.base_model import BASE_PARAM_NAMES, BASE_STEP_NAMES
+
+    names = pytest.importorskip("ml_eda.names")
+    for op, name in BASE_STEP_NAMES.items():
+        assert name == names.STEP_NAMES[op]
+    for key, name in BASE_PARAM_NAMES.items():
+        assert name == names.PARAM_NAMES[key]
+
+
 def test_inference_metric_copy_match():
     """
     ML-Inference の METRIC_NAMES と ITEM_METRICS は, 指標の表の写し.
