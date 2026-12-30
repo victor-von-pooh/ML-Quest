@@ -238,13 +238,16 @@ def reread_data(problem: dict) -> dict:
         return copy.deepcopy(problem)
     location = Path(place).expanduser().resolve()
     try:
+        # コピーが消えていて元の場所が HDF5 なら, 一時フォルダに広げた .npz を読む
+        location, _ = import_eda().open_hdf5(location)
         options = usable_options(problem, location)
         values, columns = read_values(problem, location, options)
     except ValueError:
         raise
     except Exception as error:
         raise ValueError(f"データを読み直せません: {error}") from error
-    values["origin"] = get_value(problem, "data.origin")
+    values |= {key: get_value(problem, f"data.{key}")
+               for key in ("origin", "opened")}
     names = kept_columns(problem, values, columns)
     updated = put_reading(
         problem, get_value(problem, "data.source"), values, names

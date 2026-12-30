@@ -5027,7 +5027,7 @@ VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin", "origin_part",
     "theme", "data.source", "data.origin", "data.reading", "data.shapes",
     "data.levels", "data.split", "data.unused_split", "data.scenes",
-    "data.rows", "data.recipe", "data.export"
+    "data.rows", "data.opened", "data.recipe", "data.export"
 )
 
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
