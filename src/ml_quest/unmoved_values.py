@@ -15,9 +15,13 @@ UNUSED, MET, BEST, POINT, CUT, FLAT, IDLE, PULLED = (
     "unused", "met", "best", "point", "cut", "flat", "idle", "pulled"
 )
 
+# 始めの値のまわりで勾配が 0 でも, 試したほかの値で良くならなかった理由. 同じ良さの値
+# があって 1 つに決まらないか, 試した値では悪くなるだけだったか
+FREE, LEAST = "free", "least"
+
 # 始めの値を変えれば動く理由と, 始めの値のままで構わない理由
 STARTED = (POINT, CUT)
-HARMLESS = (UNUSED, MET, BEST)
+HARMLESS = (UNUSED, MET, BEST, FREE, LEAST)
 
 UNMOVED_TITLE = "学習で 1 度も動かなかった値があります"
 
@@ -267,6 +271,8 @@ def quiet_texts(found: list[Unmoved]) -> list[str]:
               if item.reason == UNUSED or item.reason == IDLE and item.part]
     met = [item for item in found if item.reason == MET]
     best = [item for item in found if item.reason == BEST]
+    free = [item for item in found if item.reason == FREE]
+    least = [item for item in found if item.reason == LEAST]
     texts = [f"求める値{called(unused)}は、学習に使うデータに出てこないか、式の値に"
              "関わらないので、始めの値のままです。求めた値としては使えません。"
              ] if unused else []
@@ -276,6 +282,15 @@ def quiet_texts(found: list[Unmoved]) -> list[str]:
     if best:
         texts.append(f"求める値{called(best)}は、始めの値から少し動かすと式の値が悪"
                      "くなるので、動いていません。")
+    if free:
+        texts.append(f"求める値{called(free)}は、始めの値のまま動いていません。ほか"
+                     "の値に変えても、小さくする値が変わらない所があるので、1 つに決"
+                     "まりません。今の値は、求めた値としては使えません。値そのものが"
+                     "要るときは、その値が効くデータか、条件を足してください。")
+    if least:
+        texts.append(f"求める値{called(least)}は、始めの値のまま動いていません。ほか"
+                     "の値をいくつか試しましたが、今より良くならなかったので、今の値"
+                     "のままで構いません。")
 
     return texts
 
