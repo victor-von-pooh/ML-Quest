@@ -17,6 +17,7 @@ from ml_quest.compose_names import (
     plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
+from ml_quest.place_kinds import target_integers
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
 SIZE_COLUMNS = {
@@ -95,7 +96,8 @@ def content_shapes(
         式で使う名前から, shape (1 件の形), uneven (件ごとに違うときだけ. 多い
         順に 2 つまでの形), complex (複素数なら True), padded (長さの違う件の後ろ
         を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
-        きさが件ごとに大きく違えば True), whole (組にした配列が全て
+        きさが件ごとに大きく違えば True), integers (正解の配列が 0 から始まる整数だ
+        けなら target_integers の結果), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
         んだ画像か音声なら, そのフォルダの名前), origin (入力と正解の組として読ん
         だ配列の, side_names の名前). 画像や音声や配列と組にしたものでは,
@@ -139,8 +141,12 @@ def content_shapes(
         for label, origin in zip((name, TARGET_NAME), side_names(source)):
             if origin and label in shapes:
                 shapes[label]["origin"] = origin
-        if TARGET_NAME in shapes and is_varied(data.frame):
-            shapes[TARGET_NAME]["varied"] = True
+        if TARGET_NAME in shapes:
+            integers = target_integers(data, shapes[TARGET_NAME])
+            shapes[TARGET_NAME] |= {
+                **({"varied": True} if is_varied(data.frame) else {}),
+                **({"integers": integers} if integers else {})
+            }
     elif data.kind in SIZE_COLUMNS:
         shapes[name] = table_trait(data.kind, data.frame)
 

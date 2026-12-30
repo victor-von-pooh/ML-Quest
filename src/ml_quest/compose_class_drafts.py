@@ -1,0 +1,154 @@
+# 求めたい配列に, 場所ごとの種類の番号 (写真の画素ごとの物の種類, 時刻ごとの動作の種類
+# など) が入った課題の, 役割「式で組み立てる」の欄に入れる式の例
+from typing import Container, NamedTuple, Optional
+
+from ml_quest.compose_names import free_name
+from ml_quest.compose_padded import Padded, kept_line, kept_name
+from ml_quest.questions import INTEGERS_TITLE
+
+# 場所の軸に付ける文字 (einsum の式で, 件を b, 種類を c, 正解の配列のチャンネルを d
+# と書く)
+PLACE_LETTERS = "xyzuvw"
+
+# 例で値に付ける名前 (使っていれば, 後ろに _ を付ける)
+SCORES, TRUTH, TRUTHS = "点数", "正解の番号", "正解の数"
+GUESSES, SHARED = "予測の数", "重なり"
+
+
+class Integers(NamedTuple):
+    """
+    求めたい配列に入っている, 0 から始まる整数
+
+    Attributes
+    ----------
+    count: int
+        値の数 (0 から count - 1 まで)
+    classes: bool
+        種類の番号とみなすか (個数や明るさのような, 大きさに意味のある数なら False)
+    """
+    count: int
+    classes: bool
+
+
+def integers_note(name: str, integers: Integers) -> str:
+    """
+    整数を何とみなしたかと, 選び直す所を伝える, 例の中の文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        求めたい配列の, フォルダかファイルに書いてあった名前
+    integers: Integers
+        整数の値の数と, 種類の番号とみなしたか
+
+    Returns
+    ----------
+    note: str
+        「式で使うもの」の欄に書く, 覚え書きの行
+    """
+    count = integers.count
+    held = "0 と 1 だけ" if count == 2 else f"0 から {count - 1} の整数"
+    read, other = (
+        f"なので、{count} 種類の番号とみなしました。モデルは場所ごとに {count} 個の"
+        "点数を出し、一番大きい種類を答えにします",
+        "個数や明るさのように大きさに意味のある数"
+    ) if integers.classes else (
+        "ですが、個数や明るさのように大きさに意味のある数とみなしました", "種類の番号"
+    )
+    note = (f"# {name} は {held}{read}。{other}なら、「{INTEGERS_TITLE}」で"
+            "選び直してください")
+
+    return note
+
+
+def class_lines(
+    ports: str, called: str, value: str, target: str, shape: tuple[int, ...],
+    count: int, padded: Optional[Padded], title: str, used: Container[str]
+) -> dict[str, str]:
+    """
+    場所ごとに種類を 1 つ選ぶモデルの, 式の例を作る関数
+
+    Parameters
+    ----------
+    ports: str
+        モデルの行の, 出すものより前. 例: F: モデル array
+    called: str
+        モデルを呼ぶ式
+    value: str
+        選んだ種類の番号に付ける名前
+    target: str
+        求めたい配列の, 式で使う名前
+    shape: tuple[int, ...]
+        求めたい配列の 1 件の形 (チャンネル, 場所...)
+    count: int
+        種類の数
+    padded: Optional[Padded]
+        後ろを埋めた件があれば, 元の長さの名前と軸
+    title: str
+        学習の後に使う値の名前と, 並べて見せるもの. 例: masks (array と並べる)
+    used: Container[str]
+        使っている名前
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前 (compose_lines の FIELDS) から, 例
+    """
+    scores, truth, truths, guesses, shared = [
+        free_name([name], used)
+        for name in (SCORES, TRUTH, TRUTHS, GUESSES, SHARED)
+    ]
+    channels, *places = shape
+    single, letters = channels == 1, PLACE_LETTERS[:len(places)]
+
+    # チャンネルが 1 つなら, その軸を無くす. 2 つ以上なら, それぞれで種類を選ぶ
+    sizes = " x ".join(map(str, (count * channels, *places)))
+    lines = [f"{ports} -> {sizes}"]
+    split = ", ".join(map(str, (-1, count, *shape)))
+    lines.append(f"{scores} = {called}" if single
+                 else f"{scores} = reshape({called}, {split})")
+    picked = "[:, 0]" if single else ""
+    axes = len(places) + (1 if single else 2)
+    dims = ", ".join(map(str, range(axes)))
+    dims = f"({dims})" if axes > 1 else dims
+    letters = letters if single else f"d{letters}"
+    last = f"einsum('bc{letters}->b{letters}c', {scores})" if letters else (
+        scores
+    )
+    counted, right, here = "", truth, target
+    if padded is not None:
+        kept = kept_name(used)
+        lines += [
+            f"# 短い件の後ろを埋めて {shape[padded.axis]} の長さにそろえてあります。"
+            f"埋めた所を数えないように、元の長さ {padded.length} までを 1、その後ろ"
+            "を 0 にします", kept_line(padded, kept)
+        ]
+        # 種類の軸を最後に足して, one_hot の結果に掛ける
+        spread = ", ".join([":", "0" if single else ":", *[":"] * len(places)])
+        counted = f" * {kept}[{spread}, None]"
+        right = f"where({kept}{picked}, {truth}, -100)"
+        here = f"where({kept}, {target}, 0)"
+    lines += [
+        f"{truth} = {here}{picked}", f"{value} = argmax({scores}, dim=1)",
+        *(f"{name} = sum({made}{counted}, dim={dims})" for name, made in (
+            (truths, f"one_hot({truth}, {count})"),
+            (guesses, f"one_hot({value}, {count})"),
+            (shared, f"one_hot({truth}, {count}) * one_hot({value}, {count})")
+        ))
+    ]
+
+    # 答えを正解と同じ形にすると, 推論で, 長さの違う件の答えが元の長さに戻る
+    shown = f"{value}[:, None]" if single else value
+    either = f"{truths} + {guesses}"
+    draft = {
+        "names": "\n".join(lines), "terms": f"差: ce({last}, {right})",
+        "measures": "\n".join([
+            f"mIoU (大きいほど良い、最良 1): sum({shared} / max({either} - "
+            f"{shared}, 1)) / count({either} > 0)",
+            f"accuracy (大きいほど良い、最良 1): sum({shared}) / sum({truths})",
+            f"いつも最も多い種類を答えたときの accuracy: max({truths}) / "
+            f"sum({truths})"
+        ]), "uses": f"{title}: {shown}"
+    }
+
+    return draft

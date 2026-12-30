@@ -195,6 +195,12 @@ SETS_TITLE = "どの配列を集めて 1 件のデータにしますか"
 SOUGHT = f"{PART}.sought"
 SOUGHT_TITLE = "求めたい配列はどれですか"
 
+# 正解の配列に入った整数が, 種類の番号か, 大きさに意味のある数かの問いの識別子と題
+# (0 から始まる整数だけの正解を入れて, 式で組み立てる課題だけの問い. 選択肢の値は,
+# place_kinds の見分けた結果と同じ)
+INTEGERS = f"{PART}.compose.integers"
+INTEGERS_TITLE = "正解の整数は何を表しますか"
+
 # 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
 # 問いの識別子 (材料に, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
 SOUGHT_COLUMN = f"{PART}.compose.sought"
@@ -1726,6 +1732,19 @@ QUESTIONS: list[dict[str, Any]] = [
              "るまでの日数など) を渡すと、使えないモデルになるので、分かっている列"
              "だけを選びます。空なら、求めたい列のほかの、数の列と、同じ値が何度"
              "も出てくる文字の列を全て使います。"},
+    {"id": INTEGERS, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED,
+              {"id": "data.shapes.target.integers.guess", "filled": True},
+              {"none": [{"id": SOUGHT_COLUMN, "filled": True}]}],
+     "choices": [{"value": "classes", "label": "種類の番号"},
+                 {"value": "amounts", "label": "大きさに意味のある数"}],
+     "title": INTEGERS_TITLE,
+     "help": "写真の画素ごとに物の種類 (0 は背景、1 は道、2 は車など) を付けた"
+             "正解なら「種類の番号」です。場所ごとに種類を 1 つ選ぶ式の例を入れ"
+             "ます。個数や明るさや点数のように、1 より 2 が大きいことに意味があ"
+             "るなら「大きさに意味のある数」です。値の差を小さくする式の例を入れ"
+             "ます。初めの答えは、正解の名前と値の並び方から見分けたものです。違"
+             "っていれば選び直してください (自分で書いた式は変わりません)。"},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},
@@ -2676,10 +2695,11 @@ ONE_LINE = {
 # と, 種類と計算を取り違えた読み方に気付けないため. 求めたい配列は, 飛ばすと, その
 # 配列の無い新しいデータで計算できなくなることがあるため. 画像などと一緒に置いた表
 # の, 求めたい列と一緒に使う列は, 飛ばすと, 式の例が入らないためと, 使うときに分から
-# ない列まで渡す例になるため
+# ない列まで渡す例になるため. 正解の整数が何を表すかは, 飛ばすと, 種類の番号を大きさ
+# のある数として学ぶ例 (かその逆) が入っても気付けないため
 ASKED = {
-    "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, STACKED,
-    AHEAD, FRAMES, GOAL, PAST,
+    "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, INTEGERS,
+    STACKED, AHEAD, FRAMES, GOAL, PAST,
     f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",

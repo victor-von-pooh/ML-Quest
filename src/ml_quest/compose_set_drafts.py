@@ -4,7 +4,10 @@ import math
 import re
 from typing import Container, NamedTuple, Optional, Sequence
 
-from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_class_drafts import (
+    Integers, class_lines, integers_note
+)
+from ml_quest.compose_names import TARGET_NAME, free_name
 from ml_quest.compose_padded import (
     Padded, kept_line, kept_name, kept_term
 )
@@ -49,6 +52,10 @@ class Sets(NamedTuple):
         複素数の配列の, 式で使う名前 (入力と, 求めたい配列)
     padded: Optional[Padded]
         求めたい配列に, 後ろを埋めた件があれば, 元の長さの名前と軸 (無ければ None)
+    shape: tuple[int, ...]
+        求めたい配列の 1 件の形
+    integers: Optional[Integers]
+        求めたい配列に入っている, 0 から始まる整数 (整数だけでなければ None)
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -57,6 +64,8 @@ class Sets(NamedTuple):
     names: tuple[str, ...]
     waves: tuple[str, ...] = ()
     padded: Optional[Padded] = None
+    shape: tuple[int, ...] = ()
+    integers: Optional[Integers] = None
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -86,6 +95,18 @@ def set_draft(sets: Sets) -> dict[str, str]:
              f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
     if sets.waves:
         lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
+    if sets.integers is not None:
+        lines.append(integers_note(sets.sought, sets.integers))
+    if sets.integers is not None and sets.integers.classes:
+        # 種類の番号は, それだけを見ても当たっているかが分からないので, 元の写真や
+        # 配列とも並べる
+        draft = class_lines(
+            f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
+            sets.shape, sets.integers.count, sets.padded,
+            f"{label} ({sets.inputs[0][0]}, {sets.target} と並べる)", used
+        )
+        draft["names"] = "\n".join([*lines, *made, draft["names"]])
+        return draft
     result, answer = f"{sets.target} と同じ", called
     if sets.target in sets.waves:
         parts = real_parts(sets.target, True)
@@ -167,29 +188,6 @@ def given_ports(
     lines = ports, given, made
 
     return lines
-
-
-def free_name(choices: Sequence[str], taken: Container[str]) -> str:
-    """
-    候補のうち, 使っていない先頭の名前を返す関数
-
-    Parameters
-    ----------
-    choices: Sequence[str]
-        名前の候補
-    taken: Container[str]
-        使っている名前
-
-    Returns
-    ----------
-    name: str
-        名前 (全て使っていれば, 最後の候補の後ろに _ を付ける)
-    """
-    name = next((item for item in choices if item not in taken), choices[-1])
-    while name in taken:
-        name += "_"
-
-    return name
 
 
 def real_parts(name: str, wave: bool) -> list[tuple[str, str]]:

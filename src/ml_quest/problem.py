@@ -14,6 +14,7 @@ import yaml
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
+from ml_quest.compose_class_drafts import Integers
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
@@ -42,11 +43,12 @@ from ml_quest.parts import (
     link_choices, links_columns, links_of, local_key, merge_part, must_join,
     part_key, part_name, part_problem, parts_of, passes_any
 )
+from ml_quest.place_kinds import CLASSES
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
     DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, GOAL,
-    IMPLIED, INPUT_LOADERS, JOINED_COLUMNS, MAX_ACTIONS,
+    IMPLIED, INPUT_LOADERS, INTEGERS, JOINED_COLUMNS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -1587,11 +1589,69 @@ def set_names(problem: dict) -> Optional[Sets]:
               for name, trait in held.items()),
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
-              if trait.get("complex")), padded_target(traits, goal)
+              if trait.get("complex")), padded_target(traits, goal),
+        tuple(target["shape"]), integers_of(problem) if (
+            goal == TARGET_NAME
+        ) else None
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 
     return sets
+
+
+def integers_of(problem: dict) -> Optional[Integers]:
+    """
+    正解の配列に入っている, 0 から始まる整数の記録と答えを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    integers: Optional[Integers]
+        値の数と, 種類の番号とみなすか (答えていなければ, データを入れたときに見分
+        けた結果. 整数だけの正解でなければ None)
+    """
+    record = get_value(problem, "data.shapes.target.integers")
+    if not isinstance(record, dict):
+        return None
+    chosen = get_value(problem, INTEGERS) or record["guess"]
+    integers = Integers(int(record["count"]), chosen == CLASSES)
+
+    return integers
+
+
+def fill_integers(problem: dict, before: dict) -> None:
+    """
+    正解の整数が何を表すかの問いに, 見分けた結果を初めの答えとして入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れるか, 答えを変えた後の問題の設定 (書き換える)
+    before: dict
+        その前の問題の設定 (同じ配列で見分けた結果も同じなら, 選び直した答えと, 空に
+        した答えを変えない)
+
+    Returns
+    ----------
+    None
+    """
+    question = BY_ID[INTEGERS]
+    seen, held = [(
+        get_value(data, "data.shapes.target.origin"),
+        get_value(data, "data.shapes.target.integers.guess")
+    ) for data in (problem, before)]
+    if seen != held:
+        # 別の配列への答えは使わない
+        set_value(problem, INTEGERS, None)
+    asked = applies(problem, question) and (
+        seen != held or not applies(before, question)
+    )
+    if asked and get_value(problem, INTEGERS) is None:
+        set_value(problem, INTEGERS, seen[1])
 
 
 def placed_columns(problem: dict) -> dict[str, str]:
@@ -3969,8 +4029,10 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         if not follows_demonstrations(problem):
             fill_demonstrations(updated)
         fill_sought(updated, problem)
+        fill_integers(updated, problem)
         place_draft(updated)
-    if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER):
+    if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
+               INTEGERS):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
