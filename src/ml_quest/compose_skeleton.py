@@ -46,8 +46,8 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_photos import (
-    POINTS, ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text,
-    point_counts
+    KEPT_ITEMS, LIGHT_LINE, POINTS, QUICK, ROOM_LINE, ROOM_PART, amount_limit,
+    amount_room, photos_text, point_counts
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
@@ -1802,6 +1802,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         limit = limited_batch(problem, reading, True)
         parts.append(ROOM_PART.substitute(
             most=limit.count if limit else usual_batch(problem, reading),
+            kept=KEPT_ITEMS,
             least=EPOCH_LIMITS[0], longest=EPOCH_LIMITS[1]
         ))
     parts.append(names_part(reading))
@@ -2618,6 +2619,13 @@ def compose_text(
                 compose_yaml("batch_room", rooms), "  "
             ).rstrip("\n")
         ) + "  names:", 1)
+        light = amount_room(problem, reading, QUICK)
+        if light:
+            data = data.replace("  names:", LIGHT_LINE.substitute(
+                kept=KEPT_ITEMS, light=textwrap.indent(
+                    compose_yaml("batch_light", light), "  "
+                ).rstrip("\n")
+            ) + "  names:", 1)
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )

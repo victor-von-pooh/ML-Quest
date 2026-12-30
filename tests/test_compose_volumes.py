@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from ml_quest import attach_data
-from ml_quest.compose_photos import AMOUNTS, VOLUME_SIDE
+from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK, VOLUME_SIDE
 from ml_quest.compose_skeleton import BATCH_SIZE
 from test_compose_photos import exported, refitted
 from test_folder_pairs import started, write_arrays, written
@@ -47,7 +47,7 @@ def volume_problem(root: Path, texts: tuple, size: tuple) -> dict:
 @pytest.mark.parametrize("texts, size, few", [
     # 小さい立体の件数は変わらない
     (MAPS, (8, 8, 8), False), (MAPS, (32, 32, 32), True),
-    (MAPS, (8, 64, 64), True),
+    (MAPS, (8, 64, 64), True), (MAPS, (64, 64, 64), True),
     # 数だけを出すモデルは軽い
     (NUMBERS, (32, 32, 32), False), (NUMBERS, (64, 64, 64), True)
 ])
@@ -57,9 +57,10 @@ def test_count_follows_volume_size(
     """
     大きい立体ほど件数を少なくし, 理由を手順の文で伝える
     """
-    count = max(AMOUNTS[3, texts is MAPS] // math.prod(size), 1) if few else (
-        BATCH_SIZE
-    )
+    limits = QUICK if texts is MAPS else AMOUNTS
+    count = max(
+        limits[3, texts is MAPS] // math.prod(size), KEPT_ITEMS
+    ) if few else BATCH_SIZE
     config, told = exported(volume_problem(tmp_path, texts, size), tmp_path)
     assert config["data"]["batch_size"] == count
 
@@ -67,6 +68,11 @@ def test_count_follows_volume_size(
     room = AMOUNTS[3, texts is MAPS]
     assert config["data"].get("batch_room") == (
         {"array": room} if max(size) >= VOLUME_SIDE else None
+    )
+    assert config["data"].get("batch_light") == (
+        {"array": QUICK[3, True]} if texts is MAPS and (
+            max(size) >= VOLUME_SIDE
+        ) else None
     )
     model = texts[0][0]
     assert (f"モデル {model} が丸ごと計算する 1 件が大きいので、1 回に渡す件数は、"
@@ -83,7 +89,24 @@ def test_models_of_both_kinds_use_the_smaller_count(tmp_path: Path) -> None:
     )))
     problem = volume_problem(tmp_path, both, (32, 32, 32))
     config, _ = exported(problem, tmp_path)
-    assert config["data"]["batch_size"] == AMOUNTS[3, True] // 32 ** 3
+    assert config["data"]["batch_size"] == QUICK[3, True] // 32 ** 3
+
+
+@pytest.mark.parametrize("size, count", [
+    (32, 4), (16, 32), (8, BATCH_SIZE), (48, 2), (64, 2), (80, 1)
+])
+def test_changed_volumes_keep_the_time(
+    size: int, count: int, tmp_path: Path
+) -> None:
+    """
+    データの分析で立体の大きさを変えたら, 学習の始めに, 書き出すときと同じ決め方で件
+    数を決め直す
+    """
+    config, _ = exported(
+        volume_problem(tmp_path, MAPS, (24, 24, 24)), tmp_path
+    )
+    assert config["data"]["batch_size"] == 9
+    assert refitted(tmp_path, config, {"array": (3, *[size] * 3)}) == count
 
 
 @pytest.mark.parametrize("size, count", [

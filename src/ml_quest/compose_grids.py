@@ -3,14 +3,14 @@
 # 意味が変わる課題では手順を入れず, 理由と直し方を伝える
 import ast
 import math
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Union
 
 from ml_quest.compose_draws import Draws
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_photos import (
-    STEADY, has_sides, is_tied, learned_ports, model_amounts,
-    resized_problem, shrunk_problem, sizing_data
+    AMOUNTS, KEPT_ITEMS, QUICK, STEADY, has_sides, is_tied, learned_ports,
+    model_amounts, resized_problem, shrunk_problem, sizing_data
 )
 from ml_quest.compose_role import (
     data_traits, is_target_array, paired_names, read_composed, read_shapes,
@@ -28,9 +28,6 @@ ARRAY = "array"
 
 # 粗くする手順の名前 (ML-EDA の COARSE_STEP と同じ)
 COARSE_STEP = "coarsen_array"
-
-# 1 回に渡せる件数がこれより少ない格子を, この件数を渡せる大きさまで粗くする
-KEPT_ITEMS = 2
 
 # 粗くした後の軸に残す点の数の下限. 奥行きの短い立体などで, 短い軸まで同じ割合で粗く
 # すると, その向きの変化が消える
@@ -62,6 +59,29 @@ COARSE_NOTE = (
     "を小さくするか、手順を外してください。格子の大きさを変えると、1 回に渡す件数も、"
     "学習の始めに自動で変わります。"
 )
+# 粗くせずに学べるが, 粗くするより時間とメモリを使う立体の文. 時間は, 立体から同じ大き
+# さの立体を求める初めの形のモデルの, 更新 1 回の時間と回数から出した. メモリは, 学習
+# の前の確認から推論パッケージの書き出しまでで一番多い量
+SLOW_NOTE = (
+    "格子が {before} と細かいままでも学習できますが、時間とメモリを多く使います。"
+)
+TIME_NOTE = (
+    "64 x 64 x 64 の立体から同じ大きさの立体を求める課題では、8 GB の Mac で更新 1 回"
+    "に約 0.9 秒、更新が 3,000 回の学習に 45 分ほどかかり、メモリを約 3.6 GB 使います"
+    "。"
+)
+QUICK_NOTE = (
+    "ほかのアプリも開いていてメモリが足りないときと、学習を短くしたいときは、1 件ごと"
+    "の前処理に「格子を粗くする」の手順を足して、「1 つにまとめる点の数」に {written} "
+    "と書いてください。格子は {after} になり、隣の点との間隔は{rates}になります。式に"
+    "点の間隔や数を書いているか、間隔の列を使っているなら、それに合わせて直してくださ"
+    "い。{results}"
+)
+QUICKER_NOTE = (
+    "ほかのアプリも開いていてメモリが足りないときと、学習を短くしたいときは、「1 つに"
+    "まとめる点の数」に {written} と書くと、{after} まで粗くなります。"
+)
+
 COARSE_TARGET = "正解も同じ割合で粗くします。"
 COARSE_ANSWER = "学習した後の答えも、この粗い格子で出ます。"
 
@@ -80,8 +100,8 @@ TIED_NOTE = (
 )
 PAIRED_NOTE = (
     "「格子を粗くする」の手順は、組にした配列 ({names}) にはかからないので、下書きに"
-    "入れていません。学習できるようにするには、元のファイルの格子を粗くして、入れ直し"
-    "てください。組にした配列が 2 つ以上あるなら、同じ割合で粗くします。"
+    "入れていません。{aim}には、元のファイルの格子を粗くして、入れ直してください。組"
+    "にした配列が 2 つ以上あるなら、同じ割合で粗くします。"
 )
 DIFFERENT_NOTE = (
     "入力と正解の格子が違うので、「格子を粗くする」の手順は、下書きに入れていません。"
@@ -91,9 +111,12 @@ DIFFERENT_NOTE = (
 )
 JOINED_NOTE = (
     "端がつながる格子は、軸の点の数を割り切れる数でしか粗くできません。合う数が無いの"
-    "で、「格子を粗くする」の手順は、下書きに入れていません。学習できるようにするには"
-    "、計算の結果を保存するときに格子を粗くして、入れ直してください。"
+    "で、「格子を粗くする」の手順は、下書きに入れていません。{aim}には、計算の結果を"
+    "保存するときに格子を粗くして、入れ直してください。"
 )
+
+# 粗くする理由
+FIT_AIM, QUICK_AIM = "学習できるようにする", "時間とメモリを減らす"
 
 
 class Coarse(NamedTuple):
@@ -106,7 +129,7 @@ class Coarse(NamedTuple):
     reason: str
 
 
-def coarse_plan(problem: dict) -> Optional[Coarse]:
+def coarse_plan(problem: dict, quick: bool = False) -> Optional[Coarse]:
     """
     細かい格子を粗くする割合と, 手順を下書きに入れられるかを決める関数
 
@@ -114,6 +137,8 @@ def coarse_plan(problem: dict) -> Optional[Coarse]:
     ----------
     problem: dict
         問題の設定 (式に直す所の無いもの)
+    quick: bool = False
+        メモリに収まる大きさでなく, 学習が長くならない大きさまで粗くするか
 
     Returns
     ----------
@@ -133,7 +158,9 @@ def coarse_plan(problem: dict) -> Optional[Coarse]:
     # にした立体だけ (平面の配列は, 写真と同じ大きさにそろえて使う)
     shapes = Shapes(reading, read_shapes(problem, reading))
     ports = learned_ports(reading, shapes)
-    amounts, large = model_amounts(ports), []
+    amounts, large = model_amounts(
+        ports, {**AMOUNTS, **QUICK} if quick else AMOUNTS
+    ), []
     for port, origins in zip(ports, sizing_data(problem, reading, ports)):
         sides = list(port.shape or [])[1:]
         room = amounts[port.model].get(len(sides), 0) // KEPT_ITEMS
@@ -156,19 +183,20 @@ def coarse_plan(problem: dict) -> Optional[Coarse]:
         name == CONTENT_NAMES[ARRAY] or is_target_array(problem, name)
     )]
     fine = [name for name in paired if grids[name] == sides]
+    aim = QUICK_AIM if quick else FIT_AIM
     if fine:
-        reason = PAIRED_NOTE.format(names="、".join(fine))
+        reason = PAIRED_NOTE.format(names="、".join(fine), aim=aim)
     elif any(grids[name] != sides for name in names):
         reason = DIFFERENT_NOTE
     elif not cells:
-        reason = JOINED_NOTE
+        reason = JOINED_NOTE.format(aim=aim)
     else:
         rows = tied_rows(problem, reading, shapes, names, sides, cells)
         reason = "" if rows is None else TIED_NOTE.format(
             after=grid_text(coarse_sides(sides, cells)),
             rows="、".join(f"「{row}」" for row in rows) + "の行" if rows
             else "式かモデルの行", rates=each_text(cells, "倍"),
-            written=cells[0] if len({*cells}) == 1 else cells
+            written=written_cells(cells)
         )
     plan = Coarse(sides, cells, names, reason)
 
@@ -205,6 +233,25 @@ def coarse_cells(sides: list[int], room: int, whole: bool) -> list[int]:
             return cells
 
     return []
+
+
+def written_cells(cells: list[int]) -> Union[int, list[int]]:
+    """
+    1 つにまとめる点の数を, 手順に書く形にする関数
+
+    Parameters
+    ----------
+    cells: list[int]
+        軸ごとの点の数
+
+    Returns
+    ----------
+    written: Union[int, list[int]]
+        どの軸も同じなら 1 つの数, 違うなら軸ごとの並び
+    """
+    written = cells[0] if len({*cells}) == 1 else cells
+
+    return written
 
 
 def coarse_sides(sides: list[int], cells: list[int]) -> list[int]:
@@ -450,9 +497,7 @@ def coarse_step(problem: dict) -> Optional[dict]:
     """
     plan, step = coarse_plan(problem), None
     if plan is not None and not plan.reason:
-        same = len({*plan.cells}) == 1
-        step = {"op": COARSE_STEP,
-                "cells": plan.cells[0] if same else plan.cells}
+        step = {"op": COARSE_STEP, "cells": written_cells(plan.cells)}
 
     return step
 
@@ -498,28 +543,43 @@ def grids_text(problem: dict) -> str:
     text: str
         画面の文 (細かい格子をモデルが丸ごと計算する課題でなければ空)
     """
-    plan = coarse_plan(problem)
-    if plan is None:
+    plan, quick = coarse_plan(problem), coarse_plan(problem, True)
+    if plan is None and quick is None:
         return ""
-    before = grid_text(plan.sides)
-    if plan.reason:
+    before = grid_text((plan or quick).sides)
+    if plan is not None and plan.reason:
         return FINE_NOTE.format(before=before) + plan.reason
+    slow = SLOW_NOTE.format(before=before) + TIME_NOTE
+    if plan is None and quick.reason:
+        return slow + quick.reason
+
+    # 粗くした後の格子と, 粗くすると変わるもの
     reading = read_composed(problem)
     ports = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     ))
+    used = plan or quick
     results = [text for text, found in (
-        (COARSE_TARGET, len(plan.names) > 1),
+        (COARSE_TARGET, len(used.names) > 1),
         (COARSE_ANSWER, any(
-            port.made and has_sides(port.shape, [plan.sides])
+            port.made and has_sides(port.shape, [used.sides])
             for port in ports
         ))
     ) if found]
-    text = COARSE_NOTE.format(
-        before=before, after=grid_text(coarse_sides(plan.sides, plan.cells)),
-        cells=each_text(plan.cells, "点"), rates=each_text(plan.cells, "倍"),
-        results="".join(results)
+    words = {
+        "before": before, "cells": each_text(used.cells, "点"),
+        "after": grid_text(coarse_sides(used.sides, used.cells)),
+        "rates": each_text(used.cells, "倍"), "results": "".join(results),
+        "written": written_cells(used.cells)
+    }
+    text = slow + QUICK_NOTE.format(**words) if plan is None else (
+        COARSE_NOTE.format(**words)
     )
+    if plan is not None and quick.cells not in ([], plan.cells):
+        text += TIME_NOTE + QUICKER_NOTE.format(
+            written=written_cells(quick.cells),
+            after=grid_text(coarse_sides(quick.sides, quick.cells))
+        )
 
     return text
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from composed import FORMULAS, composed
-from ml_quest.compose_photos import AMOUNTS, CHECK_TIMES, POINTS
+from ml_quest.compose_photos import AMOUNTS, CHECK_TIMES, POINTS, QUICK
 from test_compose_photos import exported
 from test_compose_volumes import MAPS, volume_problem
 
@@ -60,7 +60,7 @@ def test_points_follow_what_is_made(
     """
     点ごとに大きいものを作るモデルでは, 学習と検証の点の数を減らし, 理由を伝える
     """
-    most = AMOUNTS[axes, True]
+    most = QUICK.get((axes, True), AMOUNTS[axes, True])
     count, checks = most // size, most * CHECK_TIMES[axes] // size
     monkeypatch.setitem(FORMULAS, "作る", (*texts, "", ""))
     config, told = exported(composed("作る"), tmp_path)
@@ -99,6 +99,6 @@ def test_data_and_points_are_counted_apart(tmp_path: Path) -> None:
     """
     problem = volume_problem(tmp_path, lines_of(FIELD, MAPS), (32, 32, 32))
     config, told = exported(problem, tmp_path)
-    assert config["data"]["batch_size"] == AMOUNTS[3, True] // 32 ** 3
+    assert config["data"]["batch_size"] == QUICK[3, True] // 32 ** 3
     assert config["compose"]["points"] == POINTS
     assert "1 回に引く点の数" not in told

@@ -11,7 +11,7 @@ import pytest
 
 from ml_quest import attach_data, next_steps, recipe_from
 from ml_quest.compose_grids import LEAST_POINTS, coarse_cells
-from ml_quest.compose_photos import AMOUNTS
+from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK
 from test_compose_photos import exported, refitted
 from test_folder_pairs import (
     started, write_arrays, write_pictures, written
@@ -43,6 +43,7 @@ def fixed_amounts(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setitem(AMOUNTS, (2, True), 768 * 512)
     monkeypatch.setitem(AMOUNTS, (3, True), 2 * 64 ** 3)
+    monkeypatch.setitem(QUICK, (3, True), 4 * 32 ** 3)
 
 
 def grid_problem(
@@ -105,12 +106,17 @@ def drafted(problem: dict) -> tuple[list, str]:
 
 
 @pytest.mark.parametrize("size, cells, after, count", [
-    (FINE, 2, "64 x 64 x 64", 2), ((100, 100, 100), 2, "50 x 50 x 50", 4),
+    (FINE, 2, "64 x 64 x 64", 2), ((100, 100, 100), 2, "50 x 50 x 50", 2),
     # 奥行きの短い立体では, 縦と横だけを粗くする
     ((16, 512, 512), [1, 4, 4], "16 x 128 x 128", 2),
     ((1024, 1024), 3, "341 x 341", 3),
-    # 1 回に 2 件を渡せる格子は, そのまま使う
-    ((64, 64, 64), None, "", 2), ((256, 256), None, "", 6)
+    ((96, 96, 96), 2, "48 x 48 x 48", 2),
+    # 1 回に 2 件を渡せる格子は, そのまま使う. 形が違っても, 点の数で決める
+    ((64, 64, 64), None, "", 2), ((32, 64, 128), None, "", 2),
+    ((64, 64, 72), 2, "32 x 32 x 36", 3),
+    ((33, 64, 128), 2, "16 x 32 x 64", 4),
+    # 小さい立体でも, 件数を増やして学習を長くはしない
+    ((32, 32, 32), None, "", 4), ((256, 256), None, "", 6)
 ])
 def test_fine_grids_are_drafted_coarse(
     size: tuple, cells: Any, after: str, count: int, tmp_path: Path
@@ -123,7 +129,7 @@ def test_fine_grids_are_drafted_coarse(
     assert steps == ([] if cells is None else [
         {"op": "coarsen_array", "cells": cells}
     ])
-    assert ("「格子を粗くする」" in told) is (cells is not None)
+    assert ("手順を入れてあります" in told) is (cells is not None)
     assert f"で {after} にする手順を入れてあります" in told or cells is None
     config, _ = exported(problem, tmp_path)
     assert config["data"]["batch_size"] == count
@@ -131,7 +137,59 @@ def test_fine_grids_are_drafted_coarse(
     # 書き出しの手順の画面と同じ文を, 次にすることでも伝える
     data = next(step["text"] for step in next_steps(problem)
                 if step["stage"] == "data")
-    assert ("「格子を粗くする」" in data) is (cells is not None)
+    assert ("手順を入れてあります" in data) is (cells is not None)
+
+
+@pytest.mark.parametrize("texts, size, target, written", [
+    # そのままでも学べる立体では, 手順の足し方
+    (PLAIN, (64, 64, 64), None, (
+        "格子が 64 x 64 x 64 と細かいままでも学習できますが、時間とメモリを多く使い",
+        "1 件ごとの前処理に「格子を粗くする」の手順を足して、「1 つにまとめる点の数」"
+        "に 2 と書いて", "格子は 32 x 32 x 32 になり", "間隔はどの軸も 2 倍になり"
+    )),
+    (PLAIN, (16, 96, 96), None, ("に [1, 2, 2] と書いて", "16 x 48 x 48 に")),
+    # 粗くしても時間のかかる立体では, もっと粗くする数
+    (PLAIN, FINE, None, (
+        "128 x 128 x 128 と細かいので", "64 x 64 x 64 にする手順を入れてあります",
+        "に 4 と書くと、32 x 32 x 32 まで粗くなります"
+    )),
+    # 粗くすると値の意味が変わる式では, 先に直す行
+    ((SAME, "差: mean(sum((F(array) - array)^2, dim=(2, 3, 4)))"),
+     (64, 64, 64), None, ("細かいままでも学習できますが", "の行の値の意味が変わる")),
+    # 入力と正解の格子が違うとき
+    (PAIRED, (64, 64, 64), (48, 48, 48), (
+        "細かいままでも学習できますが", "入力と正解の格子が違うので"
+    ))
+])
+def test_long_training_tells_how_to_shorten_it(
+    texts: tuple, size: tuple, target: Optional[tuple], written: tuple,
+    tmp_path: Path
+) -> None:
+    """
+    粗くせずに学べるが, 小さい立体より学習が長くなる立体では, かかる時間とメモリと, 減
+    らす方法を伝える
+    """
+    told = drafted(grid_problem(tmp_path, texts, size, target))[1]
+    assert "学習に 45 分ほどかかり、メモリを約 3.6 GB 使います" in told
+    for text in written:
+        assert text in told
+
+
+@pytest.mark.parametrize("texts, size", [
+    (PLAIN, (40, 40, 40)), (PLAIN, (256, 256)), (PLAIN, (1024, 1024)),
+    # 立体から数を求めるモデルは軽い
+    (("E: モデル array -> 2", "差: mean((E(array) - mean(array))^2)"),
+     (64, 64, 64))
+])
+def test_short_training_is_not_told(
+    texts: tuple, size: tuple, tmp_path: Path
+) -> None:
+    """
+    学習が長くならない格子では, 時間の案内を出さない
+    """
+    assert "学習に 45 分ほど" not in drafted(
+        grid_problem(tmp_path, texts, size)
+    )[1]
 
 
 def test_note_tells_spacing_and_answer(tmp_path: Path) -> None:
@@ -250,6 +308,10 @@ def test_volumes_paired_with_photos_are_told(tmp_path: Path) -> None:
     problem = attach_data(started(), str(tmp_path / "data"))
     texts = ("F: モデル image -> volume と同じ", "差: mse(F(image), volume)")
     assert "格子" not in drafted(written(problem, texts))[1]
+    problem["data"]["shapes"]["volume"]["shape"] = [1, 64, 64, 64]
+    assert "時間とメモリを減らすには、元のファイルの格子を粗くして、入れ直して" in (
+        drafted(written(problem, texts))[1]
+    )
     problem["data"]["shapes"]["volume"]["shape"] = [1, *FINE]
     steps, told = drafted(written(problem, texts))
     assert steps == []
@@ -314,7 +376,7 @@ def test_export_coarsens_the_grid(tmp_path: Path) -> None:
     # 1 回に渡す件数も, 書き出した大きさから決めてある. 手順を外すと, 学習の始めに減
     # らす
     config, _ = exported(problem, tmp_path)
-    count = AMOUNTS[3, True] // 40 ** 3
+    count = KEPT_ITEMS
     assert config["data"]["batch_size"] == count
     assert refitted(tmp_path, config, {"array": (1, 40, 40, 40)}) == count
     assert refitted(tmp_path, config, {"array": (1, 80, 80, 80)}) == 1
