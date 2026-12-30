@@ -22,6 +22,8 @@ from ml_quest.array_sets import (
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_skeleton import data_names
 from ml_quest.folder_pairs import FOLDERS_OPTION
+from ml_quest.form import COMPOSE
+from ml_quest.problem import get_value
 from ml_quest.questions import SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
 from ml_quest.reread import OPTION_VALUES
 from test_compose_training import TRAINING, export_dataset
@@ -345,7 +347,7 @@ def test_kind_beside_a_pair_is_asked(
 def test_packed_arrays_are_gathered(tmp_path: Path) -> None:
     """
     1 つの .npz に全ての種類の配列を入れたデータも, フォルダと同じ問いで, 同じ式の
-    例になる. 一緒に入れた 1 件に 1 つの値は, 表の列のまま
+    例になる. 一緒に入れた 1 件に 1 つの値は, 表の列のまま例に入る
     """
     packed_kinds()
     source = write_packed(tmp_path / "plate.npz",
@@ -368,7 +370,7 @@ def test_packed_arrays_are_gathered(tmp_path: Path) -> None:
         "array", "target", "heat", "speed"
     ]
     names = problem["ml"]["parts"][0]["compose"]["names"]
-    assert "force、heat から moved を求める" in names
+    assert "force、heat、speed から moved を求める" in names
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
     # 同じ種類のフォルダに入れ替えても, 答えは残る
@@ -654,6 +656,100 @@ def test_few_items_stay_out_of_example(tmp_path: Path, held: int) -> None:
     assert ("heat" in [
         item.get("column") for item in recipe.get("steps", [])
     ]) != few
+
+
+def formed() -> dict:
+    """
+    計算の結果をまねる課題の形に答えた, データを入れる前の問題の設定を作る関数
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定 (役割は, 自動で「予測する」に決まる)
+    """
+    pytest.importorskip("ml_eda.arraykinds")
+    problem = answer(new_problem("試し"), "ml.use", True)
+    for name, value in (("keeps", ["answers"]), ("materials", ["field"]),
+                        ("shapes", ["field"]), ("clues", ["simulation"])):
+        problem = answer(problem, f"{PART}.{name}", value)
+    assert get_value(problem, ROLE) == "predict"
+
+    return problem
+
+
+def test_role_follows_inputs(tmp_path: Path) -> None:
+    """
+    自動で決まる役割は, 正解のほかに 2 種類以上の配列があるデータなら「式で組み立て
+    る」, 入力が 1 種類のデータなら「予測する」にする. データを先に入れても同じ
+    """
+    source = str(write_sets(tmp_path / "many", "{kind}/{run}"))
+    pair = write_sets(tmp_path / "pair", "{kind}/{run}")
+    shutil.rmtree(pair / "heat")
+    problem = attach_data(formed(), source)
+    assert get_value(problem, ROLE) == COMPOSE
+    assert reading(problem)["way"] == KINDS_WAY
+    assert stale_reading(problem) == []
+    [text] = [text for text in notes(problem, "data.source")
+              if "役割を「式で組み立てる」にしました" in text]
+    assert "force、heat、moved の 3 つの配列" in text
+    problem = answered(problem, SOUGHT, "moved")
+    assert "force、heat から moved を求める" in (
+        problem["ml"]["parts"][0]["compose"]["names"]
+    )
+
+    # 入力が 1 種類のデータに替えれば戻る
+    assert get_value(attach_data(problem, str(pair)), ROLE) == "predict"
+    assert get_value(attach_data(formed(), str(pair)), ROLE) == "predict"
+
+    # 先にデータを入れて, 課題の形に後で答えたとき
+    late = attach_data(answer(new_problem("試し"), "ml.use", True), source)
+    assert get_value(late, ROLE) is None
+    for name in ("keeps", "materials", "shapes", "clues"):
+        key = f"{PART}.{name}"
+        late = answer(late, key, get_value(formed(), key))
+    assert get_value(late, ROLE) == COMPOSE
+    assert reading(reread_data(late))["way"] == KINDS_WAY
+
+
+@pytest.mark.parametrize("kinds, role", [
+    (KINDS, COMPOSE), ({"x": 1.0, "y": 0.01, "heat": 300.0}, "predict")
+])
+def test_role_follows_packed_arrays(
+    tmp_path: Path, kinds: dict, role: str
+) -> None:
+    """
+    1 つの .npz でも, 自動で決まる役割は同じ. 入力と正解の名前が分かるファイルの残
+    りの配列は, 座標の格子のこともあるので, 役割を変えない
+    """
+    packed_kinds()
+    source = write_packed(tmp_path / "plate.npz", kinds)
+    problem = attach_data(formed(), str(source))
+    assert get_value(problem, ROLE) == role
+    assert (problem["data"].get("options") is None) == (role == "predict")
+
+
+def test_chosen_role_is_kept(tmp_path: Path) -> None:
+    """
+    自分で選んだ「予測する」と, 役割をデータから決める前に入れたデータの問題の役割
+    は, 入力の配列が 2 種類以上あっても変えない
+    """
+    source = str(write_sets(tmp_path / "many", "{kind}/{run}"))
+    chosen = attach_data(answer(formed(), ROLE, "predict"), source)
+    assert get_value(chosen, ROLE) == "predict"
+    again = answer(attach_data(formed(), source), ROLE, "predict")
+    assert get_value(reread_data(again), ROLE) == "predict"
+
+    # 前の問題には, 種類がそろうかの記録が無い
+    old = attach_data(formed(), source)
+    old["ml"]["parts"][0] |= {"role": "predict", "settled": "predict"}
+    old["data"]["reading"]["sets"] |= {"way": SINGLE_WAY}
+    old["data"]["reading"]["sets"].pop("gathered")
+    old["data"]["options"] = None
+    assert get_value(reread_data(old), ROLE) == "predict"
+    assert get_value(attach_data(old, source), ROLE) == "predict"
+    assert get_value(
+        answer(old, f"{PART}.clues", ["labels"]), ROLE
+    ) == "predict"
 
 
 def test_other_data_forgets_answers(tmp_path: Path) -> None:

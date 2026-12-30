@@ -3,6 +3,8 @@
 import re
 from typing import Container, NamedTuple, Sequence
 
+from ml_quest.compose_names import TARGET_NAME
+
 # 例の名前
 SETS_KIND = "sets"
 
@@ -28,12 +30,12 @@ class Sets(NamedTuple):
     Attributes
     ----------
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
-        入力の配列の, 式で使う名前と 1 件の形 (先頭だけは, チャンネルの軸を必ず
-        持つ)
+        入力の配列と, 1 件に 1 つの値の, 式で使う名前と 1 件の形 (先頭だけは, チャ
+        ンネルの軸を必ず持つ)
     origins: tuple[str, ...]
         入力の配列の, フォルダかファイルに書いてあった名前
     target: str
-        求めたい配列の, 式で使う名前
+        求めたい配列の, 式で使う名前 (1 件に 1 つの値なら, その列の名前)
     sought: str
         求めたい配列の, フォルダかファイルに書いてあった名前
     names: tuple[str, ...]
@@ -84,7 +86,8 @@ def set_draft(sets: Sets) -> dict[str, str]:
             ports.append(f"画像 {part}" if pictured else part)
             given.append(part)
     used = {*sets.names, *made_names(sets), model, value}
-    label = "求めた配列" if MARKS.search(sets.sought) or (
+    plain = "求めた配列" if sets.target == TARGET_NAME else "求めた値"
+    label = plain if MARKS.search(sets.sought) or (
         sets.sought in used
     ) else sets.sought
     called = f"{model}({', '.join(given)})"

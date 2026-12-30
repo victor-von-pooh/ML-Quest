@@ -2,6 +2,7 @@
 # 力, 形, 温度の分布から, 部品が動いた量を求める課題では, 1 件に 2 種類以上の配列を
 # 使う. 種類ごとのフォルダも, クラスごとのフォルダも, 中のファイルの名前がそろうの
 # で, 名前だけでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
+import copy
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,7 +11,11 @@ from ml_quest.compose_flat import direct_names, reached
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
 from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
-from ml_quest.problem import applies, get_value, is_answered, set_value
+from ml_quest.form import COMPOSE
+from ml_quest.problem import (
+    GATHERED, PART_SETTLED, applies, get_value, is_answered, set_value,
+    settled_role
+)
 from ml_quest.questions import (
     BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
 )
@@ -70,8 +75,8 @@ def with_sets(
         と, 答えなくても入力と正解の組として読むフォルダでは, 使う種類の names と
         件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
         (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
-        settled (True. まとめ方を聞かない). 組に見えないか, 読み方を設定で選んで
-        いれば None
+        settled (True. まとめ方を聞かない) と, 種類の数を役割を自動で決めるのに
+        使うなら gathered (True). 組に見えないか, 読み方を設定で選んでいれば None
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -88,7 +93,9 @@ def with_sets(
     record = {**guess, "way": SINGLE_WAY, "sought": None}
     if is_settled(guess):
         record["settled"] = True
-    if is_composed(problem):
+    if gathers_inputs(problem, location, record):
+        record["gathered"] = True
+    if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
         record |= {"sought": chosen_sought(problem, record)}
     reading = reading_of(record)
@@ -126,6 +133,89 @@ def is_settled(guess: dict) -> bool:
     )
 
     return settled
+
+
+def chosen_role(problem: dict) -> bool:
+    """
+    役割を, 答えから自動で決めたのでなく, 自分で選んだかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    chosen: bool
+        自分で選んだ役割があるなら True
+    """
+    role = get_value(problem, ROLE)
+    chosen = role is not None and role != get_value(
+        problem, f"{PART}.{PART_SETTLED}"
+    )
+
+    return chosen
+
+
+def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
+    """
+    1 件に 2 種類以上の入力の配列がそろうことを, 役割を自動で決めるのに使うかを返
+    す関数
+
+    「予測する」の雛形は, 入力の配列を 1 種類しか使わない. 自動で入ると, 気付かな
+    いうちに, 残りの配列を使わないモデルになる
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    location: Path
+        データの場所
+    record: dict
+        ML-EDA の guess_kinds の結果
+
+    Returns
+    ----------
+    gathered: bool
+        正解のほかに 2 種類以上の配列があるなら True. 役割を自分で選んでいるか,
+        前に入れたデータの読み直しなら, 前の問題の答えを変えないように, 前の記録
+        のまま
+    """
+    if not record["clear"] or len(record["readings"][0]["names"]) < 3:
+        return False
+    old = get_value(problem, "data.reading")
+    if old is not None and get_value(problem, "data.source") == str(location):
+        gathered = get_value(problem, GATHERED) is True
+        return gathered
+    gathered = not chosen_role(problem)
+
+    return gathered
+
+
+def composes_with(problem: dict, record: dict) -> bool:
+    """
+    データを入れた後の役割が, 「式で組み立てる」かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: dict
+        これから残す, with_sets の記録
+
+    Returns
+    ----------
+    composed: bool
+        自分で選んだ役割か, 記録を入れて自動で決め直した役割がそうなら True
+    """
+    if chosen_role(problem):
+        composed = is_composed(problem)
+        return composed
+    planned = copy.deepcopy(problem)
+    set_value(planned, "data.reading", {"sets": record})
+    composed = settled_role(planned) == COMPOSE
+
+    return composed
 
 
 def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:
@@ -542,6 +632,37 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
         "んが、新しいデータで計算するときにも、この配列のファイルが要ります。求め"
         f"たい配列なら、「{SOUGHT_TITLE}」で選んでください。選ぶと、その配列の無"
         "い新しいデータでも計算できます。"
+    )
+
+    return note
+
+
+def role_note(problem: dict) -> Optional[tuple[str, str, str]]:
+    """
+    入れた配列の種類の数から, 役割を自動で「式で組み立てる」にしたことを伝える, 気
+    付きの中身を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    note: Optional[tuple[str, str, str]]
+        重大度, 問いの識別子, 画面の文. 自分で選んだ役割か, 入力の配列が 1 種類の
+        データなら None
+    """
+    record = sets_record(problem)
+    if record is None or record.get("gathered") is not True or (
+        chosen_role(problem) or not is_composed(problem)
+    ):
+        return None
+    note = "info", "data.source", (
+        f"1 件に {named(record['readings'][0]['names'])} の "
+        f"{len(record['readings'][0]['names'])} つの配列があるので、役割を「式で"
+        "組み立てる」にしました。「予測する」は、入力に 1 種類の配列だけを使いま"
+        "す。1 種類だけから求めるなら、役割を「予測する」に選び直してください。"
     )
 
     return note
