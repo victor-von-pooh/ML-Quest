@@ -8,7 +8,9 @@ import re
 from typing import Any, Optional
 
 from ml_quest.demonstrations import drafted_recipe
-from ml_quest.form import CONTENT_MATERIALS, joined_values, uncovered
+from ml_quest.form import (
+    COLUMN_MATERIALS, CONTENT_MATERIALS, joined_values, uncovered
+)
 from ml_quest.problem import (
     active_value, content_kind_of, count_values, form_answers, get_value,
     reading_rows
@@ -206,9 +208,6 @@ REFUSED = (
 # README に書く, 足した材料の種類ごとの説明 (列の名前を後ろに付ける)
 MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
                   "image": "画像の場所の列"}
-
-# 表の列として学習に使う材料の答え
-COLUMN_MATERIALS = ("table", "series", "events", "trajectory")
 
 # README に書く, モデルの入力の中身 (先頭の材料は入れたデータの種類. None は
 # 表)

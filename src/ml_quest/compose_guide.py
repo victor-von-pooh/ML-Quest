@@ -15,7 +15,8 @@ from ml_quest.compose_rows import clock_text
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE
 from ml_quest.compose_uses import use_samples
 from ml_quest.formula_syntax import FUNCTIONS
-from ml_quest.problem import content_kind_of, demonstrations_of
+from ml_quest.problem import applies, content_kind_of, demonstrations_of
+from ml_quest.questions import BY_ID, SOUGHT_COLUMN
 
 # 1 件の中身で学ぶデータの種類から, 名前の意味
 CONTENT_TEXTS = {"image": "データの画像", "text": "データの文",
@@ -75,6 +76,7 @@ def known_names(problem: dict) -> list[dict]:
     traits = data_traits(problem)
     renamed = renamed_data(traits)
     recorded = bool(demonstrations_of(problem))
+    joined = applies(problem, BY_ID[SOUGHT_COLUMN])
     known = [{"name": name, "text": reading.lines["names", name][1]}
              for name in (*reading.defined, *reading.rows)]
     if kind == "graph":
@@ -126,7 +128,7 @@ def known_names(problem: dict) -> list[dict]:
             )
             text += few_text(traits[name]) + (
                 "。件の番号に見えるので、式の例には入れません"
-                if traits[name].get("serial") else ""
+                if traits[name].get("serial") and (packed or joined) else ""
             )
         elif kind in CONTENT_TEXTS:
             # 1 件に集めた画像や配列では, どれを先頭にしたかが分かるように

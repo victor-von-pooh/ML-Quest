@@ -4,8 +4,8 @@ from ml_quest.compose_samples import (
     MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES, USE_SAMPLES
 )
 from ml_quest.form import (
-    ARRIVALS, BUILDS, CHECKS, CLUES, COMPOSE, FREE_ROLES, GIVES, HELD, KEEPS,
-    MATERIALS, OWN, SHAPES, TRAITS, TRUTHS, UPKEEPS
+    ARRIVALS, BUILDS, CHECKS, CLUES, COLUMN_MATERIALS, COMPOSE, FREE_ROLES,
+    GIVES, HELD, KEEPS, MATERIALS, OWN, SHAPES, TRAITS, TRUTHS, UPKEEPS
 )
 from ml_quest.frames import ASSEMBLY_PAIRS
 from ml_quest.names import (
@@ -92,6 +92,16 @@ ASKED_ARRAYS = [{"id": "data.reading.sets.asks", "equals": True},
 # とき
 CROSSED_ARRAYS = [{"id": "data.reading.sets.way", "in": ["kinds", "swapped"]},
                   {"id": "data.reading.sets.readings.1.names", "filled": True}]
+
+# 画像などと表の両方を材料に選んだ, 式で組み立てる課題で, 一緒に置いた表に, 求める
+# 列と渡す列にできる列があるとき
+JOINED = [
+    *COMPOSED, {"id": f"{PART}.materials", "has": [*COLUMN_MATERIALS]},
+    {"id": f"{PART}.materials", "has": [
+        item["value"] for item in MATERIALS
+        if item["value"] not in COLUMN_MATERIALS
+    ]}, {"beside": 2}
+]
 
 # 式で組み立てる課題で, どの列の値が同じ件をまとめて分けるかの問いの識別子
 TOGETHER = f"{PART}.compose.together"
@@ -184,6 +194,12 @@ SETS = f"{PART}.sets"
 SETS_TITLE = "どの配列を集めて 1 件のデータにしますか"
 SOUGHT = f"{PART}.sought"
 SOUGHT_TITLE = "求めたい配列はどれですか"
+
+# 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
+# 問いの識別子 (材料に, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
+SOUGHT_COLUMN = f"{PART}.compose.sought"
+SOUGHT_COLUMN_TITLE = "求めたい列はどれですか"
+JOINED_COLUMNS = f"{PART}.compose.joined"
 
 # 実演をまねるモデルに, 前の時刻の状態も渡す行の数の問いの識別子と題
 PAST = f"{PART}.past"
@@ -1693,6 +1709,21 @@ QUESTIONS: list[dict[str, Any]] = [
                  "選んだ配列の無い新しいデータでも計算できます。画面では、選ぶと"
                  "データを読み直して、式の例を入れます (自分で書いた式は変わりま"
                  "せん)。1 つの配列を求める課題でなければ、空のままにします。"}},
+    # 選択肢は, 画像などと一緒に置いた表の列 (worded が入れる)
+    {"id": SOUGHT_COLUMN, "section": 5, "kind": "choice", "required": False,
+     "when": JOINED, "choices": [], "title": SOUGHT_COLUMN_TITLE,
+     "help": "写真と広さと駅からの距離から値段を求めるなら、値段の列です。選ぶと、"
+             "画像などとほかの列から、その列を計算する式の例を入れます (自分で書"
+             "いた式は変わりません)。選べるのは、数の列と、同じ値が何度も出てくる"
+             "文字の列です。1 つの列を求める課題でなければ、空のままにします。"},
+    {"id": JOINED_COLUMNS, "section": 5, "kind": "columns",
+     "required": False,
+     "when": [*JOINED, {"id": SOUGHT_COLUMN, "filled": True}],
+     "title": "一緒に使う列はどれですか",
+     "help": "画像などと一緒にモデルに渡す列です。使うときにまだ分からない列 (売れ"
+             "るまでの日数など) を渡すと、使えないモデルになるので、分かっている列"
+             "だけを選びます。空なら、求めたい列のほかの、数の列と、同じ値が何度"
+             "も出てくる文字の列を全て使います。"},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},
@@ -2638,9 +2669,12 @@ ONE_LINE = {
 # 1 行ごとに計算し直すときだけ問う). 1 つのファイルに時刻が並ぶかは, 飛ばすと, 時刻
 # の軸をチャンネルか奥行として読むため. どのファイルを集めて 1 件にするかは, 飛ばす
 # と, 種類と計算を取り違えた読み方に気付けないため. 求めたい配列は, 飛ばすと, その
-# 配列の無い新しいデータで計算できなくなることがあるため
+# 配列の無い新しいデータで計算できなくなることがあるため. 画像などと一緒に置いた表
+# の, 求めたい列と一緒に使う列は, 飛ばすと, 式の例が入らないためと, 使うときに分から
+# ない列まで渡す例になるため
 ASKED = {
-    "issue.kind", SETS, SOUGHT, STACKED, AHEAD, FRAMES, GOAL, PAST,
+    "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, STACKED,
+    AHEAD, FRAMES, GOAL, PAST,
     f"{PART}.target.extra",
     f"{PART}.horizon_mode",
     f"{PART}.positive", f"{PART}.split_time_column", f"{PART}.group_column",

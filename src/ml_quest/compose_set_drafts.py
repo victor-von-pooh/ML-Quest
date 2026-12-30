@@ -67,30 +67,9 @@ def set_draft(sets: Sets) -> dict[str, str]:
     draft: dict[str, str]
         欄の名前 (compose_lines の FIELDS) から, 例
     """
-    (_, grid), *_ = sets.inputs
     model, value = [free_name(names, sets.names)
                     for names in (MODEL_NAMES, VALUE_NAMES)]
-    ports, given, made = [], [], []
-
-    # 先頭の入力が, 場でも, 条件の数のような 1 つの値でも, 縦と横の場は画像として渡
-    # す. 1 列に並べて渡すと, 隣り合う場所の関係を使えない
-    beside = len(grid) == 3 or math.prod(grid) == 1
-    for place, (name, shape) in enumerate(sets.inputs):
-        flat = place > 0 and shape == grid[1:]
-        pictured = place > 0 and len(shape) == 2 and (
-            flat or beside and min(shape) >= FIELD_LEAST
-        )
-        for part, formula in real_parts(name, name in sets.waves):
-            if flat and not pictured:
-                # 先頭の入力と同じ格子の場. チャンネルの軸を足して, 形をそろえる
-                sizes = ", ".join(map(str, (1, *shape)))
-                part = f"{name}_field" if part == name else part
-                formula = f"reshape({formula}, -1, {sizes})"
-            if part != name:
-                made.append(f"{part} = {formula}")
-            # 縦と横だけの配列は, そのままだと時系列と紛れる
-            ports.append(f"画像 {part}" if pictured else part)
-            given.append(part)
+    ports, given, made = given_ports(sets.inputs, sets.waves)
     used = {*sets.names, *made_names(sets), model, value}
     plain = "求めた配列" if sets.target == TARGET_NAME else "求めた値"
     label = plain if MARKS.search(sets.sought) or (
@@ -122,6 +101,56 @@ def set_draft(sets: Sets) -> dict[str, str]:
     }
 
     return draft
+
+
+def given_ports(
+    inputs: Sequence[tuple[str, tuple[int, ...]]], waves: Container[str],
+    grided: bool = True
+) -> tuple[list[str], list[str], list[str]]:
+    """
+    そろえた値を, モデルに渡す形に書く関数
+
+    Parameters
+    ----------
+    inputs: Sequence[tuple[str, tuple[int, ...]]]
+        値の, 式で使う名前と 1 件の形
+    waves: Container[str]
+        複素数の配列の名前
+    grided: bool = True
+        先頭の値の, 初めの軸がチャンネルか (点群のように違えば, ほかの値の形をそ
+        ろえない)
+
+    Returns
+    ----------
+    lines: tuple[list[str], list[str], list[str]]
+        モデルの行に書く値, 式で渡す値の名前, その前に置く, 値を作る行
+    """
+    (_, grid), *_ = inputs
+    grid = grid if grided else ()
+    ports, given, made = [], [], []
+
+    # 先頭の値が, 場でも, 条件の数のような 1 つの値でも, 縦と横の場は画像として渡す.
+    # 1 列に並べて渡すと, 隣り合う場所の関係を使えない
+    beside = len(grid) == 3 or grided and math.prod(grid) == 1
+    for place, (name, shape) in enumerate(inputs):
+        flat = place > 0 and shape == grid[1:]
+        pictured = place > 0 and len(shape) == 2 and (
+            flat or beside and min(shape) >= FIELD_LEAST
+        )
+        for part, formula in real_parts(name, name in waves):
+            if flat and not pictured:
+                # 先頭の入力と同じ格子の場. チャンネルの軸を足して, 形をそろえる
+                sizes = ", ".join(map(str, (1, *shape)))
+                part = f"{name}_field" if part == name else part
+                formula = f"reshape({formula}, -1, {sizes})"
+            if part != name:
+                made.append(f"{part} = {formula}")
+            # 縦と横だけの配列は, そのままだと時系列と紛れる
+            ports.append(f"画像 {part}" if pictured else part)
+            given.append(part)
+    lines = ports, given, made
+
+    return lines
 
 
 def free_name(choices: Sequence[str], taken: Container[str]) -> str:
