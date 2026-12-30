@@ -14,12 +14,13 @@ import numpy as np
 import pytest
 
 from ml_quest import (
-    answer, attach_data, check, form_support, inspect_data, make_project,
-    new_problem, next_steps, recipe_from
+    answer, attach_data, check, data, form_support, inspect_data,
+    make_project, new_problem, next_steps, recipe_from
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_value_drafts import Goal, Values, values_draft
+from ml_quest.content_shapes import content_shapes
 from ml_quest.form import values_points
 from ml_quest.place_kinds import AMOUNTS, CLASSES
 from ml_quest.problem import applies, get_value, worded
@@ -385,6 +386,54 @@ def test_goals_are_asked(tmp_path: Path) -> None:
     assert "heat は、入れたデータの点ごとの値ではありません。" in "\n".join(
         faults_of(answer(own, POINT_GOALS, ["heat"]))
     )
+
+
+def flagged_shapes(read: Any, *rest: Any, **more: Any) -> Optional[dict]:
+    """
+    新しい ML-EDA が点群のファイルの中の値に付ける, 全ての点で同じ値の印を force に付
+    けてから, データの形の記録を作る関数
+
+    Parameters
+    ----------
+    read: Any
+        ML-EDA で読んだデータ
+    *rest: Any
+        content_shapes に渡す残りの引数
+    **more: Any
+        content_shapes に渡す名前付きの引数
+
+    Returns
+    ----------
+    shapes: Optional[dict]
+        content_shapes の結果
+    """
+    for item in read.source["paired_arrays"]:
+        if item["name"] == "force":
+            item["aside"] = "constant"
+    shapes = content_shapes(read, *rest, **more)
+
+    return shapes
+
+
+def test_values_same_everywhere_are_not_goals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    全ての点で同じ値 (ほかのソフトが点群のファイルに足す印の列など) は, 求める値の選
+    択肢に出さず, 残りの値が 1 つなら, 聞かずに例を入れる. 手で書いた式では使える
+    """
+    monkeypatch.setattr(data, "content_shapes", flagged_shapes)
+    problem = asked(write_values(tmp_path / "data", "force", "pressure"))
+    assert get_value(problem, "data.shapes")["force"]["constant"] is True
+    assert choices_of(problem, POINT_GOALS) == []
+    names = compose_of(problem)["names"]
+    assert "F: モデル points -> pressure と同じ" in names
+    assert "force" not in names and faults_of(problem) == []
+    own = answer(problem, NAMES, (
+        "入力 = cat([points, force], dim=2)\n"
+        "F: モデル 点の集まり 入力 -> pressure と同じ\n予測 = F(入力)"
+    ))
+    assert faults_of(own) == []
 
 
 def test_told_goal_is_chosen(tmp_path: Path) -> None:
