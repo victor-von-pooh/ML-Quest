@@ -27,6 +27,14 @@ MADE_LINES = (
 NAMED = re.compile(rf"({NAME})\s*=(?!=)\s*(\S.*)$")
 TOKEN = re.compile(rf"'[^']*'|\"[^\"]*\"|{NAME}|\d[\w.]*|.", re.DOTALL)
 
+# 計算するたびに値の変わる関数. 展開するのは, torch.randn_like(x) などを noise(x) に
+# 直す前なので, PyTorch と NumPy の名前も見る
+DRAWN = {
+    *DRAWS, "rand", "randn", "rand_like", "randn_like", "randint_like",
+    "randperm", "normal_", "uniform_", "bernoulli", "multinomial", "dropout",
+    "sample", "rsample", "choice", "permutation"
+}
+
 Texts = Mapping[str, Optional[str]]
 
 
@@ -554,7 +562,11 @@ class Opener:
             繰り返しの行で, 乱数を 2 か所で使う場合
         """
         words = [token.word for token in tokens(value) if token.named]
-        drawn = any(word in DRAWS for word in words)
+        drawn = any(
+            token.word in DRAWN
+            and value[token.place + len(token.word):].lstrip()[:1] == "("
+            for token in tokens(value)
+        )
         places = [token for token in tokens(rule.body)
                   if token.named and token.word == name]
         if len(places) < 2 or not drawn and not any(

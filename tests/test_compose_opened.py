@@ -172,6 +172,10 @@ def test_models_are_computed_once_for_a_value_used_twice() -> None:
     ("始めの値 = 差(noise(x))", "始めの値", "差_u - 差_u"),
     ("始め = 2 * x\n答え = 差(noise(始め))", "答え", "差_u - 差_u"),
     ("二回目 = 差(noise(x))", "二回目", "差_u - 差_u"),
+    # PyTorch と NumPy の書き方の乱数と, 乱数を足した値
+    ("答え = 差(torch.randn_like(x))", "答え", "差_u - 差_u"),
+    ("答え = 差(np.random.randn(5, 1))", "答え", "差_u - 差_u"),
+    ("答え = 差(x + 0.1 * torch.rand_like(x))", "答え", "差_u - 差_u"),
     # 始めの値は, 繰り返しの前に 1 度だけ計算する
     ("r: 3 回, 始め 差(noise(x)), 次 r + 差(r)", "r",
      "(差_u - 差_u)")
@@ -185,7 +189,8 @@ def test_draws_outside_the_steps_are_shared(
     reading = opened_reading(f"差(u) = u - u\n{rows}",
                              f"合わせる: sum({name})")
     assert not reading.faults
-    assert reading.values["差_u"].startswith("noise(")
+    assert any(f"{word}(" in reading.values["差_u"]
+               for word in ("noise", "uniform_noise", "normal"))
     assert wanted == (
         reading.states[name]["start"] if name in reading.states
         else reading.values[name]
@@ -202,6 +207,19 @@ def test_data_named_like_a_step_is_not_a_step() -> None:
     }, data={"始め": [1]})
     assert reading.values == {"答え": "差_u^2 - 差_u", "差_u": "noise(始め)"}
     assert not [fault for fault in reading.faults if "乱数" in fault.message]
+
+
+def test_data_named_like_a_draw_is_not_a_draw() -> None:
+    """
+    データの名前が乱数の関数と同じでも, 呼んでいなければ, 繰り返しの中で渡せる
+    """
+    reading = read_written({
+        "names": "a: 求める, 0..1\n差(u) = u^2 - u\n"
+                 "r: 3 回, 始め 0 * sample, 次 r + a * 差(sample)",
+        "terms": "合わせる: mean(r[-1]^2)", "measures": None, "uses": None
+    }, data={"sample": [1]})
+    assert not reading.faults
+    assert reading.states["r"]["next"] == "r + a * (sample^2 - sample)"
 
 
 def test_draws_are_shared_only_within_a_call() -> None:
@@ -237,6 +255,8 @@ def test_draws_are_shared_only_within_a_call() -> None:
     # 回ごとに引き直す乱数を, 2 か所で使う決まり
     ("f(u) = u^2 - u\nr: 3 回, 始め x, 次 r + a * f(noise(r))\n答え = r[-1]",
      3, "f の式は u を 2 か所で使うので、繰り返しの中で「noise(r)」を渡すと、"),
+    ("f(u) = u^2 - u\nr: 3 回, 始め x, 次 r + f(torch.randn_like(r))\n"
+     "答え = r[-1]", 3, "繰り返しの中で「torch.randn_like(r)」を渡すと、"),
     ("f(u) = " + " + ".join(["u * a"] * 9) + "\n"
      "答え = f(f(f(f(x))))", 3, "字を超えます。途中の値に名前を付けて、")
 ])
