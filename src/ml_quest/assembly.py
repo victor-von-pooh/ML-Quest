@@ -46,7 +46,7 @@ SKELETON_NAMES = (
     "INPUT_ROWS", "INPUT_NAMES",
     "TRIVIAL_METRIC", "TRIVIAL_METRIC_NAME", "TRIVIAL_SPLITS", "PROJECT_DIR",
     "TEST_NAME",
-    "save_evaluation", "Dataset",
+    "save_evaluation", "Dataset", "load_dataset",
     "Experiment", "Any", "Optional", "Path", "np", "torch", "nn",
     "DataLoader", "TensorDataset",
 )

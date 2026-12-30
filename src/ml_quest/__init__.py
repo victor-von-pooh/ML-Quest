@@ -1,6 +1,9 @@
 from ml_quest.apply import (
     SCOPE_NAMES, THRESHOLD_NAMES, conclusion_scope, decision_threshold
 )
+from ml_quest.base_model import (
+    BASE_KIND_NAMES, base_of, base_text, example_params, with_base
+)
 from ml_quest.bridge import (
     apply_group, apply_recipe, is_array_target, is_audio_target,
     is_segments_target, is_text_target, recipe_from, resolve_choice
@@ -97,7 +100,7 @@ __all__ = [
     "UPLIFT_OUTCOME_NAMES", "decision_field_name",
     "evaluation_column_name", "evaluation_kind", "target_error_unit",
     "ANOMALY_ASSIGNED", "ANOMALY_SCORES", "BASED_COLUMN_MODEL_EXAMPLES",
-    "BASELINE_TYPES", "COMPOSE",
+    "BASELINE_TYPES", "BASE_KIND_NAMES", "COMPOSE",
     "COLUMN_MODEL_EXAMPLES", "COORDINATE_FRAME_NAMES", "COORDINATE_FRAMES",
     "COPY_NAME", "DATASET_EXCLUDED",
     "DATASET_PART_EXCLUDED", "DEMAND_ASSIGNED", "DEMAND_LEVELS", "EXAMPLES",
@@ -121,12 +124,13 @@ __all__ = [
     "VERSION_EXCLUDED",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
     "apply_recipe", "apply_type", "array_model_example", "attach_data",
-    "chain_of", "check",
+    "base_of", "base_text", "chain_of", "check",
     "check_model_contract",
     "column_model_applies", "column_model_example", "conclusion_scope",
     "content_kind_of", "data_changes", "dataset_answer_version",
     "decision_sensitivity", "decision_text", "decision_threshold",
-    "default_name", "describe", "example_problem", "form_support",
+    "default_name", "describe", "example_params", "example_problem",
+    "form_support",
     "formula_functions",
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_array_target", "is_audio_target", "is_chained", "is_items_part",
@@ -154,5 +158,5 @@ __all__ = [
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",
     "judge_choice", "judge_usable", "measured", "summarize", "theme_of",
-    "with_theme", "without_theme", "written_columns"
+    "with_base", "with_theme", "without_theme", "written_columns"
 ]

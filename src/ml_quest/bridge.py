@@ -2,6 +2,9 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.base_model import (
+    BASE_SECONDS, base_item_steps, recipe_fault, used_base
+)
 from ml_quest.check import (
     GROUP_LEARNED, check_group, check_parts, check_shape, check_v1, finding,
     is_anomaly_part, is_column_part, is_demand_part, is_generate_part,
@@ -51,9 +54,9 @@ from ml_quest.handoff import (
 from ml_quest.long_sounds import sounds_text
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, answer, content_kind_of, data_location, demonstrations_of,
-    get_value, questions, scene_column, set_value, single_run,
-    upgrade_problem, version_message, worded
+    active_value, answer, closed, content_kind_of, data_location,
+    demonstrations_of, get_value, questions, scene_column, set_value,
+    single_run, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
     DEMAND_HORIZON, PART, QUESTIONS, SPLIT_NAMES, SPLITS, TOGETHER
@@ -665,6 +668,8 @@ def recipe_from(problem: dict) -> dict:
             and not is_demand_part(problem)
             and not is_text_target(problem)
             and not is_composed(problem)]
+        fault = recipe_fault(problem, recipe)
+        notes += [closed(fault)] if fault else []
     elif is_composed(problem):
         recipe = compose_recipe(problem, notes)
     elif is_generate_part(problem):
@@ -932,7 +937,19 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     # 勧める同梱の例に合う 1 件ごとの前処理 (既製の音声のモデルの特徴の
     # 抽出など)
     example = column_model_example(problem, data.get("content_kind"))
-    if example in EXAMPLE_ITEM_STEPS:
+    base = used_base(problem, data.get("content_kind"))
+    if base is not None:
+        # 元にする公開のモデルの層から組む例の部品に合わせる
+        recipe["item_steps"] = base_item_steps(base)
+        if base["kind"] == "audio":
+            notes.append(
+                f"音声を、先頭から {BASE_SECONDS} 秒にそろえます (長い音声は"
+                "後ろを切り、短い音声は無音で埋めます)。推論でもこの秒までしか"
+                "見ません。音声の長さに合わせて、手順"
+                f"「{LENGTH_STEP_NAMES['fix_length']}」の"
+                f"「{SECONDS_PARAM_NAME}」を変えてください。"
+            )
+    elif example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
     elif data.get("content_kind") == ARRAY_KIND:
         # 数値の配列は値の大きさが決まっていないので, 標準化しないと学習が
@@ -3276,6 +3293,11 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             for name in undecided_columns(problem)
             if name not in unused and (name in grouping or name != group)
         ]
+
+    # 元にする公開のモデルの部品に渡せない 1 件ごとの前処理
+    fault = recipe_fault(problem, recipe)
+    if fault:
+        conflicts.append(finding("warning", f"{PART}.method", fault))
 
     # 決める時点で分からない期の値と, 時系列の分割
     min_lag = active_value(problem, f"{PART}.available_lag")

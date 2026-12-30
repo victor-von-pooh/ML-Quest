@@ -4,6 +4,7 @@ import re
 from typing import Any, Optional
 
 from ml_quest.array_sets import sought_fault
+from ml_quest.base_model import base_faults
 from ml_quest.compose_role import (
     COMPOSE_KEYS, compose_faults, compose_notes, is_composed, needed_keys,
     read_composed, unbundled_lines, unneeded_keys, waiting_names
@@ -255,7 +256,8 @@ UNUSED_KEYS = ("unknown", "forbidden")
 # 並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
     "format_version", "name", "created_at", "updated_at", "origin",
-    "origin_part", "theme", "data", "project", "action.part", "ml.parts"
+    "origin_part", "theme", "base", "data", "project", "action.part",
+    "ml.parts"
 )
 
 # 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後
@@ -2112,6 +2114,10 @@ def check(problem: dict) -> list[dict]:
     places = {item["id"] for item in found}
     found += [item for item in check_keys(problem)
               if item["id"] not in places]
+    if not (check_parts(problem) or (
+        not is_chained(problem) and check_shape(problem)
+    )):
+        found += [finding(*fault) for fault in base_faults(problem)]
     found = [item for level in ("error", "warning", "info")
              for item in found if item["level"] == level]
 
