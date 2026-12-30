@@ -52,7 +52,7 @@ from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
     CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
-    counter_columns, mark_clocks, single_numbers
+    counter_columns, mark_clocks, run_record, single_numbers
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import (
@@ -70,8 +70,8 @@ from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
 from ml_quest.place_kinds import value_integers
 from ml_quest.problem import (
-    DECISION_NAMES, GATHERED, active_value, answer, applies, chosen_steps,
-    content_kind_of, data_location,
+    DECISION_NAMES, GATHERED, active_value, alike_column, answer, applies,
+    chosen_steps, content_kind_of, data_location,
     fill_demonstrations, fill_goals, fill_integers, fill_scenes, fill_sought,
     forget_columns, forget_demonstrations, get_value, holds_graphs,
     is_chained, live_cameras, place_draft, placed_columns, read_goal,
@@ -1731,7 +1731,8 @@ def goal_integers(
 
 
 def record_counters(
-    problem: dict, record: Optional[dict], data: Any, seen: bool
+    problem: dict, record: Optional[dict], data: Any, seen: bool,
+    shapes: Optional[dict[str, dict]]
 ) -> dict:
     """
     記録や行の番号の列があるときに, データの読み方の記録に足すものを返す関数
@@ -1746,6 +1747,8 @@ def record_counters(
         ML-EDA の Data
     seen: bool
         前に入れたデータを, もう一度読むところか (is_seen)
+    shapes: Optional[dict[str, dict]]
+        今のデータの content_shapes の結果
 
     Returns
     ----------
@@ -1753,14 +1756,46 @@ def record_counters(
         counters (counter_columns の結果. 番号の列が無ければ空). 前に同じ配列を選ん
         で読んだときに式の例に入れていた番号は, 例を変えないように除く
     """
-    columns = counter_columns(data) if data.kind == "array" else []
+    columns = [] if data.kind != "array" else (
+        counter_columns(data, shapes or {})
+    )
     old = get_value(problem, "data.reading") or {}
     if seen and goal_name(old.get("sets")) == goal_name(record):
-        shapes = get_value(problem, "data.shapes") or {}
-        given = {trait.get("column") for trait in shapes.values()}
+        before = get_value(problem, "data.shapes") or {}
+        given = {trait.get("column") for trait in before.values()}
         columns = [column for column in columns if column not in given
                    or column in (old.get("counters") or [])]
     held = {"counters": columns} if columns else {}
+
+    return held
+
+
+def record_runs(problem: dict, data: Any, seen: bool) -> dict:
+    """
+    何回目の記録かの列があるときに, データの読み方の記録に足すものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    data: Any
+        ML-EDA の Data
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    held: dict
+        runs (run_record の結果). 数値の配列でないか, 列が無いか, この決まりの前に同
+        じ列のあるデータを読んでいれば, 前の分け方を変えないように空
+    """
+    found = run_record(data) if data.kind == "array" else None
+    old = get_value(problem, "data.reading") or {}
+    shapes = get_value(problem, "data.shapes") or {}
+    kept = found is not None and seen and "runs" not in old and (
+        found["column"] in [trait.get("column") for trait in shapes.values()]
+    )
+    held = {} if found is None or kept else {"runs": found}
 
     return held
 
@@ -1857,12 +1892,12 @@ def read_values(
         reading[PACKS] = is_composed(problem)
     if stacked is not None:
         reading["stacked"] = stacked
-    reading |= record_counters(
-        problem, sets, data, is_seen(problem, location, origin)
-    )
+    known = is_seen(problem, location, origin)
+    reading |= record_runs(problem, data, known)
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
+    reading |= record_counters(problem, sets, data, known, shapes)
 
     # 長い録音は, 値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
     # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
@@ -3728,7 +3763,7 @@ def data_findings(
             sets_record(problem) is not None
         ):
             continue
-        message = item["message"]
+        message, severity = item["message"], item["severity"]
         if item["code"] in LENGTH_FINDINGS:
             message = length_text(message, data_traits(problem), [
                 active_value(problem, f"{PART}.compose.{field}")
@@ -3750,6 +3785,11 @@ def data_findings(
                 told = frames_text(problem)
             elif scene_column(problem):
                 told = folders_text(problem)
+            else:
+                told = runs_text(problem)
+                severity = "warning" if told and (
+                    alike_column(problem) is None
+                ) else severity
             if told == "":
                 continue
             message = told or message
@@ -3760,7 +3800,7 @@ def data_findings(
             )
         ):
             found.append(finding(
-                "warning" if item["severity"] == "warning" else "info",
+                "warning" if severity == "warning" else "info",
                 "data.source", f"データの気付き: {message}"
             ))
 
@@ -3783,7 +3823,7 @@ def learned_runs(problem: dict) -> Optional[str]:
         まとめて分ける列に入っている, 計算の名前の列 (配列のデータでないか, 番号
         として使っていなければ None)
     """
-    column = scene_column(problem)
+    column = alike_column(problem)
     if content_kind_of(problem) != "array" or column is None or (
         active_value(problem, TOGETHER) != column
     ):
@@ -3903,6 +3943,56 @@ def folders_text(problem: dict) -> Optional[str]:
         f"けます。1 件ずつ無作為に分けると、{same}フォルダが計算でなく、物の種類"
         f"などを表すなら、{how}。"
     )
+
+    return message
+
+
+def runs_text(problem: dict) -> Optional[str]:
+    """
+    何回目の記録かの列がある配列の, 分割の下書きのまとめ方を伝える文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (場面や計算のフォルダを並べたデータでないもの)
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (列が無いか, 下書きがその列でまとめなければ None. 列を種類の番号とし
+        て使う式では, まとめないこと)
+    """
+    record = get_value(problem, "data.reading.runs")
+    if record is None:
+        return None
+    column = record["column"]
+    same = ("学習に使った件とほとんど同じ件で確かめることになり、値が実際より良く"
+            "出ます。")
+    if is_composed(problem):
+        if written_split(problem) or takes_all_rows(
+            problem, read_composed(problem)
+        ):
+            return None
+        if learned_runs(problem):
+            return LEARNED_TEXT.format(column=column)
+        how, grouped = f"「{BY_ID[TOGETHER]['title']}」を空にしてください", (
+            active_value(problem, TOGETHER) == column
+        )
+    else:
+        how, grouped = (
+            f"データの分析の段階で、分割を「{SPLIT_NAMES['random']}」にしてください"
+        ), drafts_runs(problem)
+    if record["count"] == 1:
+        message = (
+            f"列 {column} の値は 1 種類だけなので、全ての件を 1 回の記録とみて、件ご"
+            f"とに無作為に分けます。{same}別の回の記録も入れると、回ごとに分けて確か"
+            "められます。"
+        )
+        return message
+    message = (
+        f"列 {column} の値が同じ件を 1 回の記録とみて、回ごとにまとめて分けます。"
+        f"1 件ずつ無作為に分けると、{same}この列が回を表さないなら、{how}。"
+    ) if grouped else None
 
     return message
 

@@ -11,6 +11,7 @@ from ml_quest import (
 )
 from ml_quest.array_actions import is_answer, is_counter
 from ml_quest.array_sets import goal_name, sets_record
+from ml_quest.content_shapes import is_counting
 from ml_quest.problem import get_value
 from ml_quest.questions import SOUGHT
 from test_array_actions import drafted, made_before, origins, placed
@@ -164,6 +165,74 @@ def test_counter_series_are_not_given(tmp_path: Path) -> None:
         placed(tmp_path / "field", shapes, "runs")
     ))
     assert given(problem) == {"field", "index"}
+
+
+@pytest.mark.parametrize("items, run, row", [
+    ([[2, 2, 2], [3, 3, 3]], True, True),
+    ([[0, 1, 2], [3, 4, 5]], True, True), ([[0, 5, 10]], True, True),
+    ([[0, 0, 1], [1, 1, 2]], True, False),
+    ([[3, 4, 0], [1, 2, 3]], True, True), ([[0, 0, 1, 0]], True, False),
+    ([[0, 1, 2], [0, 2, 4]], False, False), ([[2, 1, 0]], False, False),
+    ([[3, 7, 1]], False, False), ([[0.5, 1.5]], False, False)
+], ids=["same", "next", "paced", "two-runs", "restart", "marks", "uneven",
+        "back", "kinds", "fraction"])
+def test_counting_is_told_apart(items: list, run: bool, row: bool) -> None:
+    """
+    何回目かの番号では, 同じ値か次の値だけの並びを, 行の番号では, 同じ幅で増え続ける
+    並びを通し番号とみなす. 0 に戻る所は, どちらでも次の回の初めとみなす
+    """
+    lines = [np.array(item, "float32") for item in items]
+    assert is_counting(lines, True) is run
+    assert is_counting(lines, False) is row
+
+
+@pytest.mark.parametrize("uneven", [0, 1])
+@pytest.mark.parametrize("pace", [1, 5])
+def test_long_runs_leave_out_counters(
+    tmp_path: Path, uneven: int, pace: int
+) -> None:
+    """
+    回ごとの長さが違っても, 時刻を間引いてあっても, 番号の並びを例の入力に入れない
+    """
+    pytest.importorskip("ml_eda")
+    numbers = np.random.default_rng(0)
+    for index in range(12):
+        steps = 20 + index * uneven
+        np.savez(tmp_path / f"{index:03}.npz", **{
+            "observation.state": numbers.normal(size=(steps, 6)),
+            "action": numbers.normal(size=(steps, 3)),
+            "episode_index": np.full(steps, index),
+            "frame_index": np.arange(steps) * pace,
+            "index": np.arange(steps) + index * 40
+        })
+    problem = attach_data(started(), str(tmp_path))
+    assert given(problem) == {"observation.state"}
+    assert "episode_index、frame_index、index は、" in drafted(problem)[1]
+    assert reread_data(problem) == problem
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("size, make", [
+    (6, lambda numbers: numbers.integers(0, 9, (STEPS, 2))),
+    (6, lambda numbers: np.arange(STEPS)[:, None] + [0, 1]),
+    (6, lambda numbers: np.arange(STEPS)[:, None] + [0, 1, 2]),
+    (2, lambda numbers: numbers.integers(0, 9, (STEPS, 2))),
+    (30, lambda numbers: numbers.integers(0, 9, (STEPS, 30))),
+    (30, lambda numbers: np.sort(numbers.integers(0, 9, (STEPS, 30)), 1))
+], ids=["pairs", "chain", "triples", "same-size", "kinds", "stages"])
+def test_other_numbers_are_given(
+    tmp_path: Path, size: int, make: object, way: str
+) -> None:
+    """
+    つながる 2 点の番号や, 場所ごとの種類の番号は, idx や index という名前でも, 答え
+    を決める値なので, 例の入力に入れる
+    """
+    shapes = {"obs": (size,), "idx": make(np.random.default_rng(0)),
+              "target": (size,)}
+    problem = attach_data(started(), str(placed(tmp_path, shapes, way)))
+    assert given(problem) == {"obs", "idx"}
+    assert "counters" not in problem["data"]["reading"]
+    assert reread_data(problem) == problem
 
 
 def test_added_counter_is_not_given(tmp_path: Path) -> None:

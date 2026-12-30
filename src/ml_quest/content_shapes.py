@@ -11,7 +11,9 @@ from typing import Any, Callable, Container, Iterable, Mapping, Optional
 
 import pandas as pd
 
-from ml_quest.array_actions import is_counter
+from ml_quest.array_actions import (
+    RUN_HEADS, is_counter, is_run, words_of
+)
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, EDGE_COUNT, FRAME_WORDS, LINK_NAMES, NODE_COUNT,
     OWNER, SOURCE_END, STACKED_PLACE, STATE, TARGET_END, TARGET_NAME,
@@ -40,7 +42,7 @@ PACKED = ".npz"
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
 
-# 時刻ごとの番号の並びが整数だけかを見るときに, 値を読む件の数
+# 時刻ごとの並びが通し番号かを見るときに, 値を読む件の数
 CHECKED_ITEMS = 3
 
 # 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
@@ -367,7 +369,7 @@ def single_numbers(data: Any) -> dict[str, str]:
     return numbers
 
 
-def counter_columns(data: Any) -> list[str]:
+def counter_columns(data: Any, shapes: Mapping[str, dict]) -> list[str]:
     """
     配列と一緒に入れた値と 1 列の並びのうち, 記録や行の番号の列を返す関数
 
@@ -375,14 +377,19 @@ def counter_columns(data: Any) -> list[str]:
     ----------
     data: Any
         ML-EDA の Data (kind が array)
+    shapes: Mapping[str, dict]
+        content_shapes の結果
 
     Returns
     ----------
     found: list[str]
         episode や frame_index のような名前で, 整数だけの列の名前 (半分より少ない件
-        にしか無い値は除く. 回ごとの記録の, 時刻ごとの番号の並びは, 初めの数件の値
-        だけを見る)
+        にしか無い値は除く). 1 列の並びでは, 入力と正解の軸のどれかと同じ長さで, 初
+        めの数件が is_counting のもの (回ごとの記録の, 時刻ごとの番号. つながる 2 点
+        の番号のように, 答えを決める並びは入れない)
     """
+    sizes = [{*shapes.get(name, {}).get("shape", [])} - {1}
+             for name in (CONTENT_NAMES["array"], TARGET_NAME)]
     columns, _ = value_columns(data)
     found = [
         column for column, origin in columns.items()
@@ -395,11 +402,79 @@ def counter_columns(data: Any) -> list[str]:
         item["column"] for item in data.source.get("paired_arrays") or []
         if is_counter(str(item["name"]))
         and sum(size != 1 for size in item.get("shape") or [0, 0]) <= 1
-        and all((values % 1 == 0).all() for values
-                in read_items(data, item["column"], CHECKED_ITEMS))
+        and all({*item["shape"]} - {1} <= held for held in sizes if held)
+        and is_counting(read_items(data, item["column"], CHECKED_ITEMS),
+                        is_run(str(item["name"])))
     ]
 
     return found
+
+
+def is_counting(items: Iterable[Any], run: bool) -> bool:
+    """
+    1 列の整数の並びが, 時刻ごとの通し番号に見えるかを返す関数
+
+    Parameters
+    ----------
+    items: Iterable[Any]
+        件ごとの, 1 列の並びの NumPy の配列
+    run: bool
+        何回目の記録かの番号か (何番目の行かの番号なら False)
+
+    Returns
+    ----------
+    counting: bool
+        何回目かの番号では, 同じ値のままか, 同じ幅で進む所があれば True. 行の番号で
+        は, 全ての所が同じ幅 (0 なら同じ値のまま) で増えれば True. 1 件に 2 回分が
+        入っていることもあるので, 0 に戻る所は比べない
+    """
+    steps: set[float] = set()
+    for values in items:
+        if (values % 1 != 0).any():
+            return False
+        line = pd.Series(values.reshape(-1))
+        ahead = line.diff().dropna()
+        steps |= {*ahead[(ahead >= 0) | (line[ahead.index] != 0)]}
+    steps = steps - {0} if run else steps
+    counting = len(steps) <= 1 and min(steps, default=0) >= 0
+
+    return counting
+
+
+def run_record(data: Any) -> Optional[dict]:
+    """
+    件が何回目の記録のものかを表す列と, 回の数を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (kind が array)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        column (episode や traj_id のような名前の, 1 件に 1 つの値の列か, 一緒に置い
+        た表の列. いくつかあれば RUN_HEADS の順) と count (値の種類の数. 1 回分だけ
+        なら 1). そのような列が無いか, 値の無い件か整数でない数があるか, 1 件ずつ違
+        えば None
+    """
+    columns, _ = value_columns(data)
+    placed = (data.source.get("metadata") or {}).get("columns") or []
+    named = {column: str(columns.get(column) or column)
+             for column in (*columns, *placed)}
+    ranks = {column: RUN_HEADS.index(words_of(name)[0])
+             for column, name in named.items() if is_run(name)}
+    for column in sorted(ranks, key=ranks.__getitem__):
+        values = data.frame[column]
+        whole = not pd.api.types.is_numeric_dtype(values) or (
+            (values % 1 == 0).all()
+        )
+        count = int(values.nunique())
+        if values.notna().all() and whole and count < len(values):
+            record = {"column": column, "count": count}
+            return record
+
+    return None
 
 
 def rare_marks(values: pd.Series) -> dict[str, Any]:

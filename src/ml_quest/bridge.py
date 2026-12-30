@@ -58,8 +58,8 @@ from ml_quest.long_sounds import sounds_text
 from ml_quest.mixed_pairs import partner_steps, partners_text
 from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, answer, closed, content_kind_of, data_location,
-    demonstrations_of, get_value, questions, scene_column, set_value,
+    active_value, alike_column, answer, closed, content_kind_of,
+    data_location, demonstrations_of, get_value, questions, set_value,
     single_run, upgrade_problem, version_message, worded
 )
 from ml_quest.questions import (
@@ -1205,8 +1205,8 @@ def denoise_recipe(data: dict, notes: list) -> dict:
 
 def part_runs(problem: dict, split: dict, notes: list) -> None:
     """
-    配列のデータの分割の下書きを, 計算ごとに分けてあるデータなら計算ごと, 1 回の
-    計算の時刻だけのデータなら時刻の順にする関数
+    配列のデータの分割の下書きを, 計算や記録の回が分かるデータなら回ごと, 1 回の計
+    算の時刻だけのデータなら時刻の順にする関数
 
     Parameters
     ----------
@@ -1221,7 +1221,7 @@ def part_runs(problem: dict, split: dict, notes: list) -> None:
     ----------
     None
     """
-    column, time = scene_column(problem), single_run(problem)
+    column, time = alike_column(problem), single_run(problem)
     if column and split["method"] == "random":
         split.update(method="group", column=column)
         notes.append(COMPOSE_TOGETHER_NOTE.format(column=column))
@@ -1405,7 +1405,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     # て使う式では, まとめて分けると, 検証用の計算の番号が学習されない
     learned = learned_runs(problem)
     if learned or (
-        kind == "array" and near and together == scene_column(problem)
+        kind == "array" and near and together == alike_column(problem)
     ):
         together = None
     if together and not given:
@@ -3357,7 +3357,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     # 列に書いた分け方の列は, 相手をまとめる列ではない. 計算ごとのフォルダの名前
     # でまとめる下書きは, 答えが無くても入れてある
     gathered = None if method == "given" else written
-    if group != gathered and (group or gathered != scene_column(problem)):
+    if group != gathered and (group or gathered != alike_column(problem)):
         conflicts.append(finding(
             "warning", f"{PART}.group_column",
             f"相手をまとめる列が問題では {group or 'なし'}、レシピの"
