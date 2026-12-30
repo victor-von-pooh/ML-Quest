@@ -86,3 +86,38 @@ def test_loops_are_checked_by_their_states() -> None:
     ).faults
     told = sized_reading(names.format("場 + 場[1:]") + "\n答え = 場[-1]").faults
     assert "件の数が違うので計算できません" in told[0].message
+
+
+@pytest.mark.parametrize("way", [
+    "softmax(P[:, 0], dim=-1)", "log_softmax(P[:, 0])", "sort(P[:, 0])",
+    "cumsum(P[:, 0], dim=-1)", "argsort(P[:, 0])",
+    # 直してよい所と, 直すと値が変わる所に, 同じ列がある式
+    "P[:, 0] - mean(P[:, 0], dim=-1, keepdim=True)"
+])
+def test_told_ways_keep_the_axis(way: str) -> None:
+    """
+    件の並ぶ軸に沿って計算した値には, 沿う軸が変わらない書き方を伝える
+
+    P[:, 0:1] と書くと, 長さ 1 の軸に沿った計算になって, 値が変わる
+    """
+    pytest.importorskip("torch")
+    fixed = f"reshape({way}, -1, 1)"
+    fault = sized_reading(f"答え = P * ({way})").faults[0]
+    told = sized_reading(f"答え = P * {fixed}")
+    assert f"「{fixed}」と書くと" in fault.message
+    assert not told.faults
+    values = cases(7)
+    line = read_value(sized_reading(f"答え = {way}"), values)
+    assert (read_value(told, values) == values["P"] * line[:, None]).all()
+
+
+@pytest.mark.parametrize("way", [
+    "cumsum(P[:, 0], dim=0)", "sin(P[:, 0])", "softmax(P[:, 0], dim=0)",
+    "P[:, 0] / max(P[:, 0], dim=0, keepdim=True)"
+])
+def test_columns_are_kept_where_the_axis_stays(way: str) -> None:
+    """
+    沿う軸が変わらない計算には, 今までどおり, 列を選ぶ所の直し方を伝える
+    """
+    fault = sized_reading(f"答え = P * ({way})").faults[0]
+    assert "P[:, 0] を「P[:, 0:1]」と書くと" in fault.message

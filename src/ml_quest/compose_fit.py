@@ -1249,8 +1249,8 @@ class AxisKeeper(ast.NodeTransformer):
         # 親クラスのコンストラクタを呼び出す
         super().__init__()
 
-        # 名前ごとの大きさと, 直した呼び出しの前と後の文
-        self.shapes, self.kept = shapes, {}
+        # 名前ごとの大きさと, 直した呼び出しの前と後の文と, 直さずに残した所の文
+        self.shapes, self.kept, self.left = shapes, {}, set()
 
     def is_few(self) -> bool:
         """
@@ -1263,9 +1263,11 @@ class AxisKeeper(ast.NodeTransformer):
         Returns
         ----------
         few: bool
-            1 つ以上, 上限以下なら True
+            1 つ以上, 上限以下で, 直さずに残した所に同じ書き方が無ければ True
         """
-        few = 0 < len(self.kept) <= self.most
+        few = 0 < len(self.kept) <= self.most and not (
+            self.left & self.kept.keys()
+        )
 
         return few
 
@@ -1365,7 +1367,7 @@ class AxisKeeper(ast.NodeTransformer):
         before, options = ast.unparse(node), {
             item.arg: item.value for item in node.keywords
         }
-        node.args = [self.visit(item) for item in node.args]
+        node.args = self.passed(node)
         if node.func.id in REDUCED and "dim" in options and (
             "keepdim" in FUNCTIONS[node.func.id]["options"]
         ) and not getattr(options.get("keepdim"), "value", False):
@@ -1378,6 +1380,65 @@ class AxisKeeper(ast.NodeTransformer):
             )
 
         return node
+
+    def passed(self, node: ast.Call) -> list[ast.expr]:
+        """
+        呼び出しに渡す値を, 中の直す所を直して返す関数
+
+        softmax(z[:, 0], dim=-1) の z[:, 0] を z[:, 0:1] にすると, 件の並ぶ軸でなく
+        長さ 1 の軸に沿った計算になる. dim= の軸の長さが変わる値は直さない
+
+        Parameters
+        ----------
+        node: ast.Call
+            呼び出しの構文木
+
+        Returns
+        ----------
+        args: list[ast.expr]
+            渡す値
+        """
+        kept, self.kept = self.kept, {}
+        args = [self.visit(copy.deepcopy(item)) for item in node.args]
+        dim = next((item.value for item in node.keywords
+                    if item.arg == "dim"), None)
+        axis = self.shapes.count(dim, signed=True) if dim is not None else (
+            -1 if node.func.id in LAST_AXIS else None
+        )
+
+        # stack の dim は, これから作る軸
+        if axis is not None and node.func.id != "stack" and any(
+            self.length(before, axis) != self.length(after, axis)
+            for before, after in zip(node.args, args)
+        ):
+            self.left |= self.kept.keys()
+            args = node.args
+        else:
+            kept = {**kept, **self.kept}
+        self.kept = kept
+
+        return args
+
+    def length(self, node: ast.expr, axis: int) -> object:
+        """
+        値の, 1 つの軸の長さを返す関数
+
+        Parameters
+        ----------
+        node: ast.expr
+            値の構文木
+        axis: int
+            軸の番号
+
+        Returns
+        ----------
+        length: object
+            長さ (大きさか軸が無ければ None)
+        """
+        sizes = self.shapes.tree(node) or []
+        length = sizes[axis] if -len(sizes) <= axis < len(sizes) else None
+
+        return length
 
 
 class EdgeKeeper(AxisKeeper):
@@ -1458,7 +1519,7 @@ class ColumnKeeper(AxisKeeper):
         node: ast.expr
             渡す値を直した呼び出し
         """
-        node.args = [self.visit(item) for item in node.args]
+        node.args = self.passed(node)
 
         return node
 
