@@ -885,6 +885,7 @@ def test_type_before_data(
     early = apply_type(empty, 0, "classification")
     assert get_value(early, f"{PART}.method") == "head"
     if kind == "numbers":
+        pytest.importorskip("ml_eda")
         np.save(tmp_path / "numbers.npy", np.zeros((60, 5)))
         problem = attach_data(early, str(tmp_path / "numbers.npy"))
     else:
