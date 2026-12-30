@@ -125,34 +125,105 @@ def form_message(
         sum(axis_sizes(reading, data, tree, form.size).values())
     )
     if "cell" in item:
-        message = (
-            f"1 マスの大きさを書けるのは、{form.size} つの軸を持つ配列の{mark}で"
-            f"す。この式の{mark}の大きさは、座標の範囲で決まるので、「1 マス …」"
-            "を消してください。"
-        )
-        return message
+        return cell_message(form)
     if count is not None and count != form.size:
-        message = (
-            f"{mark}にするには、座標が {form.size} つ必要です (この式の座標は "
-            f"{count} つ)。「式で使うもの」に「{form.axes}: -1..1」のような行を"
-            "書いて、その名前で式を書いてください。"
-        )
-        if not given and count > form.size:
-            message = (
-                f"{mark}にするには、座標が {form.size} つの式にします (この式の座"
-                f"標は {count} つ)。{fixed_way(reading, tree, form.size)}"
-            )
-        elif count == FLAT.size:
-            message += FLAT_WAY
-        return message
+        return count_message(reading, tree, form, count, bool(given))
     sizes = Shapes(reading, data, OUTSIDE).tree(tree)
     held = [size for size in sizes or [] if size != ROWS]
     message = ""
     if None not in held and math.prod(held) != 1:
+        message = wide_message(form, math.prod(held))
+
+    return message
+
+
+def cell_message(form: Form) -> str:
+    """
+    座標の式の形に, 1 マスの大きさを書いたことを伝える文を返す関数
+
+    Parameters
+    ----------
+    form: Form
+        受け取る形
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    message = (
+        f"1 マスの大きさを書けるのは、{form.size} つの軸を持つ配列の{form.mark}で"
+        f"す。この式の{form.mark}の大きさは、座標の範囲で決まるので、「1 マス …」"
+        "を消してください。"
+    )
+
+    return message
+
+
+def count_message(
+    reading: Reading, tree: ast.Compare, form: Form, count: int,
+    given: bool = False, flat_way: str = FLAT_WAY
+) -> str:
+    """
+    座標の数が形の座標の数と違うことを伝える文を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    tree: ast.Compare
+        形の式
+    form: Form
+        受け取る形
+    count: int
+        式の座標の数
+    given: bool = False
+        座標がデータの列なら True (決まった数に替える書き方を伝えない)
+    flat_way: str = FLAT_WAY
+        立体のつもりの式の座標が 2 つのときに伝える, 輪郭の書き方
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    mark = form.mark
+    message = (
+        f"{mark}にするには、座標が {form.size} つ必要です (この式の座標は {count} "
+        f"つ)。「式で使うもの」に「{form.axes}: -1..1」のような行を書いて、その名前"
+        "で式を書いてください。"
+    )
+    if not given and count > form.size:
         message = (
-            f"1 点の値が {math.prod(held)} 個あるので、{form.edge}を決められませ"
-            f"ん。{form.call}[:, 0] のように、1 つを選んでください。"
+            f"{mark}にするには、座標が {form.size} つの式にします (この式の座標は "
+            f"{count} つ)。{fixed_way(reading, tree, form.size)}"
         )
+    elif form is SOLID and count == FLAT.size:
+        message += flat_way
+
+    return message
+
+
+def wide_message(form: Form, width: int) -> str:
+    """
+    1 つの点に値がいくつもあって, 形が決まらないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    form: Form
+        受け取る形
+    width: int
+        1 つの点での値の数
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    """
+    message = (
+        f"1 点の値が {width} 個あるので、{form.edge}を決められません。{form.call}[:"
+        ", 0] のように、1 つを選んでください。"
+    )
 
     return message
 
@@ -301,7 +372,8 @@ def fixed_way(
 
 class Fixed(ast.NodeTransformer):
     # 座標を決まった数に替える部分. 座標を書かずに使うモデルと途中の量は, モデル
-    # は f(x, y, z, 0.5), 途中の量は at(u, t=0.5) の形にする
+    # は f(x, y, z, 0.5), 途中の量は at(u, t=0.5) の形にする. 横に並べた座標は,
+    # cat(x, y, z, 0 * x + 0.5) の形にする
     def __init__(self, reading: Reading, middles: Mapping[str, float]):
         # 読んだ行と, 座標の名前から決まった数
         self.reading, self.middles = reading, middles
@@ -363,6 +435,17 @@ class Fixed(ast.NodeTransformer):
             turned = ast.Call(func=ast.Name("at"), args=[node], keywords=ends)
             return turned
         args = [self.visit(item) for item in node.args]
+        kept = next((
+            item.id for item in node.args if isinstance(item, ast.Name)
+            and item.id in {*self.reading.places} - {*self.middles}
+        ), None)
+        if node.func.id == "cat" and kept is not None:
+            # 横に並べる値には軸が要るので, 残した座標と同じ形の値にする
+            args = [item if (number := constant_number(item)) is None else
+                    ast.parse(f"0 * {kept}" + (
+                        f" {'+' if number > 0 else '-'} {abs(number):g}"
+                        if number else ""
+                    ), mode="eval").body for item in args]
         turned = ast.Call(func=node.func, args=args, keywords=node.keywords)
 
         return turned

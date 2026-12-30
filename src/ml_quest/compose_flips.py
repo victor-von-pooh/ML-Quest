@@ -49,7 +49,7 @@ def loose_models(reading: Reading, tree: ast.expr) -> list[str]:
             for item in reading.terms.values()]
     names = [
         name for name, item in reading.models.items()
-        if item.keys() == {"inputs"}
+        if item.keys() <= {"inputs"}
         and not {"weights", "pretrained"} & reading.networks[name].keys()
         and change_of(reading, tree, name) != SAME
         and all(change_of(reading, row, name) == SAME for row in rows)

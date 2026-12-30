@@ -4048,6 +4048,33 @@ def form_of(item: dict) -> Optional[Form]:
     return form
 
 
+def form_words(item: Mapping[str, Any]) -> str:
+    """
+    立体か輪郭にする使う値の, 名前の括弧に書く決まりを返す関数
+
+    Parameters
+    ----------
+    item: Mapping[str, Any]
+        使う値 (surface か outline と, 書いてあれば cell)
+
+    Returns
+    ----------
+    words: str
+        例: 立体、細かさ 96 (立体でも輪郭でもなければ空)
+    """
+    form = form_of(item)
+    if form is None:
+        return ""
+    words, cell = form.mark, item.get("cell")
+    if item[form.key] is not True:
+        words += f"、細かさ {item[form.key]}"
+    if cell is not None:
+        each = cell if isinstance(cell, list) else [cell]
+        words += f"、1 マス {' x '.join(map(str, each))}"
+
+    return words
+
+
 def given_note(
     note: str, heads: set[str]
 ) -> tuple[list[str], Optional[str], str]:
@@ -4368,12 +4395,22 @@ def use_of(title: str, formula: str, reading: Reading) -> tuple[str, dict]:
                 "い。両方を受け取るなら、名前を変えて 2 行に分けます。"
             )
         item.update(form_note(note))
+        names = given_note(split_note(name)[1], reading.heads)[0]
+        if names:
+            # 「図 (形 を渡す)(輪郭)」の, 初めの括弧を名前とみなすと, 渡すつもりの値
+            # を, 黙ってデータから計算することになる
+            raise LineError(
+                f"「{'、'.join(names)} を渡す」と「{form_words(item)}」は、一緒に書"
+                "けません。立体と輪郭は、測った値を渡す行では受け取れません。どちら"
+                "か 1 つだけを書いてください。", f"{name}: {formula}",
+                written_words(note)
+            )
     elif names and note:
         raise LineError(
             f"「{'、'.join(names)} を渡す」の横の「{note}」を読めません。一緒に書"
             "けるのは、「(波 を渡す, 向き と並べる)」のような並べて見せる値と、音"
-            "か道の決まりだけです。立体と輪郭は、座標から計算するので、測った値を"
-            "渡せません。"
+            "か道の決まりだけです。立体と輪郭は、測った値を渡す行では受け取れませ"
+            "ん。"
         )
     elif not names:
         name = title

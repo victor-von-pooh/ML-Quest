@@ -9,7 +9,9 @@ from typing import Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_check import called_names, used_names
 from ml_quest.compose_complex import complex_names, is_complex
-from ml_quest.compose_lines import AUDIO, IMAGE, Fault, Reading
+from ml_quest.compose_lines import (
+    AUDIO, IMAGE, Fault, Reading, form_words
+)
 from ml_quest.compose_names import size_text
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
 from ml_quest.formula_book import Book
@@ -926,7 +928,7 @@ def taken_title(name: str, item: Mapping, names: Iterable[str]) -> str:
     name: str
         使う値の名前
     item: Mapping
-        使う値の式と, 並べて見せる値と, 音か道の決まりと, ファイルで渡すか
+        使う値の式と, 並べて見せる値と, 音か道か形の決まりと, ファイルで渡すか
     names: Iterable[str]
         渡す名前 (2 つ以上なら, 配列か表で渡す行にする)
 
@@ -935,7 +937,8 @@ def taken_title(name: str, item: Mapping, names: Iterable[str]) -> str:
     line: str
         そのまま写せる行
     """
-    names = [*names]
+    names, form = [*names], form_words(item)
+    name = f"{name} ({form})" if form else name
     line = use_line(name, item["formula"], names, item.get("beside", []),
                     item.get("sound"), item.get("path", False),
                     item.get("lent") if len(names) == 1 else None)

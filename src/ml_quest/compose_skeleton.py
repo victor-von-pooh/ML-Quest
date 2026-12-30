@@ -38,7 +38,7 @@ from ml_quest.compose_language_skeleton import (
 )
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
 from ml_quest.compose_letters import tokens_text
-from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.compose_lines import FIELDS, Reading, form_of
 from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
@@ -3669,22 +3669,30 @@ def change_lines(
                      "きくなる. 実部 `real(…)` と虚部 `imag(…)` を分けて渡す形"
                      "でも学習し, 確認に使う値を比べる")
     if reading.uses:
+        # 1 件ごとに範囲の全ての点を計算する形の細かさは, 式の中の点の数で決まる
+        items = [*reading.uses.values()]
+        each = [item for item in items if item["formula"] in reading.ranged]
+        placed = [item for item in items
+                  if item not in each and "cell" not in item]
         lines.append("- 学習の後に使う値: `compose` の `uses`. 変えても, 学習の"
                      "結果は変わらない" + (
                          ". 立体の細かい所が消えたら, `surface` に軸 1 つを分け"
                          "る数 (true は 128, 最大 256) を書く"
-                         if any("surface" in item and "cell" not in item
-                                for item in reading.uses.values()) else ""
+                         if any("surface" in item for item in placed) else ""
                      ) + (
                          ". 輪郭の線が粗ければ, `outline` に軸 1 つを分ける数 ("
                          "true は 512, 最大 2048) を書く"
-                         if any("outline" in item and "cell" not in item
-                                for item in reading.uses.values()) else ""
+                         if any("outline" in item for item in placed) else ""
+                     ) + (
+                         ". 1 件ごとの立体と輪郭の細かさは, 式の中の点の数で決ま"
+                         "る. 変えるときは, 名前の後の「細かさ」を書き直して, 課題"
+                         "から作り直す"
+                         if any(form_of(item) for item in each) else ""
                      ) + (
                          ". 配列から受け取る立体と輪郭の大きさは, `cell` に書い"
                          "た 1 マスの大きさで決まる. 物があるとみなす値は, 式の"
-                         "数を変える" if any("cell" in item for item
-                                             in reading.uses.values()) else ""
+                         "数を変える"
+                         if any("cell" in item for item in items) else ""
                      ))
     if reading.unknowns and not is_searched(reading):
         lines.append("- 始めの値: `experiment.seed`. 結果が始めの値で変わる課題"
