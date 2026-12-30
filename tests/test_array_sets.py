@@ -81,6 +81,37 @@ def write_sets(
     return root
 
 
+def write_runs(root: Path, grid: bool) -> tuple[Path, Path]:
+    """
+    同じ計算の結果を, 計算ごとのフォルダと, 計算ごとの .npz で書く関数
+
+    Parameters
+    ----------
+    root: Path
+        書くディレクトリ
+    grid: bool
+        格子の座標の x と y を入れた grid.npz も, .npz の横に書くか
+
+    Returns
+    ----------
+    apart: Path
+        計算ごとのフォルダ (run_000/force.npy など) を並べたディレクトリ
+    packed: Path
+        計算ごとの .npz (run_000.npz など) を並べたディレクトリ
+    """
+    apart, packed = root / "apart", root / "packed"
+    packed.mkdir(parents=True)
+    for run in sorted(write_sets(apart, "run_{run}/{kind}").iterdir()):
+        np.savez(packed / f"{run.name}.npz", **{
+            path.stem: np.load(path) for path in sorted(run.iterdir())
+        })
+    if grid:
+        x, y = np.meshgrid(np.arange(8.0), np.arange(8.0))
+        np.savez(packed / "grid.npz", x=x, y=y)
+
+    return apart, packed
+
+
 def write_packed(path: Path, kinds: dict) -> Path:
     """
     全ての種類の配列を 1 つの .npz に入れて書く関数
@@ -268,6 +299,28 @@ def test_kinds_are_gathered(tmp_path: Path, place: str) -> None:
     # 書き出す材料の下書きは, 正解を除いた種類
     recipe = recipe_from(problem)["recipe"]
     assert [item["name"] for item in recipe["materials"]] == ["heat"]
+
+
+@pytest.mark.parametrize("grid", [False, True])
+def test_run_files_are_gathered(tmp_path: Path, grid: bool) -> None:
+    """
+    計算ごとに 1 つの .npz に入れた配列も, 計算ごとのフォルダと同じ問いと式の例に
+    なる. 横に置いた座標 (grid.npz の x と y) は, 種類にも件にも数えない
+    """
+    apart, packed = [
+        attach_data(started(), str(place))
+        for place in write_runs(tmp_path, grid)
+    ]
+    assert reading(packed)["way"] == KINDS_WAY
+    assert packed["data"]["shapes"] == apart["data"]["shapes"]
+    assert asked(packed, SETS)["choices"][0] == (
+        asked(apart, SETS)["choices"][0]
+    )
+    assert asked(packed, SOUGHT)["choices"] == asked(apart, SOUGHT)["choices"]
+    apart, packed = [
+        answered(problem, SOUGHT, "moved") for problem in (apart, packed)
+    ]
+    assert packed["ml"] == apart["ml"]
 
 
 def test_mixed_up_runs_and_kinds_are_corrected(tmp_path: Path) -> None:
