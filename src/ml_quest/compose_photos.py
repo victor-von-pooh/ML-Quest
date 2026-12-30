@@ -93,6 +93,10 @@ LARGE_NOTE = (
     "自動で変わります。"
 )
 
+# 大きさのそろわない写真では, 「画像のリサイズ」がもう下書きに入っている
+FITTED_PLACE = ("「画像のリサイズ」の手順を足して、写真を小さくしてください",
+                "「画像のリサイズ」の幅と高さを小さくしてください")
+
 # config の data に足す, 1 回に渡す量の上限
 ROOM_LINE = Template(
     "  # 1 件の画素の数 (音ではサンプルの数, 立体では点の数) と, 1 回に渡す件数をか"
@@ -916,6 +920,10 @@ def photos_text(problem: dict) -> str:
         not demonstrations_of(problem)
     ):
         text = LARGE_NOTE.format(before=sides_text(sides))
+        traits = data_traits(problem)
+        if any("fitted" in traits[name]
+               for name in picture_names(problem, reading)):
+            text = text.replace(*FITTED_PLACE)
 
     return text
 

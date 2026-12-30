@@ -847,7 +847,8 @@ def fitting_steps(
 
 
 def fitting_text(
-    reading: Reading, names: Sequence[str], files: Container[str] = ()
+    reading: Reading, names: Sequence[str], files: Container[str] = (),
+    drafted: bool = False
 ) -> str:
     """
     データの分析の段階での, 画像と音のそろえ方を伝える文を作る関数
@@ -861,6 +862,8 @@ def fitting_text(
     files: Container[str] = ()
         組にした画像か音声の名前 (件の側と同じ手順がかかるので, 配列のように
         前もってそろえておくことを求めない)
+    drafted: bool = False
+        件の側をそろえる手順を下書きに入れたことを, ほかの文で伝えるか
 
     Returns
     ----------
@@ -883,10 +886,11 @@ def fitting_text(
             "どれも同じ大きさに、" if fitted else f" {side} x {side} に、"
         )
         texts.append(
-            f"公開の画像のモデル {models} に渡せるように、画像は、{size}「"
-            f"{COLOR_STEP}」で 3 つの色にそろえてください。値の範囲は学習のコー"
-            "ドがモデルに合わせるので、「画素の正規化」と「既製のモデルの画像の"
-            "前処理」は足さないでください。" + (
+            ("" if drafted else
+             f"公開の画像のモデル {models} に渡せるように、画像は、{size}「"
+             f"{COLOR_STEP}」で 3 つの色にそろえてください。")
+            + "値の範囲は学習のコードがモデルに合わせるので、「画素の正規化」と"
+            "「既製のモデルの画像の前処理」は足さないでください。" + (
                 f"{turned} の画像を読むので、学習のコードが大きさを変えてから渡"
                 "します。小さい画像を広げても、細かい所は増えません。"
                 if turned and side is not None else ""
@@ -895,11 +899,13 @@ def fitting_text(
     models = "、".join(public_names(reading, SOUND))
     if models and sound in names:
         texts.append(
-            f"公開の音のモデル {models} に渡せるように、音声は、「リサンプリン"
-            f"グ」で {SOUND_RATE:,} Hz に、「チャンネル数の統一」で 1 チャンネ"
-            "ルにそろえてください。長さが違う音声があれば、「長さの統一」も足し"
-            "てください。「既製のモデルの特徴の抽出」は、学習のコードが行うので"
-            "足さないでください。"
+            ("" if drafted else
+             f"公開の音のモデル {models} に渡せるように、音声は、「リサンプリン"
+             f"グ」で {SOUND_RATE:,} Hz に、「チャンネル数の統一」で 1 チャンネ"
+             "ルにそろえてください。長さが違う音声があれば、「長さの統一」も足し"
+             "てください。")
+            + "「既製のモデルの特徴の抽出」は、学習のコードが行うので足さないでく"
+            "ださい。"
         )
 
     # 画像や音と組にした配列の形は, 手順で変えられない

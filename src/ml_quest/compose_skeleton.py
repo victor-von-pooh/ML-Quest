@@ -98,6 +98,7 @@ from ml_quest.formula_syntax import (
 )
 from ml_quest.graph_parts import part_settings
 from ml_quest.handoff import describe
+from ml_quest.item_fit import fitted_items, item_fit, items_text
 from ml_quest.mixed_pairs import partners_text
 from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
@@ -2801,11 +2802,14 @@ def compose_steps(problem: dict) -> list[dict]:
                             else reading.rows, names)
         added = materials_text(problem, read)
         numbered = numbers_text(problem, reading, names)
-        mixed = mixed_files(problem, read)
-        fitting = fitting_text(
-            reading, [name for name in read if name not in mixed],
-            paired_files(problem, read)
-        ) + partners_text(problem, reading, read) + photos_text(problem) + (
+        mixed, fit = mixed_files(problem, read), item_fit(problem)
+        fitted = fitted_items(problem)
+        fitting = ("" if fit is None else items_text(problem, fit)) + (
+            fitting_text(
+                reading, [name for name in read if name not in mixed],
+                paired_files(problem, read), fit is not None
+            )
+        ) + partners_text(fitted, reading, read) + photos_text(fitted) + (
             grids_text(problem)
         )
         tokens = tokens_text(reading, names)

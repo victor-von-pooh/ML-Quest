@@ -55,6 +55,7 @@ from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import (
     separate_text, unread_text, wave_text, with_pairs
 )
+from ml_quest.item_forms import is_drafted, with_forms
 from ml_quest.long_sounds import (
     SECONDS_OPTION, recording_scenes, sounds_note, sounds_record
 )
@@ -126,11 +127,10 @@ PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
                  "paired_rates", "unpaired_files", "paired_numbers",
                  "paired_zeros", "paired_marks"}
 
-# 種類の違う組の相手 (写真の件の音声など) の形か周波数がそろっていない気付きと, そ
-# の文のうち, 材料に手順を足すように伝える所. 手順はレシピの下書きに入れるので, 替え
-# る
+# 組の相手の形か周波数がそろっていない気付きと, その文のうち, 手順を足すように伝える
+# 所. 手順はレシピの下書きに入れるので, 替える
 UNEVEN_FINDINGS = {"paired_shapes", "paired_rates"}
-MATERIAL_ADVICE = re.compile(r"材料 \S+ の 1 件ごとの前処理に.*$")
+MATERIAL_ADVICE = re.compile(r"(?:材料 \S+ の )?1 件ごとの前処理に.*$")
 DRAFT_TEXT = "そろえる手順は、データの分析の下書きに入ります。"
 
 # 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
@@ -1785,7 +1785,7 @@ def read_values(
         "talk_columns": talks or None,
         "continued_columns": continued_columns_of(eda, data, talks) or None,
         "missing_depth": missing_depth_of(data),
-        "shapes": with_kinds(problem, data, shapes),
+        "shapes": with_forms(data, with_kinds(problem, data, shapes)),
         "levels": levels_of(problem, data, shapes),
         "interval_seconds": interval_of(data, reading.get("time_column")),
         "reading": reading,
@@ -3590,7 +3590,9 @@ def data_findings(
             if leaves_out_zeros(problem, name):
                 continue
             message += ZEROS_TEXT.format(name=name)
-        if item["code"] in UNEVEN_FINDINGS:
+        if item["code"] in UNEVEN_FINDINGS and is_drafted(
+            problem, item["columns"]
+        ):
             message = MATERIAL_ADVICE.sub(DRAFT_TEXT, message)
         if item["code"] == "grouped_items" and data.kind == "array":
             told = None

@@ -788,13 +788,19 @@ def test_uneven_images_are_told(
     words: list
 ) -> None:
     """
-    画像の大きさがそろわず形が決まらないときは, データが無いことと分けて, そろ
-    える手順と, 数で書いた例を伝える. 例のとおりに書けば書き出せる
+    画像の大きさがそろわなくても, そろえる手順が下書きに入るので, 直す所は出ない. そ
+    ろえる値の記録が無い, 前に入れたデータでは, データが無いことと分けて, そろえる手
+    順と, 数で書いた例を伝える. 例のとおりに書けば書き出せる
     """
     names = "明るさ = mean(image, dim=1)\nG: モデル 明るさ -> 3"
     problem = written(monkeypatch, tmp_path,
                       write_images(tmp_path / "images", shapes), names,
                       "差: mean(G^2)")
+    assert messages(problem, "error") == []
+
+    # 形がそろわないことだけを記録した, 前の問題の設定
+    for key in ("shape", "forms"):
+        problem["data"]["shapes"]["image"].pop(key)
     text, = messages(problem, "error")
     assert [word for word in words if word not in text] == []
     assert "そろえた後の 明るさ の大きさを数で書いて" in text
