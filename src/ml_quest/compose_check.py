@@ -79,6 +79,7 @@ from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
 from ml_quest.compose_starts import starts_faults
 from ml_quest.compose_unclear import unclear_message
+from ml_quest.compose_uneven_rows import uneven_rows
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
     FormulaError, List, clean_text, formula_error, formula_names, near_names,
@@ -671,6 +672,8 @@ def check_reading(
         for fault in found:
             (reading.faults if (fault.field, fault.line) in stuck
              else reading.unfit).append(fault)
+    if not (reading.faults or reading.unfit):
+        reading.faults += uneven_rows(Shapes(reading, data))
     if (reading.graph or reading.marked) and not reading.faults:
         check_moments(Shapes(reading, data))
     if not reading.faults:
