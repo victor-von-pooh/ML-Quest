@@ -26,7 +26,9 @@ from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_language import is_language, writing_names
 from ml_quest.compose_laws import law_samples, splits_rows
-from ml_quest.compose_lines import Fault, Reading, form_of
+from ml_quest.compose_lines import (
+    Fault, Reading, form_of, plain_line, split_outside
+)
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_pooled import is_call, opened_row, pooled_message
 from ml_quest.compose_range_shapes import item_form_note, range_form_way
@@ -310,6 +312,34 @@ def mixed_rows_message(
     return message, example
 
 
+def beside_line(checker: Checker, shown: str, text: str) -> str:
+    """
+    「残り (耳 と並べる): 残り」の, 並べる値の式だけを直した行を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shown: str
+        書いた行
+    text: str
+        並べる値の式
+
+    Returns
+    ----------
+    line: str
+        直した行 (直し方を言い切れないか, 行の中のどこが式かを決められなければ空)
+    """
+    fixed = repaired(checker, text, mixed=True, sure=True)
+    title, *rest = split_outside(plain_line(shown), ":", 1)
+    name, opening, noted = title.partition("(")
+    line = f"{name}{opening}{noted.replace(text, fixed)}: {''.join(rest)}" if (
+        fixed and noted.count(text) == 1
+    ) else ""
+
+    return line
+
+
 def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     """
     使う値 1 つの, 直す所を返す関数
@@ -351,8 +381,9 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     for text in item.get("beside", []):
         message = checker.formula_message(text)
         if message:
-            return Fault("uses", number, shown,
-                         f"並べる値「{text}」の書き方が合いません。{message}")
+            return Fault("uses", number, shown, f"並べる値「{text}」の書き方が"
+                         f"合いません。{message}",
+                         sure=beside_line(checker, shown, text))
 
     # 式や途中の量に直す所が残る間は, 何から決まる値かを決められない
     if reading.faults:
