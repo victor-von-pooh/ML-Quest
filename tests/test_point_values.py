@@ -44,8 +44,15 @@ MAKERS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
     "force": lambda points: points * [1000, 2000, 500],
     "part": lambda points: 1 + (points[:, 2] > 0) + (points[:, 1] > 0),
     "counts": lambda points: np.floor(np.abs(points[:, 0]) * 20),
+    "face_id": lambda points: np.where(
+        points[:, 2] > 0.5, 1, np.where(points[:, 2] < -0.5, 2, 0)
+    ),
     "stress": lambda points: points[:, :, None] * points[:, None, :]
 }
+
+# 整数の値と, 出すものの形を選び直すように伝える文
+WHOLE = ("part", "counts", "face_id")
+AGAIN = "「どんな形で出しますか」で「位置ごとの{}」{}ください"
 
 
 def write_values(
@@ -83,7 +90,7 @@ def write_values(
         for name in names:
             values = MAKERS[name](points)
             np.save(root / f"{name}/{index:03}.npy", values.astype(
-                "int64" if name in ("part", "counts") else "float32"
+                "int64" if name in WHOLE else "float32"
             ))
     if speed:
         with (root / "metadata.csv").open("w", newline="",
@@ -203,10 +210,31 @@ def test_one_value_is_the_goal(tmp_path: Path) -> None:
                        .reshape(-1, EVEN), atol=1e-4)
 
 
+def notes_in(problem: dict) -> list[str]:
+    """
+    例に入った, 整数だけの値をどちらとみなしたかの行を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    notes: list[str]
+        「式で使うもの」の欄の行 (初めの行を除く, # で始まる行)
+    """
+    lines = compose_of(problem)["names"].splitlines()
+    notes = [line for line in lines[1:] if line.startswith("# ")]
+
+    return notes
+
+
 @pytest.mark.parametrize(("name", "shape", "guess", "kinds"), [
     ("part", ["map"], CLASSES, 0), ("part", ["dense"], CLASSES, 4),
     ("part", ["map", "dense"], CLASSES, 4),
-    ("counts", ["map", "dense"], AMOUNTS, 0),
+    ("counts", ["map"], AMOUNTS, 0),
+    ("counts", ["map", "dense"], AMOUNTS, 20),
     ("counts", ["dense"], AMOUNTS, 20)
 ])
 def test_kinds_follow_the_answers(
@@ -214,7 +242,7 @@ def test_kinds_follow_the_answers(
 ) -> None:
     """
     整数だけの値を, 種類の番号として学ぶか, 大きさのある値として学ぶかは, 出すものの
-    形の答えで決まる. 値とクラスの両方を選んでいれば, 名前で見分ける
+    形の答えで決まる. どちらとみなしたかと, 選び直し方を, 例にいつも書く
     """
     source = write_values(tmp_path / "data", name)
     problem = asked(source, shapes=shape)
@@ -224,15 +252,84 @@ def test_kinds_follow_the_answers(
         assert found["count"] == 4
     compose = compose_of(problem)
     assert faults_of(problem) == []
+    held = f"# {name} は 0 から {found['count'] - 1} の整数"
     if not kinds:
         assert compose["terms"] == f"差: mse(予測, {name})"
+        assert notes_in(problem) == [
+            f"{held}ですが、個数や明るさのように大きさに意味のある数とみなしました。"
+            f"種類の番号なら、{AGAIN.format('クラス', 'だけを選び直して')}"
+        ]
         return
+    assert notes_in(problem) == [
+        f"{held}なので、{kinds} 種類の番号とみなしました。モデルは点ごとに {kinds} "
+        "個の点数を出し、一番大きい種類を答えにします。個数や明るさのように大きさに"
+        f"意味のある数なら、{AGAIN.format('値', 'だけを選び直して')}"
+    ]
     assert f"正解の印 = one_hot({name}[:, :, 0], {kinds})" in (
         compose["names"]
     )
     assert "F: モデル points -> 正解の印 と同じ" in compose["names"]
     assert compose["terms"] == f"差: ce(点数, {name}[:, :, 0])"
     assert "mIoU" in compose["measures"]
+
+
+def test_unnamed_kinds_are_learned_beside_values(tmp_path: Path) -> None:
+    """
+    値とクラスの両方を求めると答えていれば, 名前から見分けられなくても, 整数だけの値
+    を種類の番号として学ぶ. 値だけなら, 整数を大きさのある数とみなしたことを伝える
+    """
+    source = write_values(tmp_path / "data", "face_id", "force")
+    problem = answer(asked(source, shapes=["map", "dense"]), POINT_GOALS,
+                     ["face_id", "force"])
+    assert problem["data"]["shapes"]["face_id"]["integers"] == {
+        "count": 3, "guess": AMOUNTS
+    }
+    terms = compose_of(problem)["terms"].splitlines()
+    assert terms[0] == "face_id の差: ce(点数_face_id, face_id[:, :, 0])"
+    assert terms[1].startswith("force の差: mse(予測_force, force) / ")
+    note, = notes_in(problem)
+    assert "なので、3 種類の番号とみなしました。" in note
+    assert faults_of(problem) == []
+
+    # 値だけを選べば大きさのある数になり, 伝えたとおりに選び足せば, 種類に戻る
+    alone = answer(problem, f"{PART}.shapes", ["map"])
+    assert "mse(予測_face_id, face_id)" in compose_of(alone)["terms"]
+    note, = notes_in(alone)
+    assert note.endswith("種類の番号なら、" + AGAIN.format("クラス", "も選んで"))
+    again = answer(alone, f"{PART}.shapes", ["map", "dense"])
+    assert compose_of(again) == compose_of(problem)
+
+
+def test_mixed_integers_are_told_apart(tmp_path: Path) -> None:
+    """
+    整数だけの値が 2 つ以上あって見分けられなければ, 全て種類の番号とみなし, 名前に
+    label を付ければ分けられることを伝える. そのとおりにすると, 分けて学ぶ
+    """
+    source = write_values(tmp_path / "data", "counts", "face_id", "pressure")
+    goals = ["counts", "face_id", "pressure"]
+    problem = answer(asked(source, shapes=["map", "dense"]), POINT_GOALS,
+                     goals)
+    terms = compose_of(problem)["terms"]
+    assert "ce(点数_counts, " in terms and "ce(点数_face_id, " in terms
+    *kinds, mixed = notes_in(problem)
+    assert len(kinds) == 2
+    assert mixed == (
+        "# 種類の番号と、大きさに意味のある数が混ざっているなら、番号の方だけ、"
+        "フォルダか列の名前に label を付けて (例: counts_label) 入れ直し、"
+        "「どんな形で出しますか」で「位置ごとの値」と「位置ごとのクラス」の両方を"
+        "選んでください"
+    )
+
+    (source / "face_id").rename(source / "face_id_label")
+    split = answer(attach_data(problem, str(source)), POINT_GOALS,
+                   ["counts", "face_id_label", "pressure"])
+    terms = compose_of(split)["terms"]
+    assert "mse(予測_counts, counts)" in terms
+    assert "ce(点数_face_id_label, " in terms
+    amount, kind = notes_in(split)
+    assert "(例: counts_label) 入れ直し、" in amount
+    assert kind.endswith(AGAIN.format("値", "だけを選び直して"))
+    assert faults_of(split) == []
 
 
 def test_values_without_kinds(tmp_path: Path) -> None:
@@ -352,6 +449,27 @@ def test_columns_of_the_table_are_given(tmp_path: Path) -> None:
     assert faults_of(problem) == []
     arrays = exported(problem, tmp_path / "dataset")
     assert arrays["columns"].shape[1:] == (1,)
+
+
+def test_draft_follows_changed_answers(tmp_path: Path) -> None:
+    """
+    データを入れた後に材料か出すものの形を選び直すと, 手を入れていない例は今の答えに
+    合わせて変わり, 合う例が無ければ消える. 手を入れた例は変えない
+    """
+    source = write_values(tmp_path / "data", "pressure", speed=True)
+    problem = asked(source)
+    first = compose_of(problem)
+    joined = answer(problem, f"{PART}.materials", ["points", "table"])
+    assert "F: モデル points, speed -> pressure と同じ" in (
+        compose_of(joined)["names"]
+    )
+    again = answer(joined, f"{PART}.materials", ["points"])
+    assert compose_of(again) == first
+    gone = answer(problem, f"{PART}.shapes", ["class"])
+    assert not any(compose_of(gone).values())
+    own = answer(problem, NAMES, "G: モデル points -> pressure と同じ")
+    kept = answer(own, f"{PART}.materials", ["points", "table"])
+    assert compose_of(kept) == compose_of(own)
 
 
 def test_goals_leave_with_the_data(tmp_path: Path) -> None:
@@ -518,7 +636,9 @@ def test_names_of_the_draft_do_not_clash() -> None:
 @pytest.mark.parametrize(("names", "goals", "shapes", "words"), [
     (("part",), None, ["dense"], ("mIoU", "accuracy")),
     (("force", "pressure", "stress"), ["pressure", "stress"], ["map"],
-     ("pressure の RMSE", "いつも平均の stress を答えたときの RMSE"))
+     ("pressure の RMSE", "いつも平均の stress を答えたときの RMSE")),
+    (("face_id", "force"), ["face_id", "force"], ["map", "dense"],
+     ("face_id の mIoU", "force の RMSE"))
 ])
 def test_train_on_point_values(
     tmp_path: Path, names: tuple, goals: Optional[list[str]],

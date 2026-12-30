@@ -201,6 +201,9 @@ SOUGHT_TITLE = "求めたい配列はどれですか"
 INTEGERS = f"{PART}.compose.integers"
 INTEGERS_TITLE = "正解の整数は何を表しますか"
 
+# 出すものの形の問いの題 (点ごとの値の例の覚え書きにも書く)
+SHAPES_TITLE = "どんな形で出しますか"
+
 # 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
 # 問いの識別子 (材料に, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
 SOUGHT_COLUMN = f"{PART}.compose.sought"
@@ -1549,7 +1552,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "手がかりになります。"},
     {"id": f"{PART}.shapes", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
-     "choices": SHAPES, "title": "どんな形で出しますか",
+     "choices": SHAPES, "title": SHAPES_TITLE,
      "help": "モデルやシステムが 1 回に出すものの形。違う形を組で出すなら、"
              "全て選びます。モデルを手元に残す課題でも、そのモデルが出すものの"
              "形を選びます。当てはまるものが無ければ、自分の言葉で書きます。"},

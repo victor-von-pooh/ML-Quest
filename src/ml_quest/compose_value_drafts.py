@@ -1,12 +1,13 @@
 # 点群と, その 1 点ずつの値の組から, 点ごとの値 (面の圧力や温度など) か, 点ごとの種類
 # (部品のどの部分かなど) を求める課題の, 役割「式で組み立てる」の欄に入れる式の例
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 from ml_quest.compose_class_drafts import (
-    GUESSES, SCORES, SHARED, TRUTHS, class_measures
+    GUESSES, SCORES, SHARED, TRUTHS, Integers, class_measures, integers_note
 )
 from ml_quest.compose_names import free_name
 from ml_quest.compose_set_drafts import MODEL_NAMES, VALUE_NAMES
+from ml_quest.questions import SHAPES_TITLE
 
 # 例の名前
 VALUES_KIND = "values"
@@ -15,6 +16,12 @@ VALUES_KIND = "values"
 # 付ける名前と, 出すものの名前. モデルの行に点の数を書くと, 点の数をそろえる手順の数を
 # 変えたときに合わなくなるので, これらの名前で大きさを決める
 JOINED_NAME, MARKED, MADE = "点と値", "正解の印", "出力"
+
+# 2 つ以上の値のうち, 1 つだけを種類の番号にするときにすること
+LABELLED = (
+    "フォルダか列の名前に label を付けて (例: {name}_label) 入れ直し、「"
+    + SHAPES_TITLE + "」で「位置ごとの値」と「位置ごとのクラス」の両方を選んでください"
+)
 
 
 class Goal(NamedTuple):
@@ -25,12 +32,15 @@ class Goal(NamedTuple):
     ----------
     name: str
         式で使う名前
-    kinds: int
-        1 点に 1 つの種類の番号なら, 番号の最大の値に 1 を足した数 (大きさに意味のあ
-        る値なら 0)
+    integers: Optional[Integers]
+        1 点に 1 つの, 0 以上の整数だけなら, 番号の最大の値に 1 を足した数と, 種類の
+        番号とみなすか
+    named: bool
+        名前か値 (0 と 1 だけ) から, 種類の番号と見分けたか
     """
     name: str
-    kinds: int = 0
+    integers: Optional[Integers] = None
+    named: bool = False
 
 
 class Values(NamedTuple):
@@ -55,6 +65,63 @@ class Values(NamedTuple):
     given: tuple[str, ...]
     columns: tuple[str, ...]
     names: tuple[str, ...]
+
+
+def kinds_of(goal: Goal) -> int:
+    """
+    点ごとに選ぶ種類の数を返す関数
+
+    Parameters
+    ----------
+    goal: Goal
+        求めたい値
+
+    Returns
+    ----------
+    kinds: int
+        種類の数 (大きさに意味のある値なら 0)
+    """
+    held = goal.integers
+    kinds = held.count if held and held.classes else 0
+
+    return kinds
+
+
+def goal_notes(goals: tuple[Goal, ...]) -> list[str]:
+    """
+    整数だけの値を, 種類の番号と, 大きさに意味のある数のどちらとみなしたかと, 違うと
+    きにすることを伝える行を作る関数
+
+    Parameters
+    ----------
+    goals: tuple[Goal, ...]
+        求めたい値
+
+    Returns
+    ----------
+    notes: list[str]
+        「式で使うもの」の欄に書く, 覚え書きの行 (整数だけの値が無ければ空)
+    """
+    whole = [goal for goal in goals if goal.integers]
+    named, notes = any(goal.named for goal in goals), []
+    for goal in whole:
+        if goal.integers.classes:
+            again = f"「{SHAPES_TITLE}」で「位置ごとの値」だけを選び直してください"
+        elif len(whole) == len(goals):
+            again = f"「{SHAPES_TITLE}」で「位置ごとのクラス」だけを選び直してください"
+        elif goal.named or not named:
+            again = f"「{SHAPES_TITLE}」で「位置ごとのクラス」も選んでください"
+        else:
+            # 整数でない値と, 名前で種類と見分けた値も一緒に求めるので, 形の答えだけ
+            # では, この値を種類にできない
+            again = LABELLED.format(name=goal.name)
+        notes.append(integers_note(goal.name, goal.integers, "点", again))
+    if len(whole) > 1 and len({goal.integers.classes for goal in whole}) == 1:
+        first = next((goal for goal in whole if not goal.named), whole[0])
+        notes.append("# 種類の番号と、大きさに意味のある数が混ざっているなら、番号の方"
+                     f"だけ、{LABELLED.format(name=first.name)}")
+
+    return notes
 
 
 def values_draft(values: Values) -> dict[str, str]:
@@ -86,13 +153,10 @@ def values_draft(values: Values) -> dict[str, str]:
     several = len(goals) > 1
     tails = {goal: f"_{goal.name}" if several else "" for goal in goals}
     marks = {goal: free_name([f"{MARKED}{tails[goal]}"], values.names)
-             for goal in goals if goal.kinds}
-    for goal, mark in marks.items():
-        made += [
-            f"# {goal.name} は種類の番号なので、モデルは点ごとに {goal.kinds} 個の"
-            "点数を出し、一番大きい種類を答えにします",
-            f"{mark} = one_hot({goal.name}[:, :, 0], {goal.kinds})"
-        ]
+             for goal in goals if kinds_of(goal)}
+    made += goal_notes(goals)
+    made += [f"{mark} = one_hot({goal.name}[:, :, 0], {kinds_of(goal)})"
+             for goal, mark in marks.items()]
     # 2 つ以上のものを出すモデルでは, 出すものごとに名前が要る
     results = ", ".join(
         f"{free_name([f'{MADE}{tails[goal]}'], values.names)} は " * several
@@ -114,7 +178,7 @@ def values_draft(values: Values) -> dict[str, str]:
         result = f"{called}[{place}]" if several else called
         added = kind_lines(
             values, goal, result, tail, marks[goal]
-        ) if goal.kinds else (
+        ) if goal in marks else (
             size_lines(values, goal, result, f"{value}{tail}")
         )
         for name, rows in added.items():
@@ -192,7 +256,7 @@ def kind_lines(
     lines: dict[str, list[str]]
         欄の名前から, 足す行
     """
-    name, kinds = goal.name, goal.kinds
+    name, kinds = goal.name, kinds_of(goal)
     scores, value, truths, guesses, shared = [
         free_name([f"{word}{tail}"], values.names)
         for word in (SCORES, VALUE_NAMES[0], TRUTHS, GUESSES, SHARED)

@@ -30,7 +30,10 @@ class Integers(NamedTuple):
     classes: bool
 
 
-def integers_note(name: str, integers: Integers) -> str:
+def integers_note(
+    name: str, integers: Integers, unit: str = "場所",
+    again: str = f"「{INTEGERS_TITLE}」で選び直してください"
+) -> str:
     """
     整数を何とみなしたかと, 選び直す所を伝える, 例の中の文を作る関数
 
@@ -40,6 +43,10 @@ def integers_note(name: str, integers: Integers) -> str:
         求めたい配列の, フォルダかファイルに書いてあった名前
     integers: Integers
         整数の値の数と, 種類の番号とみなしたか
+    unit: str = "場所"
+        1 つの整数が付いているもの. 例: 点
+    again: str = "「正解の整数は何を表しますか」で選び直してください"
+        みなし方が違うときに, すること
 
     Returns
     ----------
@@ -49,14 +56,13 @@ def integers_note(name: str, integers: Integers) -> str:
     count = integers.count
     held = "0 と 1 だけ" if count == 2 else f"0 から {count - 1} の整数"
     read, other = (
-        f"なので、{count} 種類の番号とみなしました。モデルは場所ごとに {count} 個の"
-        "点数を出し、一番大きい種類を答えにします",
+        f"なので、{count} 種類の番号とみなしました。モデルは{unit}ごとに {count} 個"
+        "の点数を出し、一番大きい種類を答えにします",
         "個数や明るさのように大きさに意味のある数"
     ) if integers.classes else (
         "ですが、個数や明るさのように大きさに意味のある数とみなしました", "種類の番号"
     )
-    note = (f"# {name} は {held}{read}。{other}なら、「{INTEGERS_TITLE}」で"
-            "選び直してください")
+    note = f"# {name} は {held}{read}。{other}なら、{again}"
 
     return note
 

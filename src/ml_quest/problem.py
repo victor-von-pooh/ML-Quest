@@ -1978,17 +1978,21 @@ def value_names(problem: dict) -> Optional[Values]:
     asked = {"dense", "map"} & {*known_values(
         "shapes", get_value(problem, f"{PART}.shapes")
     )}
-    sought = []
-    for column in goals:
-        # 値かクラスかは, 出すものの形の答えで決める. 両方か, どちらも選んでいなけれ
-        # ば, データを入れたときに見分けた結果で決める
-        integers = traits[held[column]].get("integers") or {}
-        classes = asked == {"dense"} or asked != {"map"} and (
-            integers.get("guess") == CLASSES
+    records = {held[column]: traits[held[column]].get("integers")
+               for column in goals}
+    if asked == {"dense"} and not all(records.values()):
+        return None
+    named = {name for name, record in records.items()
+             if record and record["guess"] == CLASSES}
+
+    # 値かクラスかは, 出すものの形の答えで決める. 両方を選んでいれば, 名前などで見分け
+    # た種類の番号だけをクラスにする. 1 つも見分けられなければ, クラスも求めると答えて
+    # いるので, 整数だけの値を全てクラスにする (どちらとみなしたかは, 例に書く)
+    sought = [Goal(name, Integers(
+        int(record["count"]), "dense" in asked and (
+            len(asked) == 1 or not named or name in named
         )
-        if classes and not integers:
-            return None
-        sought.append(Goal(held[column], integers["count"] if classes else 0))
+    ) if record else None, name in named) for name, record in records.items()]
     placed, together = {}, active_value(problem, TOGETHER)
     if {*COLUMN_MATERIALS} & {*known_values(
         "materials", get_value(problem, f"{PART}.materials")
@@ -4252,6 +4256,10 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         fill_integers(updated, problem)
         fill_goals(updated, problem)
         place_draft(updated)
+        if value_names(problem):
+            # 点ごとの値の例は, 出すものの形と材料の答えで中身が変わる. 前の答えに合
+            # わせた例のままなら, 今の答えに合わせて入れ直す
+            place_draft(updated, problem)
     if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
                INTEGERS, POINT_GOALS):
         place_draft(updated, problem)
