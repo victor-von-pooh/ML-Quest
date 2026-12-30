@@ -184,6 +184,22 @@ def test_large_photos_are_drafted_small(
             " 件にしてあります" in told) is (count < BATCH_SIZE)
 
 
+def test_photos_made_from_noise_are_drafted_small(tmp_path: Path) -> None:
+    """
+    乱数から写真を作る課題でも, 1 件に 1 つの時刻や印は写真の大きさで変わらないので,
+    縮める手順を下書きに入れる
+    """
+    problem = photo_problem(tmp_path, (
+        "n = noise(image)\nt = uniform(件数, 1)\n印 = randint(10, 件数, 1) / 10\n"
+        "混ぜ = (1 - t[:, :, None, None]) * image + t[:, :, None, None] * n\n"
+        "D: モデル 混ぜ, t, 印 -> image と同じ",
+        "差: mse(D(混ぜ, t, 印), n - image)"
+    ))
+    assert recipe_from(problem)["recipe"]["item_steps"] == [
+        {"op": "resize", "width": SMALL[1], "height": SMALL[0]}
+    ]
+
+
 def test_photos_shrink_to_coarse_depth(tmp_path: Path) -> None:
     """
     深度の画像が写真より粗い組では, 写真を縮めて, 深度の画像はその大きさのまま使う

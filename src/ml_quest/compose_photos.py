@@ -4,7 +4,7 @@
 import ast
 import math
 from string import Template
-from typing import Iterable, Mapping, NamedTuple, Optional
+from typing import Iterable, Iterator, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
@@ -17,6 +17,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes, formula_texts, use_texts
+from ml_quest.compose_takes import SHAPED
 from ml_quest.folder_pairs import mixed_files, paired_files
 from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.problem import content_kind_of, demonstrations_of
@@ -846,7 +847,9 @@ def is_tied(
     draws = Draws(reading, {})
     data = {name for name, shape in shapes.data.items()
             if has_sides(shape, pictures)}
-    for node in ast.walk(parse_formula(text, reading.models, mixed=True)):
+    for node in valued_nodes(
+        parse_formula(text, reading.models, mixed=True)
+    ):
         given = []
         if isinstance(node, ast.Subscript):
             given = [] if picks_channels(node, shapes, pictures) else (
@@ -869,6 +872,36 @@ def is_tied(
             )
 
     return tied
+
+
+def valued_nodes(tree: ast.AST) -> Iterator[ast.AST]:
+    """
+    値が結果に効く部品だけを, 式の構文木からたどる関数
+
+    乱数を引く関数に渡した値と, 0 を掛けた値は, 大きさの見本にしか使わない. 1 回に渡
+    す件数だけの乱数や 1 の列 (uniform(件数, 1), ones(件数, 1) など) は, 式を読むとき
+    に, データの角の値を見本にした, この形に直してある
+
+    Parameters
+    ----------
+    tree: ast.AST
+        式の構文木
+
+    Yields
+    ----------
+    node: ast.AST
+        部品 (大きさの見本の中は含めない)
+    """
+    rest = [tree]
+    while rest:
+        node = rest.pop()
+        yield node
+        sampled = isinstance(node, ast.Call) and node.func.id in SHAPED
+        emptied = isinstance(node, ast.BinOp) and (
+            isinstance(node.op, ast.Mult)
+        ) and 0 in (constant_number(node.left), constant_number(node.right))
+        if not sampled and not emptied:
+            rest += ast.iter_child_nodes(node)
 
 
 def picks_channels(
