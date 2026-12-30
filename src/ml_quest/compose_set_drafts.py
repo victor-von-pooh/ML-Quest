@@ -9,7 +9,8 @@ from ml_quest.compose_class_drafts import (
 )
 from ml_quest.compose_names import TARGET_NAME, free_name
 from ml_quest.compose_padded import (
-    Padded, kept_line, kept_name, kept_term
+    CLEARED_NAME, COUNTED_NAME, Padded, blank_lines, kept_line, kept_name,
+    kept_term
 )
 
 # 例の名前
@@ -111,11 +112,10 @@ def set_draft(sets: Sets) -> dict[str, str]:
     if sets.integers is not None and sets.integers.classes:
         # 場所ごとの種類の番号は, それだけを見ても当たっているかが分からないので,
         # 元の写真や配列とも並べる
-        beside = [sets.inputs[0][0]] * (len(sets.shape) > 1) + [sets.target]
         draft = class_lines(
             f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
-            sets.shape, sets.integers.count, sets.padded,
-            f"{label} ({', '.join(beside)} と並べる)", used
+            sets.shape, sets.integers, sets.padded, label,
+            [sets.inputs[0][0]] * (len(sets.shape) > 1), used
         )
         draft["names"] = "\n".join([*lines, *made, draft["names"]])
         return draft
@@ -133,8 +133,10 @@ def set_draft(sets: Sets) -> dict[str, str]:
               f"{value} = {answer}"]
     term = f"mse({value}, {sets.target})"
     gap, right, padded = f"{value} - {sets.target}", sets.target, sets.padded
+    beside = sets.target
+    blank = sets.integers.blank if sets.integers is not None else None
+    kept = kept_name(used) if padded is not None else None
     if padded is not None:
-        kept = kept_name(used)
         size = padded.shape[padded.axis]
         lines += [
             f"# {sets.sought} は、短い件の後ろを埋めて {size} の長さにそろえてあり"
@@ -142,11 +144,22 @@ def set_draft(sets: Sets) -> dict[str, str]:
             "1、その後ろを 0 にします", kept_line(padded, kept)
         ]
         term = kept_term(padded, kept, gap)
+    if blank is not None:
+        marked, beside = [free_name([name], used)
+                          for name in (COUNTED_NAME, CLEARED_NAME)]
+        lines += blank_lines(
+            sets.target, blank, kept, (marked, beside),
+            f"{blank} も値の 1 つなら、{beside} を {sets.target} に替え、{marked} "
+            "を掛けた所を消してください"
+        )
+        gap, right = f"{marked} * ({value} - {beside})", beside
+        term = f"mean({marked} * ({value} - {beside})^2)"
+    elif kept is not None:
         gap, right = f"{kept} * ({gap})", f"{kept} * {right}"
     draft = {
         "names": "\n".join(lines), "terms": f"差: {term}",
         "measures": f"相対誤差 (小さいほど良い): norm({gap}) / norm({right})",
-        "uses": f"{label} ({sets.target} と並べる): {value}"
+        "uses": f"{label} ({beside} と並べる): {value}"
     }
 
     return draft
