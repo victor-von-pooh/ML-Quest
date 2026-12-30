@@ -3,6 +3,7 @@
 # の前にも軸を足す (NumPy と PyTorch の決まりと同じ計算). 表の列は件数 x 1 の表な
 # ので, 件ごとに 1 つの数と計算する所では, 列の軸を外す
 import ast
+from dataclasses import replace
 from typing import Callable, Optional
 
 from ml_quest.compose_axis_sources import (
@@ -11,7 +12,7 @@ from ml_quest.compose_axis_sources import (
 from ml_quest.compose_check import Checker
 from ml_quest.compose_columns import FIXED, LINE, ONE, value_view
 from ml_quest.compose_fit import PAIRED, is_mixed, written_trees
-from ml_quest.compose_kinds import spliced
+from ml_quest.compose_kinds import parsed, spliced
 from ml_quest.compose_shapes import Shapes, is_rows
 from ml_quest.formula_syntax import List, clean_text, parse_formula
 
@@ -39,11 +40,17 @@ def aligned_formulas(
     ----------
     found: dict[tuple[str, str, str], str]
         欄の名前, 式の名前, 式から, 直した式 (どの組を計算するかが 1 つに決まら
-        ない所を含む式は除く)
+        ない所を含む式と, 読めない使う値は除く)
     """
-    reading, found = shapes.reading, {}
+    # 読めない使う値も, 直す所を付けて行に残っている (ほかの欄の読めない式が残る間
+    # は, 大きさを比べる段に進まない)
+    reading, found = replace(shapes.reading, uses={
+        name: item for name, item in shapes.reading.uses.items()
+        if parsed(shapes.reading, item["formula"]) is not None
+    }), {}
     for place, name, _, sizes, steps in written_trees(
-        shapes, ("terms", "measures", "uses")
+        Shapes(reading, shapes.data, shapes.place),
+        ("terms", "measures", "uses")
     ):
         state = reading.states.get(name) if place == "names" else None
         text = getattr(reading, place)[name]["formula"] if (
