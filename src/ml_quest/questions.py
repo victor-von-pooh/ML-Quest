@@ -1719,16 +1719,21 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": SOUGHT, "section": 5, "kind": "choice", "required": False,
      "when": [USES_ML, {"id": "data.reading.sets.way",
                         "in": ["kinds", "swapped"]},
-              {"id": "data.reading.sets.readings.0.names.1", "filled": True},
+              {"any": [{"id": "data.reading.sets.readings.0.names.1",
+                        "filled": True},
+                       {"all": [COMPOSED[1], {
+                           "id": "data.reading.sets.numbers.0", "filled": True
+                       }]}]},
               {"any": [COMPOSED[1], {"all": ASKED_ARRAYS}]}],
      "choices": [], "title": SOUGHT_TITLE,
      "help": "学習で正解にする配列を選びます。学習した後は、選んだ配列の無い新し"
              "いデータでも予測できます。画面では、選ぶとデータを読み直します。",
      "own_texts": {
-         "help": "ほかの配列から計算したい配列 (正解) を選びます。学習した後は、"
-                 "選んだ配列の無い新しいデータでも計算できます。画面では、選ぶと"
-                 "データを読み直して、式の例を入れます (自分で書いた式は変わりま"
-                 "せん)。1 つの配列を求める課題でなければ、空のままにします。"}},
+         "help": "ほかの配列から計算したい配列 (正解) を選びます。1 件に 1 つの値"
+                 "も選べます。学習した後は、選んだ配列の無い新しいデータでも計算"
+                 "できます。画面では、選ぶとデータを読み直して、式の例を入れます ("
+                 "自分で書いた式は変わりません)。1 つの配列を求める課題でなけれ"
+                 "ば、空のままにします。"}},
     # 選択肢は, 画像などと一緒に置いた表の列 (worded が入れる)
     {"id": SOUGHT_COLUMN, "section": 5, "kind": "choice", "required": False,
      "when": JOINED, "choices": [], "title": SOUGHT_COLUMN_TITLE,
@@ -1759,17 +1764,19 @@ QUESTIONS: list[dict[str, Any]] = [
              "だ分からない値が残っていれば、それも選ぶか、式から外してください。"},
     {"id": INTEGERS, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED,
-              {"id": "data.shapes.target.integers.guess", "filled": True},
+              {"any": [{"id": f"data.{place}.integers.guess", "filled": True}
+                       for place in ("shapes.target", "reading.sets")]},
               {"none": [{"id": SOUGHT_COLUMN, "filled": True}]}],
      "choices": [{"value": "classes", "label": "種類の番号"},
                  {"value": "amounts", "label": "大きさに意味のある数"}],
      "title": INTEGERS_TITLE,
      "help": "写真の画素ごとに物の種類 (0 は背景、1 は道、2 は車など) を付けた"
-             "正解なら「種類の番号」です。場所ごとに種類を 1 つ選ぶ式の例を入れ"
-             "ます。個数や明るさや点数のように、1 より 2 が大きいことに意味があ"
-             "るなら「大きさに意味のある数」です。値の差を小さくする式の例を入れ"
-             "ます。初めの答えは、正解の名前と値の並び方から見分けたものです。違"
-             "っていれば選び直してください (自分で書いた式は変わりません)。"},
+             "正解や、ロボットの動作の番号 (0 は止まる、1 は進むなど) なら「種類"
+             "の番号」です。種類を 1 つ選ぶ式の例を入れます。個数や明るさや点数の"
+             "ように、1 より 2 が大きいことに意味があるなら「大きさに意味のある"
+             "数」です。値の差を小さくする式の例を入れます。初めの答えは、正解の"
+             "名前と値の並び方から見分けたものです。違っていれば選び直してくださ"
+             "い (自分で書いた式は変わりません)。"},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},

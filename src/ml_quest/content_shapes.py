@@ -334,6 +334,33 @@ def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
     return values
 
 
+def single_numbers(data: Any) -> dict[str, str]:
+    """
+    配列と一緒に入れた, 1 件に 1 つの値のうち, 学習の正解にできる数を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (kind が array)
+
+    Returns
+    ----------
+    numbers: dict[str, str]
+        フォルダかファイルに書いてあった名前から, 列の名前 (文字の列と, 半分より少
+        ない件にしか無い値と, 件の番号に見える値を除く)
+    """
+    columns, _ = value_columns(data)
+    numbers = {
+        str(columns[column] or column): column
+        for column in [trait["column"] for trait in beside_traits(
+            data.frame, (), columns
+        ).values() if "shape" in trait and "cast" not in trait]
+        if not rare_marks(data.frame[column])
+    }
+
+    return numbers
+
+
 def rare_marks(values: pd.Series) -> dict[str, Any]:
     """
     1 件に 1 つの値の, 式の例に入れない理由の印を作る関数

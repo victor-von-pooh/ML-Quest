@@ -39,7 +39,7 @@ def placed(folder: Path, shapes: dict, way: str) -> Path:
     folder: Path
         書く場所
     shapes: dict
-        名前から 1 件の形
+        名前から 1 件の形 (そのまま書く配列なら, STEPS 件の NumPy の配列)
     way: str
         WAYS の置き方
 
@@ -51,6 +51,7 @@ def placed(folder: Path, shapes: dict, way: str) -> Path:
     pytest.importorskip("ml_eda")
     numbers = np.random.default_rng(0)
     arrays = {name: numbers.normal(size=(STEPS, *shape)).astype("float32")
+              if isinstance(shape, tuple) else shape
               for name, shape in shapes.items()}
     path = folder / "log"
     path.mkdir(parents=True, exist_ok=True)
@@ -310,28 +311,6 @@ def test_written_action_stays_usable(tmp_path: Path) -> None:
     # 正解を使う式なら, 動作を正解にする
     aimed = answer(problem, NAMES, "差 = array - target\naction の差 = 差")
     assert stale_reading(aimed) == []
-
-
-@pytest.mark.parametrize("way", WAYS)
-def test_single_value_is_not_guessed(tmp_path: Path, way: str) -> None:
-    """
-    動作が 1 件に 1 つの値なら, 動きの種類の番号のこともあるので, 仮に選ばない. 自分で
-    選べば, 報酬を除いた例が入る
-    """
-    source = placed(tmp_path, {"obs": (4,), "action": (), "reward": ()}, way)
-    if way == "runs":
-        for index in range(10):
-            np.savez(source / f"run_{index:02}.npz", obs=np.arange(4.) + index,
-                     action=index % 3, reward=index / 7)
-    problem = attach_data(started(), str(source))
-    assert usable(problem) == {"array": [1, 4], "action": [1], "reward": [1]}
-    assert get_value(problem, NAMES) is None
-    assert told(problem, "仮に") == [] and stale_reading(problem) == []
-    assert reread_data(problem) == problem
-    if "action" in labels(problem, SOUGHT):
-        problem = reread_data(answer(problem, SOUGHT, "action"))
-        assert "obs から action を求める" in drafted(problem)[0]
-        assert drafted(problem)[1].startswith("# reward は、action の後で分かる")
 
 
 @pytest.mark.parametrize("way", WAYS)

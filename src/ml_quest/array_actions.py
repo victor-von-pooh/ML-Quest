@@ -108,7 +108,9 @@ def action_of(names: Iterable[str]) -> Optional[str]:
     return action
 
 
-def action_choice(reading: dict) -> Optional[dict]:
+def action_choice(
+    reading: dict, columns: Iterable[str] = ()
+) -> Optional[dict]:
     """
     動作を仮に求めるときの, 入力と正解にする配列を返す関数
 
@@ -116,18 +118,22 @@ def action_choice(reading: dict) -> Optional[dict]:
     ----------
     reading: dict
         ML-EDA の guess_kinds の結果の, 読み方の 1 つ (named を足したもの)
+    columns: Iterable[str] = ()
+        1 件に 1 つの値なので, 表の列にした配列の名前
 
     Returns
     ----------
     choice: Optional[dict]
         target (動作の配列) と input (先に並べる入力の配列). 動作の配列が 1 つに決
-        まらないか, 正解が名前で分かるか, 動作を決めるのに使える配列が無ければ None
+        まらないか, 正解が名前で分かるか (次の状態は, 動作と両方あれば動作を先にす
+        る), 動作を決めるのに使える配列が無ければ None
     """
-    target = action_of(reading["names"])
+    target = action_of(dict.fromkeys([*reading["names"], *columns]))
+    named = reading["named"] and not next_names([str(reading["target"])])
     given = [name for name in (reading["main"], *reading["names"])
              if name != target and not is_later(name)]
     choice = {"target": target, "input": given[0]} if (
-        target is not None and given and not reading["named"]
+        target is not None and given and not named
     ) else None
 
     return choice

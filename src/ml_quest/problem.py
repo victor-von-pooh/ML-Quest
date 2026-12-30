@@ -1624,18 +1624,43 @@ def set_names(problem: dict) -> Optional[Sets]:
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
-        tuple(target["shape"]), integers_of(problem) if (
-            goal == TARGET_NAME
-        ) else None, tuple(later)
+        tuple(target["shape"]), integers_of(problem), tuple(later)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 
     return sets
 
 
+def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any]:
+    """
+    正解の配列か, 求めたい 1 件に 1 つの値に入っている, 整数の記録を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    seen: tuple[Any, Any, Any, Any]
+        正解の元の名前, 値の数, 種類の番号に見えるかの guess, 0 から始まらなければ一
+        番小さい値の first (整数だけの正解でなければ, 名前のほかは None)
+    """
+    target = "data.shapes.target"
+    name = get_value(problem, f"{target}.origin")
+    record = get_value(problem, f"{target}.integers")
+    if record is None:
+        record = get_value(problem, "data.reading.sets.integers")
+        name = get_value(problem, "data.reading.sets.integers.name") or name
+    record = record if isinstance(record, dict) else {}
+    seen = name, *(record.get(key) for key in ("count", "guess", "first"))
+
+    return seen
+
+
 def integers_of(problem: dict) -> Optional[Integers]:
     """
-    正解の配列に入っている, 0 から始まる整数の記録と答えを返す関数
+    正解に入っている, 0 以上の整数の記録と答えを返す関数
 
     Parameters
     ----------
@@ -1648,11 +1673,11 @@ def integers_of(problem: dict) -> Optional[Integers]:
         値の数と, 種類の番号とみなすか (答えていなければ, データを入れたときに見分
         けた結果. 整数だけの正解でなければ None)
     """
-    record = get_value(problem, "data.shapes.target.integers")
-    if not isinstance(record, dict):
+    _, count, guess, first = seen_integers(problem)
+    if count is None:
         return None
-    chosen = get_value(problem, INTEGERS) or record["guess"]
-    integers = Integers(int(record["count"]), chosen == CLASSES)
+    chosen = get_value(problem, INTEGERS) or guess
+    integers = Integers(int(count), chosen == CLASSES, int(first or 0))
 
     return integers
 
@@ -1666,23 +1691,25 @@ def fill_integers(problem: dict, before: dict) -> None:
     problem: dict
         データを入れるか, 答えを変えた後の問題の設定 (書き換える)
     before: dict
-        その前の問題の設定 (同じ配列で見分けた結果も同じなら, 選び直した答えと, 空に
-        した答えを変えない)
+        その前の問題の設定 (同じ配列で見分けた結果も同じか, 同じデータの読み直しな
+        ら, 選び直した答えと, 空にした答えを変えない)
 
     Returns
     ----------
     None
     """
     question = BY_ID[INTEGERS]
-    seen, held = [(
-        get_value(data, "data.shapes.target.origin"),
-        get_value(data, "data.shapes.target.integers.guess")
-    ) for data in (problem, before)]
-    if seen != held:
+    seen, held = [seen_integers(data)[::2] for data in (problem, before)]
+    now, past = [{get_value(data, f"data.{key}") for key in (
+        "source", "origin"
+    )} - {None} for data in (problem, before)]
+    again = seen[0] == held[0] and None not in (seen[1], held[1])
+    moved = seen != held and not (again and now & past)
+    if moved:
         # 別の配列への答えは使わない
         set_value(problem, INTEGERS, None)
     asked = applies(problem, question) and (
-        seen != held or not applies(before, question)
+        moved or not applies(before, question)
     )
     if asked and get_value(problem, INTEGERS) is None:
         set_value(problem, INTEGERS, seen[1])
@@ -2055,6 +2082,50 @@ def draft_kind(problem: dict) -> Optional[str]:
     return kind
 
 
+def draft_names(problem: dict) -> tuple:
+    """
+    式の例に入れる, データの名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: tuple
+        compose_drafts の example_of と placed_kind に, 例の名前か欄の次に渡すもの
+    """
+    names = (talk_names(problem), recorded_columns(problem),
+             run_names(problem), set_names(problem), beside_names(problem),
+             cloud_names(problem), value_names(problem))
+
+    return names
+
+
+def drafted_kind(problem: dict, held: Optional[dict] = None) -> Optional[str]:
+    """
+    「式で組み立てる」の 4 つの欄が, 手を入れていない例のままかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    held: Optional[dict] = None
+        例を合わせたデータと答えを持つ問題の設定 (同じ問題なら None)
+
+    Returns
+    ----------
+    kind: Optional[str]
+        例の名前 (書き直してあるか, 空なら None)
+    """
+    kind = placed_kind({
+        name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
+    }, *draft_names(held or problem))
+
+    return kind
+
+
 def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     「式で組み立てる」の 4 つの欄に, 課題とデータに合う式の例を入れる関数
@@ -2077,11 +2148,8 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
-    past, now = [(talk_names(held), recorded_columns(held), run_names(held),
-                  set_names(held), beside_names(held), cloud_names(held),
-                  value_names(held))
-                 for held in (before or problem, problem)]
-    drafted = placed_kind(fields, *past)
+    past, now = [draft_names(held) for held in (before or problem, problem)]
+    drafted = drafted_kind(problem, before)
     kind = draft_kind(problem)
     draft = example_of(kind, *now)
     emptied = before is not None and draft_kind(before) is not None

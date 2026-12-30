@@ -20,8 +20,8 @@ import yaml
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
     CLASS_WAY, FOLDERS_OPTION, INPUT_OPTION, SINGLE_WAY, TARGET_OPTION,
-    action_note, apart_sets, forget_sets, role_note, set_options, sets_note,
-    sets_record, told_sets, unsure_note, with_sets
+    action_note, apart_sets, forget_sets, goal_name, is_seen, role_note,
+    set_options, sets_note, sets_record, told_sets, unsure_note, with_sets
 )
 from ml_quest.array_tables import (
     PACKS, table_guess, table_loader, unread_arrays_text, with_table
@@ -52,7 +52,7 @@ from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
     CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
-    mark_clocks
+    mark_clocks, single_numbers
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import (
@@ -68,6 +68,7 @@ from ml_quest.given_split import given_split, unused_text
 from ml_quest.materials import image_columns
 from ml_quest.open_errors import missing_reason, open_reason
 from ml_quest.parts import require_single
+from ml_quest.place_kinds import value_integers
 from ml_quest.problem import (
     DECISION_NAMES, GATHERED, active_value, answer, applies, chosen_steps,
     content_kind_of, data_location,
@@ -1691,6 +1692,44 @@ def single_values(data: Any) -> list[str]:
     return names
 
 
+def goal_integers(
+    problem: dict, record: dict, numbers: dict[str, str], data: Any,
+    seen: bool
+) -> dict:
+    """
+    求めたい 1 件に 1 つの値が整数だけのときに, 組の読み方の記録に足すものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: dict
+        told_sets の記録
+    numbers: dict[str, str]
+        single_numbers の結果
+    data: Any
+        ML-EDA の Data
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    held: dict
+        integers (value_integers の結果). 1 件に 1 つの値を求めないか, 0 以上の整数
+        でないか, この決まりの前に同じ値を選んで読んだデータなら, 前の式の例を変えな
+        いように空
+    """
+    old, goal = sets_record(problem), goal_name(record)
+    if goal not in numbers or seen and old is not None and (
+        "numbers" not in old and goal_name(old) == goal
+    ):
+        return {}
+    found = value_integers(goal, data.frame[numbers[goal]])
+    held = {} if found is None else {"integers": found}
+
+    return held
+
+
 def read_values(
     problem: dict, location: Path, options: dict,
     origin: Optional[Path] = None
@@ -1753,16 +1792,24 @@ def read_values(
             raise
         data, options, sets = again
     if sets is not None:
-        told = told_sets(problem, sets, single_values(data))
-        turned = bool(told.get("acts")) != bool(sets.get("acts"))
-        if told["sought"] != sets["sought"] or turned:
-            # 正解に選んだ種類が, 目的変数の列にする値か, 仮に選んだ動作が 1 件に
-            # 1 つの値だと, 読んで分かったとき
-            options = {key: value for key, value in options.items() if not (
-                key == TARGET_OPTION or turned and key == INPUT_OPTION
-            )}
+        # ほかの役割で表として読んだだけの .npz は, 式の向きがまだ決まっていない
+        numbers = single_numbers(data)
+        seen = is_seen(problem, location, origin) and not (
+            guess and sets_record(problem) is None
+        )
+        sets = told_sets(
+            problem, sets, single_values(data), [*numbers], seen
+        )
+        turned = set_options({
+            key: value for key, value in options.items()
+            if key not in (INPUT_OPTION, TARGET_OPTION)
+        }, sets)
+        if turned != options:
+            # 求めたい配列に選んだか, 仮に選んだものが, 1 件に 1 つの値か, 目的変数
+            # の列にする値だと, 読んで分かったとき
+            options = turned
             data, _ = read_data(location, loader, options, None)
-        sets = told
+        sets |= goal_integers(problem, sets, numbers, data, seen)
     check_options(eda, data, options)
     reading = reading_of(problem, data.roles.get("time"))
     if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
