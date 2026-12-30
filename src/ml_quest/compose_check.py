@@ -144,6 +144,10 @@ class Checker:
         still = (*reading.models, *reading.outputs, *reading.texts)
         self.moving = [name for name in self.names if name not in still]
 
+        # 名前と, たどっている途中の繰り返しから, 値の見え方. 同じ途中の量を何度も使
+        # う式でも, 1 つの名前は 1 度だけたどる
+        self.views: dict[tuple[str, ...], str] = {}
+
     def settled_message(self, text: str, begins: bool = False) -> str:
         """
         学習の前に 1 回だけ計算する式の, 直す所を確かめる関数

@@ -7,10 +7,11 @@ import functools
 import itertools
 from typing import Collection, Iterator, Mapping, Optional
 
-from ml_quest.compose_aligned import (
-    added_by, aligned_formulas, lined_form, spread_nodes
-)
+from ml_quest.compose_aligned import aligned_formulas, lined_form
 from ml_quest.compose_axis_marks import MARKS
+from ml_quest.compose_axis_sources import (
+    added_by, is_doubtful, is_stacked, marked_hint, spread_nodes
+)
 from ml_quest.compose_check import Checker, add_fault
 from ml_quest.compose_columns import (
     FIXED, LINE, ONE, names_table, value_view, written_views
@@ -53,7 +54,7 @@ def settle_crossed(
     views = written_views(checker, [text for _, text in texts])
     shapes = Shapes(reading, data)
     found = aligned_formulas(shapes, functools.partial(
-        lined_column, checker, marked, views == {LINE}
+        lined_column, checker, marked, views
     ))
     rows = {
         (place, reading.lines[place, name][0]): rewritten(
@@ -64,10 +65,14 @@ def settle_crossed(
     # x[:, None, 0] のように, 件数 x 1 の表と分かって書いた式は, 書いたとおりに計算
     for place, name, tree, sizes, _ in written_trees(
         shapes, ("terms", "measures", "uses")
-    ) if marked and not rows and views != {FIXED} else ():
-        pair = next((pair for node in ast.walk(tree) for pair in (
-            crossed_pairs(checker, marked, sizes, node)
-        )), None)
+    ) if marked and not rows else ():
+        pairs = (pair for node in ast.walk(tree) for pair in (
+            *doubtful_pairs(checker, sizes, node), *(
+                crossed_pairs(checker, marked, sizes, node)
+                if views != {FIXED} else ()
+            )
+        ))
+        pair = next(pairs, None)
         if pair is not None:
             add_fault(reading, place, name, crossed_message(sizes, *pair))
     if reading.faults:
@@ -100,6 +105,39 @@ def written_formulas(first: Reading) -> list[tuple[str, str]]:
     texts = [(name, text) for name, text in texts if isinstance(text, str)]
 
     return texts
+
+
+def doubtful_pairs(
+    checker: Checker, shapes: Shapes, node: ast.AST
+) -> Iterator[tuple[ast.expr, ast.expr]]:
+    """
+    1 件に 1 つの数の表に軸を足したことに気付いていないかもしれない組を返す関数
+
+    M[None] - x[:, None] は, M がモデルの出力 (件数 x 1) なら, 軸の数が違っても 1
+    件ずつの差になり, 大きさの食い違いとしては見つからない
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Shapes
+        その場所での名前ごとの大きさ
+    node: ast.AST
+        式の部分
+
+    Yields
+    ----------
+    wide: ast.expr
+        軸を足した値から作った値 (1 x 件数 x 1 など)
+    few: ast.expr
+        軸の少ない値
+    """
+    for few, wide in itertools.permutations(spread_nodes(node), 2):
+        count, sizes = shapes.tree(few) or [], shapes.tree(wide) or []
+        if 0 < len(count) < len(sizes) and is_doubtful(
+            shapes, wide, few, value_view(checker, few) == LINE
+        ) and marked_hint(shapes, wide):
+            yield wide, few
 
 
 def crossed_pairs(
@@ -164,8 +202,8 @@ def is_column(checker: Checker, shapes: Shapes, node: ast.expr) -> bool:
 
 
 def lined_column(
-    checker: Checker, marked: Collection[str], lined: bool, shapes: Shapes,
-    node: ast.AST
+    checker: Checker, marked: Collection[str], views: Collection[str],
+    shapes: Shapes, node: ast.AST
 ) -> Optional[tuple[ast.expr, str]]:
     """
     1 次元の配列として読むと決められる表の列と, 直し方を返す関数
@@ -176,8 +214,8 @@ def lined_column(
         名前の表を持つもの
     marked: Collection[str]
         軸を足す書き方で書いた式の名前
-    lined: bool
-        書いた式の全てで, 表の列を 1 次元の配列として使っているか
+    views: Collection[str]
+        書いた式で, 表の列をどちらのつもりで使っているか (LINE か FIXED)
     shapes: Shapes
         その場所での名前ごとの大きさ
     node: ast.AST
@@ -199,7 +237,7 @@ def lined_column(
         columns = [
             column for wide, column in crossed_pairs(
                 checker, marked, shapes, node
-            ) if is_lined(checker, shapes, wide, lined)
+            ) if is_lined(checker, shapes, wide, views)
         ]
     found = next(((column, lined_form(column)) for column in columns
                   if value_view(checker, column) == LINE), None)
@@ -208,7 +246,7 @@ def lined_column(
 
 
 def is_lined(
-    checker: Checker, shapes: Shapes, wide: ast.expr, lined: bool
+    checker: Checker, shapes: Shapes, wide: ast.expr, views: Collection[str]
 ) -> bool:
     """
     相手の表の列を, 1 次元の配列として読むと言い切れる値かを返す関数
@@ -221,21 +259,33 @@ def is_lined(
         その場所での名前ごとの大きさ
     wide: ast.expr
         全ての組の表か, 軸を足した値
-    lined: bool
-        書いた式の全てで, 表の列を 1 次元の配列として使っているか
+    views: Collection[str]
+        書いた式で, 表の列をどちらのつもりで使っているか (LINE か FIXED)
 
     Returns
     ----------
     settled: bool
-        件数 x 1 の表とは計算できない大きさ (7 x 1 など) か, 1 次元の配列として書いた
-        表の列から作った値なら True
+        次のどれかなら True. 件数 x 1 の表とは計算できない大きさ (7 x 1 など), 1 次
+        元の配列として書いた表の列から作った値, モデルの出力の列を選んでから軸を足
+        した値 (M[:, 0][:, None])
     """
-    rows = shapes.tree(wide)[-2]
-    settled = isinstance(rows, int) and rows > 1 or lined and any(
+    rows, last = shapes.tree(wide)[-2:]
+    nodes = list(followed_nodes(shapes.book, wide))
+    lined = set(views) == {LINE} and any(
         isinstance(item, ast.Subscript) and names_table(item)
-        and value_view(checker, item.value) == LINE
-        for item in followed_nodes(shapes.book, wide)
+        and value_view(checker, item.value) == LINE for item in nodes
     )
+
+    # 1 件ずつの計算なら M のままで済む. 列を外して軸を足し直すのは, 全ての組を作
+    # るときだけ
+    turned = last == 1 and FIXED not in views and any(
+        is_stacked(item) and isinstance(item.args[0], ast.Subscript)
+        and names_table(item.args[0])
+        and value_view(checker, item.args[0].value) == FIXED
+        and (shapes.tree(item.args[0].value) or [])[1:] == [1]
+        for item in nodes
+    )
+    settled = isinstance(rows, int) and rows > 1 or lined or turned
 
     return settled
 
@@ -301,7 +351,7 @@ def crossed_message(
     shapes: Shapes, wide: ast.expr, column: ast.expr
 ) -> str:
     """
-    表の列をどちらの向きに使うかを聞く文を返す関数
+    表の列をどちらの向きに使うかを聞く文か, 組の作り直し方の文を返す関数
 
     Parameters
     ----------
@@ -310,7 +360,7 @@ def crossed_message(
     wide: ast.expr
         全ての組の表か, 軸を足した値
     column: ast.expr
-        表の列
+        表の列か, 軸の少ない値
 
     Returns
     ----------
@@ -320,12 +370,15 @@ def crossed_message(
     name = ast.unparse(column).replace("**", "^")
     if not isinstance(column, (ast.Name, ast.Call)):
         name = f"({name})"
+    remade = marked_hint(shapes, wide)
     message = (
         f"{value_text(wide, shapes.tree(wide))} と "
-        f"{value_text(column, shapes.tree(column))} の計算では、{name} の値を"
-        "、行ごとに 1 つずつ使うのか、列ごとに 1 つずつ使うのかが決まりません。行"
-        f"ごとなら {name}[:, None, 0]、列ごとなら {name}[None, :, 0] と書いてくださ"
-        "い。"
+        f"{value_text(column, shapes.tree(column))} "
+    ) + (
+        f"は、軸の数が違います。{remade}" if remade else
+        f"の計算では、{name} の値を、行ごとに 1 つずつ使うのか、列ごとに 1 つずつ使"
+        f"うのかが決まりません。行ごとなら {name}[:, None, 0]、列ごとなら "
+        f"{name}[None, :, 0] と書いてください。"
     )
 
     return message

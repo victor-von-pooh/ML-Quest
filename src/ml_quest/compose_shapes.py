@@ -97,6 +97,10 @@ class Shapes:
         self.found: dict[str, Sizes] = dict(self.held)
         self.busy: set[str] = set()
 
+        # 途中の量の名前から, 足した軸をたどった結果 (1 つの名前は 1 度だけたどる)
+        self.ways: dict[str, str] = {}
+        self.owned: dict[str, dict[int, Optional[ast.expr]]] = {}
+
         # 繰り返しの外でだけ使う途中の量 (場[-1] など) の, 大きさを求めるものの
         # 入れ物を用意
         self.outer: Optional[Shapes] = None

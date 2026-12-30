@@ -5,17 +5,15 @@
 import ast
 from typing import Callable, Optional
 
-from ml_quest.compose_axis_marks import numbered
+from ml_quest.compose_axis_sources import (
+    added_by, is_doubtful, spread_nodes
+)
 from ml_quest.compose_check import Checker
 from ml_quest.compose_columns import FIXED, LINE, ONE, value_view
 from ml_quest.compose_fit import PAIRED, is_mixed, written_trees
 from ml_quest.compose_kinds import spliced
-from ml_quest.compose_laws import followed_row
-from ml_quest.compose_shapes import SAME_SIZE, Shapes, is_rows
+from ml_quest.compose_shapes import Shapes, is_rows
 from ml_quest.formula_syntax import List, clean_text, parse_formula
-
-# 位置ごとに計算し, 1 つだけの軸を広げる関数
-SPREADING = (*(name for name in SAME_SIZE if name != "cross"), "max", "min")
 
 # 1 つの式の中で軸を足す回数の上限 (1 つ足すたびに, 残りの所を探し直す)
 MOST_ADDED = 40
@@ -172,7 +170,9 @@ def uneven(
             if not strict and is_paired(shapes, wide, count, sizes):
                 # 表の列は, 1 次元の配列として, 最後の軸にそろえる
                 view = value_view(checker, few)
-                if view not in (LINE, FIXED, ONE):
+                if view not in (LINE, FIXED, ONE) or is_doubtful(
+                    shapes, wide, few, view == LINE
+                ):
                     return None
                 return few, lined_form(few) if view == LINE else (
                     "stack({}, dim=0)"
@@ -199,35 +199,6 @@ def lined_form(node: ast.expr) -> str:
     form = "{}[:, 0]" if simple else "({})[:, 0]"
 
     return form
-
-
-def spread_nodes(node: ast.AST) -> list[ast.expr]:
-    """
-    位置ごとに計算する値を返す関数
-
-    Parameters
-    ----------
-    node: ast.AST
-        式の部分
-
-    Returns
-    ----------
-    nodes: list[ast.expr]
-        計算する値 (位置ごとの計算でなければ空)
-    """
-    nodes: list[ast.expr] = []
-    if isinstance(node, ast.BinOp) and not isinstance(node.op, ast.MatMult):
-        nodes = [node.left, node.right]
-    elif isinstance(node, ast.Compare):
-        nodes = [node.left, *node.comparators]
-    elif isinstance(node, ast.UnaryOp):
-        nodes = [node.operand]
-    elif isinstance(node, ast.Call) and node.func.id in SPREADING and (
-        not node.keywords
-    ):
-        nodes = node.args
-
-    return nodes
 
 
 def is_paired(
@@ -265,64 +236,3 @@ def is_paired(
     ) and count[0] not in sizes[:-len(count)]
 
     return paired
-
-
-def added_by(shapes: Shapes, node: ast.expr, axes: int) -> str:
-    """
-    長さ 1 の軸を足したか, 残した書き方を返す関数
-
-    Parameters
-    ----------
-    shapes: Shapes
-        その場所での名前ごとの大きさ
-    node: ast.expr
-        値
-    axes: int
-        値の軸の数
-
-    Returns
-    ----------
-    way: str
-        stack (軸を足すだけの書き方), reshape, slice (x[:, 1:2]) のどれか (式の
-        中で足した軸でなければ空)
-    """
-    inner = followed_row(shapes.book, node)
-    if isinstance(inner, ast.Call) and (
-        inner.func.id == "stack" and len(inner.args) == 1
-        and type(inner) is ast.Call
-        or inner.func.id == "reshape" and any(
-            isinstance(size, ast.Constant) and size.value == 1
-            for size in inner.args[1:]
-        )
-    ):
-        return inner.func.id
-    if isinstance(inner, ast.Subscript):
-        return "slice" if any(map(is_single, ast.walk(inner.slice))) else ""
-    found = [added_by(shapes, item, axes) for item in spread_nodes(inner)
-             if len(shapes.tree(item) or []) == axes]
-    way = "stack" if "stack" in found else next(filter(None, found), "")
-
-    return way
-
-
-def is_single(node: ast.AST) -> bool:
-    """
-    1 つだけを, 軸を残して選ぶ書き方 (1:2) かを返す関数
-
-    Parameters
-    ----------
-    node: ast.AST
-        [ ] の中の 1 つ
-
-    Returns
-    ----------
-    single: bool
-        1 つだけを選ぶなら True
-    """
-    if not isinstance(node, ast.Slice) or node.step is not None:
-        return False
-    lower = 0 if node.lower is None else numbered(node.lower)
-    upper = None if node.upper is None else numbered(node.upper)
-    single = None not in (lower, upper) and upper - lower == 1
-
-    return single

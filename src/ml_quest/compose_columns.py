@@ -98,7 +98,13 @@ def value_view(
     if isinstance(node, ast.Constant):
         view = ONE
     elif isinstance(node, ast.Name):
-        view = name_view(checker, node.id, seen)
+        # 繰り返しの中の量は, どの繰り返しからたどったかで変わる
+        key = (node.id, *(
+            name for name in seen if name in checker.reading.states
+        ))
+        if key not in checker.views:
+            checker.views[key] = name_view(checker, node.id, seen)
+        view = checker.views[key]
     elif isinstance(node, ast.Subscript):
         view = ONE if is_picked(checker, node) else chosen_view(
             value_view(checker, node.value, seen), node

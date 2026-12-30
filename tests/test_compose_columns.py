@@ -3,11 +3,14 @@
 NumPy で計算したときと同じ意味で読むことのテスト
 """
 
+import functools
 from typing import Any, Mapping, Optional
+from unittest import mock
 
 import numpy as np
 import pytest
 
+from ml_quest import compose_columns
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_sure import read_written
 
@@ -25,6 +28,10 @@ GIVEN = ("k = linspace(-1, 1, 7)\na: 求める 7\nS: 求める 2 x 3\n"
          "M: モデル x -> 1\nN: モデル x -> 3\n")
 USED = "sum(a) + sum(k) + sum(S) + mean(M) + mean(N) + mean(x) + mean(y)"
 PAIRS = "K = np.exp(-(x[:, None] - x[None, :])^2)\n"
+GAPS = "差 = (x[:, None] - x[None])^2\n"
+
+# 順位を学ぶ loss の, 件どうしの組ごとの値
+RANKS = "relu(1 - (y[:, None] - y[None]) * (m[:, None] - m[None]))"
 
 
 def columns_reading(
@@ -98,7 +105,9 @@ def numpy_value(rows: str) -> np.ndarray:
     value: np.ndarray
         最後の行の値
     """
-    held: dict[str, Any] = {"np": np, **VALUES}
+    held: dict[str, Any] = {
+        "np": np, "relu": functools.partial(np.maximum, 0), **VALUES
+    }
     for row in rows.splitlines():
         name, text = row.split(" = ", 1)
         held[name] = eval(text.replace("^", "**"), dict(held))
@@ -134,8 +143,19 @@ def numpy_value(rows: str) -> np.ndarray:
     "答え = np.exp(-d2) * y",
     "答え = np.array([x, y])",
     # モデルの出力は 件数 x 1 の表
-    "答え = M[:, None] - k", "z = M[:, 0]\n答え = z[:, None] - z[None]",
-    "答え = N[:, None] * N[None]", "答え = N * y[:, None]"
+    "z = M[:, 0]\n答え = z[:, None] - z[None]",
+    "答え = N[:, None] * N[None]", "答え = N * y[:, None]",
+    # 列を選んでから軸を足した, モデルの出力の組
+    "m = M[:, 0]\n答え = " + RANKS,
+    GAPS + "出 = (M[:, 0][:, None] - M[:, 0][None])^2\n答え = (差 - 出)^2",
+    GAPS + "m = M[:, 0]\n出 = (m[:, None] - m[None])^2\n"
+    "力 = np.sum(差 * 出, axis=1)\n答え = (力 - y)^2",
+    "答え = (M[:, 0][:, None] - y)^2", "答え = (M[:, None, 0] - y)^2",
+    PAIRS + "答え = K * M[:, 0][:, None]", "答え = M[:, 0][:, None] - k",
+    # 件数 x 1 の表どうしの組と, 1 次元の配列のつもりでは計算できない組
+    "答え = M[:, None] - M[None]", "答え = M[:, None] - k[:, None]",
+    "答え = M[:, None] * S", "答え = x[:, None] * M - k",
+    GAPS + "答え = 差[:, :, None] * (N[:, None] - N[None])"
 ])
 def test_columns_are_one_row_of_numbers(rows: str) -> None:
     """
@@ -196,6 +216,61 @@ def test_unclear_columns_still_stop(rows: str, words: str) -> None:
     fault, = columns_reading(rows).faults
     assert words in fault.message
     assert not fault.example
+
+
+@pytest.mark.parametrize("rows, name", [
+    (GAPS + "出 = (M[:, None] - M[None])^2\n答え = (差 - 出)^2", "M"),
+    (GAPS + "出 = (M[:, None] - M[None])^2\n力 = np.sum(差 * 出, axis=1)\n"
+     "答え = (力 - y)^2", "M"),
+    ("答え = (M[:, None] - y)^2", "M"), (PAIRS + "答え = K * M[:, None]", "M"),
+    ("答え = " + RANKS.replace("m[", "M["), "M"),
+    ("m = 2 * M\n答え = " + RANKS, "m"),
+    ("答え = (M + 1)[:, None] - k", "(M + 1)"), ("答え = M[:, None] * N", "M"),
+    ("出 = M[:, None] - M[None]\n答え = 出 * y", "M"),
+    # 広がる組が無く, 1 件ずつの差になる計算
+    ("答え = M[None] - x[:, None]", "M"), ("答え = stack(x, dim=1) - k", "x")
+])
+def test_model_columns_with_added_axes_stop(rows: str, name: str) -> None:
+    """
+    1 件に 1 つの数を出すモデルの出力 (件数 x 1) に軸を足すと, 件数 x 件数 のつもり
+    の計算が 件数 x 件数 x 件数 に広がるので, 列を選んでから足す書き方を伝えて止める
+    """
+    fault, = columns_reading(rows).faults
+    assert f"{name} は 件数 x 1 の表です。" in fault.message
+    assert f"{name}[:, 0][:, None] のように" in fault.message
+    assert not fault.example
+
+
+@pytest.mark.parametrize("way", ["-", "*"])
+def test_pairs_with_several_numbers_stop(way: str) -> None:
+    """
+    件どうしの組ごとに 1 つの数と 3 つの数の計算は, 後ろからそろえると件数と 3 が
+    重なって計算できないので, 終わりに軸を足す書き方を伝えて止める
+    """
+    fault, = columns_reading(
+        f"{GAPS}出 = N[:, None] - N[None]\n答え = 差 {way} 出"
+    ).faults
+    assert "差 を「差[:, :, None]」と書くと" in fault.message
+    assert not columns_reading(
+        f"{GAPS}出 = N[:, None] - N[None]\n答え = 差[:, :, None] {way} 出"
+    ).faults
+
+
+def test_long_rows_of_names_are_followed_once() -> None:
+    """
+    前の量を 3 回ずつ使う途中の量が並んでいても, 1 つの名前は 1 度だけたどる (たど
+    り直すと, 量が 1 つ増えるたびに読む時間が 3 倍になる)
+    """
+    rows = "v0 = x\n" + "".join(
+        f"v{index} = v{index - 1}^2 + v{index - 1} * sin(v{index - 1})\n"
+        for index in range(1, 10)
+    )
+    with mock.patch.object(
+        compose_columns, "name_view", wraps=compose_columns.name_view
+    ) as viewed:
+        reading = columns_reading(f"{rows}答え = v9[:, None] * M[:, 0][None]")
+    assert not reading.faults
+    assert viewed.call_count < 1000
 
 
 def test_values_of_array_files_still_stop() -> None:
