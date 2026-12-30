@@ -6,6 +6,7 @@ from typing import Any, Collection, Mapping, Optional
 from ml_quest.compose import read_compose
 from ml_quest.compose_crossings import settle_crossed
 from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_rows import row_shapes
 
 # 直して読み直す回数の上限 (式を読めるようになると, 次の段の確かめに進む)
@@ -37,10 +38,11 @@ def read_written(
         fixed = {(fault.field, fault.line): fault.sure
                  for fault in reading.faults if fault.sure and fault.line}
         if not reading.faults:
-            given = known.get("data") or {}
-            fixed = settle_crossed(reading, first, {
-                **given, **row_shapes(reading.rows, given)
-            }, known.get("traits") or {})
+            data = known.get("data") or {}
+            given = (reading, first,
+                     {**data, **row_shapes(reading.rows, data)},
+                     known.get("traits") or {})
+            fixed = settle_crossed(*given) or drawn_uses(*given)
         if not fixed:
             break
         current = {field: put_lines(text, {

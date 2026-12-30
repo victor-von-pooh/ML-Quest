@@ -16,7 +16,9 @@ from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_columns import is_unclear_axis, unclear_mark
 from ml_quest.compose_complex import check_complex
-from ml_quest.compose_counts import alike_message, counted_message
+from ml_quest.compose_counts import (
+    alike_message, counted_message, counting, later_names
+)
 from ml_quest.compose_fields import note_fields
 from ml_quest.compose_files import file_text
 from ml_quest.compose_fit import (
@@ -70,6 +72,7 @@ from ml_quest.compose_shapes import (
     item_shape, model_example, opened, passed_places, passed_trees,
     read_data, resized_port, size_mismatch
 )
+from ml_quest.compose_sized import count_message
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
@@ -318,6 +321,9 @@ class Checker:
                 for key in ("rows", "columns")
                 if word in label_places(item.get(key, []))
             ), None)
+            told = count_message(self, text, looped)
+            if told:
+                return told
             if word in self.classes:
                 return misused_class(word)
             if self.traits.get(word, {}).get("files"):
@@ -990,7 +996,10 @@ def check_values(checker: Checker) -> None:
         **{name: [("始めの値", item["start"]), ("次の値", item["next"])]
            for name, item in reading.states.items()}
     }
+    later, named = later_names(reading), checker
     for name, parts in written.items():
+        # 使う値だけのための行では, 作る数を「件数」で書ける
+        checker = counting(named) if name in later else named
         for label, text in parts:
             looped = label != "始めの値"
             message = checker.formula_message(text, looped)

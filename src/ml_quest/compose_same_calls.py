@@ -14,13 +14,14 @@ from ml_quest.compose_axis_marks import numbered
 from ml_quest.compose_chosen import bracketed
 from ml_quest.compose_columns import LINE, text_view
 from ml_quest.compose_kinds import spliced
-from ml_quest.compose_shapes import OUTSIDE, Shapes, Sizes
+from ml_quest.compose_shapes import OUTSIDE, ROWS, Shapes, Sizes
 from ml_quest.formula_syntax import (
     DRAWS, FormulaError, clean_text, parse_formula
 )
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
+    from ml_quest.compose_lines import Reading
 
 # 関数の前に付ける, 道具の名前. 例: np.arcsin, torch.nn.functional.gelu
 ARRAYS = ("np", "numpy", "jnp")
@@ -112,7 +113,8 @@ PAIRED_FOLDS = {"max": "argmax", "min": "argmin", "sort": "argsort"}
 
 # 軸の番号か数で書き方が決まる関数
 AXIS_CALLS = ("transpose", "swapaxes", "swapdims", "permute", "flip",
-              "fftshift", "ifftshift", "diag", "outer", "dot")
+              "fftshift", "ifftshift", "diag", "diagonal", "outer", "dot",
+              "cross_entropy")
 
 # 大きさを保つフーリエ変換. 式の fft と同じ割り方の norm だけを読む
 WAVES = ("fft", "ifft", "fft2", "ifft2")
@@ -136,34 +138,6 @@ LETTERS = "abcdefgh"
 
 # 式と構文木から, 直す所と, 同じ値になる書き方を順に返す関数
 Finder = Callable[[str, ast.AST], Iterator[tuple[ast.expr, str]]]
-
-
-def spelled_calls(
-    checker: "Checker", text: str, looped: bool = True
-) -> str:
-    """
-    NumPy と PyTorch の関数の呼び出しを, 同じ値になる式の書き方に直す関数
-
-    Parameters
-    ----------
-    checker: Checker
-        名前の表を持つもの
-    text: str
-        式. 例: asin(x) + log10(y)
-    looped: bool = True
-        繰り返しの中で計算することがある式か
-
-    Returns
-    ----------
-    spelled: str
-        直した式. 例: atan2(x, sqrt(1 - x^2)) + (log(y) / log(10)) (意味を 1 つに
-        決められない呼び出しと, 読めない式は, 元のまま)
-    """
-    spelled = respelled(
-        text, functools.partial(rewritten_calls, checker, looped)
-    )
-
-    return spelled
 
 
 def spelled_picks(checker: "Checker", text: str) -> str:
@@ -912,13 +886,19 @@ def sized_text(
         return ""
     value, *rest = given
     shown = bracketed(source, value)
+    texts = [ast.get_source_segment(source, item) or "" for item in given]
     if name in ("outer", "dot"):
         return paired_text(name, [bracketed(source, item) for item in given],
                            sizes) if not options else ""
-    if name == "diag":
-        return diagonal_text(shown, sizes[0]) if (
+    if name in ("diag", "diagonal"):
+        return diagonal_text(shown, sizes[0], name) if (
             not rest and not options
         ) else ""
+    if name == "cross_entropy":
+        # 軸が 3 つ以上なら, クラスの軸は PyTorch では 2 つ目, 式の ce では終わり
+        return f"ce({', '.join(texts)})" if not options and [
+            len(size or []) for size in sizes
+        ] == [2, 1] else ""
     axes = written_axes([*rest, *options.values()], set(options))
     if axes is None:
         return ""
@@ -974,7 +954,8 @@ def written_axes(
 
 
 def known_sizes(
-    checker: "Checker", text: str, place: Optional[str]
+    checker: "Checker", text: str, place: Optional[str],
+    sizing: type[Shapes] = Shapes
 ) -> Sizes:
     """
     式の一部の値の大きさを返す関数
@@ -987,11 +968,36 @@ def known_sizes(
         式の一部
     place: Optional[str]
         繰り返しの外の式なら OUTSIDE, 中の式なら None
+    sizing: type[Shapes] = Shapes
+        大きさを求めるもの
 
     Returns
     ----------
     sizes: Sizes
         大きさ (読めなければ None)
+    """
+    try:
+        tree = parse_formula(text, checker.models, True)
+    except FormulaError:
+        return None
+    sizes = sizing(parsed_rows(checker), checker.data, place).tree(tree)
+
+    return sizes
+
+
+def parsed_rows(checker: "Checker") -> "Reading":
+    """
+    式の形を読める行だけを残した, 読んだ行を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+
+    Returns
+    ----------
+    kept: Reading
+        読んだ行 (直す所のある式と, その式を使う繰り返しは除いたもの)
     """
     reading, models = checker.reading, checker.models
     kept = replace(reading, values={
@@ -1003,14 +1009,8 @@ def known_sizes(
             for row in state.values()
         )
     })
-    try:
-        sizes = Shapes(kept, checker.data, place).tree(
-            parse_formula(text, models, True)
-        )
-    except FormulaError:
-        return None
 
-    return sizes
+    return kept
 
 
 def is_parsed(text: str, models: list[str]) -> bool:
@@ -1155,9 +1155,9 @@ def flattened_text(shown: str, sizes: Sizes, axes: list[int]) -> str:
     return fixed
 
 
-def diagonal_text(shown: str, sizes: Sizes) -> str:
+def diagonal_text(shown: str, sizes: Sizes, name: str) -> str:
     """
-    diag の, 同じ値になる書き方を返す関数
+    diag と diagonal の, 同じ値になる書き方を返す関数
 
     Parameters
     ----------
@@ -1165,19 +1165,21 @@ def diagonal_text(shown: str, sizes: Sizes) -> str:
         渡した値
     sizes: Sizes
         その大きさ (分からなければ None)
+    name: str
+        関数の名前
 
     Returns
     ----------
     fixed: str
-        書き方. 並びなら x * eye(5), 正方形の表なら einsum('ii->i', x) (ほかの形
-        なら空)
+        書き方. 並びの diag なら x * eye(5), 正方形の表なら einsum('ii->i', x)
+        (ほかの形なら空)
     """
     fixed = ""
-    if sizes and all(isinstance(size, int) for size in sizes) and (
-        len(set(sizes)) == 1
-    ):
-        fixed = {1: f"({shown} * eye({sizes[0]}))",
-                 2: f"einsum('ii->i', {shown})"}.get(len(sizes), "")
+    if sizes and None not in sizes and len(set(sizes)) == 1:
+        if len(sizes) == 2:
+            fixed = f"einsum('ii->i', {shown})"
+        elif len(sizes) == 1 and name == "diag" and sizes != [ROWS]:
+            fixed = f"({shown} * eye({sizes[0]}))"
 
     return fixed
 
