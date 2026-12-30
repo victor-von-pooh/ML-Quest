@@ -59,6 +59,10 @@ from ml_quest.compose_public_skeleton import (
     TUNED_UPDATES, fed_lines, fed_part, feeding_first, public_changes,
     public_results, tunes_public
 )
+from ml_quest.compose_rates import (
+    MODEL_RATE, RATE_CHANGE, RATE_NOTE, RATE_PART, RATE_STEP, learns_numbers,
+    numbers_guide, rate_lines
+)
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
     data_columns, data_traits, file_columns, is_single_graph,
@@ -117,9 +121,6 @@ PERIODIC_KINDS = {2: "wave", 3: "image"}
 # データの分析の段階がデータセットを書き出す場所 (プロジェクトのディレクトリ
 # から)
 COMPOSE_DATASET = "outputs/dataset"
-
-# モデルの学習率 (求める値の学習率は compose.py)
-MODEL_RATE = 0.001
 
 # 更新の回数の目安 (求める値だけの課題と, モデルのある課題と, その中で乱数から
 # 新しいものを作る課題) と, データが無いときの 1 エポックの更新の回数. データが
@@ -1388,14 +1389,14 @@ STARTS_LINE = "# starts は, 始めの値を試す数. "
 OPTIMIZER = Template('''optimizer:
   name: Adam
   params:
-    lr: $lr
+${note}    lr: $lr
 $betas
 scheduler:
   name: CosineAnnealingLR
   params:
     T_max: auto
 
-''')
+$guide''')
 
 # Adam が勾配の大きさを覚える長さ (forgets_fast の課題だけ)
 BETAS_LINES = '''\
@@ -1903,6 +1904,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
 
     # 学習の流れ
+    guided = has_numbers_rate(problem, reading)
+    if guided:
+        parts.append(RATE_PART)
     if reading.measured:
         parts.append(SHAPES_PART)
     if shown:
@@ -1923,7 +1927,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     parts += [writer_part(reading, bundled), main_text(
         rows, names, split, filled, shown,
         BUNDLES_LINE * bundled + UNBUNDLED_LINES * bool(told) +
-        writer_line(reading, bundled), reading, rated, roomy
+        writer_line(reading, bundled), reading, rated, roomy, guided
     )]
     script = "".join(parts)
 
@@ -1986,7 +1990,7 @@ def material_values(problem: dict, names: list[str]) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    bundles: str, reading: Reading, rated: str, roomy: bool
+    bundles: str, reading: Reading, rated: str, roomy: bool, guided: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -2012,6 +2016,8 @@ def main_text(
         とのデータが入る. 音を使わなければ空)
     roomy: bool
         1 件の大きさを見て, 1 回に渡す件数を決め直すか
+    guided: bool
+        組み立てたモデルを見て, 学習率を決め直すか
 
     Returns
     ----------
@@ -2032,10 +2038,13 @@ def main_text(
     if rows:
         read.append(f"    networks = make_networks("
                     f"cfg{f', {sized}' if filled and names else ''})")
-    before, result = "", "    show_results(experiment, cfg)\n" * shown
+    if guided:
+        read.append(RATE_STEP)
+    before = RATE_NOTE * guided
+    result = "    show_results(experiment, cfg)\n" * shown
     public = public_names(reading)
     if public:
-        before = TERMS_LINES
+        before += TERMS_LINES
         read.append("    terms = read_terms("
                     f"cfg, {json.dumps(public, ensure_ascii=False)})")
     if reading.sequences:
@@ -2357,6 +2366,31 @@ def forgets_fast(reading: Reading) -> bool:
     return fast
 
 
+def has_numbers_rate(problem: dict, reading: Reading) -> bool:
+    """
+    モデルの学習率を, 数の並びだけを扱うモデルの値にする課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    numbers: bool
+        学習率を numbers_guide の値にして, 学習のコードがモデルに合わせて下げる
+        なら True
+    """
+    numbers = learns_numbers(
+        reading, network_rows(problem, reading),
+        read_shapes(problem, reading), content_kind_of(problem)
+    )
+
+    return numbers
+
+
 def is_long(reading: Reading) -> bool:
     """
     乱数から新しいものを作るので, 長く学習する課題かを返す関数
@@ -2587,7 +2621,9 @@ def compose_text(
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )
+    given = count is not None or written_split(problem)
     count = train_count(problem, count)
+    known = count if names and given else None
     epochs = SEARCH_EPOCHS if searched else updates // STEPS
     if batched and not law:
         epochs = epoch_count(
@@ -2597,6 +2633,8 @@ def compose_text(
         ) if tuned else epoch_count(
             count, MAKING_UPDATES if making else UPDATES, size
         )
+    guided = has_numbers_rate(problem, reading)
+    note, guide = rate_lines(known, bool(names)) if guided else ("", "")
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -2610,8 +2648,10 @@ def compose_text(
             reading.calculated
         ) else OPTIMIZER.substitute(
             lr=language_rate(reading) if ready or tuned
+            else numbers_guide(known).rate if guided
             else MODEL_RATE if rows else FOUND_RATE,
-            betas=BETAS_LINES if forgets_fast(reading) else ""
+            betas=BETAS_LINES if forgets_fast(reading) else "",
+            note=note, guide=guide
         ),
         epochs=1 if reading.calculated else epochs,
         length="学ぶものが無いので, 書いた計算を 1 回だけ行う"
@@ -2755,7 +2795,8 @@ def compose_readme(problem: dict) -> str:
               *tell(reading, whole, bundles, sounded)]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
-              *change_lines(reading, rows, names, bool(names) and not whole),
+              *change_lines(reading, rows, names, bool(names) and not whole,
+                            has_numbers_rate(shrunk, reading)),
               *([LAST_CHANGE] if keeps_last(shrunk, reading) else [])]
     limit = limited_batch(shrunk, reading)
     if limit and limit.count <= FEW:
@@ -3591,7 +3632,8 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
 
 
 def change_lines(
-    reading: Reading, rows: dict, names: list[str], batched: bool
+    reading: Reading, rows: dict, names: list[str], batched: bool,
+    guided: bool
 ) -> list[str]:
     """
     README の「直すときに変える所」の行を作る関数
@@ -3606,6 +3648,8 @@ def change_lines(
         式が使うデータの名前
     batched: bool
         データを小分けに渡すか
+    guided: bool
+        組み立てたモデルを見て, 学習のコードが学習率を決め直すか
 
     Returns
     ----------
@@ -3647,7 +3691,7 @@ def change_lines(
             "- 学習率: `optimizer.params.lr`. 値が途中で跳ねるなら小さく, ほと"
             "んど動かないなら大きくする" + (
                 ". 求める値の学習率は別に, `compose` の `unknown_lr` で決める"
-                if has_own_rate(reading) else ""
+                if has_own_rate(reading) else RATE_CHANGE if guided else ""
             ),
             *(["- 勾配の大きさを覚える長さ: `optimizer.params.betas` の 2 つ目"
                ". 値がいつまでも揺れるなら, Adam の初めの値の 0.999 に戻す"]
