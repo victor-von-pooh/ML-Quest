@@ -189,8 +189,43 @@ def test_only_the_count_is_changed() -> None:
                   "結果 (見た を渡す): 和").faults
     assert (fault.line, fault.example) == (5, "")
     assert fault.message.endswith(
-        "台 の 256 と書いた所を、渡した件数に合わせて変わる書き方に替えてください。"
+        "この行は 256 件のときしか計算できないので、台 に書いた 256 を使わず、どの件数"
+        "を渡しても計算できる式に替えてください。"
     )
+
+
+@pytest.mark.parametrize("names, use", [
+    # 件をまたいで並べ直す式 (行に 64 は無い)
+    ("A: モデル 3 -> 1", "reshape(A(見た), 8, 8)"),
+    # 学習のときの件に 1 つずつ決まる, 求める値
+    ("重み: 求める 64 x 3\nA: モデル 3 -> 3", "A(見た) * 重み")
+])
+def test_a_count_that_is_not_written_is_not_pointed_at(
+    names: str, use: str
+) -> None:
+    """
+    件の数を書いていない行では, 無い数を指さずに, どの件数でも計算できる式に替える
+    ように伝えること
+
+    Parameters
+    ----------
+    names: str
+        足す行
+    use: str
+        使う値の式
+
+    Returns
+    ----------
+    None
+    """
+    rows = f"元 = uniform(64, 3)\n見た = 元 + 0.1 * normal(64, 3)\n{names}"
+    term = f"差: mean(({use})^2)"
+    fault, = read(rows, f"結果 (見た を渡す): {use}", term).faults
+    assert fault.message.endswith(
+        "この行は 64 件のときしか計算できないので、どの件数を渡しても計算できる式に替"
+        "えてください。"
+    )
+    assert not fault.example
 
 
 @pytest.mark.parametrize("rows, formula, example", [
@@ -328,6 +363,16 @@ def test_a_single_item_is_noted() -> None:
     assert note.example == "絵 = reshape(A(見た), -1, 3, 1)"
     fixed = read(names.replace(note.text, note.example), uses)
     assert not fixed.faults and not fixed.notes
+
+    # 条件が 1 件だけで, ほかの値が 64 件の課題. 式に書いた 1 は件の数ではない
+    names = "点 = uniform(64, 2)\n条件 = uniform(1, 1)\nK: モデル 3 -> 1"
+    use = "K(cat(条件 * ones(64, 1), 点, dim=1))"
+    note, = read(names, f"答え (条件 を渡す): {use}",
+                 f"差: mean({use}^2)").notes
+    assert note.message.endswith(
+        "この行は 1 件のときしか計算できないので、どの件数を渡しても計算できる式に替え"
+        "てください。"
+    )
 
 
 def test_the_tried_count_meets_no_size() -> None:

@@ -129,9 +129,8 @@ def count_faults(
             (place, row) if place == "names" else ("uses", name)
         ]
         way = "、".join(change.told for change in own) or (
-            f"{'、'.join(written_rows(passed, (place, row)))} {count} と書いた所"
-            "を、渡した件数に合わせて変わる書き方に"
-        ).lstrip()
+            f"{written_count(passed, (place, row))}どの件数を渡しても計算できる式に"
+        )
         faults.append(Fault(
             place, number, shown, f"{head}{way}替えてください。",
             changed_line(shown, own)
@@ -578,9 +577,10 @@ def redrawn_rows(passed: Passed, changes: Iterable[Change]) -> list[str]:
     return [*dict.fromkeys(rows)]
 
 
-def written_rows(passed: Passed, row: tuple[str, str]) -> list[str]:
+def written_count(passed: Passed, row: tuple[str, str]) -> str:
     """
-    計算できない行が使う行のうち, 件の数を書いた行を伝える言い方を返す関数
+    計算できない行の直し方が決まらないときに, 使わないほうがよい件の数の言い方を返
+    す関数
 
     Parameters
     ----------
@@ -591,18 +591,20 @@ def written_rows(passed: Passed, row: tuple[str, str]) -> list[str]:
 
     Returns
     ----------
-    rows: list[str]
-        例: ["台 の"] (計算できない行に書いていれば空)
+    told: str
+        例: 台 に書いた 256 を使わず、 (件の数をどこにも書いていない課題と, 1 がほ
+        かの大きさにも出てくる 1 件だけの課題では空)
     """
     found = [
         (place, name) for place, name, text in row_texts(
             narrowed(passed, passed.count), passed.sizes
         ) if any(isinstance(node, ast.Constant) and node.value == passed.count
                  for node in ast.walk(parsed(text)[1] or ast.Constant(0)))
-    ]
-    rows = [] if row in found else [f"{name} の" for _, name in found if name]
+    ] if passed.count > 1 else []
+    names = "、".join(dict.fromkeys(name for _, name in found if name))
+    where = "" if row in found or not names else f"{names} に書いた "
 
-    return rows
+    return f"{where}{passed.count} を使わず、" if found else ""
 
 
 def row_texts(
