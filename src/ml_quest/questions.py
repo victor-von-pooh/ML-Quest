@@ -1770,7 +1770,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COMPOSED, {"any": [
          {"all": [
              {"any": [{"id": f"data.{place}.integers.guess", "filled": True}
-                      for place in ("shapes.target", "reading.sets")]},
+                      for place in ("shapes.target", "reading.sets",
+                                    "reading.answer")]},
              {"none": [{"id": SOUGHT_COLUMN, "filled": True}]}
          ]},
          {"all": [{"whole": True}, {

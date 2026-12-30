@@ -20,8 +20,9 @@ import yaml
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
     CLASS_WAY, FOLDERS_OPTION, INPUT_OPTION, SINGLE_WAY, TARGET_OPTION,
-    action_note, apart_sets, forget_sets, goal_name, is_seen, role_note,
-    set_options, sets_note, sets_record, told_sets, unsure_note, with_sets
+    action_note, apart_sets, forget_sets, goal_name, is_seen, named_field,
+    role_note, set_options, sets_note, sets_record, told_sets, unsure_note,
+    with_sets
 )
 from ml_quest.array_tables import (
     PACKS, table_guess, table_loader, unread_arrays_text, with_table
@@ -1731,6 +1732,49 @@ def goal_integers(
     return held
 
 
+def named_value(data: Any, record: Optional[dict]) -> dict:
+    """
+    名前で正解と分かるものがあるときに, データの読み方の記録に足すものを返す関数
+
+    X と y のように, ML-EDA が名前で正解を決めたデータでは, 求めたい配列を聞かない. 聞
+    くデータでは, 選んだ配列を先に使う
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    record: Optional[dict]
+        told_sets の記録 (配列の種類の数を聞かないデータなら None)
+
+    Returns
+    ----------
+    held: dict
+        answer (値の, フォルダかファイルに書いてあった名前 name と, 値が 0 以上の整数だ
+        けなら value_integers の結果の integers. 場なら, 名前と whole (True)). 数の値
+        でも場でもないか, 求めたい配列を選んでいれば空
+    """
+    choice = (data.source or {}).get("array_choice") or {}
+    if goal_name(record) is not None:
+        return {}
+    numbers = single_numbers(data)
+    if choice.get("single") is None:
+        field = None if record else named_field(data.source, numbers)
+        held = {} if field is None else {
+            "answer": {"name": field, "whole": True}
+        }
+        return held
+    name = next((name for name, column in numbers.items()
+                 if column == choice["single"]), None)
+    if name is None:
+        return {}
+    integers = value_integers(name, data.frame[numbers[name]])
+    held = {"answer": {
+        "name": name, **({"integers": integers} if integers else {})
+    }}
+
+    return held
+
+
 def record_counters(
     problem: dict, record: Optional[dict], data: Any, seen: bool,
     shapes: Optional[dict[str, dict]]
@@ -1899,6 +1943,7 @@ def read_values(
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
     reading |= record_counters(problem, sets, data, known, shapes)
+    reading |= named_value(data, sets)
 
     # 長い録音は, 値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
     # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
