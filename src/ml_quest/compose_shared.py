@@ -1,0 +1,547 @@
+# 役割「式で組み立てる」の「式で使うもの」に書き写した行で, u += 1 のように値をその場
+# で変える行が, 同じ値を指す別の名前の値も変える所を見つける部分. PyTorch と NumPy で
+# は w = u の後に u += 1 と書くと w も変わるが, 式としては w は元の値のままになる
+import ast
+from dataclasses import dataclass, field, replace
+import itertools
+import re
+from typing import Iterator, Mapping, NamedTuple, Optional
+
+from ml_quest.compose_defs import Rule
+from ml_quest.compose_lines import FIELDS, Fault, numbered_lines
+
+# 値を写さずに, 同じ値を別の形で指す関数と, 括弧を付けずに書くもの. 型を変える関数は,
+# 型が元と同じなら同じ値を指す
+VIEWS = {
+    "view", "reshape", "transpose", "permute", "t", "unsqueeze", "squeeze",
+    "expand", "flatten", "contiguous", "detach", "narrow", "select", "chunk",
+    "split", "unbind", "tensor_split", "unfold", "ravel", "diagonal",
+    "unflatten", "expand_as", "view_as", "broadcast_to", "movedim",
+    "moveaxis", "swapaxes", "swapdims", "to", "float", "double", "type",
+    "type_as", "asarray", "as_tensor", "from_numpy", "numpy", "cpu", "cuda"
+}
+VIEW_PARTS = ("T", "mT", "H", "data", "real", "imag")
+
+# 道具の名前. torch.reshape(x, …) では, 値は 1 つ目に渡したもの
+TOOLS = ("torch", "np", "numpy", "F", "jnp")
+
+# 配列の大きさを返すもの. 1 つの数なので, その場で変えても別の名前は変わらない
+COUNTS = ("shape", "size", "len", "ndim", "dim", "numel", "item")
+
+# 数だけを渡すと, 1 つの数を返す関数
+NUMBERS = ("int", "float", "max", "min")
+
+
+class Change(NamedTuple):
+    # 値をその場で変える所. 変える名前と, 別の名前を後で使うときに直す所
+    name: str
+    fault: Fault
+
+
+@dataclass
+class Scope:
+    # 名前から, 指している値の番号と, ただの数の名前. stale は, 一緒に変わった名前か
+    # ら, 直す所. taken は, 値の番号から, その値を受け取った名前
+    values: dict[str, int] = field(default_factory=dict)
+    counts: set[str] = field(default_factory=set)
+    stale: dict[str, Fault] = field(default_factory=dict)
+    taken: dict[int, str] = field(default_factory=dict)
+
+
+@dataclass
+class Effect:
+    # 1 つの決まりを呼ぶと起きること. changed は, 受け取る値の名前から, その値を変え
+    # る行. shown は, 終わりの式がそのまま指す受け取る値の名前
+    changed: dict[str, Fault] = field(default_factory=dict)
+    shown: Optional[str] = None
+
+
+def shared_faults(
+    texts: Mapping[str, Optional[str]], rules: Mapping[str, Rule]
+) -> list[Fault]:
+    """
+    値をその場で変えたために, 後で使う別の名前の値も変わる所を返す関数
+
+    Parameters
+    ----------
+    texts: Mapping[str, Optional[str]]
+        欄の名前から, 答えの文
+    rules: Mapping[str, Rule]
+        値を受け取る形で書いた決まり
+
+    Returns
+    ----------
+    faults: list[Fault]
+        値を変える行と, 直し方 (def の中の行は, 呼んだ所で別の名前が変わるときも,
+        def の中の行を返す. 初めの 1 つだけ)
+    """
+    follower = Follower(texts, rules)
+    inner = {number for rule in rules.values()
+             for number in (rule.line, *rule.rest)}
+    rows = [
+        (place, number, shown, plain)
+        for place in FIELDS if place in texts
+        for number, shown, plain in numbered_lines(texts[place])
+        if place != "names" or number not in inner
+    ]
+    faults = follower.inner_faults() or follower.followed(rows, Scope())
+
+    return faults[:1]
+
+
+class Follower:
+    """
+    行を上から順にたどり, 名前の指す値を調べるクラス
+
+    Attributes
+    ----------
+    rules: Mapping[str, Rule]
+        値を受け取る形で書いた決まり
+    lines: dict[int, tuple[str, str]]
+        「式で使うもの」の行の番号から, 書いた行と, 字の形をそろえた行
+    effects: dict[str, Effect]
+        決まりの名前から, 呼ぶと起きること
+    """
+    def __init__(
+        self, texts: Mapping[str, Optional[str]], rules: Mapping[str, Rule]
+    ) -> None:
+        """
+        行と決まりを受け取る関数
+
+        Parameters
+        ----------
+        texts: Mapping[str, Optional[str]]
+            欄の名前から, 答えの文
+        rules: Mapping[str, Rule]
+            値を受け取る形で書いた決まり
+        """
+        self.rules = rules
+        self.lines = {number: (shown, plain) for number, shown, plain
+                      in numbered_lines(texts.get("names"))}
+        self.effects: dict[str, Effect] = {}
+        self.fresh = itertools.count()
+
+    def inner_faults(self) -> list[Fault]:
+        """
+        def の中だけで, 別の名前の値が変わる所を返す関数
+
+        Parameters
+        ----------
+        None
+
+        Returns
+        ----------
+        faults: list[Fault]
+            直す所
+        """
+        faults = [fault for name in self.rules
+                  for fault in self.studied(name)[1]]
+
+        return faults
+
+    def studied(self, name: str) -> tuple[Effect, list[Fault]]:
+        """
+        1 つの決まりの中をたどる関数
+
+        Parameters
+        ----------
+        name: str
+            決まりの名前
+
+        Returns
+        ----------
+        effect: Effect
+            呼ぶと起きること
+        faults: list[Fault]
+            決まりの中の直す所
+        """
+        if name in self.effects:
+            return self.effects[name], []
+
+        # 自分を呼ぶ決まりで, 終わりなくたどらないようにする
+        effect = self.effects[name] = Effect()
+        rule, scope = self.rules[name], Scope()
+        for taken in rule.taken:
+            scope.values[taken] = next(self.fresh)
+            scope.taken[scope.values[taken]] = taken
+        rows = [("names", number, *self.lines[number])
+                for number in rule.rest if number in self.lines]
+        if not rows:
+            rows = [("names", rule.line, "", f"return {rule.body}")]
+        faults = self.followed(rows, scope, effect)
+
+        return effect, faults
+
+    def followed(
+        self, rows: list[tuple[str, int, str, str]], scope: Scope,
+        effect: Optional[Effect] = None
+    ) -> list[Fault]:
+        """
+        行を上から順にたどる関数
+
+        Parameters
+        ----------
+        rows: list[tuple[str, int, str, str]]
+            欄の名前, 行の番号, 書いた行, 字の形をそろえた行
+        scope: Scope
+            名前の指す値
+        effect: Optional[Effect] = None
+            def の中をたどるときに, 呼ぶと起きることを書き込む所
+
+        Returns
+        ----------
+        faults: list[Fault]
+            値をその場で変える行と, 直し方
+        """
+        faults = []
+        for place, number, shown, plain in rows:
+            tree = statement(plain)
+            faults += [scope.stale[word] for word in names_in(tree, plain)
+                       if word in scope.stale]
+            if tree is None:
+                continue
+            value = getattr(tree, "value", None)
+            targets = [tree.target] if isinstance(tree, ast.AnnAssign) else (
+                getattr(tree, "targets", [])
+            )
+            made = [item.id for target in targets if value is not None
+                    for item in ast.walk(target) if isinstance(item, ast.Name)]
+            row = Fault(place, number, shown, "")
+            for change in self.changes(tree, row, scope):
+                faults += self.changed(change, scope, made, tree, effect)
+            if made:
+                self.named(targets, value, scope)
+            elif isinstance(tree, ast.AnnAssign) and is_count(
+                tree.annotation, scope
+            ):
+                scope.counts.update(names_in(ast.parse(
+                    ast.unparse(tree.target)
+                ).body[0], ""))
+            elif effect is not None and isinstance(tree, ast.Return):
+                source = self.source(value, scope)
+                effect.shown = scope.taken.get(
+                    scope.values.get(source or "", -1)
+                )
+
+        return faults
+
+    def changes(
+        self, tree: ast.stmt, row: Fault, scope: Scope
+    ) -> Iterator[Change]:
+        """
+        1 行の中で, 値をその場で変える所を返す関数
+
+        Parameters
+        ----------
+        tree: ast.stmt
+            行の構文木
+        row: Fault
+            行の場所
+        scope: Scope
+            名前の指す値
+
+        Yields
+        ----------
+        change: Change
+            変える名前と, 直す所. 文の {} には, 一緒に変わる名前が入る
+        """
+        if isinstance(tree, ast.AugAssign) and isinstance(
+            tree.target, ast.Name
+        ) and tree.target.id not in scope.counts:
+            name = tree.target.id
+            example = kept_form(tree)
+            yield Change(name, replace(row, example=example, message=(
+                f"{name} と {{}} は同じ値を指しているので、PyTorch と NumPy では、こ"
+                f"の行で {{}} の値も変わります。{{}} を元の値のまま使うなら、「"
+                f"{example}」と書いてください。"
+            )))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(
+                node.func, ast.Name
+            ) or node.func.id not in self.rules:
+                continue
+            rule = self.rules[node.func.id]
+            given = {**dict(zip(rule.taken, node.args)), **{
+                item.arg: item.value for item in node.keywords if item.arg
+            }}
+            for taken, fault in self.studied(rule.name)[0].changed.items():
+                name = self.source(given.get(taken), scope)
+                if name and name not in scope.counts:
+                    yield Change(name, fault)
+
+    def changed(
+        self, change: Change, scope: Scope, made: list[str], tree: ast.stmt,
+        effect: Optional[Effect]
+    ) -> list[Fault]:
+        """
+        値をその場で変えた後の, 名前の様子を書き込む関数
+
+        Parameters
+        ----------
+        change: Change
+            変える所
+        scope: Scope
+            名前の指す値
+        made: list[str]
+            この行で名前を付ける値
+        tree: ast.stmt
+            行の構文木
+        effect: Optional[Effect]
+            def の中なら, 呼ぶと起きることを書き込む所
+
+        Returns
+        ----------
+        faults: list[Fault]
+            決まりを呼んだ行の中で, 変わる値をほかの所にも使っている場合の直す所
+        """
+        name, fault = change
+        number = scope.values.setdefault(name, next(self.fresh))
+        kept = isinstance(tree, ast.AugAssign) and tree.target.id == name
+        others = [other for other, value in scope.values.items()
+                  if value == number and not (kept and other == name)]
+        for other in others:
+            if other not in made:
+                scope.stale[other] = replace(
+                    fault, message=fault.message.replace("{}", other)
+                )
+        taken = scope.taken.get(number)
+        if effect is not None and taken is not None:
+            effect.changed.setdefault(taken, replace(fault, message=(
+                "この行は、呼ぶときに渡した {} の値も変えます (PyTorch と NumPy の動"
+                "き)。{} をほかの所でも使っているので、「"
+                f"{fault.example}」と書いてください。"
+            )))
+
+        # f(h) * h のように, 同じ行のほかの所でも使う値
+        used = [node.id for node in ast.walk(tree)
+                if isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Load)]
+        again = [other for other in others
+                 if used.count(other) > (other == name)]
+        faults = [] if kept or not again else [replace(
+            fault, message=fault.message.replace("{}", again[0])
+        )]
+
+        return faults
+
+    def named(
+        self, targets: list[ast.expr], value: ast.expr, scope: Scope
+    ) -> None:
+        """
+        名前を付けた値を書き込む関数
+
+        Parameters
+        ----------
+        targets: list[ast.expr]
+            付ける名前. a = b = 式 では 2 つ
+        value: ast.expr
+            式
+        scope: Scope
+            名前の指す値
+
+        Returns
+        ----------
+        None
+        """
+        pairs = []
+        for target in targets:
+            listed = isinstance(target, (ast.Tuple, ast.List))
+            names = target.elts if listed else [target]
+            parts = value.elts if listed and isinstance(
+                value, ast.Tuple
+            ) and len(value.elts) == len(names) else [value] * len(names)
+            pairs += [(name.id, part) for name, part in zip(names, parts)
+                      if isinstance(name, ast.Name)]
+
+        # 値は, 名前を付け直す前のもの
+        found = [(name, self.source(part, scope), is_count(part, scope))
+                 for name, part in pairs]
+        fresh = next(self.fresh)
+        numbers = [scope.values.setdefault(source, next(self.fresh))
+                   if source else fresh if len(targets) > 1
+                   else next(self.fresh) for _, source, _ in found]
+        for (name, _, counted), number in zip(found, numbers):
+            scope.values[name] = number
+            scope.stale.pop(name, None)
+            scope.counts.discard(name)
+            if counted:
+                scope.counts.add(name)
+
+    def source(
+        self, node: Optional[ast.expr], scope: Scope
+    ) -> Optional[str]:
+        """
+        式が, 計算せずにそのまま指している値の名前を返す関数
+
+        Parameters
+        ----------
+        node: Optional[ast.expr]
+            式. 例: u, u[:, 1:], u.view(-1, 2)
+        scope: Scope
+            名前の指す値
+
+        Returns
+        ----------
+        name: Optional[str]
+            名前 (計算した新しい値なら None)
+        """
+        inner: Optional[ast.expr] = None
+        if isinstance(node, ast.Name):
+            return None if node.id in scope.counts else node.id
+        if isinstance(node, ast.Subscript):
+            inner = node.value if is_slice(node.slice, scope) else None
+        elif isinstance(node, ast.Attribute):
+            inner = node.value if node.attr in VIEW_PARTS else None
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            rule = self.rules.get(node.func.id)
+            shown = self.studied(rule.name)[0].shown if rule else None
+            place = list(rule.taken).index(shown) if rule and shown else 0
+            inner = node.args[place] if len(node.args) > place and (
+                shown or rule is None and node.func.id in VIEWS
+            ) else None
+        elif isinstance(node, ast.Call) and isinstance(
+            node.func, ast.Attribute
+        ) and node.func.attr in VIEWS:
+            owner = node.func.value
+            tooled = isinstance(owner, ast.Name) and owner.id in TOOLS
+            inner = owner if not tooled else (
+                node.args[0] if node.args else None
+            )
+        name = self.source(inner, scope) if inner is not None else None
+
+        return name
+
+
+def statement(plain: str) -> Optional[ast.stmt]:
+    """
+    1 行を Python の文として読む関数
+
+    Parameters
+    ----------
+    plain: str
+        字の形をそろえた行
+
+    Returns
+    ----------
+    tree: Optional[ast.stmt]
+        構文木 (「w: 求める 3」のような行と, 書きかけの行では None)
+    """
+    try:
+        body = ast.parse(plain.replace("^", "**")).body
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    tree = body[0] if len(body) == 1 else None
+
+    return tree
+
+
+def names_in(tree: Optional[ast.stmt], plain: str) -> list[str]:
+    """
+    行の式で使う名前を返す関数
+
+    Parameters
+    ----------
+    tree: Optional[ast.stmt]
+        行の構文木
+    plain: str
+        字の形をそろえた行. Python の文でない行では, 使っていそうな名前を全て返す
+        (モデルの行は, 受け取る値の名前を書くだけなので除く)
+
+    Returns
+    ----------
+    names: list[str]
+        名前
+    """
+    if tree is None and re.match(r"[^:]+:\s*モデル", plain):
+        return []
+    names = re.findall(r"(?<![\w.])[^\W\d]\w*", plain) if tree is None else [
+        node.id for node in ast.walk(tree) if isinstance(node, ast.Name)
+        and (isinstance(node.ctx, ast.Load)
+             or isinstance(tree, ast.AugAssign) and node is tree.target)
+    ]
+
+    return names
+
+
+def kept_form(tree: ast.AugAssign) -> str:
+    """
+    その場で変える行を, 新しい値を作る行に直す関数
+
+    Parameters
+    ----------
+    tree: ast.AugAssign
+        行の構文木. 例: u += 1
+
+    Returns
+    ----------
+    text: str
+        直した行. 例: u = u + 1
+    """
+    value = ast.BinOp(ast.Name(tree.target.id, ast.Load()), tree.op,
+                      tree.value)
+    text = f"{tree.target.id} = {ast.unparse(value)}".replace("**", "^")
+
+    return text
+
+
+def is_slice(node: ast.expr, scope: Scope) -> bool:
+    """
+    値を写さずに, 一部を指す選び方かを返す関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        [] の中. 例: :, 1:
+    scope: Scope
+        名前の指す値
+
+    Returns
+    ----------
+    sliced: bool
+        範囲と 1 つの数だけなら True (番号の並びか条件で選ぶと, 新しい値になる)
+    """
+    items = node.elts if isinstance(node, ast.Tuple) else [node]
+    sliced = all(isinstance(item, ast.Slice) or isinstance(
+        item, ast.Constant
+    ) or is_count(item, scope) for item in items)
+
+    return sliced
+
+
+def is_count(node: ast.expr, scope: Scope) -> bool:
+    """
+    配列でない, ただの数かを返す関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        式. 例: 3, u.shape[0], 2 * n
+    scope: Scope
+        名前の指す値
+
+    Returns
+    ----------
+    counted: bool
+        数と, 配列の大きさと, その計算だけなら True
+    """
+    if isinstance(node, ast.Constant):
+        counted = isinstance(node.value, (int, float))
+    elif isinstance(node, ast.Name):
+        counted = node.id in scope.counts
+    elif isinstance(node, ast.BinOp):
+        counted = is_count(node.left, scope) and is_count(node.right, scope)
+    elif isinstance(node, ast.UnaryOp):
+        counted = is_count(node.operand, scope)
+    elif isinstance(node, ast.Subscript):
+        counted = is_count(node.value, scope)
+    elif isinstance(node, ast.Attribute):
+        counted = node.attr in COUNTS
+    elif isinstance(node, ast.Call):
+        name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+        counted = name in COUNTS or name in NUMBERS and bool(node.args) and (
+            all(is_count(item, scope) for item in node.args)
+        )
+    else:
+        counted = False
+
+    return counted

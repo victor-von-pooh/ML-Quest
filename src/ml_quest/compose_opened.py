@@ -13,6 +13,7 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_numbers import NAME
 from ml_quest.compose_repair import closing
+from ml_quest.compose_shared import shared_faults
 from ml_quest.formula_syntax import DRAWS, MAX_LENGTH
 
 # 受け取る値の並び. a=2 のように, 渡さないときの値も書ける. a: float の型は読み飛ば
@@ -89,6 +90,9 @@ def opened_texts(
     """
     rules, faults = made_rules(texts, reading, data)
     if faults or not rules:
+        return Opened(dict(texts), faults)
+    faults = shared_faults(texts, rules)
+    if faults:
         return Opened(dict(texts), faults)
     opener = Opener(texts, rules, reading, {*data, *reading.defined})
     opened = opener.opened()
