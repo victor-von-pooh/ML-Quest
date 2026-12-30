@@ -88,8 +88,8 @@ def with_sets(
         (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
         settled (True. まとめ方を聞かない. 1 つのファイルが 1 件のことも考えられる
         unsure のデータでは聞く) と, 種類の数を役割を自動で決めるのに
-        使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くなら
-        asks (True. 前に入れたデータを読み直すときは, 前の記録にあれば). readings
+        使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くかの
+        asks (1 種類なら False. 読み直すときは, 前の記録にあれば足す). readings
         の項目には, 正解を名前で決めたかの named を足す. 動作の配列があれば,
         with_action の acts も足す. 組に見えないか, 読み方を設定で選んでいれば None
     """
@@ -112,7 +112,7 @@ def with_sets(
         record["settled"] = True
     old = sets_record(problem)
     if "asks" in (old or {}) or not is_same_place(problem, location):
-        record["asks"] = True
+        record["asks"] = len(record["readings"][0]["names"]) > 1
     if old is not None and old.get("values") and same_sets(old, record):
         record["values"] = old["values"]
     if gathers_inputs(problem, location, record):

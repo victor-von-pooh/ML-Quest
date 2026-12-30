@@ -17,7 +17,7 @@ from ml_quest import (
 )
 from ml_quest.array_sets import (
     EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, INPUT_OPTION, KINDS_WAY,
-    SINGLE_WAY, STACKED_WAY, SWAPPED_WAY, TARGET_OPTION
+    SINGLE_WAY, STACKED_WAY, SWAPPED_WAY, TARGET_KIND, TARGET_OPTION
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_skeleton import data_names
@@ -1060,6 +1060,31 @@ def test_chosen_prediction_asks_the_answer(tmp_path: Path) -> None:
     assert shapes["target"]["origin"] == "moved"
     [text] = notes(problem, SOUGHT)
     assert "入力に 1 種類の配列だけを使います" in text
+
+
+@pytest.mark.parametrize("early", [True, False])
+@pytest.mark.parametrize("values", [("level",), ("level", "done")])
+def test_single_array_settles(
+    tmp_path: Path, values: tuple, early: bool
+) -> None:
+    """
+    配列 1 つと 1 件に 1 つの値を並べたフォルダで, 予測で配列を出すと答えても, 読み直
+    しを求め続けない. 選ぶ配列が 1 種類なので, 求めたい配列は聞かない
+    """
+    numbers, source = np.random.default_rng(0), tmp_path / "data"
+    source.mkdir()
+    np.save(source / "obs.npy", numbers.normal(size=(40, 4)))
+    for name in values:
+        np.save(source / f"{name}.npy", numbers.normal(size=40))
+    predicting = answer(started(), ROLE, "predict")
+    plain = attach_data(predicting, str(source))
+    problem = attach_data(
+        answer(predicting, TARGET_KIND, "array"), str(source)
+    ) if early else reread_data(answer(plain, TARGET_KIND, "array"))
+    assert stale_reading(problem) == []
+    assert not asked(problem, SOUGHT)["applies"]
+    for found in (plain, problem):
+        assert inspect_data(found)["overview"]["rows"] == 40
 
 
 def test_apart_arrays_stay_apart(tmp_path: Path) -> None:
