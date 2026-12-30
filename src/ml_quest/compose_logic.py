@@ -6,7 +6,9 @@ import re
 from typing import TYPE_CHECKING
 
 from ml_quest.compose_lines import Reading
-from ml_quest.formula_syntax import FormulaError, clean_text, parse_formula
+from ml_quest.formula_syntax import (
+    FormulaError, clean_text, constant_number, parse_formula
+)
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
@@ -17,14 +19,14 @@ WORDS = (
     (re.compile(r"≠|<>"), "!="),
     (re.compile(r"\s*(?:&&?|∧|(?<=\))\s*かつ\s*(?=\())\s*"), " and "),
     (re.compile(r"\s*(?:∨|(?<=\))\s*(?:\|\|?|または)\s*(?=\())\s*"), " or "),
-    (re.compile(r"(?:~|¬|!(?!=))\s*"), "not ")
+    (re.compile(r"(?:~|¬|!(?!=))\s*"), "~")
 )
 
 # 違うかを比べる記号
 UNEQUAL = re.compile(r"!=|≠|<>")
 
 # 直す所のある式 (名前の一部と, 比べる記号の <= などは除く)
-LOGICAL = re.compile(r"!=|(?<!\w)(?:and|or|not)(?!\w)")
+LOGICAL = re.compile(r"!=|~|(?<!\w)(?:and|or|not)(?!\w)")
 
 
 def spelled_logic(checker: "Checker", text: str) -> str:
@@ -83,7 +85,7 @@ def combined(node: ast.AST) -> list[ast.expr]:
     """
     parts = node.values if isinstance(node, ast.BoolOp) else (
         [node.operand] if isinstance(node, ast.UnaryOp)
-        and isinstance(node.op, ast.Not) else []
+        and isinstance(node.op, (ast.Not, ast.Invert)) else []
     )
 
     return parts
@@ -164,6 +166,16 @@ def is_flag(
         return is_flag(reading, node.left, seen) and (
             is_flag(reading, node.right, seen)
         )
+
+    # 否定と または を, 引き算と max に直した式
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
+        return constant_number(node.left) == 1 and (
+            is_flag(reading, node.right, seen)
+        )
+    if isinstance(node, ast.Call) and node.args and not node.keywords:
+        return isinstance(node.func, ast.Name) and node.func.id == "max" and (
+            all(is_flag(reading, item, seen) for item in node.args)
+        )
     if not isinstance(node, ast.Name):
         return isinstance(node, ast.Compare) or is_logic(node)
     name = node.id
@@ -197,9 +209,18 @@ def spliced(source: str, node: ast.AST) -> str:
     whole, start = source.encode(), node.col_offset
     text = whole[start:node.end_col_offset]
     for item in outer_logic(node):
-        text = (text[:item.col_offset - start]
-                + calculated(source, item).encode()
-                + text[item.end_col_offset - start:])
+        before = text[:item.col_offset - start]
+        after = text[item.end_col_offset - start:]
+        shown = calculated(source, item)
+
+        # x * ~印 の ~ は, 掛け算より先に計算する. ほかの書き方は, 式の途中では初め
+        # から括弧に入っている
+        alone = before.rstrip()[-1:] in b"([," and (
+            after.lstrip()[:1] in b")],"
+        )
+        if isinstance(item, ast.UnaryOp) and not alone:
+            shown = f"({shown})"
+        text = before + shown.encode() + after
 
     return text.decode()
 

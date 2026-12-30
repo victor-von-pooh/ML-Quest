@@ -245,3 +245,36 @@ def test_unfinished_rows_are_told(row: str) -> None:
     assert read(written("u += 1", "return u",
                         after=f"h = x + 0\na = f(h)\n{row}")).faults
     assert read(written("u += 1", "return u"), uses=row).faults
+
+
+@pytest.mark.parametrize("names, line, text", [
+    ("h = 2 * y\nw = F.leaky_relu(h, 0.1, inplace=True)\n答え = w * h", 3,
+     "w = F.leaky_relu(h, 0.1, inplace=True)"),
+    ("def f(u):\n    return F.relu(u, inplace=True)\nh = 2 * y\n"
+     "答え = f(h) * h", 3, "return F.relu(u, inplace=True)")
+])
+def test_inplace_parts_are_told(names: str, line: int, text: str) -> None:
+    """
+    inplace=True の関数に渡した値を後で使うときは, 書いたままの行で伝える
+    """
+    fault, = read(names).faults
+    assert (fault.line, fault.text) == (line, text)
+    assert "h の値も変えます" in fault.message
+    assert "「inplace=True」を消してください。" in fault.message
+
+
+@pytest.mark.parametrize("names, values", [
+    ("h = 2 * y\n答え = F.relu(h, inplace=True)",
+     {"h": "2 * y", "答え": "relu(h)"}),
+    ("h = 2 * y\nw = F.relu(h, inplace=False)\n答え = w * h",
+     {"h": "2 * y", "w": "relu(h)", "答え": "w * h"})
+])
+def test_inplace_parts_alone_are_read(
+    names: str, values: dict[str, str]
+) -> None:
+    """
+    渡した値を後で使わない関数は, 新しい値を作るときと同じに読む
+    """
+    reading = read(names)
+    assert not reading.faults
+    assert reading.values == values

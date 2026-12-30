@@ -89,10 +89,10 @@ def opened_texts(
         行にする (決まりの行が無ければ, 受け取った文のまま)
     """
     rules, faults = made_rules(texts, reading, data)
+    if rules or any("inplace" in str(text) for text in texts.values()):
+        # F.relu(h, inplace=True) は, def の外でも, 渡した値を変える
+        faults = faults or shared_faults(texts, rules)
     if faults or not rules:
-        return Opened(dict(texts), faults)
-    faults = shared_faults(texts, rules)
-    if faults:
         return Opened(dict(texts), faults)
     opener = Opener(texts, rules, reading, {*data, *reading.defined})
     opened = opener.opened()

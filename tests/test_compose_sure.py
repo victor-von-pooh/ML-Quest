@@ -257,7 +257,7 @@ def test_known_slips_are_read(terms: str, value: Optional[str]) -> None:
     ("p.sort()[0]", "sort(p)"), ("p.sort(1)[0]", "sort(p, dim=1)"),
     # 割る数, 1 列に並べてから計算するか, 軸の順, 1 つの長さか組ごとの長さか
     ("p.std(1)", None), ("p.roll(1)", None), ("p.cumsum()", None),
-    ("p.transpose()", None), ("p.trace()", None), ("p.dist(p)", None),
+    ("p.transpose()", None), ("p.dist(p)", None), ("p.trace()", "trace(p)"),
     # 並びを渡さなければ, p の行を 1 つずつ取り出してつなぐ
     ("np.stack(p, axis=1)", None), ("np.concatenate(p)", None)
 ])

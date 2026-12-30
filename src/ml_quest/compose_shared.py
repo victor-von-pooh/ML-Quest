@@ -32,6 +32,9 @@ COUNTS = ("shape", "size", "len", "ndim", "dim", "numel", "item")
 # 数だけを渡すと, 1 つの数を返す関数
 NUMBERS = ("int", "float", "max", "min")
 
+# inplace=True を付けた部品と関数の, 直し方の文
+UNPLACED = "「inplace=True」を消してください。"
+
 
 class Piece(NamedTuple):
     # 値の一部. 分ける前の値の番号と, 軸ごとに選んだ所. 例: h[:, :4] なら :, :4
@@ -288,6 +291,14 @@ class Follower:
             yield Change(Source(name, scope.pieces.get(name)),
                          replace(row, example=example, message=message))
         for node in ast.walk(tree):
+            source = self.source(node.args[0], scope) if (
+                is_inplace(node)
+            ) else None
+            if source:
+                yield Change(source, replace(row, message=(
+                    f"この行は、渡した {source.name} の値も変えます (inplace=Tr"
+                    f"ue の働き)。{{}} を後でも使うので、{UNPLACED}"
+                )))
             if not isinstance(node, ast.Call) or not isinstance(
                 node.func, ast.Name
             ) or node.func.id not in self.rules:
@@ -344,8 +355,10 @@ class Follower:
             )
             effect.changed.setdefault(taken, replace(fault, message=(
                 f"この行は、{way} {{}} の値も変えます (PyTorch と NumPy の動き)。"
-                f"{{}} をほかの所でも使っているので、「{fault.example}」と書いてくだ"
-                "さい。"
+                "{} をほかの所でも使っているので、" + (
+                    f"「{fault.example}」と書いてください。" if fault.example
+                    else UNPLACED
+                )
             )))
 
         # f(h) * h のように, 同じ行のほかの所でも使う値と, h を渡した def の中で, h の
@@ -494,6 +507,8 @@ class Follower:
             inner = node.value if is_slice(node.slice, scope) else None
         elif isinstance(node, ast.Attribute):
             inner = node.value if node.attr in VIEW_PARTS else None
+        elif is_inplace(node):
+            inner = node.args[0]
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             rule = self.rules.get(node.func.id)
             shown = self.studied(rule.name).shown if rule else None
@@ -546,6 +561,53 @@ class Follower:
                 node.id = f"{node.id} {turn}"
 
         return marked
+
+
+def separate_texts(
+    texts: Mapping[str, Optional[str]]
+) -> dict[str, Optional[str]]:
+    """
+    関数に渡した inplace=True を除いた文を返す関数
+
+    式の値は, 新しい値を作るときと同じになる. 渡した値が変わる所は, 除く前に調べる
+
+    Parameters
+    ----------
+    texts: Mapping[str, Optional[str]]
+        欄の名前から, 答えの文
+
+    Returns
+    ----------
+    given: dict[str, Optional[str]]
+        除いた文
+    """
+    given = {field: text and re.sub(
+        r",\s*inplace\s*=\s*(?:True|False)\b", "", text
+    ) for field, text in texts.items()}
+
+    return given
+
+
+def is_inplace(node: Optional[ast.AST]) -> bool:
+    """
+    inplace=True を付けて, 渡した値を変える呼び出しかを返す関数
+
+    Parameters
+    ----------
+    node: Optional[ast.AST]
+        構文木
+
+    Returns
+    ----------
+    inplace: bool
+        例: F.relu(h, inplace=True) なら True
+    """
+    inplace = isinstance(node, ast.Call) and bool(node.args) and any(
+        item.arg == "inplace" and isinstance(item.value, ast.Constant)
+        and item.value.value is True for item in node.keywords
+    )
+
+    return inplace
 
 
 def given_to(rule: Rule, call: ast.Call, name: str) -> Optional[ast.expr]:
