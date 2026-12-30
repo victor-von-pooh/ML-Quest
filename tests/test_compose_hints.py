@@ -475,6 +475,16 @@ def test_unwritable_kinds_are_told(line: str, words: str) -> None:
     # いくつかの値の組
     ("a: 求める 3 x 3", "sum(eigh(a))", "eigh(a)[0] のように、番号で選んで"),
     ("a: 求める 4 x 3\n組 = svd(a)", "sum(2 * 組)", "組[1] のように、番号で"),
+    ("a: 求める 5 x 5\n組 = eigh(a)", "sum(sqrt(組[2:5]))",
+     "組[2:5] は、いくつかの値の組です。組[0][2:5] のように、先に番号で"),
+    ("a: 求める 5 x 5\n組 = eigh(a)[:2]", "sum(2 * 組)",
+     "組 は、いくつかの値の組です。eigh(a)[0][:2] のように、先に番号で"),
+    ("a: 求める 5 x 5\n組 = eigh(a)", "sum(組[:, 0])",
+     "組[:, 0] では、値を選べません。組 は、いくつかの値の組です。組[1][:, 0] "
+     "のように、先に番号で 1 つを選んでください。固有値は [0]、"),
+    ("a: 求める 5 x 5\n番: 0, 2", "sum(svd(a)[番])", "svd(a)[1][番] のように、"),
+    ("a: 求める 5 x 5\n組 = eigh(a)", "sum(組[2])",
+     "組[2] に当たる値がありません。固有値は [0]、固有ベクトルは [1] です。"),
     ("a: 求める 3 x 8 x 8\nP: 求める 3 x 4\nk: 求める 4\n線 = rays(a, P, k)",
      "sum(2 * 線)", "光線の始点は [0]、向きは [1]、画素の色は [2] です。"),
     # カメラと光線
@@ -557,6 +567,14 @@ def test_misfit_sizes_are_told(names: str, formula: str, words: str) -> None:
     # 件数の軸を残して, 1 件の中だけを変える書き方と, 座標をつなぐ書き方
     ("x, t: 0..1\nu: モデル 2 -> 4",
      "a: sum(reshape(u(cat(x, t, dim=1)), -1, 2, 2)[:, 0, 1])"),
+    # 値の組から, 後ろから数えた番号と, 今の回数と, 範囲の後の番号で選ぶ式
+    ("b: 求める 3 x 3\n組 = eigh(b)\n前 = svd(b)[:2]\n"
+     "和: 2 回, 始め 0, 次 和 + sum(組[step])",
+     "a: sum(組[-1][:, 0]) + sum(組[0][1:]) + sum(前[1]) + 和[-1]"),
+    # 1 つの番号だけを書いた put
+    ("h: 求める 7\n番: [3]\n表: [[1, 2], [3, 4]]",
+     "a: sum(put(h, 番, 1)) + sum(put(h, 表[0, 1], 1))\n"
+     "b: sum(put(h, randint(7, 1), 1)) + sum(put(h, argmax(h), 1))"),
     # 列ごとの合計で割る式と, 行ごとの合計の軸を残して割る式と, 番号で選んだ
     # 固有値
     ("a: 求める 4 x 3\nb: 求める 3 x 3\n組 = eigh(b)",
@@ -622,6 +640,42 @@ def test_every_pair_is_told(
     sentence = first_fault(names, f"a: sum(abs({formula}))")
     assert sentence is not None and f"全ての組を計算するなら、{way}" in sentence
     assert first_fault(names, f"a: sum(abs({fixed}))") is None
+
+
+@pytest.mark.parametrize(("names", "formula", "fixed"), [
+    # 行ごとの番号の表と, 1 列に並ぶ番号に, 番号ごとの値を入れる
+    ("番: [[0, 1], [2, 3], [0, 3]]\n太さ: 求める 3 x 2",
+     "put(zeros(3, 4), 番, 太さ)",
+     "sum(one_hot(番, 4) * reshape(太さ, 3, 2, 1), dim=1)"),
+    ("番: 0, 2\n太さ: 求める 2 x 3\n空 = zeros(4, 3)", "put(空, 番, 太さ)",
+     "sum_at(太さ, 番, 4)"),
+    # 両端を, どちらも同じ値に替える
+    ("番: 0, 3\nh: 求める 4", "put(h, 番, 1)",
+     "where(sum(one_hot(番, 4), dim=0) > 0, 1, h)"),
+    ("番: 0, 3\nh: 求める 4 x 2", "put(h, 番, 0)",
+     "where(reshape(sum(one_hot(番, 4), dim=0), -1, 1) > 0, 0, h)")
+])
+def test_many_places_of_put_are_told(
+    names: str, formula: str, fixed: str
+) -> None:
+    """
+    1 か所を替える put に番号の並びを渡すと, まとめて替える書き方を伝える
+    """
+    sentence = first_fault(names, f"a: sum(({formula})^2)")
+    assert sentence is not None and "put で替えられるのは 1 か所だけ" in sentence
+    assert f"{fixed} と書くと、" in sentence
+    assert first_fault(names, f"a: sum(({fixed})^2)") is None
+
+
+def test_places_of_put_without_a_way() -> None:
+    """
+    元の値が 0 の並びでなければ, 別の値になる書き方を勧めない
+    """
+    sentence = first_fault("番: 0, 2\nh: 求める 4\nv: 求める 2",
+                           "a: sum(put(h, 番, v)^2)")
+    assert sentence is not None and sentence.endswith(
+        "番 (2) には、番号がいくつも並んでいます。"
+    )
 
 
 @pytest.mark.parametrize(("names", "formula", "way", "fixed"), [
