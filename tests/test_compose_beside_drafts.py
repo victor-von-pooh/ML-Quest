@@ -284,6 +284,43 @@ def test_single_material_is_unchanged(tmp_path: Path) -> None:
             assert not applies(held, BY_ID[key])
 
 
+@pytest.mark.parametrize("packed", [False, True])
+def test_column_comes_before_named_pair(tmp_path: Path, packed: bool) -> None:
+    """
+    入力と正解の組の配列に表を添えると, 組の例が入り, 求めたい列に答えると, その列
+    を求める例に替わる. 答えを空に戻すと, 組の例に戻る
+    """
+    pytest.importorskip("ml_eda")
+    source, numbers = tmp_path / "data", np.random.default_rng(0)
+    source.mkdir()
+    names = []
+    for index in range(ITEMS):
+        pair = {name: numbers.normal(size=(2, 12)).astype("float32")
+                for name in ("input", "target")}
+        names.append(f"{index:02}.npz" if packed else f"input/{index:02}.npy")
+        if packed:
+            np.savez(source / names[-1], **pair)
+            continue
+        for name, values in pair.items():
+            (source / name).mkdir(exist_ok=True)
+            np.save(source / name / f"{index:02}.npy", values)
+    pd.DataFrame({
+        "file_name": names, "temperature": numbers.normal(size=ITEMS),
+        "width": numbers.normal(size=ITEMS)
+    }).to_csv(source / "metadata.csv", index=False)
+    problem = attach_data(started("動いた量", ["field", "table"]), str(source))
+    problem = answered(problem, "role", "compose")
+    pair = compose_of(problem)
+    assert "F は、input から target を求めるモデルです" in pair["names"]
+    assert pair["terms"] == "差: mse(予測, target)"
+    problem = answered(problem, SOUGHT_COLUMN, "temperature")
+    assert compose_of(problem)["terms"] == "差: mse(予測, temperature)"
+    assert formulas(problem)[1] == "予測 = F(array, width)"
+    assert compose_of(reread_data(problem)) == compose_of(problem)
+    assert faults(problem) == []
+    assert compose_of(answered(problem, SOUGHT_COLUMN, None)) == pair
+
+
 def test_answers_follow_data(tmp_path: Path) -> None:
     """
     別のデータに替えると, 無くなった列の答えは消え, 残る列に合わせた例になる. 自分で

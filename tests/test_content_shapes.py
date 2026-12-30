@@ -232,20 +232,24 @@ def config_of(problem: dict, project: Path) -> dict:
     (read("audio", {"channels": [2, 2], "frames": [400, 400]}),
      {"audio": {"shape": [2, 400]}}),
     (read("pointcloud", {"points": [30, 30]}), {"points": {"shape": [30, 3]}}),
-    # 正解の配列は, あるときだけ
+    # 正解の配列は, あるときだけ. 組になるときは, 元の名前も残す
     (read("array", arrays={
-        "input": {"shape": [1, 32], "dtype": "complex64"},
-        "target": {"shape": [2, 8]}
-    }), {"array": {"shape": [1, 32], "complex": True},
-         "target": {"shape": [2, 8]}}),
+        "input": {"name": "x", "shape": [1, 32], "dtype": "complex64"},
+        "target": {"name": "y", "shape": [2, 8]}
+    }), {"array": {"shape": [1, 32], "complex": True, "origin": "x"},
+         "target": {"shape": [2, 8], "origin": "y"}}),
     (read("array", arrays={"input": {"shape": [1, 32]}, "target": None}),
      {"array": {"shape": [1, 32]}}),
     # 最後の軸を先頭に移して読んだ配列だけに, ファイルの軸の順も残す
     (read("array", arrays={
-        "input": {"shape": [3, 24, 15], "channel_axis": -1},
-        "target": {"shape": [3, 24, 15], "channel_axis": 0}
-    }), {"array": {"shape": [3, 24, 15], "stored": [24, 15, 3]},
-         "target": {"shape": [3, 24, 15]}}),
+        "input": {"name": "inputs", "shape": [3, 24, 15],
+                  "channel_axis": -1},
+        "target": {"name": "targets", "shape": [3, 24, 15],
+                   "channel_axis": 0}
+    }, array_choice={"folders": ["noisy", "clean"]}),
+     {"array": {"shape": [3, 24, 15], "stored": [24, 15, 3],
+                "origin": "noisy"},
+      "target": {"shape": [3, 24, 15], "origin": "clean"}}),
     # 関数と同じ名前には _ を付ける
     (read("image", {"width": [8], "height": [8], "channels": [3]},
           paired_arrays=[pair("poses", [3, 4], missing=1),
@@ -305,7 +309,7 @@ def test_names_show_shapes(tmp_path: Path) -> None:
     for source, shown in (
         (write_waves(tmp_path / "one.npz"), "array (1 x 32、複素数)。"),
         (write_waves(tmp_path / "two.npz", target=True),
-         "array (1 x 32、複素数)、target (1 x 32)。"),
+         "array (1 x 32、複素数、x の配列)、target (1 x 32、y の配列)。"),
         (write_images(tmp_path / "images", [(16, 20), (16, 24)]),
          "image (件ごとに違う形)。"),
     ):

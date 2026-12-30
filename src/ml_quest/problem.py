@@ -1554,8 +1554,8 @@ def set_names(problem: dict) -> Optional[Sets]:
     sets: Optional[Sets]
         配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
         の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
-        大きさに意味が無いので除く). 求めたい配列を選んでいないか, 形のそろわない
-        配列があれば, 例のままでは学習できないので None
+        大きさに意味が無いので除く). 求めたい配列が決まっていないか, 形のそろわな
+        い配列があれば, 例のままでは学習できないので None
     """
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
@@ -1757,9 +1757,10 @@ def draft_kind(problem: dict) -> Optional[str]:
     kind = language_kind(answers) or motion_kind(answers) or (
         FIELD_KIND if forecasts_field(answers) and run_names(problem) else None
     ) or (
-        SETS_KIND if set_names(problem) else None
-    ) or (
+        # 求めたい列に答えた課題では, 入力と正解の組の配列でも, その列を求める
         BESIDE_KIND if beside_names(problem) else None
+    ) or (
+        SETS_KIND if set_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind

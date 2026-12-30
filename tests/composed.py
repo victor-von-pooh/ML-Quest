@@ -386,7 +386,9 @@ def composed(
     problem: dict
         問題の設定
     """
+    # 書かない欄は空にする (データを入れると, 式の例が入ることがある)
     texts = [text.strip() for text in FORMULAS[name]]
+    texts += [None] * (4 - len(texts))
     problem = new_problem(name)
     rows = [
         ("issue.kind", "build"), ("issue.pain", "式で書ける課題を解きたい。"),

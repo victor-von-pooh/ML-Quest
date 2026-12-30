@@ -66,7 +66,8 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
     problem = attach_data(started(), str(source))
     shapes, same = problem["data"]["shapes"], {"beside": True, "packed": True}
     assert shapes == {
-        "array": {"shape": [1, 8, 8]}, "target": {"shape": [1, 8, 8]},
+        "array": {"shape": [1, 8, 8], "origin": "形"},
+        "target": {"shape": [1, 8, 8], "origin": "流れ"},
         "速さ": {"shape": [1], "column": "速さ", **same},
         "滑る": {"shape": [1], "column": "滑る", **same},
         "角度": {"shape": [1], "column": "角度", "lacking": True, **same},
@@ -78,7 +79,7 @@ def test_values_in_a_file_are_names(tmp_path: Path) -> None:
         "粘り気_Pa_s": {"shape": [1], "column": "粘り気 (Pa s)", **same}
     }
     texts = {item["name"]: item["text"] for item in known_names(problem)}
-    assert texts["target"] == "正解の配列"
+    assert texts["target"] == "正解の配列「流れ」"
     assert texts["速さ"] == (
         "データの配列と同じファイルに入れた、1 件に 1 つの値"
     )

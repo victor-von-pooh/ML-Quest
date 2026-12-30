@@ -471,6 +471,93 @@ def test_packed_pair_is_kept(tmp_path: Path) -> None:
     assert reading(problem) == {} and not asked(problem, SETS)["applies"]
 
 
+@pytest.mark.parametrize(("place", "first", "second"), [
+    ("{kind}/{run}", "noisy", "clean"), ("{kind}/{run}", "input", "target"),
+    ("{kind}/{run}", "inputs", "targets"),
+    ("train/{kind}/{run}", "noisy", "clean"),
+    ("pair.npz", "noisy", "clean"), ("pair.npz", "input", "target"),
+    ("stacked", "x", "y")
+])
+def test_named_pair_has_example(
+    tmp_path: Path, place: str, first: str, second: str
+) -> None:
+    """
+    名前だけで入力と正解が決まる組でも, 置き方によらず, フォルダかファイルに書いて
+    あった名前の入った式の例が, 直す所の無いまま入る. 役割とデータのどちらを先に答
+    えても同じ
+    """
+    kinds = {first: 1.0, second: 0.01}
+    if place.endswith(FILE_SUFFIX):
+        source = write_packed(tmp_path / place, kinds)
+    elif place == "stacked":
+        source = write_stacked(tmp_path / "data", kinds)
+    else:
+        source = write_sets(tmp_path / "data", place, kinds)
+    problem = attach_data(started(), str(source))
+    fields = problem["ml"]["parts"][0]["compose"]
+    assert f"F は、{first} から {second} を求めるモデルです" in fields["names"]
+    assert fields["terms"] == "差: mse(予測, target)"
+    assert "norm(予測 - target) / norm(target)" in fields["measures"]
+    label = "求めた配列" if second == "target" else second
+    assert fields["uses"] == f"{label} (target と並べる): 予測"
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+    texts = {item["name"]: item["text"] for item in known_names(problem)}
+    assert f"「{first}」" in texts["array"] and f"「{second}」" in texts["target"]
+
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem = answer(attach_data(problem, str(source)), ROLE, COMPOSE)
+    assert problem["ml"]["parts"][0]["compose"] == fields
+
+
+def test_named_pair_leaves_out_filled_part(tmp_path: Path) -> None:
+    """
+    名前だけで入力と正解が決まる, 長さの違う配列の組では, 短い件の後ろを埋めた所を
+    誤差に数えない式の例が入る
+    """
+    numbers = np.random.default_rng(0)
+    for index in range(ITEMS):
+        for name in ("noisy", "clean"):
+            path = tmp_path / "data" / name / f"{index:03}.npy"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, numbers.normal(size=(3, 9 + index % 4)))
+    problem = attach_data(started(), str(tmp_path / "data"))
+    fields = problem["ml"]["parts"][0]["compose"]
+    assert "F は、noisy から clean を求めるモデルです" in fields["names"]
+    assert "# clean は、短い件の後ろを埋めて 12 の長さ" in fields["names"]
+    assert fields["terms"] == "差: mean(埋めていない所 * (予測 - target)^2)"
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+@pytest.mark.parametrize("written", [None, "差: mae(G(array), target)"])
+def test_named_pair_is_filled_when_read_again(
+    tmp_path: Path, written: Optional[str]
+) -> None:
+    """
+    例の無いまま保存した, 名前で決まる組の問題は, 開いただけでは変わらず, データを
+    読み直すと例が入る. 自分で書いた式と, 例を消した欄はそのまま残す
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}",
+                        {"noisy": 1.0, "clean": 1.0})
+    full = attach_data(started(), str(source))
+    empty = full
+    for part in ("names", "terms", "measures", "uses"):
+        empty = answer(empty, f"{PART}.compose.{part}", None)
+    fields = reread_data(empty)["ml"]["parts"][0].get("compose") or {}
+    assert not any(fields.values())
+
+    # 元の名前を残していなかったときの記録
+    for trait in empty["data"]["shapes"].values():
+        del trait["origin"]
+    assert [item["id"] for item in check(empty) if ".compose." in item["id"]]
+    if written is not None:
+        empty = answer(empty, f"{PART}.compose.terms", written)
+    again = reread_data(empty)["ml"]["parts"][0]["compose"]
+    if written is None:
+        assert again == full["ml"]["parts"][0]["compose"]
+    else:
+        assert again["terms"] == written and not again.get("names")
+
+
 def test_packed_arrays_in_prediction(tmp_path: Path) -> None:
     """
     予測する課題に, 正解の決まらない .npz を入れると, 残りの配列も使える役割を伝え

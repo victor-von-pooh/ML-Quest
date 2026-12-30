@@ -169,14 +169,15 @@ def written(problem: dict, texts: tuple) -> dict:
     problem: dict
         問題の設定
     texts: tuple
-        式で使うものと小さくするもの
+        式で使うものと小さくするもの (ほかの欄は, 例が入っていても空にする)
 
     Returns
     ----------
     problem: dict
         問題の設定
     """
-    for part, text in zip(("names", "terms"), texts):
+    for part, text in zip(("names", "terms", "measures", "uses"),
+                          (*texts, None, None)):
         problem = answer(problem, f"{PART}.compose.{part}", text)
 
     return problem
