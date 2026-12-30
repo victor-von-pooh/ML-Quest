@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from typing import Literal, Optional
 
 from ml_quest.measurement import (
-    LEFT_OUT_NAMES, Interval, common_pairs, difference, require_readable,
-    require_same
+    LEFT_OUT_NAMES, MORE_ITEMS, Interval, common_pairs, difference,
+    require_readable, require_same
 )
 from ml_quest.names import METRIC_NAMES
 from ml_quest.verdict import MIN_METRIC_ROWS, VerdictLevel
@@ -62,17 +62,10 @@ IDENTICAL = "測った全ての件で、2 つの結果が同じ数です。"
 OTHER_GUARD_MISSED = "もう一方は、守る線 ({name}) を守れていません。"
 
 # 言い切るのに足りないもの (画面の文)
-WIDE_LINE = (
-    "90% 信頼区間が線をまたいでいます。測る件数を増やすと、はっきりします。"
-)
-WIDE_GUARD = (
-    "守る線 ({name}) を守れているかを言い切れません。測る件数を増やすと、"
-    "はっきりします。"
-)
+WIDE_LINE = "90% 信頼区間が線をまたいでいます。" + MORE_ITEMS
+WIDE_GUARD = "守る線 ({name}) を守れているかを言い切れません。" + MORE_ITEMS
 NO_GUARD = "守る線 ({name}) を確かめられません。{reason}"
-WIDE_DIFFERENCE = (
-    "比べる相手との差がはっきりしません。測る件数を増やすと、はっきりします。"
-)
+WIDE_DIFFERENCE = "比べる相手との差がはっきりしません。" + MORE_ITEMS
 NO_LINE = "使ってよい線か、比べる相手の結果が必要です。"
 SET_LINE = "使ってよい線を決めると、言い切れます。"
 SET_MARGIN = "気にしない差の範囲を決めると、差が無いと言えることがあります。"
