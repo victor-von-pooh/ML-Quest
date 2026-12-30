@@ -20,7 +20,7 @@ import yaml
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
     TARGET_OPTION, apart_sets, forget_sets, role_note, set_options,
-    sets_note, sets_record, told_sets, with_sets
+    sets_note, sets_record, told_sets, unsure_note, with_sets
 )
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
@@ -37,6 +37,7 @@ from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import (
     CONTENT_NAMES, FILE_WORDS, FRAME_WORDS, MAX_NAMES
 )
+from ml_quest.compose_padded import LENGTH_FINDINGS, length_text
 from ml_quest.compose_role import (
     data_columns, data_traits, file_columns, is_composed, joined_columns,
     loading_options, read_composed, row_count_message, takes_all_rows,
@@ -3432,6 +3433,11 @@ def data_findings(
     if gathered:
         found.append(finding(*gathered))
 
+    # まとめた配列とみなしたファイルが, 1 件ずつのこともあるとき
+    unsure = unsure_note(problem) if array else None
+    if unsure:
+        found.append(finding(*unsure))
+
     # 1 つのファイルに並んだ時刻を件に分けたかと, 分けていないかもしれないとき
     timed = times_note(
         problem, raw, len(data.frame),
@@ -3531,6 +3537,11 @@ def data_findings(
         ):
             continue
         message = item["message"]
+        if item["code"] in LENGTH_FINDINGS:
+            message = length_text(message, data_traits(problem), [
+                active_value(problem, f"{PART}.compose.{field}")
+                for field in ("names", "terms")
+            ] if is_composed(problem) else None)
         if item["code"] == "paired_zeros" and is_composed(problem):
             name = next(pair["name"] for pair in data.source["paired_files"]
                         if pair["column"] == item["columns"][0])
@@ -3548,7 +3559,7 @@ def data_findings(
             if told == "":
                 continue
             message = told or message
-        if item["code"] in RELEVANT_FINDINGS or (
+        if item["code"] in RELEVANT_FINDINGS | LENGTH_FINDINGS or (
             is_composed(problem) and (
                 item["code"].startswith(CAMERA_FINDINGS)
                 or item["code"] in PAIR_FINDINGS

@@ -93,7 +93,8 @@ def content_shapes(
     ----------
     shapes: Optional[dict[str, dict]]
         式で使う名前から, shape (1 件の形), uneven (件ごとに違うときだけ. 多い
-        順に 2 つまでの形), complex (複素数なら True), varied (正解の配列の値の大
+        順に 2 つまでの形), complex (複素数なら True), padded (長さの違う件の後ろ
+        を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
         きさが件ごとに大きく違えば True), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
         んだ画像か音声なら, そのフォルダの名前), origin (2 種類以上の配列を集めた
@@ -114,9 +115,10 @@ def content_shapes(
         framed (True). 表でなく配列のファイルに入っていた 1 件に 1 つの値なら, さ
         らに packed (.npz なら True, フォルダなら STACKED_PLACE), 種類の名前が列
         の名前と違えば origin. 値が同じ件の中でファイルの名前の順が時刻の順に
-        見えなければ jumps (mark_jumps の記録). カメラのあるロボットの実演の記録
-        では recorded_traits の記録. 形の分からないものは空の辞書. グラフでは
-        graph_traits の記録. 表と文では None (表の列はどれも 1 つの値, 文の長さは
+        見えなければ jumps (mark_jumps の記録). 長さの違う配列をそろえたときの, 元
+        の長さの列では lengths (そろえた配列の元の名前の並び). カメラのあるロボット
+        の実演の記録では recorded_traits の記録. 形の分からないものは空の辞書. グ
+        ラフでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの値, 文の長さは
         語彙の手順で決まる)
     """
     if data.kind == "graph":
@@ -205,7 +207,42 @@ def content_shapes(
         shapes[name] = {**trait, "packed": place, **rare_marks(values),
                         **({"origin": origin} if origin else {})}
 
+    # 長さの違う配列を, 後ろを埋めるか切るかしてそろえたときの, 元の長さ
+    lengths = length_columns(source)
+    for name, trait in beside_traits(data.frame, shapes, lengths).items():
+        shapes[name] = {**trait, "lengths": lengths[trait["column"]]}
+
     return shapes or None
+
+
+def length_columns(source: Mapping[str, Any]) -> dict[str, list[str]]:
+    """
+    長さの違う配列をそろえたときの, 元の長さの列と, 長さをそろえた配列を返す関数
+
+    Parameters
+    ----------
+    source: Mapping[str, Any]
+        ML-EDA の読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    columns: dict[str, list[str]]
+        列の名前から, 配列の元の名前の並び (長さをそろえていなければ空. 入力と正解
+        の長さがいつも同じなら, 列は 1 つ). 種類の名前の無い置き方では, 入力か正解
+        か
+    """
+    sides, plain = source.get("arrays") or {}, not source.get("array_kinds")
+    columns: dict[str, list[str]] = {}
+    for side, word in ((sides.get("input"), "入力の配列"),
+                       (sides.get("target"), "正解の配列"),
+                       *((item, None) for item
+                         in source.get("paired_arrays") or [])):
+        if side and side.get("fitted"):
+            columns.setdefault(side["fitted"]["column"], []).append(
+                word if word and plain else str(side["name"])
+            )
+
+    return columns
 
 
 def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
@@ -234,6 +271,7 @@ def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
         made = [column for column in ARRAY_COLUMNS
                 if answered or not column.startswith(TARGET_NAME)]
         made += [item["column"] for item in paired]
+        made += length_columns(source)
         columns = {column: None for column in data.frame if column not in made}
     else:
         listed = (source.get("array_kinds") or {}).get("values") or []
@@ -663,7 +701,8 @@ def array_trait(side: dict) -> dict:
     ----------
     trait: dict
         shape か uneven と, 複素数なら complex と, 最後の軸を先頭に移して読んだな
-        ら stored (ファイルの軸の順の形)
+        ら stored (ファイルの軸の順の形) と, 短い件の後ろを埋めてあれば padded
+        (padded_side の結果)
     """
     shape = [int(size) for size in side["shape"]]
     trait: dict = {"uneven": [shape]} if side.get("odd") else {"shape": shape}
@@ -671,8 +710,38 @@ def array_trait(side: dict) -> dict:
         trait["complex"] = True
     if side.get("channel_axis") == -1 and "shape" in trait:
         trait["stored"] = [*shape[1:], shape[0]]
+    padded = padded_side(side)
+    if padded and "shape" in trait:
+        trait["padded"] = padded
 
     return trait
+
+
+def padded_side(side: Mapping[str, Any]) -> Optional[dict]:
+    """
+    長さの違う件の後ろを埋めてそろえた配列の, 埋めた軸と元の長さの列を返す関数
+
+    Parameters
+    ----------
+    side: Mapping[str, Any]
+        入力か正解の配列か, 組にした配列の説明
+
+    Returns
+    ----------
+    padded: Optional[dict]
+        axis (1 件の形の中の, 長さをそろえた軸) と column (元の長さの列). 長さをそ
+        ろえていないか, そろえた長さより短い件が無ければ None
+    """
+    fitted = side.get("fitted")
+    if not fitted or fitted["shortest"] >= fitted["length"]:
+        return None
+    # そろえた軸の番号はファイルの軸の順. チャンネルの軸を先頭に移すか足した配列で
+    # は, 1 つずれる
+    moved = side.get("channel_axis", 0) != 0
+    padded = {"axis": (fitted["axis"] + moved) % len(side["shape"]),
+              "column": fitted["column"]}
+
+    return padded
 
 
 def is_varied(frame: pd.DataFrame) -> bool:

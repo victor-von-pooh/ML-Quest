@@ -2,9 +2,12 @@
 # た量を求める計算など) の, 役割「式で組み立てる」の欄に入れる式の例
 import math
 import re
-from typing import Container, NamedTuple, Sequence
+from typing import Container, NamedTuple, Optional, Sequence
 
 from ml_quest.compose_names import TARGET_NAME
+from ml_quest.compose_padded import (
+    Padded, kept_line, kept_name, kept_term
+)
 
 # 例の名前
 SETS_KIND = "sets"
@@ -44,6 +47,8 @@ class Sets(NamedTuple):
         式で使えるデータの名前の全て (表の列なども含む)
     waves: tuple[str, ...]
         複素数の配列の, 式で使う名前 (入力と, 求めたい配列)
+    padded: Optional[Padded]
+        求めたい配列に, 後ろを埋めた件があれば, 元の長さの名前と軸 (無ければ None)
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -51,6 +56,7 @@ class Sets(NamedTuple):
     sought: str
     names: tuple[str, ...]
     waves: tuple[str, ...] = ()
+    padded: Optional[Padded] = None
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -92,11 +98,21 @@ def set_draft(sets: Sets) -> dict[str, str]:
         answer = f"complex({called}[0], {called}[1])"
     lines += [*made, f"{model}: モデル {', '.join(ports)} -> {result}",
               f"{value} = {answer}"]
+    term = f"mse({value}, {sets.target})"
+    gap, right, padded = f"{value} - {sets.target}", sets.target, sets.padded
+    if padded is not None:
+        kept = kept_name(used)
+        size = padded.shape[padded.axis]
+        lines += [
+            f"# {sets.sought} は、短い件の後ろを埋めて {size} の長さにそろえてあり"
+            f"ます。埋めた所を誤差に数えないように、元の長さ {padded.length} までを "
+            "1、その後ろを 0 にします", kept_line(padded, kept)
+        ]
+        term = kept_term(padded, kept, gap)
+        gap, right = f"{kept} * ({gap})", f"{kept} * {right}"
     draft = {
-        "names": "\n".join(lines),
-        "terms": f"差: mse({value}, {sets.target})",
-        "measures": f"相対誤差 (小さいほど良い): norm({value} - {sets.target})"
-                    f" / norm({sets.target})",
+        "names": "\n".join(lines), "terms": f"差: {term}",
+        "measures": f"相対誤差 (小さいほど良い): norm({gap}) / norm({right})",
         "uses": f"{label} ({sets.target} と並べる): {value}"
     }
 

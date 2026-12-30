@@ -19,8 +19,9 @@ CONTENT_WORDS = {"image": "画像", "audio": "音声", "pointcloud": "点群",
 SHOWN_NAMES = 6
 
 # 例に入れない列の印 (content_shapes の記録). 少しの件にしか無い列, 件の番号, 配列の
-# ファイルから読んだ値と時刻, ロボットの記録の状態と操作, ファイルの場所
-LEFT_OUT = {"few", "serial", "packed", "framed", "group", "files"}
+# ファイルから読んだ値と時刻, ロボットの記録の状態と操作, ファイルの場所, そろえる前の
+# 元の長さ (渡すと, 中身を見ずに長さだけから答えても良い数字になることがある)
+LEFT_OUT = {"few", "serial", "packed", "framed", "group", "files", "lengths"}
 
 
 class Beside(NamedTuple):
