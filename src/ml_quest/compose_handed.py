@@ -45,7 +45,7 @@ class Change(NamedTuple):
 
 def check_counts(
     reading: Reading, data: Mapping[str, Optional[list]]
-) -> None:
+) -> set[str]:
     """
     測った値を渡す全ての行で, 学習のときと違う数の件を渡しても計算できるかを確か
     め, 直す所を足す関数
@@ -62,15 +62,19 @@ def check_counts(
 
     Returns
     ----------
-    None
+    names: set[str]
+        直す所のあった使う値の名前
     """
-    told = set()
+    told, names = set(), set()
     for name, item in reading.uses.items():
         passed = passed_part(reading, data, item)
         if passed is None:
             continue
         found = reading.faults if passed.count > 1 else reading.notes
-        for fault in count_faults(passed, name, item):
+        faults = count_faults(passed, name, item)
+        if faults:
+            names.add(name)
+        for fault in faults:
             if (fault.field, fault.line) not in told and fault not in found:
                 told.add((fault.field, fault.line))
                 found.append(fault)
@@ -78,6 +82,8 @@ def check_counts(
     # 乱数を一緒に渡す案内は, 確認を求める所にも出ているので, 1 度だけ伝える
     reading.notes[:] = [note for note in reading.notes
                         if note not in reading.faults]
+
+    return names
 
 
 def count_faults(
@@ -211,6 +217,45 @@ def drawn_reading(reading: Reading) -> Reading:
         drawn.values[name] = changed
 
     return drawn
+
+
+def given_reading(
+    reading: Reading, data: Mapping[str, Optional[list]], item: Mapping
+) -> tuple[Reading, dict[str, Optional[list]]]:
+    """
+    測った値を渡す名前を, 入れたデータとみなした行を返す関数
+
+    学習の後には, 渡す値はデータの列と同じように, 1 件に 1 つずつ並ぶ
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    given: tuple[Reading, dict[str, Optional[list]]]
+        渡す値を求める式を除いた行と, 渡す名前の 1 件の形を足したデータ (形が分
+        からない値では None)
+    """
+    names, shown = {*item["takes"]}, dict(data)
+    shapes = Shapes(drawn_reading(reading), data, OUTSIDE)
+    for name in names:
+        size = shapes.tree(ast.Name(id=name))
+        shown[name] = size[1:] if size and all(
+            isinstance(axis, int) for axis in size[1:]
+        ) else None
+    made = copy.copy(reading)
+    made.values = {name: text for name, text in reading.values.items()
+                   if name not in names}
+    made.loops = {name: loop for name, loop in reading.loops.items()
+                  if not names & {*loop["state"]}}
+
+    return made, shown
 
 
 def narrowed(
