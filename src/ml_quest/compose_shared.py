@@ -32,17 +32,32 @@ COUNTS = ("shape", "size", "len", "ndim", "dim", "numel", "item")
 NUMBERS = ("int", "float", "max", "min")
 
 
-class Change(NamedTuple):
-    # 値をその場で変える所. 変える名前と, 別の名前を後で使うときに直す所
+class Piece(NamedTuple):
+    # 値の一部. 分ける前の値の番号と, 軸ごとに選んだ所. 例: h[:, :4] なら :, :4
+    whole: int
+    places: list[ast.expr]
+
+
+class Source(NamedTuple):
+    # 式がそのまま指している値. 名前と, 一部だけを指すときの選んだ所
     name: str
+    piece: Optional[Piece] = None
+
+
+class Change(NamedTuple):
+    # 値をその場で変える所. 変える値と, 別の名前を後で使うときに直す所
+    source: Source
     fault: Fault
 
 
 @dataclass
 class Scope:
-    # 名前から, 指している値の番号と, ただの数の名前. stale は, 一緒に変わった名前か
-    # ら, 直す所. taken は, 値の番号から, その値を受け取った名前
+    # 名前から, 指している値の番号, 一部だけを指すときの選んだ所, 名前を付けた回ごと
+    # の番号と, ただの数の名前. stale は, 一緒に変わった名前から, 直す所. taken は,
+    # 値の番号から, その値を受け取った名前
     values: dict[str, int] = field(default_factory=dict)
+    pieces: dict[str, Optional[Piece]] = field(default_factory=dict)
+    turns: dict[str, int] = field(default_factory=dict)
     counts: set[str] = field(default_factory=set)
     stale: dict[str, Fault] = field(default_factory=dict)
     taken: dict[int, str] = field(default_factory=dict)
@@ -220,8 +235,8 @@ class Follower:
             elif effect is not None and isinstance(tree, ast.Return):
                 source = self.source(value, scope)
                 effect.shown = scope.taken.get(
-                    scope.values.get(source or "", -1)
-                )
+                    scope.values.get(source.name, -1)
+                ) if source else None
 
         return faults
 
@@ -250,11 +265,13 @@ class Follower:
         ) and tree.target.id not in scope.counts:
             name = tree.target.id
             example = kept_form(tree)
-            yield Change(name, replace(row, example=example, message=(
+            message = (
                 f"{name} と {{}} は同じ値を指しているので、PyTorch と NumPy では、こ"
                 f"の行で {{}} の値も変わります。{{}} を元の値のまま使うなら、「"
                 f"{example}」と書いてください。"
-            )))
+            )
+            yield Change(Source(name, scope.pieces.get(name)),
+                         replace(row, example=example, message=message))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or not isinstance(
                 node.func, ast.Name
@@ -265,9 +282,9 @@ class Follower:
                 item.arg: item.value for item in node.keywords if item.arg
             }}
             for taken, fault in self.studied(rule.name)[0].changed.items():
-                name = self.source(given.get(taken), scope)
-                if name and name not in scope.counts:
-                    yield Change(name, fault)
+                source = self.source(given.get(taken), scope)
+                if source:
+                    yield Change(source, fault)
 
     def changed(
         self, change: Change, scope: Scope, made: list[str], tree: ast.stmt,
@@ -294,11 +311,12 @@ class Follower:
         faults: list[Fault]
             決まりを呼んだ行の中で, 変わる値をほかの所にも使っている場合の直す所
         """
-        name, fault = change
+        (name, piece), fault = change
         number = scope.values.setdefault(name, next(self.fresh))
         kept = isinstance(tree, ast.AugAssign) and tree.target.id == name
         others = [other for other, value in scope.values.items()
-                  if value == number and not (kept and other == name)]
+                  if value == number and not (kept and other == name)
+                  and not are_apart(piece, scope.pieces.get(other))]
         for other in others:
             if other not in made:
                 scope.stale[other] = replace(
@@ -356,12 +374,20 @@ class Follower:
         # 値は, 名前を付け直す前のもの
         found = [(name, self.source(part, scope), is_count(part, scope))
                  for name, part in pairs]
-        fresh = next(self.fresh)
-        numbers = [scope.values.setdefault(source, next(self.fresh))
+        fresh, parted = next(self.fresh), len(pairs) > len(targets) and (
+            len({id(part) for _, part in pairs}) == 1
+        )
+        numbers = [scope.values.setdefault(source.name, next(self.fresh))
                    if source else fresh if len(targets) > 1
                    else next(self.fresh) for _, source, _ in found]
-        for (name, _, counted), number in zip(found, numbers):
-            scope.values[name] = number
+        for place, ((name, source, counted), number) in enumerate(
+            zip(found, numbers)
+        ):
+            # a, b = h.chunk(2, dim=1) の a と b は, 重ならない
+            scope.pieces[name] = Piece(fresh, [ast.Constant(place)]) if (
+                parted
+            ) else source.piece if source else None
+            scope.values[name], scope.turns[name] = number, next(self.fresh)
             scope.stale.pop(name, None)
             scope.counts.discard(name)
             if counted:
@@ -369,9 +395,9 @@ class Follower:
 
     def source(
         self, node: Optional[ast.expr], scope: Scope
-    ) -> Optional[str]:
+    ) -> Optional[Source]:
         """
-        式が, 計算せずにそのまま指している値の名前を返す関数
+        式が, 計算せずにそのまま指している値を返す関数
 
         Parameters
         ----------
@@ -382,12 +408,14 @@ class Follower:
 
         Returns
         ----------
-        name: Optional[str]
-            名前 (計算した新しい値なら None)
+        source: Optional[Source]
+            値 (計算した新しい値なら None)
         """
         inner: Optional[ast.expr] = None
         if isinstance(node, ast.Name):
-            return None if node.id in scope.counts else node.id
+            return None if node.id in scope.counts else (
+                Source(node.id, scope.pieces.get(node.id))
+            )
         if isinstance(node, ast.Subscript):
             inner = node.value if is_slice(node.slice, scope) else None
         elif isinstance(node, ast.Attribute):
@@ -407,9 +435,99 @@ class Follower:
             inner = owner if not tooled else (
                 node.args[0] if node.args else None
             )
-        name = self.source(inner, scope) if inner is not None else None
+        source = self.source(inner, scope) if inner is not None else None
+        if source and source.piece is None and isinstance(
+            node, ast.Subscript
+        ) and isinstance(inner, ast.Name):
+            items = node.slice.elts if isinstance(
+                node.slice, ast.Tuple
+            ) else [node.slice]
+            source = Source(source.name, Piece(
+                scope.turns.setdefault(source.name, next(self.fresh)), items
+            ))
 
-        return name
+        return source
+
+
+def are_apart(first: Optional[Piece], second: Optional[Piece]) -> bool:
+    """
+    同じ値の 2 つの一部が, 重ならないと言い切れるかを返す関数
+
+    Parameters
+    ----------
+    first: Optional[Piece]
+        一方の選んだ所 (全体なら None)
+    second: Optional[Piece]
+        もう一方の選んだ所
+
+    Returns
+    ----------
+    apart: bool
+        h[:, :4] と h[:, 4:] のように, どれかの軸で重ならなければ True
+    """
+    if first is None or second is None or first.whole != second.whole:
+        return False
+
+    # None と ... は軸をずらすので, 同じ場所にあるときだけ比べる
+    moved = [[place for place, item in enumerate(piece.places)
+              if isinstance(item, ast.Constant)
+              and item.value in (None, Ellipsis)] for piece in (first, second)]
+    apart = moved[0] == moved[1] and (
+        not moved[0] or len(first.places) == len(second.places)
+    ) and any(is_passed(one, other) or is_passed(other, one)
+              for one, other in zip(first.places, second.places))
+
+    return apart
+
+
+def is_passed(first: ast.expr, second: ast.expr) -> bool:
+    """
+    1 つの軸で, 選んだ所の終わりが, もう一方の始まりより前かを返す関数
+
+    Parameters
+    ----------
+    first: ast.expr
+        前にあるかを調べる方. 例: :4, 0
+    second: ast.expr
+        後にあるかを調べる方. 例: 4:, 1
+
+    Returns
+    ----------
+    passed: bool
+        言い切れれば True. 負の数は, 軸の長さが分からないので, 同じ書き方のときだけ
+        比べる
+    """
+    start = second.lower if isinstance(second, ast.Slice) else second
+    end = first.upper if isinstance(first, ast.Slice) else (
+        ast.Constant(first.value + 1) if is_whole(first) else None
+    )
+    if end is None or start is None:
+        return False
+    whole = is_whole(end) and is_whole(start)
+    passed = end.value <= start.value if whole else (
+        ast.dump(end) == ast.dump(start)
+    )
+
+    return passed
+
+
+def is_whole(node: ast.expr) -> bool:
+    """
+    0 以上の整数を書いた所かを返す関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        構文木
+
+    Returns
+    ----------
+    whole: bool
+        整数なら True
+    """
+    whole = isinstance(node, ast.Constant) and type(node.value) is int
+
+    return whole
 
 
 def statement(plain: str) -> Optional[ast.stmt]:

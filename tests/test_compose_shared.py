@@ -73,8 +73,14 @@ def written(*rows: str, after: str = "答え = f(x + 0)") -> str:
     (("w = torch.reshape(u, (-1, 2, 4))", "u /= 2", "return w"), 4, "w",
      "u = u / 2"),
     (("a = b = u + 1", "a += 1", "return a * b"), 4, "b", "a = a + 1"),
+    (("p = q = torch.sin(u)", "p *= 2", "return q"), 4, "q", "p = p * 2"),
     (("a, b = u, 2 * u", "a += 1", "return u * b"), 4, "u", "a = a + 1"),
-    (("i = 2", "w = u[:, i]", "w += 1", "return u"), 5, "u", "w = w + 1")
+    (("i = 2", "w = u[:, i]", "w += 1", "return u"), 5, "u", "w = w + 1"),
+    # 重なる一部と, 向きを変えた後に選んだ一部
+    (("a, b = u[:, :5], u[:, 4:]", "b *= 2", "return a * b[0, 0]"), 4, "a",
+     "b = b * 2"),
+    (("a = u[:, :4]", "b = u.T[4:, :]", "b *= 2", "return a"), 5, "a",
+     "b = b * 2")
 ])
 def test_shared_value_is_told(
     rows: tuple[str, ...], line: int, name: str, example: str
@@ -96,7 +102,10 @@ def test_shared_value_is_told(
     ("h = x + 0\na = f(v=2, u=h)\n答え = a * h", "h"),
     # データそのものを渡すと, 小さくする式で使うデータも変わる
     ("答え = f(y)", "y"),
-    ("def g(k):\n    b = f(k)\n    return b * k\n答え = g(x + 0)", "k")
+    ("def g(k):\n    b = f(k)\n    return b * k\n答え = g(x + 0)", "k"),
+    # 呼んだ行の後ろの方で使う値と, 名前を付けて渡した値
+    ("h = x + 0\n答え = f(h) / h + h", "h"),
+    ("h = x + 0\n答え = f(v=y, u=h) / h + h", "h")
 ])
 def test_changed_argument_is_told(after: str, name: str) -> None:
     """
@@ -106,6 +115,25 @@ def test_changed_argument_is_told(after: str, name: str) -> None:
     assert (fault.line, fault.text) == (3, "u += 1")
     assert f"渡した {name} の値も変えます" in fault.message
     assert fault.example == "u = u + 1"
+
+
+@pytest.mark.parametrize("rows, after, name, example", [
+    (("v /= 2", "return u / torch.abs(x)"), "答え = f(y, x)", "x",
+     "v = v / 2"),
+    (("v *= x", "return v + v"), "答え = f(x, h) / h + h", "h", "v = v * x"),
+    (("v *= x", "return v + v"), "答え = f(v=h, u=x) / h + h", "h",
+     "v = v * x")
+])
+def test_outer_name_of_the_argument_is_told(
+    rows: tuple[str, ...], after: str, name: str, example: str
+) -> None:
+    """
+    渡した値を, def の中でも外の名前のまま使う形と, 呼んだ行の後ろで使う形を伝える
+    """
+    fault, = read("h = y + 0\n" + written(*rows, after=after)).faults
+    assert (fault.line, fault.text) == (4, rows[0])
+    assert f"渡した {name} の値も変えます" in fault.message
+    assert fault.example == example
 
 
 @pytest.mark.parametrize("rows, after, formula", [
@@ -118,6 +146,17 @@ def test_changed_argument_is_told(after: str, name: str) -> None:
     (("u += 1", "return u"), "答え = f(2 * x)", "(2 * x) + (1)"),
     # 番号の並びで選ぶと, 新しい値になる
     (("w = u[:, [0, 1]]", "w += 1", "return u"), "答え = f(x + 0)", "x + 0"),
+    # 重ならない一部を分けた値は, 一方を変えても, もう一方は変わらない
+    (("a, b = u[:, :4], u[:, 4:]", "b *= 2", "return a * b"),
+     "答え = f(x + 0)", "(x + 0)[:, :4] * ((x + 0)[:, 4:] * (2))"),
+    (("a = u[..., 0]", "b = u[..., 1]", "b *= 2", "return a * b"),
+     "答え = f(x + 0)", None),
+    (("n, d = u.shape", "a = u[:, :d // 2]", "b = u[:, d // 2:]", "b *= 2",
+      "return a * b"), "答え = f(x + 0)", None),
+    (("a = u[:, :-1]", "b = u[:, -1]", "b *= 2", "return a * b[:, None]"),
+     "答え = f(x + 0)", None),
+    (("a, b = u.chunk(2, dim=1)", "b *= 2", "return a * b"),
+     "答え = f(x + 0)", None),
     # ただの数は, 別の名前があっても変わらない
     (("k = 3", "m = k", "k += 1", "return u * m + k"), "答え = f(x + 0)",
      "(x + 0) * 3 + (3 + (1))"),
