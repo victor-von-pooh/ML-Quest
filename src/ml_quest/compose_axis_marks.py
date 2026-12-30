@@ -11,6 +11,9 @@ from ml_quest.formula_syntax import clean_text
 MARKS = re.compile(r"(?<!\w)(?:None|newaxis|unsqueeze|expand_dims)(?!\w)")
 ADDING = ("unsqueeze", "expand_dims")
 
+# 全ての組の表を作る, 軸を足す書き方. outer(x, y) は x[:, None] * y[None]
+PAIRING = re.compile(MARKS.pattern + r"|(?<!\w)outer(?=\()")
+
 # 軸を足す所の全体, 軸を足す値, 足す軸の番号から, 値の後に付ける書き方を返す関数
 Lined = Callable[[ast.expr, ast.expr, int], Optional[str]]
 

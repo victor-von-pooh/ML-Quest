@@ -57,6 +57,7 @@ from ml_quest.compose_repair import (
     spelled_pointed, spelled_sides, split_rows, sure_line, titled
 )
 from ml_quest.compose_rows import misused_class
+from ml_quest.compose_same_calls import repeated_message
 from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_many, note_named_rows
@@ -253,6 +254,9 @@ class Checker:
         explained: str
             画面に出す文 (言い換えられなければ, 元の文)
         """
+        repeated = repeated_message(self, text)
+        if repeated:
+            return repeated
         word = message.split(" ")[0]
         state = next((name for name in self.reading.states if re.search(
             rf"(?<!\w){name}\s*(?:\(|(?:の\s*)?(?:最後|最終|終わり))|"
