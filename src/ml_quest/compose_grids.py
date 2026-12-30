@@ -13,12 +13,13 @@ from ml_quest.compose_photos import (
     resized_problem, shrunk_problem, sizing_data
 )
 from ml_quest.compose_role import (
-    is_target_array, paired_names, read_composed, read_shapes, used_data
+    data_traits, is_target_array, paired_names, read_composed, read_shapes,
+    used_data
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes
-from ml_quest.folder_pairs import paired_files
 from ml_quest.formula_syntax import constant_number, parse_formula
+from ml_quest.mixed_pairs import fitted_partners
 from ml_quest.problem import content_kind_of
 
 # 1 件の中身が数値の配列の種類
@@ -121,9 +122,9 @@ def coarse_plan(problem: dict) -> Optional[Coarse]:
     """
     reading, whole = read_composed(problem), content_kind_of(problem) == ARRAY
     used = source_names(reading.rows, used_data(problem, reading))
-    files = paired_files(problem, used)
+    traits = data_traits(problem)
     paired = [name for name in paired_names(problem, used)
-              if name not in files]
+              if "kind" not in traits[name]]
     if not whole and not paired:
         return None
 
@@ -454,8 +455,8 @@ def coarse_step(problem: dict) -> Optional[dict]:
 
 def fitted_problem(problem: dict) -> dict:
     """
-    下書きで写真を縮めるか格子を粗くする課題なら, その後の大きさにした問題の設定を返す
-    関数
+    下書きで, 写真を縮めるか, 種類の違う相手の形を変えるか, 格子を粗くする課題なら, そ
+    の後の大きさにした問題の設定を返す関数
 
     学習のコードと config は, 下書きの手順をかけた後の大きさに合わせて書き出す
 
@@ -467,13 +468,14 @@ def fitted_problem(problem: dict) -> dict:
     Returns
     ----------
     fitted: dict
-        問題の設定 (どちらもしなければ, 渡したもの)
+        問題の設定 (どれもしなければ, 渡したもの)
     """
     fitted, plan = shrunk_problem(problem), coarse_plan(problem)
     if plan is not None and not plan.reason:
         fitted = resized_problem(
             problem, plan.names, coarse_sides(plan.sides, plan.cells)
         )
+    fitted = fitted_partners(fitted)
 
     return fitted
 

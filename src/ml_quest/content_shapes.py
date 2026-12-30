@@ -98,7 +98,9 @@ def content_shapes(
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
         (相手の無い件があれば True), few (2 種類以上の配列を集めた 1 件の, 半分よ
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
-        kind (種類) と, 件の側とそろえる手順があれば steps. 一緒に置いた表の列で
+        kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
+        さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
+        違う件があれば rates (その件の数). 一緒に置いた表の列で
         は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文
         字として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
         (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
@@ -151,6 +153,8 @@ def content_shapes(
             **({"lacking": True} if item["column"] in partial else {}),
             **({"few": few_items(item)} if few_items(item) else {}),
             **({"kind": item["kind"]} if item.get("kind") else {}),
+            **{key: item[key] for key in ("main_kind", "rate", "rates")
+               if item.get("main_kind") and item.get(key)},
             **({"steps": copy.deepcopy(item["steps"])}
                if item.get("steps") else {})
         }
@@ -455,8 +459,8 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
         式で使う名前から, text (True), column (列の名前), beside (True), classes
         (True) と, 表から付けたクラスなら written (表に書いてあった列の名前), ク
         ラスの無い件があれば lacking, クラスの中のファイルの名前の順が数字の大き
-        さの順と違えば jumps (mark_jumps の記録). フォルダを組の片方として読んだ
-        データ, クラスの無いデータ, 1 種類だけのクラス, どの件も違うクラス, 式で
+        さの順と違えば jumps (mark_jumps の記録). フォルダを, 同じ種類の組の片方
+        として読んだデータ, クラスの無いデータ, 1 種類だけのクラス, どの件も違うクラス, 式で
         使える数の列から付けたクラスでは空
     """
     source = data.source or {}
@@ -466,8 +470,10 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
     named = data.kind != "array" or (
         source.get("array_choice") or {}
     ).get("labeled")
+    alike = any("main_kind" not in item
+                for item in source.get("paired_files") or [])
     if data.kind not in CLASSED_KINDS or CLASS_COLUMN not in data.frame or (
-        source.get("paired_files") or written in renamed or not named
+        alike or written in renamed or not named
     ):
         return {}
     held = data.frame[CLASS_COLUMN]

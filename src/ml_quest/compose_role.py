@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Sequence
 
-from ml_quest.compose_check import UNEVEN_PARTS
+from ml_quest.compose_check import UNEVEN_PARTS, movable_parts
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_fit import (
     ALIGN_HINT, EMPTY_HINT, PARTLY_HINT, SINGLE_HINT, index_message
@@ -618,7 +618,14 @@ def compose_notes(problem: dict) -> list[tuple[str, str]]:
         問いの識別子と文 (直す所が残る間は空)
     """
     reading = read_composed(problem)
-    step = movable_step(CONTENT_NAMES.get(content_kind_of(problem)))
+    # 種類の違うファイルの組では, 件と相手の両方の手順
+    kinds = [content_kind_of(problem), *(
+        trait["kind"] for trait in data_traits(problem).values()
+        if "main_kind" in trait
+    )]
+    step = "か".join(filter(None, dict.fromkeys(
+        movable_step(CONTENT_NAMES.get(kind)) for kind in kinds
+    )))
     notes = [] if reading.faults else [
         *((COMPOSE_KEYS[note.field], note.sentence)
           for note in [*reading.notes, *unstopped_notes(problem, reading)]),
@@ -684,13 +691,15 @@ def movable_step(name: Optional[str]) -> str:
     return step
 
 
-def movable_shapes(reading: Reading) -> dict[str, list]:
+def movable_shapes(problem: dict, reading: Reading) -> dict[str, list]:
     """
     モデルの大きさを決めた形のうち, データの分析の手順で変えられるものを返す
     関数
 
     Parameters
     ----------
+    problem: dict
+        問題の設定
     reading: Reading
         読んだ行
 
@@ -699,8 +708,8 @@ def movable_shapes(reading: Reading) -> dict[str, list]:
     shapes: dict[str, list]
         データの名前から, 1 件の形
     """
-    shapes = {name: shape for name, shape in reading.measured.items()
-              if movable_step(name)}
+    parts = movable_parts(reading.measured, data_traits(problem))
+    shapes = {name: reading.measured[name] for name in parts}
 
     return shapes
 

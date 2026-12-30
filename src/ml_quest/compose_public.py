@@ -111,6 +111,39 @@ def family_of(place: str) -> str:
     return family
 
 
+def passed_kind(
+    reading: Reading, name: str, data: Mapping[str, Optional[list]]
+) -> str:
+    """
+    既製のモデルに名前だけで渡しているデータが, 画像か音に見えるかを返す関数
+
+    写真と音の組では, 件の種類だけでは, 名前から分からないモデルが読むものを決めら
+    れない
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+    name: str
+        モデルの名前
+    data: Mapping[str, Optional[list]]
+        データの名前から, 1 件の形
+
+    Returns
+    ----------
+    kind: str
+        IMAGE (3 つの軸) か SOUND (長い波形). どちらにも見えなければ空
+    """
+    shapes = [data.get(tree.id) or [] for given in passed_trees(reading, name)
+              for tree in given if isinstance(tree, ast.Name)]
+    kind = IMAGE if any(len(shape) == 3 for shape in shapes) else (
+        SOUND if any(len(shape) == 2 and shape[0] <= 2 and shape[1] > 1000
+                     for shape in shapes) else ""
+    )
+
+    return kind
+
+
 def settle_ready(
     reading: Reading, data: Mapping[str, Optional[list]]
 ) -> list[tuple[str, str]]:
@@ -148,8 +181,9 @@ def settle_ready(
             continue
         place, part = network["pretrained"], network.get("part")
         family = network.get("reads") or family_of(place) or (
-            LATENT if part else SOUND if sounded else IMAGE if pictured
-            else "language"
+            LATENT if part else passed_kind(reading, name, data) or (
+                SOUND if sounded else IMAGE if pictured else "language"
+            )
         )
         if family == LATENT or part and family not in UNUSABLE:
             network["reads"] = PARTS[part][0] if part else LATENT

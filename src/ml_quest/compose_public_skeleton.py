@@ -261,7 +261,14 @@ def fed_part(data: bool, picked: bool) -> str:
     return part
 
 
-# 音のモデルに, データセットの音のサンプリング周波数を伝える関数
+# 音のモデルに, データセットの音のサンプリング周波数を伝える関数. 画像を件とし, 音声
+# を相手にした組では, 周波数をそろえる手順は材料の側にある
+OWN_STEPS = 'recipe.get("item_steps") or []\n'
+PARTNER_STEPS = """[
+        step for item in recipe.get("materials") or []
+        if item.kind == "audio" for step in item.get("item_steps") or []
+    ]
+"""
 SOUND_PART = '''
 
 def sound_rate(cfg: Any) -> int:
@@ -279,8 +286,8 @@ def sound_rate(cfg: Any) -> int:
         1 秒の標本の数 (分からなければ, 直す所を表示して終える)
     """
     recipe = OmegaConf.load(PROJECT_DIR / cfg.data.dataset / "recipe.yaml")
-    rates = [step.rate for step in recipe.get("item_steps") or []
-             if step.op == "resample"]
+    steps = recipe.get("item_steps") or []
+    rates = [step.rate for step in steps if step.op == "resample"]
     if not rates:
         stop("音のサンプリング周波数が分かりません。", [
             "公開の音のモデルは、学習したときと違う周波数の音を渡しても、止まら"

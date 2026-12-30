@@ -53,9 +53,10 @@ from ml_quest.compose_public import (
     public_names
 )
 from ml_quest.compose_public_skeleton import (
-    FED_NOTE, LAYER_PART, PUBLIC_NOTE, SOUND_PART, TERMS_LINES, TERMS_PART,
-    TUNED_BATCH, TUNED_EPOCHS, TUNED_LINES, TUNED_UPDATES, fed_lines,
-    fed_part, feeding_first, public_changes, public_results, tunes_public
+    FED_NOTE, LAYER_PART, OWN_STEPS, PARTNER_STEPS, PUBLIC_NOTE, SOUND_PART,
+    TERMS_LINES, TERMS_PART, TUNED_BATCH, TUNED_EPOCHS, TUNED_LINES,
+    TUNED_UPDATES, fed_lines, fed_part, feeding_first, public_changes,
+    public_results, tunes_public
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
@@ -78,19 +79,24 @@ from ml_quest.compose_search import (
     is_searched, search_config, searched_kind
 )
 from ml_quest.compose_shapes import Shapes, formula_texts
-from ml_quest.compose_sounds import RATES_PART, sound_text
+from ml_quest.compose_sounds import (
+    PARTNER_RATES_PART, RATES_PART, sound_text
+)
 from ml_quest.compose_starts import (
     USUAL_STARTS, is_settled, more_starts, starts_count, starts_example,
     starts_fault
 )
 from ml_quest.compose_talks import asked_talk, has_fronts, has_talks
-from ml_quest.folder_pairs import materials_text, paired_files
+from ml_quest.folder_pairs import (
+    materials_text, mixed_files, paired_files
+)
 from ml_quest.formula_book import Book, PROGRESS
 from ml_quest.formula_syntax import (
     formula_names, parse_formula, relation_of
 )
 from ml_quest.graph_parts import part_settings
 from ml_quest.handoff import describe
+from ml_quest.mixed_pairs import partners_text
 from ml_quest.names import TASK_NAMES
 from ml_quest.problem import active_value, content_kind_of
 from ml_quest.questions import BY_ID, PART
@@ -1691,7 +1697,8 @@ def compose_script(problem: dict, literal: Callable) -> str:
     ready, writers = ready_names(reading) or public, writing_names(reading)
 
     # 音のモデルに渡す音の周波数は, 音のデータの手順からしか分からない
-    sounded = bool(public_names(reading, SOUND)) and kind == SOUND and names
+    heard = kind == SOUND or SOUND in mixed_files(problem, read).values()
+    sounded = bool(public_names(reading, SOUND)) and heard and names
     ports = [port for row in own for part in ("inputs", "outputs")
              for port in row[part].values()]
     fed = any("formula" in port for port in ports)
@@ -1788,9 +1795,10 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ))
     parts.append(names_part(reading))
     # 学習の後に使う音を聞けるように, 音のデータの周波数を渡す
-    heard = bool(names and reading.uses) and kind == SOUND
-    if heard:
-        parts.append(RATES_PART)
+    rated = ""
+    if heard and names and reading.uses:
+        rated = "cfg, {tensors}" if kind == SOUND else "cfg"
+        parts.append(RATES_PART if kind == SOUND else PARTNER_RATES_PART)
     if texts:
         parts.append(number_part(reading))
 
@@ -1810,7 +1818,9 @@ def compose_script(problem: dict, literal: Callable) -> str:
             title=BY_ID[COMPOSE_KEYS["names"]]["title"]
         ))
     if sounded:
-        parts.append(SOUND_PART)
+        parts.append(SOUND_PART if kind == SOUND else (
+            SOUND_PART.replace(OWN_STEPS, PARTNER_STEPS)
+        ))
     if own:
         parts += [fed_part(bool(names), picked)] if fed else []
         fill = FILL_LINES
@@ -1903,7 +1913,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     parts += [writer_part(reading, bundled), main_text(
         rows, names, split, filled, shown,
         BUNDLES_LINE * bundled + UNBUNDLED_LINES * bool(told) +
-        writer_line(reading, bundled), reading, heard, roomy
+        writer_line(reading, bundled), reading, rated, roomy
     )]
     script = "".join(parts)
 
@@ -1966,7 +1976,7 @@ def material_values(problem: dict, names: list[str]) -> str:
 
 def main_text(
     rows: dict, names: list[str], split: bool, filled: bool, shown: bool,
-    bundles: str, reading: Reading, heard: bool, roomy: bool
+    bundles: str, reading: Reading, rated: str, roomy: bool
 ) -> str:
     """
     学習のスクリプトの main の関数を作る関数
@@ -1987,8 +1997,9 @@ def main_text(
         推論パッケージを作るか, 作れない理由を表示する行
     reading: Reading
         読んだ行
-    heard: bool
-        音のデータのサンプリング周波数を渡すか
+    rated: str
+        音のデータのサンプリング周波数を調べる関数に渡すもの ({tensors} の所に分割ご
+        とのデータが入る. 音を使わなければ空)
     roomy: bool
         1 件の大きさを見て, 1 回に渡す件数を決め直すか
 
@@ -2068,14 +2079,14 @@ def main_text(
         *([] if not names else ["given=tensors"] if not split
           else ["tensors"] if rows else ["tensors=tensors"])
     ])
-    if heard:
-        before += f"    rates = sample_rates(cfg, {sized})\n"
+    if rated:
+        before += f"    rates = sample_rates({rated.format(tensors=sized)})\n"
     text = MAIN.substitute(
         read_note="".join(f", {word}" for word in noted),
         read="".join(f"{line}\n" for line in read),
         given=f", {given}" if given else "",
         named=names_argument(reading, split), advice=advice, task=task,
-        heard=",\n                      sample_rates=rates" if heard else "",
+        heard=",\n                      sample_rates=rates" if rated else "",
         noticed=NOTICE_LINES.substitute(tensors=sized) if reading.measured
         else "", before=before,
         result=result + (REPEAT_LINES if reading.measured else ""),
@@ -2725,9 +2736,11 @@ def compose_readme(problem: dict) -> str:
     bundles = BUNDLES_RESULT if bundled_uses(problem, reading) else (
         UNBUNDLED_RESULT if unbundled_lines(problem, reading) else ""
     )
-    lines += ["", "## 結果のどこを見るか", "", *tell(
-        reading, whole, bundles, content_kind_of(problem) == SOUND
-    )]
+    sounded = content_kind_of(problem) == SOUND or (
+        SOUND in mixed_files(problem, source_names(rows, names)).values()
+    )
+    lines += ["", "## 結果のどこを見るか", "",
+              *tell(reading, whole, bundles, sounded)]
     lines += merge_lines(reading)
     lines += ["", "## 直すときに変える所", "",
               *change_lines(reading, rows, names, bool(names) and not whole),
@@ -2777,12 +2790,17 @@ def compose_steps(problem: dict) -> list[dict]:
                             else reading.rows, names)
         added = materials_text(problem, read)
         numbered = numbers_text(problem, reading, names)
+        mixed = mixed_files(problem, read)
         fitting = fitting_text(
-            reading, read, paired_files(problem, read)
-        ) + photos_text(problem) + grids_text(problem)
+            reading, [name for name in read if name not in mixed],
+            paired_files(problem, read)
+        ) + partners_text(problem, reading, read) + photos_text(problem) + (
+            grids_text(problem)
+        )
         tokens = tokens_text(reading, names)
+        moved = movable_shapes(problem, reading)
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
-                         for name, shape in movable_shapes(reading).items())
+                         for name, shape in moved.items())
         sized = (
             f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"

@@ -1,0 +1,399 @@
+# 式で組み立てる課題で, 件と種類の違う相手 (写真の件の音声など) だけにかける, 1 件ごと
+# の前処理の下書きと, その案内. 件の側の手順は種類の違う相手にはかからない. 画面では
+# 材料に手順を足せず, 下書きに入れた手順の数だけを変えられるので, 要る手順は全て入れる
+from typing import Optional, Sequence
+
+from ml_quest.compose_lines import Reading
+from ml_quest.compose_names import KIND_WORDS
+from ml_quest.compose_photos import LONG_SIDE, shrinking_step, small_sides
+from ml_quest.compose_public import (
+    IMAGE, READS, SOUND, fitting_steps, public_names
+)
+from ml_quest.compose_role import data_traits, read_composed, used_data
+from ml_quest.compose_rows import source_names
+from ml_quest.folder_pairs import mixed_files
+from ml_quest.long_sounds import (
+    PART_SAMPLES, WAYS, WHOLE_SAMPLES, length_text
+)
+
+# 手順ごとの, 何をどうそろえるかの文
+STEP_TEXTS = {
+    "resample": "「リサンプリング」で {rate:,} Hz に",
+    "mix_channels": "「チャンネル数の統一」で {channels} チャンネルに",
+    "fix_length": "「長さの統一」で {seconds:g} 秒に",
+    "rgb": "「RGB への変換」で 3 つの色に",
+    "grayscale": "「グレースケール化」で白黒に",
+    "resize": "「画像のリサイズ」で {width:,} x {height:,} に"
+}
+
+# 画像と音声の, 1 件の形の軸の数と, チャンネルの軸に書ける数
+AXES = {IMAGE: 3, SOUND: 2}
+CHANNELS = {IMAGE: (1, 3), SOUND: (1, 2)}
+
+
+def partner_steps(
+    problem: dict, reading: Reading, names: Sequence[str]
+) -> dict[str, list[dict]]:
+    """
+    件と種類の違う相手ごとに, その材料だけにかける手順の下書きを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+    reading: Reading
+        読んだ行
+    names: Sequence[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    steps: dict[str, list[dict]]
+        式で使う名前から, ML-EDA の手順 (読み込みが付けた手順, 公開のモデルに渡せる
+        形にする手順, 形をそろえるか小さくする手順の順. どれも要らなければ空)
+    """
+    traits, steps = data_traits(problem), {}
+    for name, kind in mixed_files(problem, list(names)).items():
+        trait = traits[name]
+        fitted = fitting_steps(reading, kind, trait.get("shape"), [name, *(
+            row for row, item in reading.rows.items()
+            if item.get("data") == name
+        )])
+        written = written_shape(problem, reading, name)
+        if kind == SOUND:
+            shaped = sound_steps(trait, written, fitted)
+        elif written not in (None, trait.get("shape")) or "uneven" in trait:
+            shaped = picture_steps(trait, written)
+        else:
+            shrinking = shrinking_step(problem)
+            shaped = [shrinking] if shrinking else []
+        changed = {step["op"] for step in fitted}
+        steps[name] = [
+            *trait.get("steps", []), *fitted,
+            *(step for step in shaped if step["op"] not in changed)
+        ]
+
+    return steps
+
+
+def sound_steps(
+    trait: dict, written: Optional[list[int]], fitted: list[dict]
+) -> list[dict]:
+    """
+    音声の相手の周波数, チャンネルの数, 長さをそろえ, 長い音声を短くする手順を返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録
+    written: Optional[list[int]]
+        モデルの行に書いた形 (無ければ None)
+    fitted: list[dict]
+        公開のモデルに渡せる形にする手順
+
+    Returns
+    ----------
+    steps: list[dict]
+        ML-EDA の手順 (そろっていて, モデルの行に書いた形とも合い, 長くもなければ空)
+    """
+    rate, shape = trait["rate"], trait.get("shape") or trait["uneven"][0]
+    target = written or shape
+    seconds = None if written else long_seconds(trait)
+    steps = [{"op": "resample", "rate": rate}] if trait.get("rates") else []
+    if steps or "uneven" in trait or target != shape:
+        steps.append({"op": "mix_channels", "channels": target[0]})
+        # モデルの行に書いた長さは, 周波数をそろえた後の数
+        after = next((step["rate"] for step in fitted
+                      if step["op"] == "resample"), rate)
+        seconds = seconds or even_seconds(
+            target[1], after if written else rate
+        )
+    if seconds is not None:
+        steps.append({"op": "fix_length", "seconds": seconds})
+
+    return steps
+
+
+def even_seconds(count: int, rate: int) -> float:
+    """
+    サンプルの数を, 同じ数に戻せる短い小数の秒数にする関数
+
+    Parameters
+    ----------
+    count: int
+        1 件のサンプルの数
+    rate: int
+        サンプリング周波数
+
+    Returns
+    ----------
+    seconds: float
+        秒数 (「長さの統一」は, 秒数と周波数の積を四捨五入する)
+    """
+    exact = count / rate
+    seconds = next((
+        short for short in (round(exact, digits) for digits in range(1, 9))
+        if int(short * rate + 0.5) == count
+    ), exact)
+
+    return seconds
+
+
+def picture_steps(
+    trait: dict, written: Optional[list[int]]
+) -> list[dict]:
+    """
+    画像の相手の大きさと色の形式を, そろえる手順を返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録 (uneven があるか, モデルの行に書いた形と違うもの)
+    written: Optional[list[int]]
+        モデルの行に書いた形 (無ければ None)
+
+    Returns
+    ----------
+    steps: list[dict]
+        ML-EDA の手順. 大きさを書いていない大きい写真は, 小さくしてそろえる
+    """
+    shape = written or trait["uneven"][0]
+    sides = shape[1:] if written or max(shape[1:]) <= LONG_SIDE else (
+        small_sides(shape[1:])
+    )
+    # 元の数で使う深度の画像は, 色の形式を変えない
+    color = None if trait.get("steps") else (
+        {3: "rgb", 1: "grayscale"}.get(shape[0])
+    )
+    steps: list[dict] = [{"op": color}] if color else []
+    steps.append({"op": "resize", "width": sides[1], "height": sides[0]})
+
+    return steps
+
+
+def written_shape(
+    problem: dict, reading: Reading, name: str
+) -> Optional[list[int]]:
+    """
+    モデルの行に数で書いた, 相手の 1 件の形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+    reading: Reading
+        読んだ行
+    name: str
+        データの名前
+
+    Returns
+    ----------
+    shape: Optional[list[int]]
+        そのデータを受け取る所の形. 書いていなければ, そのデータと比べる値を出す所
+        の形 (どちらも無いか, データの形のままで式に合うなら None)
+    """
+    ports = [port for network in reading.networks.values()
+             for port in network.get("inputs", {}).values()]
+    kind = data_traits(problem)[name]["kind"]
+    taken = [port["shape"] for port in ports
+             if port.get("data") == name and is_whole(port, kind)]
+    shape = taken[0] if taken else compared_shape(problem, reading, name)
+
+    return shape
+
+
+def is_whole(port: dict, kind: str) -> bool:
+    """
+    モデルが受け取るか出すところの大きさが, 1 件の画像か音声の形に見えるかを返す関数
+
+    Parameters
+    ----------
+    port: dict
+        受け取るか出すところの記録
+    kind: str
+        種類 (AXES のキー)
+
+    Returns
+    ----------
+    whole: bool
+        軸の数と, チャンネルの数が合えば True
+    """
+    shape = port.get("shape") or []
+    whole = len(shape) == AXES[kind] and shape[0] in CHANNELS[kind]
+
+    return whole
+
+
+def compared_shape(
+    problem: dict, reading: Reading, name: str
+) -> Optional[list[int]]:
+    """
+    相手と比べる値を出すモデルに書いた形のうち, 相手をその形にすると式に合うものを返
+    す関数
+
+    潜在変数にも, 音声や画像と同じ軸の数の形を書けるので, 形の見た目だけでは決めない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+    reading: Reading
+        読んだ行
+    name: str
+        データの名前
+
+    Returns
+    ----------
+    shape: Optional[list[int]]
+        形 (今の形のままで合うか, どの形にしても合わなければ None)
+    """
+    trait = data_traits(problem)[name]
+    base = trait.get("shape") or trait["uneven"][0]
+    found = [port["shape"] for network in reading.networks.values()
+             for port in network.get("outputs", {}).values()
+             if is_whole(port, trait["kind"]) and port["shape"] != base]
+    if not found:
+        return None
+    counts = []
+    for shape in (base, *found):
+        changed = read_composed(shaped_problem(problem, name, shape))
+        counts.append(len(changed.faults) + len(changed.unfit))
+    best = min(range(len(counts)), key=counts.__getitem__)
+    shape = found[best - 1] if best else None
+
+    return shape
+
+
+def shaped_problem(problem: dict, name: str, shape: list[int]) -> dict:
+    """
+    相手の 1 件の形を変えた後の, 問題の設定を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    name: str
+        データの名前
+    shape: list[int]
+        変えた後の形
+
+    Returns
+    ----------
+    changed: dict
+        1 件の形の記録だけを変えた問題の設定 (元の辞書は変えない)
+    """
+    shapes = dict(problem["data"]["shapes"])
+    shapes[name] = {**{key: value for key, value in shapes[name].items()
+                       if key != "uneven"}, "shape": shape}
+    changed = {**problem, "data": {**problem["data"], "shapes": shapes}}
+
+    return changed
+
+
+def long_seconds(trait: dict) -> Optional[float]:
+    """
+    そのままではメモリが足りなくなる長い音声の相手を, 何秒にするかを返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録
+
+    Returns
+    ----------
+    seconds: Optional[float]
+        長い録音を件にしたときの区間と同じ秒数 (長くなければ None)
+    """
+    shape = trait.get("shape") or trait["uneven"][0]
+    seconds = None if shape[-1] <= WHOLE_SAMPLES else next(
+        (way for way in WAYS if way * trait["rate"] <= PART_SAMPLES), WAYS[-1]
+    )
+
+    return seconds
+
+
+def fitted_partners(problem: dict) -> dict:
+    """
+    下書きで種類の違う相手の形を変える課題なら, その後の形にした問題の設定を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+
+    Returns
+    ----------
+    fitted: dict
+        問題の設定 (モデルの行に書いた形か, 短くした長さにする. どちらも無ければ, 渡
+        したもの)
+    """
+    reading, traits = read_composed(problem), data_traits(problem)
+    names = source_names(reading.rows, used_data(problem, reading))
+    fitted = problem
+    for name, kind in mixed_files(problem, names).items():
+        trait, shape = traits[name], written_shape(problem, reading, name)
+        seconds = long_seconds(trait) if kind == SOUND else None
+        if shape is None and seconds is not None and "shape" in trait:
+            shape = [trait["shape"][0], int(seconds * trait["rate"])]
+        if shape is not None:
+            fitted = shaped_problem(fitted, name, shape)
+
+    return fitted
+
+
+def partners_text(
+    problem: dict, reading: Reading, names: Sequence[str]
+) -> str:
+    """
+    件と種類の違う相手をそろえる手順を, 下書きに入れたことを伝える文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+    reading: Reading
+        読んだ行
+    names: Sequence[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    text: str
+        画面の文 (大きい写真を縮める手順は photos_text が伝える. ほかの手順が無けれ
+        ば空)
+    """
+    traits, texts = data_traits(problem), []
+    shrinking = shrinking_step(problem)
+    for name, steps in partner_steps(problem, reading, names).items():
+        trait = traits[name]
+        kind, told = trait["kind"], [*trait.get("steps", []), shrinking]
+        models = public_names(reading, kind)
+        written = written_shape(problem, reading, name)
+        shown = [STEP_TEXTS[step["op"]].format(**step) for step in steps
+                 if step not in told]
+        if not shown:
+            continue
+        reasons = []
+        if models:
+            reasons.append(f"公開の{READS[kind]}のモデル {'、'.join(models)} に"
+                           "渡せる形です。")
+        if written:
+            reasons.append("モデルの行に書いた大きさに合わせてあります。手順の数"
+                           "を変えるときは、その行も合わせてください。")
+        elif "uneven" in trait or trait.get("rates"):
+            reasons.append("件ごとに違うので、一番多い形に合わせてあります。")
+        if kind == SOUND and not written and long_seconds(trait):
+            shape = trait.get("shape") or trait["uneven"][0]
+            reasons.append(
+                f"元の音声は {length_text(shape[-1] / trait['rate'])}と長く、そ"
+                "のままでは 1 件でもメモリが足りなくなることがあるので、始めの所"
+                "だけを使います。長い音が要る課題なら、秒数を大きくしてください。"
+            )
+        texts.append(
+            f"組にした{KIND_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"
+            "す。この手順は、データの分析の「書き出す材料」の下書きに入れてありま"
+            f"す。{''.join(reasons)}"
+        )
+    text = "".join(texts)
+
+    return text

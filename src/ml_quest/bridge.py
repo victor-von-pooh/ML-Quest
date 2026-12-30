@@ -42,7 +42,7 @@ from ml_quest.data import (
     role_columns
 )
 from ml_quest.demonstrations import drafted_recipe, idle_columns
-from ml_quest.folder_pairs import paired_files
+from ml_quest.folder_pairs import mixed_files, paired_files
 from ml_quest.generate_skeleton import CONDITION_TASKS
 from ml_quest.given_split import SPLIT_TITLES, unused_text
 from ml_quest.handoff import (
@@ -52,6 +52,7 @@ from ml_quest.handoff import (
     no_ml_message, project_of, writer_of
 )
 from ml_quest.long_sounds import sounds_text
+from ml_quest.mixed_pairs import partner_steps, partners_text
 from ml_quest.parts import require_single
 from ml_quest.problem import (
     active_value, answer, closed, content_kind_of, data_location,
@@ -1456,7 +1457,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             )
         names = source_names(near, names)
     traits, files = data_traits(problem), paired_files(problem, names)
-    fitting = fitting_text(reading, names, files) if kind in READS else ""
+    mixed = mixed_files(problem, names)
+    fitting = fitting_text(
+        reading, [name for name in names if name not in mixed], files
+    ) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])
         recipe["item_steps"] = fitting_steps(
@@ -1476,8 +1480,10 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     shots = {name: camera_steps(reading, name, trait, fillings.get(name, True))
              for name, trait in traits.items() if "camera" in trait}
     basics = COMPOSE_NOTES[kind]
-    photos = photos_text(problem) if kind == "image" else ""
-    if photos:
+    photos = photos_text(problem) if (
+        kind == "image" or "image" in mixed.values()
+    ) else ""
+    if photos and kind == "image":
         # 大きさはそろっているので, 写真を縮めることと, 色だけを伝える
         basics = photos + COMPOSE_COLOR_NOTE
     if kind == "audio":
@@ -1506,16 +1512,18 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe["item_steps"] = shots.pop(CONTENT_NAMES[kind])
 
     # 画像や音声と組にした, 配列と画像と音声
+    shots |= partner_steps(problem, reading, names)
     paired = [{**traits[name], "steps": shots[name]} if name in shots
               else traits[name] for name in paired_names(problem, names)]
     if paired:
-        # 画像と音声には, 件の側の大きさや周波数の手順を, 同じ値でかける
+        # 件と同じ種類の相手には, 件の側の大きさや周波数の手順を, 同じ値でかける
         # (片方だけ変わると, 画素や時刻がずれる)
         recipe["materials"] = [
             {"name": item["material"], "kind": item.get("kind", "array"),
              "column": item["column"],
-             **({"align": True} if "kind" in item and "camera" not in item
-                else {}),
+             **({"align": True} if "kind" in item and not (
+                 {"camera", "main_kind"} & {*item}
+             ) else {}),
              **({"item_steps": copy.deepcopy(item["steps"])}
                 if item.get("steps") else {})}
             for item in paired
@@ -1579,6 +1587,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             tokens if kind == "text" and tokens else basics
         )] if text
     ]
+    # 件と種類の違う相手は, 件とは別にそろえる
+    apart = partners_text(problem, reading, names) + (
+        "" if kind == "image" else photos
+    )
+    if apart:
+        notes.append(apart)
     if letters:
         notes.append(tokens)
     if together:
@@ -1629,7 +1643,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     written = None if whole or given else get_value(problem, "data.split")
     if written:
         notes.append(COMPOSE_GRAPH_SPLIT_NOTE.format(column=written["column"]))
-    if movable_shapes(reading):
+    if movable_shapes(problem, reading):
         notes.append(COMPOSE_SHAPE_NOTE)
     if is_single_graph(problem):
         marked = any("part" in traits.get(name, {}) for name in names)

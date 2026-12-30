@@ -9,7 +9,7 @@ from ml_quest.compose_axes import (
     axes_message, is_axis_lost, mixed_message
 )
 from ml_quest.compose_check import (
-    UNEVEN_PARTS, Checker, called_names, used_names
+    Checker, called_names, movable_parts, used_names
 )
 from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
@@ -124,7 +124,7 @@ def check_uses(
     # て伝える
     fixed, current = (
         Shapes(reading, sizes, OUTSIDE)
-        for sizes in (opened(data, UNEVEN_PARTS), data)
+        for sizes in (opened(data, movable_parts(data, traits)), data)
     )
     measured = any(
         given_names(reading, data, parse_formula(item["formula"],

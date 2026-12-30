@@ -120,10 +120,13 @@ def is_readable(files: Mapping, lead: str) -> bool:
     Returns
     ----------
     readable: bool
-        同じ種類か, .npy の配列なら True
+        同じ種類か, 画像と音声か, .npy の配列なら True
     """
     ending = PurePosixPath(files["example"]).suffix.lower()
-    readable = files["kind"] == lead or ending == ARRAY_FILE
+    kinds = {files["kind"], lead}
+    readable = len(kinds) == 1 or kinds <= {*KIND_WORDS} or (
+        ending == ARRAY_FILE
+    )
 
     return readable
 
@@ -260,8 +263,9 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
         )
     elif main == lead:
         text = (
-            f"{FILE_WORDS[main]}と組にして読み込めるのは、{FILE_WORDS[main]}か "
-            f"{ARRAY_FILE} の配列です。{meant}1 件ずつ、どの件も同じ形の "
+            f"{FILE_WORDS[main]}と組にして読み込めるのは、"
+            f"{'と'.join(KIND_WORDS.values())}と、{ARRAY_FILE} の配列です。"
+            f"{meant}1 件ずつ、どの件も同じ形の "
             f"{ARRAY_FILE} の配列に変えて同じフォルダに置き、列にその場所を書いて"
             f"、{AGAIN}"
         )
