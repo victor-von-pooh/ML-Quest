@@ -598,6 +598,7 @@ def test_applied_recipe_must_fit_base(
         assert texts == []
     else:
         assert len(texts) == 1 and other in texts[0]
+        assert "に合っていません。" in texts[0]
 
     # 使わない作り方では, 直す所は伝えない
     scratch = answer(with_base(fitted, changed), f"{PART}.method", "scratch")
@@ -681,6 +682,8 @@ def test_table_does_not_use_base(tmp_path: Path) -> None:
     del waiting["information"]["known"]
     assert not [text for text in told_unused(waiting, "text")
                 if unused in text]
+    assert [f"音声の{unused}" in text
+            for text in told_unused(waiting, "audio")] == [True]
 
     # 数の列も使えば表のまま. 作り方にかかわらず伝える
     table = answer(plain, "information.columns", ["text", "size", "label"])
