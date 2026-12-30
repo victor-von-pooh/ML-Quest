@@ -10,8 +10,8 @@ from ml_quest import (
 )
 from ml_quest.conclusion import (
     BEATS_CURRENT, BEHIND_CURRENT, IDENTICAL, MISSED, NOT_CHECKED, ONE_SIDED,
-    REACHED, SET_MARGIN, SIMPLE_ABSENT, SIMPLE_REACHED, SIMPLE_UNCHECKED,
-    SIMPLE_UNSURE
+    REACHED, SET_MARGIN, SIMPLE_ABSENT, SIMPLE_BEATS_CURRENT, SIMPLE_NEAR,
+    SIMPLE_NEAR_CURRENT, SIMPLE_REACHED, SIMPLE_UNCHECKED, SIMPLE_UNSURE
 )
 from ml_quest.measurement import (
     FEW_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP,
@@ -104,6 +104,28 @@ def around(center: float, count: int = 40) -> list[float]:
         値
     """
     values = [center + (0.5 if index % 2 else -0.5) for index in range(count)]
+
+    return values
+
+
+def slow_around(center: float) -> list[float]:
+    """
+    中心から上下に 0.1 ずつ離れた値を, 2 件ごとに入れ替えて 40 件並べる関数
+
+    around と組にすると, 1 件ごとの差がばらつく
+
+    Parameters
+    ----------
+    center: float
+        中心
+
+    Returns
+    ----------
+    values: list[float]
+        値
+    """
+    values = [center + (0.1 if index % 4 < 2 else -0.1)
+              for index in range(40)]
 
     return values
 
@@ -401,6 +423,114 @@ def test_simple_way_reaches_line() -> None:
     assert judge_usable(result, line=2.0, simple=simple).level == "unclear"
     simple = result_of(around(3.0))
     assert judge_usable(result, line=2.0, simple=simple).level == "good"
+
+
+@pytest.mark.parametrize("better", ["lower", "higher"])
+def test_simple_way_near_line(better: str) -> None:
+    """
+    簡単なやり方の値が足りていれば, 幅が広くて言い切れなくても条件付きにする
+    ことを確かめる関数
+
+    幅で答えを決めると, 件が少なくて幅が広いほど良い答えになってしまうため
+
+    Parameters
+    ----------
+    better: str
+        指標の向き
+
+    Returns
+    ----------
+    None
+    """
+    sign = 1.0 if better == "lower" else -1.0
+    result, current = (
+        result_of([sign * value for value in values], better=better)
+        for values in (around(1.0), slow_around(3.0))
+    )
+    for center, level, on_line, on_current in (
+        (1.5, "unclear", ([REACHED, SIMPLE_REACHED], []),
+         ([BEATS_CURRENT, SIMPLE_BEATS_CURRENT], [])),
+        (2.9, "unclear", ([REACHED, SIMPLE_NEAR], []),
+         ([BEATS_CURRENT, SIMPLE_NEAR_CURRENT], [])),
+        (3.1, "good", ([REACHED], [SIMPLE_UNSURE]),
+         ([BEATS_CURRENT], [SIMPLE_UNSURE])),
+        (4.5, "good", ([REACHED], []), ([BEATS_CURRENT], []))
+    ):
+        # 1 件ごとの差が大きくて, 3.0 をまたぐ幅になる
+        simple = result_of([
+            sign * (center + (index % 4 - 1.5) * 0.6) for index in range(40)
+        ], better=better)
+        answer = judge_usable(result, line=sign * 3.0, simple=simple)
+        assert (answer.level, (answer.reasons, answer.limits)) == (
+            level, on_line
+        )
+        answer = judge_usable(result, current=current, simple=simple)
+        assert (answer.level, (answer.reasons, answer.limits)) == (
+            level, on_current
+        )
+
+
+def test_simple_way_just_on_line() -> None:
+    """
+    簡単なやり方の値が線とちょうど同じなら, 届いたとして条件付きにすることを
+    確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result, simple = result_of(around(1.0)), result_of(around(2.0))
+    answer = judge_usable(result, line=2.0, simple=simple)
+    assert (answer.level, answer.reasons) == (
+        "unclear", [REACHED, SIMPLE_NEAR]
+    )
+
+
+def test_simple_way_without_counts() -> None:
+    """
+    簡単なやり方で数えられる件が無ければ, 答えを変えずに限界に書くことを確か
+    める関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result, current = result_of(around(1.0)), result_of(slow_around(3.0))
+    simple = copy.deepcopy(result)
+    for item in simple["items"]:
+        item["values"] = {"mae": [0.0, 0.0]}
+    simple["metrics"][0].update(
+        value=None, low=None, high=None, reason=NO_COUNTED
+    )
+    for answer in (judge_usable(result, line=2.0, simple=simple),
+                   judge_usable(result, current=current, simple=simple)):
+        assert (answer.level, answer.limits) == ("good", [SIMPLE_UNSURE])
+
+
+def test_simple_way_same_as_current() -> None:
+    """
+    今のやり方が簡単なやり方そのものなら, それより良いモデルを条件付きにしない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    result, current = result_of(around(1.0)), result_of(slow_around(3.0))
+    answer = judge_usable(result, current=current, simple=current)
+    assert (answer.level, answer.limits) == ("good", [SIMPLE_UNSURE])
 
 
 def test_line_without_simple_way() -> None:
@@ -1120,7 +1250,7 @@ def test_equal_rmse_keeps_width(missed: int) -> None:
     second = result_of([0.0] * (100 - missed) + [1.0] * missed, "rmse")
     choice = judge_choice(first, second, margin=0.06)
     assert choice.answer == "unknown"
-    assert choice.gap.high - choice.gap.low == pytest.approx(0.236, abs=2e-3)
+    assert choice.gap.high - choice.gap.low == pytest.approx(0.237, abs=2e-3)
 
 
 @pytest.mark.parametrize("missed", [0, 1, 2])
@@ -1379,9 +1509,12 @@ def test_simple_way_with_current() -> None:
     )
     answer = judge_usable(result, current=current, simple=high)
     assert (answer.level, answer.limits) == ("good", [])
-    flat = result_of([1.0] * 40)
-    answer = judge_usable(result, line=2.0, simple=flat)
-    assert (answer.level, answer.limits) == ("good", [SIMPLE_UNSURE])
+    # 全ての件が同じ数で幅が出なくても, 値で比べる
+    for flat, level, limits in (
+        (1.0, "unclear", []), (2.5, "good", [SIMPLE_UNSURE])
+    ):
+        answer = judge_usable(result, line=2.0, simple=result_of([flat] * 40))
+        assert (answer.level, answer.limits) == (level, limits)
 
 
 def test_left_out_is_told() -> None:

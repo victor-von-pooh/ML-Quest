@@ -42,12 +42,16 @@ REACHED = "使ってよい線に届いています。"
 MISSED = "使ってよい線に届いていません。"
 GUARD_MISSED = "守る線 ({name}) を守れていません。"
 SIMPLE_REACHED = "ただし、簡単なやり方でも同じ線に届きます。"
+SIMPLE_NEAR = "ただし、簡単なやり方でも同じ線に届くかもしれません。"
 SIMPLE_UNCHECKED = (
     "ただし、簡単なやり方でも届く線かは、確かめられていません。"
 )
 BEATS_CURRENT = "使ってよい線は決まっていませんが、今のやり方より良い結果です。"
 LOSES_CURRENT = "今のやり方より悪い結果です。"
 SIMPLE_BEATS_CURRENT = "ただし、簡単なやり方でも今のやり方より良くなります。"
+SIMPLE_NEAR_CURRENT = (
+    "ただし、簡単なやり方でも今のやり方より良くなるかもしれません。"
+)
 BEATS_SIMPLE = (
     "簡単なやり方より良い結果ですが、使ってよい線が決まっていません。"
 )
@@ -442,7 +446,9 @@ def judge_usable(
 
     簡単なやり方の結果が無ければ, 線に届いても条件付きまでにする. 何も
     学べていないモデルでも届く緩い線かもしれないため. 今のやり方より良い
-    ときは, 今していることより良いのは確かなので, 限界に書くだけにする
+    ときは, 今していることより良いのは確かなので, 限界に書くだけにする.
+    簡単なやり方の結果があるときは, その値が足りていれば条件付きまでにする.
+    幅で決めると, 件が少なくて幅が広いほど良い答えになってしまうため
 
     Parameters
     ----------
@@ -548,13 +554,16 @@ def judge_line(
         if difference_side(gap, main["better"]) == "missed":
             limits.append(BEHIND_CURRENT)
 
-    # 簡単なやり方も同じ線に届くか
+    # 簡単なやり方も同じ線に届くか. 答えは値で決め, 幅では文だけを変える
     if simple is None:
         return Usable("unclear", [REACHED, SIMPLE_UNCHECKED], [], limits)
     rival = simple["metrics"][0]
     side = side_of(rival["low"], rival["high"], line, main["better"])
-    if side == "reached":
-        return Usable("unclear", [REACHED, SIMPLE_REACHED], [], limits)
+    value = rival["value"]
+    if value is not None and side_of(value, value, line,
+                                     main["better"]) == "reached":
+        words = SIMPLE_REACHED if side == "reached" else SIMPLE_NEAR
+        return Usable("unclear", [REACHED, words], [], limits)
     if side == "unsure":
         limits.append(SIMPLE_UNSURE)
     answer = Usable("good", [REACHED], [], limits)
@@ -593,11 +602,16 @@ def judge_current(
     if simple is None:
         return Usable("good", [BEATS_CURRENT], [], [SIMPLE_ABSENT])
 
-    # 簡単なやり方でも今のやり方より良くなるか
+    # 簡単なやり方でも今のやり方より良くなるか. 答えは値で決め, 幅では文だけを
+    # 変える
     gap = difference(simple, current, main["name"], main["form"])
     side = difference_side(gap, main["better"])
-    if side == "reached":
-        return Usable("unclear", [BEATS_CURRENT, SIMPLE_BEATS_CURRENT])
+    if gap.value is not None and (
+        gap.value < 0.0 if main["better"] == "lower" else gap.value > 0.0
+    ):
+        words = (SIMPLE_BEATS_CURRENT if side == "reached"
+                 else SIMPLE_NEAR_CURRENT)
+        return Usable("unclear", [BEATS_CURRENT, words])
     limits = [SIMPLE_UNSURE] if side == "unsure" else []
     answer = Usable("good", [BEATS_CURRENT], [], limits)
 
