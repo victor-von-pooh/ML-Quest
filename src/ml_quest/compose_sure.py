@@ -4,12 +4,14 @@ from dataclasses import replace
 from typing import Any, Collection, Mapping, Optional
 
 from ml_quest.compose import read_compose
+from ml_quest.compose_check import Checker
 from ml_quest.compose_crossings import settle_crossed
 from ml_quest.compose_defs import written_rules
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_opened import opened_texts
 from ml_quest.compose_rows import row_shapes
+from ml_quest.compose_unclear import undecided_picks
 from ml_quest.compose_written_sizes import rounded_rows
 
 # 直して読み直す回数の上限 (式を読めるようになると, 次の段の確かめに進む)
@@ -50,7 +52,14 @@ def read_written(
         return first
     if current != texts:
         reading = read_compose(**current, **known)
-    for _ in range(MOST_READ):
+
+    # 行を直すと見分けられなくなる所があれば, 直さずに伝える
+    undecided = list(undecided_picks(Checker(
+        reading, known.get("data") or {}, known.get("traits") or {}
+    )))
+    if undecided:
+        reading.faults = undecided
+    for _ in range(0 if undecided else MOST_READ):
         fixed = {(fault.field, fault.line): fault.sure
                  for fault in reading.faults if fault.sure and fault.line}
         fixed = fixed or rounded_rows(reading)

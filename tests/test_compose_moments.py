@@ -361,7 +361,7 @@ def test_mixed_task_is_chosen_by_goodness(names: str, terms: str) -> None:
     "印の件の平均 (大きいほど良い): "
     "mean(sum(E(x) * (y == 1), dim=0) / sum(y == 1))",
     "選んだ値 (大きいほど良い): mean(E(x) * one_hot(y[:, 0], 2))",
-    "番号の値 (大きいほど良い): mean(E(x)[y[:, 0]])"
+    "番号の値 (大きいほど良い): mean(E(x)[int(y[:, 0])])"
 ])
 def test_model_only_value_does_not_choose(closeness: str) -> None:
     """

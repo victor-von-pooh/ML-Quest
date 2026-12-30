@@ -40,6 +40,7 @@ from ml_quest.compose_laws import check_given, check_law, law_message
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, is_language_row, split_outside, way_word
 )
+from ml_quest.compose_masks import spelled_masks
 from ml_quest.compose_moments import (
     choice_note, growing_limits, moment_faults, moment_note, steady_limits
 )
@@ -59,7 +60,7 @@ from ml_quest.compose_repair import (
     spelled_pointed, spelled_sides, split_rows, sure_line, titled
 )
 from ml_quest.compose_rows import misused_class
-from ml_quest.compose_same_calls import repeated_message
+from ml_quest.compose_same_calls import paired_message, repeated_message
 from ml_quest.compose_scales import note_scales
 from ml_quest.compose_search import (
     check_searched, check_stepped, note_many, note_named_rows
@@ -77,6 +78,7 @@ from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
 from ml_quest.compose_starts import starts_faults
+from ml_quest.compose_unclear import unclear_message
 from ml_quest.formula_book import PROGRESS, STEP, Book
 from ml_quest.formula_syntax import (
     FormulaError, List, clean_text, formula_error, formula_names, near_names,
@@ -174,8 +176,10 @@ class Checker:
         ] if begins and begins_from_data(self.reading) else []
         usable = [*self.reading.constants, *sorted(self.reading.broken),
                   *unread_rows(self.reading), *columns]
-        message = chosen_message(self, text) or formula_error(
-            text, usable, mixed=True
+        message = (
+            chosen_message(self, spelled_masks(self, text))
+            or unclear_message(self, text)
+            or formula_error(text, usable, mixed=True)
         )
         if message is None:
             return ""
@@ -216,7 +220,9 @@ class Checker:
         message: str
             直す所の文 (無ければ空)
         """
-        refused = (chosen_message(self, text, looped)
+        refused = (chosen_message(self, spelled_masks(self, text), looped)
+                   or unclear_message(self, text, looped)
+                   or paired_message(self, text)
                    or counted_message(self, text)
                    or alike_message(self, text))
         if refused:

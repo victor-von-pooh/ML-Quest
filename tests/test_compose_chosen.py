@@ -214,7 +214,7 @@ def test_other_uses_are_told_with_the_written_names(
     """
     fault, = measured(formula).faults
     assert "では、成り立つ所だけを取り出せません" in fault.message
-    assert f"成り立つ所の平均は {average}、" in fault.message
+    assert f"平均は {average}、" in fault.message
     assert fault.message.endswith(f"0 にした値は {zeroed} と書いてください。")
     assert fault.example == ""
 

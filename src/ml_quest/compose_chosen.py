@@ -28,6 +28,9 @@ ONE_BY_ONE = (
     "relu", "softplus", "sign", "floor", "ceil", "round", "clip", "stop"
 )
 
+# 軸を書かなければ, 値の全てを 1 つにまとめる関数
+WHOLE_FOLDS = ("mean", "sum", "max", "min", "std", "var")
+
 
 def spelled_equals(text: str) -> str:
     """
@@ -299,9 +302,9 @@ def fitted(
     ones = ", 1" * after
     if len(given) == len(whole) or len(given) == 1 and after == 0:
         condition = asked
-    elif len(given) == 1 and after == 1 and kept != asked and len(
+    elif len(given) == 1 and after == 1 and kept != asked and (
         sizes_of(checker, shapes, kept) or []
-    ) == 2:
+    )[1:] == [1] and is_widened(asked):
         condition = kept
     elif len(given) == 1 or axis == 0 and after and all(
         size == 1 for size in given[1:]
@@ -313,6 +316,65 @@ def fitted(
         condition = ""
 
     return condition
+
+
+def is_widened(asked: str) -> bool:
+    """
+    選んだ列の軸を残しても, 条件の値が変わらない式かを返す関数
+
+    sort(z[:, 0]) や cumsum(z[:, 0], dim=-1) は, 列の軸を残すと, 件の並ぶ軸でなく長
+    さ 1 の軸に沿った計算になる
+
+    Parameters
+    ----------
+    asked: str
+        条件の式. 例: z[:, 0] > mean(z[:, 0])
+
+    Returns
+    ----------
+    widened: bool
+        値を 1 つずつ変える関数か, 値の全てを 1 つにまとめる関数だけなら True
+    """
+    tree = ast.parse(asked, mode="eval")
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    picks = [ast.unparse(node)[len(ast.unparse(node.value)):]
+             for node in ast.walk(tree) if isinstance(node, ast.Subscript)]
+    widened = all(
+        isinstance(call.func, ast.Name) and not call.keywords and (
+            call.func.id in ONE_BY_ONE
+            or call.func.id in WHOLE_FOLDS and len(call.args) == 1
+        ) for call in calls
+    ) and all(COLUMN.fullmatch(pick) for pick in picks) and not any(
+        isinstance(node, ast.MatMult) for node in ast.walk(tree)
+    )
+
+    return widened
+
+
+def is_scattered(
+    checker: "Checker", shapes: Optional[Shapes], asked: str
+) -> bool:
+    """
+    件ごとでなく, 値ごとの条件かを返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    shapes: Optional[Shapes]
+        大きさを求めるもの
+    asked: str
+        条件の式. 例: z > 0
+
+    Returns
+    ----------
+    scattered: bool
+        1 件に条件がいくつもあれば True (大きさが分からなければ False)
+    """
+    sizes = sizes_of(checker, shapes, asked) or []
+    scattered = any(size != 1 for size in sizes[1:])
+
+    return scattered
 
 
 def chosen_message(
@@ -345,18 +407,70 @@ def chosen_message(
         node.slice, ast.Tuple
     ) else 0
     asked, value = (spliced(source, part) for part in (condition, node.value))
-    fit = fitted(checker, sized(checker, looped), value, asked, axis)
+    shapes = sized(checker, looped)
+    fit = fitted(checker, shapes, value, asked, axis)
     used = fit or asked
+    total = f"sum({wrapped(value)} * {wrapped(used)})", f"sum({used})"
+    average = " / ".join(f"{part[:-1]}, dim={axis})" for part in total)
+    if fit and is_scattered(checker, shapes, asked):
+        average = (f"、選んだ値の全てなら {' / '.join(total)}、軸 {axis} だけで"
+                   f"まとめるなら {average}")
+    else:
+        average = f" {average}"
+    extreme = extreme_text(tree, node, value, used) if fit else ""
     message = (
         f"[ ] の中の条件「{asked}」では、成り立つ所だけを取り出せません。成り立"
-        f"つ所の平均は sum({wrapped(value)} * {wrapped(used)}, dim={axis}) / "
-        f"sum({used}, dim={axis})、成り立たない所を 0 にした値は where({used}, "
-        f"{value}, 0) と書いてください。" + (
+        f"つ所の{extreme}平均は{average}、成り立たない所を 0 にした値は "
+        f"where({used}, {value}, 0) と書いてください。" + (
             "" if fit else f"条件の軸の数は、{value} とそろえてください。"
         )
     ).replace("**", "^")
 
     return message
+
+
+def extreme_text(
+    tree: ast.expr, node: ast.Subscript, value: str, used: str
+) -> str:
+    """
+    条件で選んだ値の最大か最小を求める式なら, 選ばずに求める書き方を返す関数
+
+    成り立たない所を, 最大なら一番小さい値, 最小なら一番大きい値に替えてから求める
+
+    Parameters
+    ----------
+    tree: ast.expr
+        式の全体
+    node: ast.Subscript
+        条件で選んだ所. 例: ずれ[印 == 1]
+    value: str
+        選ぶ前の値. 例: ずれ
+    used: str
+        軸の数を値にそろえた条件. 例: 印 == 1
+
+    Returns
+    ----------
+    text: str
+        書き方. 例: 最大は max(where(印 == 1, ずれ, min(ずれ)))、 (全体の最大か最
+        小を求める式でなければ空)
+    """
+    names = {"max": ("最大", "min"), "min": ("最小", "max")}
+    name = next((
+        name for name in names for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and not call.keywords and (
+            isinstance(call.func, ast.Name) and call.func.id == name
+            and call.args == [node]
+            or isinstance(call.func, ast.Attribute) and call.func.attr == name
+            and (call.args == [node]
+                 or call.func.value is node and not call.args)
+        )
+    ), "")
+    if not name:
+        return ""
+    word, other = names[name]
+    text = f"{word}は {name}(where({used}, {value}, {other}({value})))、"
+
+    return text
 
 
 def picks_in(
@@ -454,7 +568,11 @@ def weighed(
     asked = fitted(checker, shapes, value, spliced(
         source, condition_of(picks[0])
     ))
-    if not asked:
+    # 値ごとの条件で選ぶと, PyTorch と NumPy では値が 1 列に並ぶので, 軸 0 だけの
+    # 計算か全ての計算かを決められない
+    if not asked or rows and is_scattered(checker, shapes, spliced(
+        source, condition_of(picks[0])
+    )):
         return ""
     held = wrapped(asked)
     ends = "".join(f", {name}={ast.unparse(item)}"

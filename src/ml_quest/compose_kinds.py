@@ -432,17 +432,35 @@ def written_trees(reading: Reading) -> Iterator[tuple[str, str, ast.expr]]:
     found: tuple[str, str, ast.expr]
         欄の名前, 行の名前, 式の構文木
     """
-    rows = [(*reading.row_place(name), text)
-            for name, text in reading.values.items()]
-    rows += [("names", name, text) for name, item in reading.states.items()
-             for text in item.values()]
-    rows += [(place, name, text) for place in ("terms", "measures", "uses")
-             for name, item in getattr(reading, place).items()
-             for text in (item["formula"], *item.get("beside", []))]
-    for place, name, text in rows:
+    for place, name, text in written_formulas(reading):
         tree = parsed(reading, text)
         if tree is not None:
             yield place, name, tree
+
+
+def written_formulas(reading: Reading) -> Iterator[tuple[str, str, str]]:
+    """
+    全ての式を, 書いた行と一緒に 1 つずつ返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Yields
+    ----------
+    found: tuple[str, str, str]
+        欄の名前, 行の名前, 式
+    """
+    for name, text in reading.values.items():
+        yield *reading.row_place(name), text
+    for name, item in reading.states.items():
+        for text in item.values():
+            yield "names", name, text
+    for place in ("terms", "measures", "uses"):
+        for name, item in getattr(reading, place).items():
+            for text in (item["formula"], *item.get("beside", [])):
+                yield place, name, text
 
 
 def column_of(reading: Reading, node: ast.AST) -> Optional[str]:

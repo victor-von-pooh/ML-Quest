@@ -421,28 +421,135 @@ def chosen_text(
     fixed: str
         書き方. 例: max(x, dim=1) (PyTorch の書き方と言い切れなければ空)
     """
-    call = node.value
+    ways, certain = picked_ways(checker, source, node)
+    fixed = ways[0] if certain else ""
+
+    return fixed
+
+
+def picked_ways(
+    checker: "Checker", source: str,
+    node: Union[ast.Subscript, ast.Attribute]
+) -> tuple[tuple[str, str], bool]:
+    """
+    max, min, sort の結果に [0] か [1] を付けた所の, 2 通りの読み方を返す関数
+
+    x.max(1)[0] は, PyTorch では値の全て, NumPy では 1 件目の値になる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    node: Union[ast.Subscript, ast.Attribute]
+        選んだ所. 例: x.max(1)[0], 良い[0] (良い = x.max(1))
+
+    Returns
+    ----------
+    ways: tuple[str, str]
+        PyTorch と NumPy での書き方. 例: max(x, dim=1), max(x, dim=1)[0] (そういう
+        所でなければ空)
+    certain: bool
+        PyTorch の書き方と言い切れるか
+    """
     pick = {"values": 0, "indices": 1}.get(node.attr) if isinstance(
         node, ast.Attribute
     ) else constant(node.slice)
-    if not isinstance(call, ast.Call) or pick not in (0, 1):
-        return ""
+    call, written = pair_of(checker, source, node.value)
+    if call is None or pick not in (0, 1):
+        return ("", ""), False
     name, package, given = called(checker, call)
     options = {item.arg or "": item.value for item in call.keywords}
+    options = {"dim" if key == "axis" else key: value
+               for key, value in options.items()}
 
-    # x.max(1)[0] は, NumPy なら 1 行目の最大値. dim= と .values は PyTorch だけの
-    # 書き方
-    certain = package in TENSORS or package == "." and (
-        "dim" in options or isinstance(node, ast.Attribute)
-    )
-    values = bound("x, dim, keepdim=", given, options)
-    if name not in PAIRED_FOLDS or not certain or values is None or (
-        numbered(values["dim"]) is None
-    ):
+    # 軸を省ける関数は sort だけ. PyTorch と同じく, 最後の軸になる
+    names = "x, dim=, keepdim=" if name == "sort" else "x, dim, keepdim="
+    values = bound(names, given, options)
+    if name not in PAIRED_FOLDS or package not in (".", *TENSORS) or (
+        values is None
+    ) or values["dim"] is not None and numbered(values["dim"]) is None:
+        return ("", ""), False
+
+    # dim= と .values は, PyTorch だけの書き方. NumPy の x.sort() は値を返さない
+    certain = package in TENSORS or name == "sort" or isinstance(
+        node, ast.Attribute
+    ) or any(item.arg == "dim" for item in call.keywords)
+
+    # 組に名前を付けた行は, 値だけの行に直して読む
+    ways = (node.value.id if isinstance(node.value, ast.Name) and pick == 0
+            else folded(written, (name, PAIRED_FOLDS[name])[pick], values),
+            f"{folded(written, name, values)}[{pick}]")
+
+    return ways, certain
+
+
+def pair_of(
+    checker: "Checker", source: str, node: ast.expr
+) -> tuple[Optional[ast.Call], str]:
+    """
+    値と番号の組を返すかもしれない呼び出しを, 名前を付けた行もたどって返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    node: ast.expr
+        組. 例: torch.max(x, dim=1), 良い (良い = x.max(dim=1))
+
+    Returns
+    ----------
+    call: Optional[ast.Call]
+        呼び出し (呼び出しでも, 呼び出しだけの行の名前でもなければ None)
+    written: str
+        呼び出しを書いた式
+    """
+    written, call = source, node
+    if isinstance(node, ast.Name):
+        written = clean_text(checker.reading.values.get(node.id, ""))
+        try:
+            call = ast.parse(written, mode="eval").body
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            call = None
+    pair = call if isinstance(call, ast.Call) else None
+
+    return pair, written
+
+
+def paired_message(checker: "Checker", text: str) -> str:
+    """
+    組に名前を付けて, その中の 1 つを選んだ所の, 直す所の文を返す関数
+
+    組の行は値だけの行に直して読むので, [0] を残すと, 1 件目の値を選んでしまう
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: mean(良い[0]) (良い = x.max(dim=1))
+
+    Returns
+    ----------
+    message: str
+        直す所と書き方の文 (無ければ空)
+    """
+    source = clean_text(text)
+    try:
+        tree = ast.parse(source, mode="eval").body
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return ""
-    fixed = folded(source, (name, PAIRED_FOLDS[name])[pick], values)
+    node, fixed = next((
+        (node, fixed) for node, fixed in rewritten_picks(checker, source, tree)
+        if isinstance(node.value, ast.Name)
+    ), (None, ""))
+    message = (f"「{ast.get_source_segment(source, node)}」は、「{fixed}」と書い"
+               "てください。") if node is not None else ""
 
-    return fixed
+    return message
 
 
 def folded(
