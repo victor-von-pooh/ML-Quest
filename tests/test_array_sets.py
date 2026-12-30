@@ -711,9 +711,14 @@ def test_few_items_stay_out_of_example(tmp_path: Path, held: int) -> None:
     ]) != few
 
 
-def formed() -> dict:
+def formed(shape: str = "field") -> dict:
     """
     計算の結果をまねる課題の形に答えた, データを入れる前の問題の設定を作る関数
+
+    Parameters
+    ----------
+    shape: str = "field"
+        出すものの形
 
     Returns
     ----------
@@ -723,7 +728,7 @@ def formed() -> dict:
     pytest.importorskip("ml_eda.arraykinds")
     problem = answer(new_problem("試し"), "ml.use", True)
     for name, value in (("keeps", ["answers"]), ("materials", ["field"]),
-                        ("shapes", ["field"]), ("clues", ["simulation"])):
+                        ("shapes", [shape]), ("clues", ["simulation"])):
         problem = answer(problem, f"{PART}.{name}", value)
     assert get_value(problem, ROLE) == "predict"
 
@@ -762,6 +767,93 @@ def test_role_follows_inputs(tmp_path: Path) -> None:
         late = answer(late, key, get_value(formed(), key))
     assert get_value(late, ROLE) == COMPOSE
     assert reading(reread_data(late))["way"] == KINDS_WAY
+
+
+@pytest.mark.parametrize("shape", ["value", "class", "field"])
+@pytest.mark.parametrize("place", ["{run}/{kind}", "{kind}/{run}"])
+def test_value_beside_field_is_read(
+    tmp_path: Path, place: str, shape: str
+) -> None:
+    """
+    場と 1 件に 1 つの値を分けて置いたフォルダは, 1 つのファイルを 1 件としては読
+    めないので, 「予測する」でも 1 件に集めて読む. 値は, 目的変数に選べる列になる
+    """
+    pytest.importorskip("ml_eda.arrayvalues")
+    source = write_sets(tmp_path / "data", place, {"force": 1.0})
+    write_sets(source, place, {"speed": 1.0}, shape=(1,))
+    problem = attach_data(formed(shape), str(source))
+    assert get_value(problem, ROLE) == "predict"
+    assert problem["data"]["options"] == {FOLDERS_OPTION: "pair"}
+    assert problem["data"]["shapes"]["array"]["shape"] == [1, 8, 8]
+    assert "speed" in get_value(problem, "information.columns")
+    record = reading(problem)
+    assert (record["way"], record["values"]) == (KINDS_WAY, ["speed"])
+
+    # 値は使えるので, 使わないとも, 役割を変えるようにとも伝えない
+    texts = notes(problem, "data.source")
+    assert not [text for text in texts
+                if "使いません" in text or "組あります" in text]
+
+    # 読み直しても同じで, 役割を替えて戻しても止まらない
+    assert stale_reading(problem) == []
+    assert reread_data(problem)["data"] == problem["data"]
+    composed = reread_data(answer(problem, ROLE, "compose"))
+    assert list(composed["data"]["shapes"])[0] == "array"
+
+    # 「式で組み立てる」で値を求めたい配列に選んでいても, 予測では目的変数に選ぶ
+    composed = answered(composed, SOUGHT, "speed")
+    back = reread_data(answer(composed, ROLE, "predict"))
+    assert back["data"] == problem["data"]
+
+
+@pytest.mark.parametrize(("first", "second", "told"), [
+    ("section", "size", "どれを求めるかは、名前から決められません"),
+    ("before", "after", "名前から、after を求めたい配列 (正解) としました")
+])
+def test_apart_arrays_ask_the_answer(
+    tmp_path: Path, first: str, second: str, told: str
+) -> None:
+    """
+    形の違う 2 種類の配列を分けて置いたフォルダも, 「予測する」で 1 件に集めて読む.
+    どちらを正解にしたかと, 名前で決めたのかを伝え, 選ぶと入れ替える
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}", {first: 1.0})
+    write_sets(source, "{run}/{kind}", {second: 1.0}, shape=(3,))
+    problem = attach_data(formed(), str(source))
+    assert get_value(problem, ROLE) == "predict"
+    shapes = problem["data"]["shapes"]
+    assert shapes["array"]["shape"] == [1, 8, 8]
+    assert shapes["target"]["shape"] == [1, 3]
+    [found] = [item for item in inspect_data(problem)["findings"]
+               if item["id"] == SOUGHT]
+    assert told in found["message"] and f"「{SOUGHT_TITLE}」" in (
+        found["message"]
+    )
+    assert found["level"] == ("info" if "名前から、" in told else "warning")
+
+    # 選ぶと, もう一方が入力になる. 選んだ後は伝えない
+    item = asked(problem, SOUGHT)
+    assert item["applies"] and "式の例" not in item["help"]
+    problem = answered(problem, SOUGHT, first)
+    shapes = problem["data"]["shapes"]
+    assert shapes["array"]["shape"] == [1, 3]
+    assert shapes["target"]["shape"] == [1, 8, 8]
+    assert notes(problem, SOUGHT) == []
+    assert reread_data(problem)["data"] == problem["data"]
+
+
+def test_apart_arrays_stay_apart(tmp_path: Path) -> None:
+    """
+    形の違う 2 つのフォルダでも, クラスを出す課題では, クラスごとのフォルダかもし
+    れないので, 今までどおり止まる. 値を出す課題では, 求めたい配列を聞かない
+    """
+    source = write_sets(tmp_path / "data", "{kind}/{run}", {"cube": 1.0})
+    write_sets(source, "{kind}/{run}", {"ball": 1.0}, shape=(3,))
+    with pytest.raises(ValueError, match="件ごとに大きさが違います"):
+        attach_data(formed("class"), str(source))
+    problem = attach_data(formed("value"), str(source))
+    assert not asked(problem, SOUGHT)["applies"]
+    assert notes(problem, SOUGHT) == []
 
 
 @pytest.mark.parametrize("kinds, role", [
@@ -821,10 +913,10 @@ def test_other_data_forgets_answers(tmp_path: Path) -> None:
     problem = attach_data(problem, str(other))
     assert asked(problem, SOUGHT)["value"] is None
 
-    # 名前で入力と分かる load と組になる 1 種類は, 選ばなくても正解
+    # 2 種類なら, 選ばなくても片方を正解にする. 名前で決めたのでなければ, そう書く
     assert list(problem["data"]["shapes"]) == ["array", "target"]
     assert [item["label"] for item in asked(problem, SOUGHT)["choices"]] == [
-        "load", "stress (名前から、求めたい配列として読みました)"
+        "load", "stress (名前から決められないので、仮に求めたい配列としました)"
     ]
 
 

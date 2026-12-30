@@ -83,6 +83,11 @@ OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
 # 書いた式から学習のコードを組み立てる問題だけの問い
 COMPOSED = [USES_ML, {"id": f"{PART}.role", "equals": COMPOSE}]
 
+# 1 件に 1 つの値やクラスでなく配列を出す課題に, 2 種類以上の配列を 1 件に集めて読
+# んだデータを入れたとき (array_sets)
+ASKED_ARRAYS = [{"id": "data.reading.sets.asks", "equals": True},
+                {"none": [{"id": f"{PART}.target.kind", "equals": "column"}]}]
+
 # 式で組み立てる課題で, どの列の値が同じ件をまとめて分けるかの問いの識別子
 TOGETHER = f"{PART}.compose.together"
 
@@ -1669,13 +1674,17 @@ QUESTIONS: list[dict[str, Any]] = [
              "は、答えるとデータを読み直します。"},
     # 選択肢は, 入れたデータの配列の名前 (worded が入れる)
     {"id": SOUGHT, "section": 5, "kind": "choice", "required": False,
-     "when": [*COMPOSED, {"id": "data.reading.sets.way",
-                          "in": ["kinds", "swapped"]}],
+     "when": [USES_ML, {"id": "data.reading.sets.way",
+                        "in": ["kinds", "swapped"]},
+              {"any": [COMPOSED[1], {"all": ASKED_ARRAYS}]}],
      "choices": [], "title": SOUGHT_TITLE,
-     "help": "ほかの配列から計算したい配列 (正解) を選びます。学習した後は、選んだ"
-             "配列の無い新しいデータでも計算できます。画面では、選ぶとデータを読"
-             "み直して、式の例を入れます (自分で書いた式は変わりません)。1 つの"
-             "配列を求める課題でなければ、空のままにします。"},
+     "help": "学習で正解にする配列を選びます。学習した後は、選んだ配列の無い新し"
+             "いデータでも予測できます。画面では、選ぶとデータを読み直します。",
+     "own_texts": {
+         "help": "ほかの配列から計算したい配列 (正解) を選びます。学習した後は、"
+                 "選んだ配列の無い新しいデータでも計算できます。画面では、選ぶと"
+                 "データを読み直して、式の例を入れます (自分で書いた式は変わりま"
+                 "せん)。1 つの配列を求める課題でなければ、空のままにします。"}},
     {"id": STACKED, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"id": "data.reading.stacked.even", "equals": True}],
      "choices": [{"value": "times", "label": "はい、時刻の数です"},
