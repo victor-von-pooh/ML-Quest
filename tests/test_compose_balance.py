@@ -151,8 +151,8 @@ PEAK = "伸び: mean(d(f, t)^2)\n山: f >= 1 - 8 * (t - 0.5)^2"
     (f"{NAMES}\n前 = stop(u)", HELD, True),
     # 整数を試しながら探す課題
     ("n: 求める 整数 3, 0..5", "費用: sum(n)\n量: sum(n) >= 4", False),
-    # 始めの値を何通りも試す課題では, 書いていない重みは 1 のままになる
-    (STRING.format(""), PEAK, True), (STRING.format(", 始め 4 通り"), PEAK, False)
+    # 値だけを求める課題 (始めの値を何通り試しても同じ)
+    (STRING.format(""), PEAK, True), (STRING.format(", 始め 4 通り"), PEAK, True)
 ])
 def test_tasks_of_learned_strength(
     names: str, terms: str, held: bool
@@ -241,10 +241,8 @@ def test_guide_of_learned_strength(tmp_path: Path) -> None:
 
 def test_guide_of_strength_with_many_starts(tmp_path: Path) -> None:
     """
-    始めの値を何通りも試すと, 座標を使う条件の強さは自動では上がらない. 1 通り
-    の課題では増やす前に伝え, 何通りも試す課題では自動で上がるとは書かない
+    始めの値を何通り試しても, 座標を使う条件の強さは自動で上がると伝える
     """
-    told = "2 通り以上にすると, 座標を使う条件の強さは自動では上がらない"
     for more in ("", ", 始め 4 通り"):
         problem = composed("layout")
         for part, text in (("names", STRING.format(more)), ("terms", PEAK),
@@ -256,14 +254,10 @@ def test_guide_of_strength_with_many_starts(tmp_path: Path) -> None:
             encoding="utf-8"
         )
         text = (project / "README.md").read_text(encoding="utf-8")
-        assert ("学習しながら, 守れていない分だけ自動で" in config) == (not more)
-        assert ("座標を使う条件は自動では上がらず" in config) == (not more)
-        assert ("守れていない分だけ自動で上がる" in text) == (not more)
-        assert (told in text) == (not more)
-        assert ("その条件の重みを 10 倍にする" in text) == bool(more)
-
-    # 座標を使わない課題の条件は, 何通り試しても自動で決まる
-    assert told not in compose_readme(composed("layout"))
+        assert "学習しながら, 守れていない分だけ自動で" in config
+        assert "守れていない分だけ自動で上がる" in text
+        assert "自動では上がら" not in config + text
+        assert "その条件の重みを 10 倍にする" not in text
 
 
 def test_other_configs_tell_where_to_write_weight(tmp_path: Path) -> None:
