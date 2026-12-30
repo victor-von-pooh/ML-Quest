@@ -51,6 +51,8 @@ TRAINED_CASES = {
                            "mae", "field_to_value_2d"),
     "two_values": ("signal", (2, 16, 16), "value", ["force", "lift"], "mae",
                    "field_to_value_2d"),
+    "run_folders": ("field", (16, 16), "value", ["force"], "mae",
+                    "field_to_value_2d"),
 }
 
 
@@ -91,6 +93,32 @@ def write_values(path: Path, shape: tuple = (16, 16), **extra: Any) -> Path:
              fault=np.array(["inner", "normal", "outer"])[fault], **extra)
 
     return path
+
+
+def split_runs(path: Path) -> Path:
+    """
+    write_values のファイルを, 1 件ごとのフォルダに, 配列と値に分けて書く関数
+
+    Parameters
+    ----------
+    path: Path
+        write_values のファイル
+
+    Returns
+    ----------
+    root: Path
+        書いたフォルダ (run_000/x.npy と run_000/force.npy など)
+    """
+    np = pytest.importorskip("numpy")
+    root = path.with_suffix("")
+    with np.load(path) as stored:
+        for name in ("x", "force"):
+            for index, item in enumerate(stored[name]):
+                place = root / f"run_{index:03}" / f"{name}.npy"
+                place.parent.mkdir(parents=True, exist_ok=True)
+                np.save(place, item)
+
+    return root
 
 
 def value_problem(
@@ -598,7 +626,9 @@ def test_values_are_learned(tmp_path: Path, case: str) -> None:
     np = pytest.importorskip("numpy")
     _, shape, output, targets, metric, example = TRAINED_CASES[case]
     source = write_values(tmp_path / "items.npz", shape)
-    problem = value_problem(source, case)
+    problem = value_problem(
+        split_runs(source) if case == "run_folders" else source, case
+    )
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
 

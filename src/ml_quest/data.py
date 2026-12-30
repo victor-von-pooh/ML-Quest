@@ -19,7 +19,8 @@ import yaml
 
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
-    forget_sets, role_note, sets_note, sets_record, with_sets
+    apart_sets, forget_sets, role_note, set_options, sets_note, sets_record,
+    told_apart, with_sets
 )
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
@@ -1568,6 +1569,76 @@ def attach_data(
     return updated
 
 
+def read_apart(
+    problem: dict, location: Path, loader: Optional[str], options: dict,
+    sets: Optional[dict]
+) -> Optional[tuple[Any, dict, dict]]:
+    """
+    1 つのファイルを 1 件としては読めなかった配列のフォルダを, 組として読み直す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 2)
+    location: Path
+        データの場所 (絶対パス)
+    loader: Optional[str]
+        読み込みの種類 (None なら ML-EDA が判定)
+    options: dict
+        読めなかったときの読み方の設定
+    sets: Optional[dict]
+        読めなかったときの with_sets の記録
+
+    Returns
+    ----------
+    result: Optional[tuple[Any, dict, dict]]
+        ML-EDA の Data, 読み方の設定, told_apart の記録. 組にしても読めないか, 正解
+        にする値も配列も決まらないなら None (元のエラーを伝える)
+    """
+    record = apart_sets(problem, sets)
+    if record is None:
+        return None
+    try:
+        given = set_options(options, record)
+        data, _ = read_data(location, loader, given, None)
+        record = told_apart(problem, record, single_values(data))
+        if record["sought"] is not None:
+            given = set_options(options, record)
+            data, _ = read_data(location, loader, given, None)
+    except ValueError:
+        return None
+
+    # 形の違う 2 つのクラスのフォルダも組に見える. 値が無ければ, クラスの問題を組に
+    # しない
+    classed = get_value(problem, f"{PART}.shapes") == ["class"]
+    kinds = data.source.get("array_kinds") or {}
+    if not record["values"] and (classed or kinds.get("target") is None):
+        return None
+    result = data, given, record
+
+    return result
+
+
+def single_values(data: Any) -> list[str]:
+    """
+    1 件に集めた種類のうち, 1 件に 1 つの値なので表の列にしたものの名前を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    names: list[str]
+        種類の名前 (列の名前と同じ. 組にした配列のデータでなければ空)
+    """
+    kinds = (data.source or {}).get("array_kinds") or {}
+    names = [str(item["column"]) for item in kinds.get("values") or []]
+
+    return names
+
+
 def read_values(
     problem: dict, location: Path, options: dict
 ) -> tuple[dict, list[str]]:
@@ -1607,11 +1678,14 @@ def read_values(
         data, _ = read_data(location, loader, options, None)
     except ValueError as error:
         place = f"読み込みの設定の「{eda.OPTION_NAMES.get(STEPS_OPTION)}」"
-        if place not in str(error):
+        if place in str(error):
+            raise ValueError(str(error).replace(
+                place, f"問い「{AHEAD_TITLE}」の歩数"
+            )) from error
+        apart = read_apart(problem, location, loader, options, sets)
+        if apart is None:
             raise
-        raise ValueError(str(error).replace(
-            place, f"問い「{AHEAD_TITLE}」の歩数"
-        )) from error
+        data, options, sets = apart
     check_options(eda, data, options)
     reading = reading_of(problem, data.roles.get("time"))
     if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
@@ -1619,7 +1693,8 @@ def read_values(
     if folders is not None:
         reading["folders"] = folders
     if sets is not None:
-        reading["sets"] = sets
+        values = single_values(data)
+        reading["sets"] = {**sets, **({"values": values} if values else {})}
     if stacked is not None:
         reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)
@@ -2951,9 +3026,10 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
     paired = arrays.get("target") or {}
     left = list(choice.get("left") or [])
     names = [paired.get("name"), *(choice.get("others") or []), *left]
+    columns = {*(choice.get("held") or []), *single_values(data)}
     unused = [
         str(name) for name in dict.fromkeys(names)
-        if name and name not in (choice.get("held") or [])
+        if name and name not in columns
     ]
     if unused:
         # フォルダのデータの入力は名前で決まり, 読み込みの設定では替わらない
