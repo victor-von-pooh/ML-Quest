@@ -53,7 +53,7 @@ from ml_quest.content_shapes import (
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import (
-    separate_text, unread_text, wave_text, with_pairs
+    PICTURE_LOADER, separate_text, unread_text, wave_text, with_pairs
 )
 from ml_quest.item_forms import is_drafted, with_forms
 from ml_quest.long_sounds import (
@@ -1720,6 +1720,8 @@ def read_values(
     options = with_steps(problem, location, options)
     loader = answered_loader(problem, location, options)
     options, folders = with_pairs(problem, location, options, loader, eda)
+    if folders and folders.get("led") and folders["paired"]:
+        loader = PICTURE_LOADER
     options, sets = with_sets(problem, location, options, loader, eda)
     options, stacked = with_times(problem, location, options, loader, eda)
     try:

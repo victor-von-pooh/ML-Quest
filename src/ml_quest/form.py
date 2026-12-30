@@ -1163,6 +1163,27 @@ def forecasts_field(answers: dict) -> bool:
     return fits
 
 
+def makes_solid(answers: dict) -> bool:
+    """
+    課題の形の答えが, 写真から 3D の形を作る式の例から組み立てられるかを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    fits: bool
+        材料に画像を選び, 出すものの形が 3D の形だけなら True
+    """
+    fits = "image" in known_values("materials", answers.get("materials")) and (
+        answers.get("shapes") == ["three_d"]
+    )
+
+    return fits
+
+
 def answer_names(axis: str, answer: object) -> list[str]:
     """
     部品の答えを, 画面の選択肢の言葉にする関数

@@ -6,7 +6,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 import pandas as pd
 
-from ml_quest.compose_clouds import even_count
+from ml_quest.compose_clouds import CLOUD, even_count
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_public import IMAGE, SOUND
@@ -14,8 +14,6 @@ from ml_quest.compose_role import data_traits, is_composed
 from ml_quest.content_shapes import FIXED_SIZES, SIZE_COLUMNS
 from ml_quest.mixed_pairs import drafted_shape
 from ml_quest.problem import content_kind_of
-
-CLOUD = "pointcloud"
 
 # 焦点距離と主点の, ML-EDA が付ける材料の名前. 元の写真の画素の位置で書かれている
 LENS = "camera_intrinsics"

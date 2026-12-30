@@ -2,7 +2,7 @@
 # でないかもしれない行を見つけて, 確認の文を足す部分
 import ast
 import math
-from typing import Iterator, Mapping, Optional
+from typing import Iterable, Iterator, Mapping, Optional
 
 from ml_quest.compose_fit import outer_rows, value_text
 from ml_quest.compose_laws import followed_row
@@ -13,6 +13,9 @@ from ml_quest.compose_shapes import (
 )
 from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import parse_formula
+
+# 点群の, 種類の名前 (content_kind_of の値)
+CLOUD = "pointcloud"
 
 # 学習の設定の data.batch_size の既定 (compose_skeleton の BATCH_SIZE と同じ数.
 # あちらはこのファイルを使う側なので読めない)
@@ -51,7 +54,7 @@ def even_count(
         return None
     written = [port["shape"][0] for network in reading.networks.values()
                for port in network["inputs"].values()
-               if port.get("data") == CONTENT_NAMES["pointcloud"]
+               if port.get("data") == CONTENT_NAMES[CLOUD]
                and len(port.get("shape") or []) == 2]
     fewest = max(min(shape[0] for shape in found), 1)
     count = written[0] if written else min(
@@ -61,7 +64,34 @@ def even_count(
     return count
 
 
-def mark_clouds(rows: Mapping[str, dict], shapes: Shapes, given: bool) -> None:
+def cloud_names(
+    kind: Optional[str], traits: Mapping[str, Mapping]
+) -> list[str]:
+    """
+    入れたデータのうち, 点群の, 式で使う名前を返す関数
+
+    Parameters
+    ----------
+    kind: Optional[str]
+        1 件の中身の種類
+    traits: Mapping[str, Mapping]
+        データを入れたときの形の記録
+
+    Returns
+    ----------
+    names: list[str]
+        件の点群と, 写真などと組にした点群の名前
+    """
+    names = [CONTENT_NAMES[CLOUD]] if kind == CLOUD else []
+    names += [name for name, trait in traits.items()
+              if trait.get("kind") == CLOUD]
+
+    return names
+
+
+def mark_clouds(
+    rows: Mapping[str, dict], shapes: Shapes, given: Iterable[str]
+) -> None:
     """
     モデルが受け取るものと出すもののうち, 順番の無い点の集まりに, その種類を書き足
     す関数
@@ -75,15 +105,15 @@ def mark_clouds(rows: Mapping[str, dict], shapes: Shapes, given: bool) -> None:
         モデルの名前から, config の networks に書く形 (足す先)
     shapes: Shapes
         名前ごとの大きさ
-    given: bool
-        入れたデータが点群か
+    given: Iterable[str]
+        入れたデータのうち, 点群の, 式で使う名前
 
     Returns
     ----------
     None
     """
     reading, book = shapes.reading, shapes.book
-    clouds = {CONTENT_NAMES["pointcloud"]} if given else set()
+    clouds = {*given}
     trees = [parse_formula(text, reading.models, True)
              for text in formula_texts(reading)]
     made = [part for tree in trees for node in ast.walk(tree)
@@ -209,7 +239,7 @@ def note_clouds(
         行ごとに 1 つまでの確認の文
     """
     # 点の数が点群ごとに違うデータは, 下書きの手順でそろえた後の形で確認する
-    cloud = CONTENT_NAMES["pointcloud"]
+    cloud = CONTENT_NAMES[CLOUD]
     count = even_count(reading, traits.get(cloud))
     if count is not None and data.get(cloud, []) is None:
         data = {**data, cloud: [count, 3]}

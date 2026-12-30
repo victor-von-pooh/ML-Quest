@@ -19,7 +19,7 @@ dependencies = [
 # 手元のデータから答えの候補を出す (ML-EDA の読み込みと分析. 画像と, WAVE
 # の他の音声と, ロボットの実演の記録 (parquet と動画) も読む)
 data = [
-    "ml-eda[parquet,image,audio,video] @ git+https://github.com/victor-von-pooh/ML-EDA.git@5a863a9"
+    "ml-eda[parquet,image,audio,video] @ git+https://github.com/victor-von-pooh/ML-EDA.git@ea70801"
 ]
 dev = [
     "pytest"

@@ -8,9 +8,12 @@ from typing import Mapping, Optional
 
 import pandas as pd
 
+from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_kinds import MARKS, written_trees
 from ml_quest.compose_lines import Fault, Reading
-from ml_quest.compose_names import CONTENT_NAMES, FILE_WORDS, KIND_WORDS
+from ml_quest.compose_names import (
+    CONTENT_NAMES, FILE_WORDS, KIND_WORDS, PARTNER_KINDS
+)
 
 # 画像や音声と組にして読み込める配列の, ファイルの終わり
 ARRAY_FILE = ".npy"
@@ -120,11 +123,10 @@ def is_readable(files: Mapping, lead: str) -> bool:
     Returns
     ----------
     readable: bool
-        同じ種類か, 画像と音声か, .npy の配列なら True
+        同じ種類か, 画像と点群のように組にできる種類か, .npy の配列なら True
     """
     ending = PurePosixPath(files["example"]).suffix.lower()
-    kinds = {files["kind"], lead}
-    readable = len(kinds) == 1 or kinds <= {*KIND_WORDS} or (
+    readable = files["kind"] in PARTNER_KINDS.get(lead, (lead,)) or (
         ending == ARRAY_FILE
     )
 
@@ -262,9 +264,10 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
             f"{ending} や files/0001{ending} など) を書いて、{AGAIN}"
         )
     elif main == lead:
+        partners = "と".join(FILE_WORDS[kind] for kind in PARTNER_KINDS[main])
         text = (
-            f"{FILE_WORDS[main]}と組にして読み込めるのは、"
-            f"{'と'.join(KIND_WORDS.values())}と、{ARRAY_FILE} の配列です。"
+            f"{FILE_WORDS[main]}と組にして読み込めるのは、{partners}と、"
+            f"{ARRAY_FILE} の配列です。"
             f"{meant}1 件ずつ、どの件も同じ形の "
             f"{ARRAY_FILE} の配列に変えて同じフォルダに置き、列にその場所を書いて"
             f"、{AGAIN}"
@@ -274,15 +277,26 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
         text = f"{meant}{arrays_way(pair, 1 + len(held))}"
     else:
         # 配列と点群は件の側から外し, 画像か音声の相手にする
-        rest = dict.fromkeys(FILE_WORDS[item] for item in kinds
-                             if item != lead)
+        rest = [item for item in dict.fromkeys(kinds) if item != lead]
+        ready = [FILE_WORDS[item] for item in rest
+                 if item in PARTNER_KINDS[lead]]
+        turned = [FILE_WORDS[item] for item in rest
+                  if item not in PARTNER_KINDS[lead]]
         front = FILE_WORDS[lead]
-        text = (
-            f"{meant}表の列 {PLACE_COLUMN} には{front}の場所を書きます。"
-            f"{'と'.join(rest)}は、1 件ずつ、どの件も同じ形の {ARRAY_FILE} の"
-            f"配列にして、ほかの列にその場所を書いてください。{front}と配列だけを同"
-            f"じフォルダに置いて、{AGAIN}"
-        )
+        text = f"{meant}表の列 {PLACE_COLUMN} には{front}の場所を書きます。"
+        if ready:
+            text += (f"{'と'.join(ready)}は、ファイルを変えずに、ほかの列にその場"
+                     "所を書いてください。")
+        if turned:
+            text += (f"{'と'.join(turned)}は、1 件ずつ、どの件も同じ形の "
+                     f"{ARRAY_FILE} の配列にして、ほかの列にその場所を書いてくださ"
+                     "い。")
+        placed = "と".join([front, *ready, *(["配列"] if turned else [])])
+        text += f"{placed}だけを同じフォルダに置いて、{AGAIN}"
+        if CLOUD in rest and CLOUD in PARTNER_KINDS[lead]:
+            # 点群のあるフォルダは, 式に image と書くまで点群のデータとして読む
+            text += (f"式では、{front}は {CONTENT_NAMES[lead]}、"
+                     f"{FILE_WORDS[CLOUD]}は列の名前で使えます。")
 
     return text
 

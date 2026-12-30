@@ -3,7 +3,7 @@
 import re
 
 from ml_quest.compose_names import (
-    ACTION, FRAME_WORDS, KIND_WORDS, STACKED_PLACE, STATE, graph_names,
+    ACTION, FILE_WORDS, FRAME_WORDS, STACKED_PLACE, STATE, graph_names,
     kinds_text, length_text, listed_names, located_text, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
@@ -103,7 +103,7 @@ def known_names(problem: dict) -> list[dict]:
             trait = traits[name]
             origin = trait["column"] if "kind" in trait else renamed.get(name)
             text = (f"{CONTENT_TEXTS[kind]}と組にした"
-                    f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
+                    f"{FILE_WORDS.get(trait.get('kind'), '配列')}"
                     + (f"「{origin}」" if origin else "")
                     + few_text(trait))
         elif traits.get(name, {}).get("classes"):

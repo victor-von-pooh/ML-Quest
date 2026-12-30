@@ -20,7 +20,7 @@ from ml_quest.compose_language import asked_name
 from ml_quest.compose_letters import token_step, tokens_text
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, KIND_WORDS, OWNER, TARGET_NAME, kinds_text, listed_names,
+    CONTENT_NAMES, FILE_WORDS, OWNER, TARGET_NAME, kinds_text, listed_names,
     plain_name
 )
 from ml_quest.compose_photos import (
@@ -1513,7 +1513,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         basics = (
             evened if fit is not None or "uneven" not in traits[own] else
             COMPOSE_LENS_NOTE if uses_lens(problem, names) else
-            COMPOSE_OLD_NOTE.format(noun=KIND_WORDS.get(kind, "点群"))
+            COMPOSE_OLD_NOTE.format(noun=FILE_WORDS[kind])
         ) + (photos if kind == "image" else "") + COMPOSE_VALUE_NOTES[kind]
     if kind == "audio":
         basics = sounds_text(fitted) + basics
