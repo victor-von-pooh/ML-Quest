@@ -17,8 +17,9 @@ MARKS = re.compile(r"[:=()#、,]")
 MODEL_NAMES = ("F", "G", "H", "Model")
 VALUE_NAMES = ("予測", "予測した値")
 
-# 複素数の値を, 実部と虚部に分けて出すモデルの, 出すものの名前
-PART_NAMES = ("re", "im")
+# 複素数の値を, 実部と虚部に分けて出すモデルの, 出すものの名前の候補 (レイノルズ数を re
+# と書いた計算の結果もある)
+PART_NAMES = (("re", "im"), ("real_part", "imag_part"))
 
 # 縦と横の場とみる, 縦と横の長さの下限 (3 x 4 や 4 x 4 は, 回転や移動の行列が多い)
 FIELD_LEAST = 5
@@ -104,8 +105,11 @@ def set_draft(sets: Sets) -> dict[str, str]:
     if sets.target in sets.waves:
         parts = real_parts(sets.target, True)
         made += [f"{part} = {formula}" for part, formula in parts]
+        names = next((pair for pair in PART_NAMES if used.isdisjoint(pair)), [
+            free_name([name], used) for name in PART_NAMES[-1]
+        ])
         result = ", ".join(f"{name} は {part} と同じ" for name, (part, _)
-                           in zip(PART_NAMES, parts))
+                           in zip(names, parts))
         answer = f"complex({called}[0], {called}[1])"
     lines += [*made, f"{model}: モデル {', '.join(ports)} -> {result}",
               f"{value} = {answer}"]
