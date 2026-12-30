@@ -8,6 +8,7 @@ import re
 from typing import Mapping, Optional
 
 from ml_quest.compose_check import used_names
+from ml_quest.compose_files import file_text, file_traits
 from ml_quest.compose_hints import misused_text
 from ml_quest.compose_kinds import parsed, respell, spliced, written_trees
 from ml_quest.compose_lines import Fault, Reading
@@ -289,8 +290,10 @@ def letter_faults(
         rows += [(place, name, item.id) for item in ast.walk(tree)
                  if getattr(item, "id", None) in plain
                  and id(item) not in given]
-    faults = [Fault(place, *reading.lines[place, name], misused_text(item))
-              for place, name, item in rows[:1]]
+    held = file_traits(reading.letters)
+    faults = [Fault(place, *reading.lines[place, name], (
+        file_text(item, held) if item in held else misused_text(item)
+    )) for place, name, item in rows[:1]]
 
     return faults
 

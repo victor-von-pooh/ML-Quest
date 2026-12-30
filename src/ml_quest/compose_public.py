@@ -383,7 +383,7 @@ def public_message(
         kind = followed(reading, name)["reads"]
         word, reader = READS[kind], READERS[kind]
         if call is None or len(call.args) != 1:
-            sample = next(iter(reading.letters), "説明") if kind == TEXT else (
+            sample = next(iter(spoken(reading)), "説明") if kind == TEXT else (
                 CONTENT_NAMES.get(kind, "z")
             )
             message = (
@@ -411,6 +411,26 @@ def public_message(
     return ""
 
 
+def spoken(reading: Reading) -> list[str]:
+    """
+    文のモデルに渡すように勧める, 文字の列の名前を返す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    names: list[str]
+        ファイルの場所を書いた列 (読むのが名前の文字だけになる) を除いた名前
+    """
+    names = [name for name, trait in reading.letters.items()
+             if not trait.get("files")]
+
+    return names
+
+
 def letters_message(reading: Reading, name: str, given: str) -> str:
     """
     文のモデルに, 文字の列でないものを渡していることを伝える関数
@@ -431,7 +451,7 @@ def letters_message(reading: Reading, name: str, given: str) -> str:
     """
     message = f"{name} は文のモデルなので、{given} は渡せません。" + (
         "渡せるのは、文字の列を 1 つだけです: "
-        f"{'、'.join([*reading.letters][:SHOWN_NAMES])}。" if reading.letters
+        f"{'、'.join(spoken(reading)[:SHOWN_NAMES])}。" if spoken(reading)
         else "渡せるのは文字の列だけですが、入れたデータには見つかりません。画像"
         "や音に文を付けるなら、フォルダの直下に表 metadata.csv を置き、列 file_n"
         "ame にファイルの場所、ほかの列に文を書いてください。もう文字の列がある"

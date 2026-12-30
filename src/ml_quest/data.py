@@ -28,10 +28,13 @@ from ml_quest.check import (
 from ml_quest.column_kinds import (
     beside_kinds, column_levels, kind_traits, listed_kinds, table_traits
 )
+from ml_quest.compose_files import (
+    TABLE_FILE, file_kind, table_way, with_files
+)
 from ml_quest.compose_hints import TEXT_EXAMPLE
 from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import (
-    CONTENT_NAMES, FRAME_WORDS, KIND_WORDS, MAX_NAMES
+    CONTENT_NAMES, FILE_WORDS, FRAME_WORDS, MAX_NAMES
 )
 from ml_quest.compose_role import (
     data_columns, data_traits, file_columns, is_composed, joined_columns,
@@ -1718,7 +1721,10 @@ def with_kinds(
     classes = class_traits(data, shapes) if shapes else {}
     kinds = kind_traits(data.frame, lettered(data, {**(shapes or {}),
                                                     **classes}))
-    if data.kind in ROW_KINDS:
+    listed = data.kind in ROW_KINDS
+    kinds = with_files(kinds, data.frame, file_endings(),
+                       None if listed else data.kind)
+    if listed:
         traits = table_traits(data.frame.columns, kinds) or None
     elif shapes:
         traits = beside_kinds({**shapes, **classes}, kinds)
@@ -3002,13 +3008,37 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     return names
 
 
+def file_endings() -> dict[str, tuple]:
+    """
+    表の列に書いたファイルの場所から, 種類を見分ける拡張子の表を返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    endings: dict[str, tuple]
+        種類 (FILE_WORDS の鍵) から, 小文字の拡張子
+    """
+    media = importlib.import_module("ml_eda.media")
+    audio = importlib.import_module("ml_eda.audio")
+    endings = {"image": media.IMAGE_EXTENSIONS,
+               "audio": audio.AUDIO_EXTENSIONS,
+               "array": (media.ARRAY_SUFFIX, ".npz"),
+               "pointcloud": media.CLOUD_EXTENSIONS}
+
+    return endings
+
+
 def listed_files(
     problem: dict, data: Any, unread: Sequence[str]
-) -> dict[str, list[str]]:
+) -> dict[str, dict]:
     """
-    式で使うつもりの列のうち, 画像か音声のファイルの名前が並ぶ列を返す関数
+    式で使うつもりの列のうち, 画像, 音声, 配列, 点群のファイルの名前が並ぶ列を返す
+    関数
 
-    書いた式に直す所が残るときは, 列の名前か, 画像と音声の名前 (image, audio) を
+    書いた式に直す所が残るときは, 列の名前か, 中身の名前 (image や audio など) を
     書いてあれば, 使うつもりとみなす. 式をまだ書いていないときは, 全ての列を見る
 
     Parameters
@@ -3022,55 +3052,43 @@ def listed_files(
 
     Returns
     ----------
-    listed: dict[str, list[str]]
-        種類 (image か audio) から, 列の名前 (式で組み立てる問題か, 表のデータで
-        なければ空)
+    listed: dict[str, dict]
+        列の名前から, kind (種類) と example (値の例). 式で組み立てる問題か, 表の
+        データでなければ空
     """
     if not is_composed(problem) or data.kind not in ROW_KINDS:
         return {}
-    media = importlib.import_module("ml_eda.media")
-    audio = importlib.import_module("ml_eda.audio")
-    endings = {"image": media.IMAGE_EXTENSIONS,
-               "audio": audio.AUDIO_EXTENSIONS}
+    endings = file_endings()
     part = get_value(problem, f"{PART}.compose") or {}
     written = "\n".join(str(text) for text in part.values() if text)
     faults = bool(read_composed(problem).faults) or not written
-    listed: dict[str, list[str]] = {}
+    listed = {}
     for name in data.frame.columns:
-        values = data.frame[name].dropna()
-        kind = next((
-            kind for kind, ending in endings.items() if len(values) and all(
-                isinstance(value, str) and value.lower().endswith(ending)
-                for value in values
-            )
-        ), None)
+        kind = file_kind(data.frame[name], endings)
         meant = name in unread or faults and (
             not written or str(name) in written or kind is not None
             and re.search(rf"(?<!\w){CONTENT_NAMES[kind]}(?!\w)", written)
         )
         if kind is not None and meant:
-            listed.setdefault(kind, []).append(str(name))
+            listed[str(name)] = {
+                "kind": kind,
+                "example": str(data.frame[name].dropna().iloc[0])
+            }
 
     return listed
 
 
-def listed_message(
-    kind: str, names: list[str], example: str, source: str
-) -> str:
+def listed_message(listed: dict[str, dict], source: str) -> str:
     """
-    ファイルの名前が並ぶ列の画像や音声を, 式で使うやり方の文を作る関数
+    ファイルの名前が並ぶ列の画像や音声などを, 式で使うやり方の文を作る関数
 
     名前に見えても, ファイルが手元に無いことがあるので, ある場合のやり方として書
     く. フォルダで読む表は CSV だけなので, ほかの形式の表は保存し直してもらう
 
     Parameters
     ----------
-    kind: str
-        種類 (image か audio)
-    names: list[str]
-        列の名前
-    example: str
-        列の値の例
+    listed: dict[str, dict]
+        listed_files の結果 (1 つ以上)
     source: str
         入れた表の場所
 
@@ -3079,23 +3097,17 @@ def listed_message(
     message: str
         文
     """
-    renamed = "表の名前を metadata.csv に" if (
+    renamed = f"表の名前を {TABLE_FILE} に" if (
         Path(source).suffix.lower() == ".csv"
-    ) else "表を metadata.csv という名前の CSV で保存し直し"
-    what = KIND_WORDS[kind]
-    first, *others = names
-    ending = Path(example).suffix
+    ) else f"表を {TABLE_FILE} という名前の CSV で保存し直し"
+    examples = "、".join(item["example"] for item in listed.values())
+    whats = [*dict.fromkeys(FILE_WORDS[item["kind"]]
+                            for item in listed.values())]
+    what = "と".join(whats)
     message = (
-        f"列 {first} の値 (例: {example}) は、{what}のファイルの名前のようです"
-        f"。表だけを入れたときは、{what}は読み込みません。ファイルが手元にあり"
-        f"、{what}を式で使うなら、{renamed}、列 {first} の名前を file_name に変"
-        f"えて、{what}と一緒に 1 つのフォルダに置き、フォルダごと入れ直してくだ"
-        "さい。列には、そのフォルダから見た場所 (0001"
-        f"{ending} や files/0001{ending} など) を書きます。式では、{what}は "
-        f"{CONTENT_NAMES[kind]}、ほかの列は列の名前で使えます。"
-    ) + (
-        f"列 {'、'.join(others)} は、そのままの名前で置くと、組の{what}として読"
-        "み込みます。" if others else ""
+        f"列 {'、'.join(listed)} の値 (例: {examples}) は、{what}のファイルの名"
+        f"前のようです。表だけを入れたときは、{what}は読み込みません。ファイルが手"
+        f"元にあり、{what}を式で使うなら、{table_way(listed, renamed)}"
     )
 
     return message
@@ -3177,15 +3189,12 @@ def data_findings(
     # 書いた式で使う列 (数に直す手順はデータの分析で足すので, 警告だけ)
     lettered = lettered_columns(problem, data)
     listed = listed_files(problem, data, lettered)
-    for kind, names in listed.items():
-        example = str(data.frame[names[0]].dropna().iloc[0])
+    if listed:
         found.append(finding(
             "warning", f"{PART}.compose.names",
-            listed_message(kind, names, example,
-                           str(get_value(problem, "data.source")))
+            listed_message(listed, str(get_value(problem, "data.source")))
         ))
-    told = [name for names in listed.values() for name in names]
-    unread = [name for name in lettered if name not in told]
+    unread = [name for name in lettered if name not in listed]
     if unread:
         again = all(listed_kinds(data.frame[name]) for name in unread)
         found.append(finding(
