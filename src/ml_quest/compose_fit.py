@@ -16,7 +16,7 @@ from ml_quest.compose_search import number_span
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROW_WORDS, ROWS, SAME_SIZE,
     SOLVERS, Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
-    mixes_channels, spread
+    mixes_channels, named_row, spread
 )
 from ml_quest.compose_sides import (
     count_message, given_message, grouped_sides_message, number_message,
@@ -2084,9 +2084,7 @@ def index_message(
     if call is not None and not isinstance(node.slice, ast.Slice):
         return part_number_message(shapes, call, node)
     # 2 つ以上を出すモデルの, 何番目かは対象外
-    source = node.value
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
+    source = named_row(shapes.book.rows, node.value)
     if isinstance(source, ast.Call) and len(
         followed(shapes.reading, source.func.id).get("outputs") or {}
     ) > 1:
@@ -2332,9 +2330,7 @@ def averaged_text(shapes: Shapes, node: ast.Call, axis: int) -> str:
     text: str
         書き方の文 (合計でないか, 平均の関数でないか, 数が分からなければ空)
     """
-    source = node.args[0]
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
+    source = named_row(shapes.book.rows, node.args[0])
     if node.func.id != "sum" or not isinstance(source, ast.Call) or (
         source.func.id not in AVERAGED
     ):
@@ -2531,9 +2527,7 @@ def scattered_text(shapes: Shapes, node: ast.Call, places: list) -> str:
         isinstance(size, int) for size in (*base, *places)
     ):
         return ""
-    source = node.args[0]
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
+    source = named_row(shapes.book.rows, node.args[0])
     blank = isinstance(source, ast.Call) and source.func.id == "zeros"
     whole, spots, given = map(written, node.args)
     if not value and len(places) == 1:
@@ -2838,9 +2832,7 @@ def rays_message(shapes: Shapes, node: ast.Call) -> str:
         )
 
     # 画素の数より小さい範囲から引くと, 写真の上の方だけを学んで進む
-    source = node.args[3]
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
+    source = named_row(shapes.book.rows, node.args[3])
     limit = shapes.count(source.args[0]) if (
         isinstance(source, ast.Call) and source.func.id == "randint"
     ) else None

@@ -357,10 +357,14 @@ def opened_value(checker: "Checker", node: ast.expr) -> ast.expr:
     Returns
     ----------
     opened: ast.expr
-        途中の量の式の構文木 (名前でないか, 読めない式なら, 受け取ったもの)
+        途中の量の式の構文木 (名前でないか, 読めない式なら, 受け取ったもの. r = r
+        のように自分に戻る名前なら, その名前)
     """
-    opened, values = node, parsed_rows(checker).values
-    while isinstance(opened, ast.Name) and opened.id in values:
+    opened, values, seen = node, parsed_rows(checker).values, set()
+    while isinstance(opened, ast.Name) and opened.id in values and (
+        opened.id not in seen
+    ):
+        seen.add(opened.id)
         opened = parse_formula(
             values[opened.id], checker.models, mixed=True
         )

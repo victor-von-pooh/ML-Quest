@@ -5,6 +5,7 @@ from typing import Any, Collection, Mapping, Optional
 
 from ml_quest.compose import read_compose
 from ml_quest.compose_crossings import settle_crossed
+from ml_quest.compose_defs import written_rules
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_opened import opened_texts
@@ -33,7 +34,12 @@ def read_written(
     reading: Reading
         読んだ行 (式は直した後のもの, 行の文は書いたままのもの)
     """
-    reading = first = read_compose(**texts, **known)
+    # def の中では, ほかの行と同じ名前を別の値に使えるので, 展開する前は読まない
+    names = texts.get("names")
+    inside = {number: "" for rule in written_rules(names)[0]
+              for number in (rule.line, *rule.rest)}
+    outside = {**texts, "names": put_lines(names, inside)}
+    reading = first = read_compose(**outside, **known)
 
     # 値を受け取る形で書いた決まりは, 呼んだ所に展開してから読む
     opened = opened_texts(texts, first, known.get("data") or {})

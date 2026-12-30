@@ -5,7 +5,8 @@
 
 import json
 from pathlib import Path
-from typing import Any, Optional
+import signal
+from typing import Any, Iterator, Optional
 
 import numpy as np
 import pandas as pd
@@ -61,6 +62,77 @@ def written_reading(
     }, data=data)
 
     return reading
+
+
+def stop_late(*_: Any) -> None:
+    """
+    決めた時間の中で終わらなかった読み取りを, 失敗にする関数
+
+    Parameters
+    ----------
+    *_: Any
+        合図の番号と, 止めた場所 (使わない)
+
+    Returns
+    ----------
+    None
+    """
+    pytest.fail("読み取りが終わらない")
+
+
+@pytest.fixture
+def limited() -> Iterator[None]:
+    """
+    読み取りが終わらないときに, 20 秒で止める準備
+    """
+    before = signal.signal(signal.SIGALRM, stop_late)
+    signal.alarm(20)
+    yield
+    signal.alarm(0)
+    signal.signal(signal.SIGALRM, before)
+
+
+@pytest.mark.parametrize("place", ["names", "terms", "measures", "uses"])
+@pytest.mark.parametrize("use", [
+    "r == w", "mean(r == arange(件数))", "argmax(r, dim=1) == k",
+    "ce(w, arange(件数))", "one_hot(k, r)", "w @ r.T == r"
+])
+@pytest.mark.parametrize("rows", [
+    "def f(u):\n    w = r = u\n    r = r\n    return w\ng = f(x)",
+    "w = r\nr = w", "w = x\nr = r", "w = g(x)\nr = w\ng(u) = u + r"
+])
+def test_looping_names_end_reading(
+    limited: None, rows: str, use: str, place: str
+) -> None:
+    """
+    自分に戻る名前があっても, どの欄の読み取りも終わって, 直す所を伝える. def の
+    中だけで使う名前 (r = r) は, 自分に戻る名前とみなさない
+    """
+    texts = {"names": f"E: モデル x -> 8\n{rows}", "terms": "a: mean(E(x))"}
+    texts[place] = "\n".join(filter(None, [
+        texts.get(place), f"c = {use}" if place == "names" else f"c: {use}"
+    ]))
+    reading = written_reading(**texts, data={"x": [8], "k": []})
+    circled = any("自身に戻ります。" in fault.message
+                  for fault in reading.faults)
+    assert reading.faults
+    assert not (circled and "def" in rows)
+
+
+@pytest.mark.parametrize("rows", [
+    # 書きかけのモデルの行と, 値を受け取る形で書いた決まり
+    "E: モデル x ->\nw = E(x)", "f(u) = 2 * u\nw = f(x)",
+    "def f(u):\n    return 2 * u\nw = f(x)"
+])
+@pytest.mark.parametrize("term", [
+    "ce(w, arange(件数))", "sum(w.reshape(件数, -1) @ w.T == w)"
+])
+def test_unread_names_do_not_break_reading(rows: str, term: str) -> None:
+    """
+    まだ読めない行の名前を関数の形で呼んでいても, 例外にせずに直す所を伝える
+    """
+    reading = written_reading(rows, term, data={"x": [8]})
+    assert reading.faults
 
 
 @pytest.mark.parametrize("text, spelled", [
