@@ -3,6 +3,7 @@
 れると, そろえる手順が書き出しの下書きに入り, そのまま新しいデータの推論まで通ること
 を確認するテスト
 """
+from collections import Counter
 import json
 from pathlib import Path
 import subprocess
@@ -15,7 +16,7 @@ import pytest
 from ml_quest import answer, attach_data, check, make_project, recipe_from
 from ml_quest.compose_grids import fitted_problem
 from ml_quest.item_fit import item_fit
-from ml_quest.item_forms import MOST_FORMS
+from ml_quest.item_forms import MOST_FORMS, sound_form
 from ml_quest.long_sounds import WHOLE_SAMPLES
 from test_compose_images import TRAINING
 from test_compose_training import export_dataset
@@ -33,6 +34,10 @@ CLOUDED = ("E: モデル points -> 8\nD: モデル 8 -> {size}",
 # 3 件に 1 件だけ形の違う, 写真の大きさと音声
 SIDES = ((24, 24), (24, 24), (28, 20))
 SOUNDS = ({}, {}, {"count": 700})
+
+# 長さが 1 件ごとに全て違い, 先頭の件が一番短い音声
+LONELY = tuple({"count": 400 + 16 * (5 * index % ITEMS)}
+               for index in range(ITEMS))
 
 
 def write_pictures(
@@ -279,7 +284,21 @@ def test_uneven_pictures_are_evened(
     (({}, {}, {"channels": 2}), "", sounded(0.064),
      ["音声のチャンネルの数が件ごとに違うので"]),
     (({"channels": 2}, {"channels": 2}, {"channels": 4}), "",
-     sounded(0.064), ["「チャンネル数の統一」で 1 チャンネルに"])
+     sounded(0.064), ["「チャンネル数の統一」で 1 チャンネルに"]),
+    (LONELY, "", sounded(0.062),
+     ["長さがほとんどそろっていないので、真ん中の長さに合わせてあります。",
+      "長い 5 件は、終わりを切ります。",
+      "短い 6 件は、足りない所を無音にします。"]),
+    (({"channels": 2, "count": 400}, *LONELY[1:]), "", sounded(0.062),
+     ["真ん中の長さに合わせてあります。"]),
+    # たまたま同じ長さの 2 件には合わせず, 4 分の 1 の件がそろえば合わせる
+    ((LONELY[0], LONELY[0], *LONELY[2:]), "", sounded(0.062),
+     ["真ん中の長さに合わせてあります。"]),
+    (({"count": 800, "rate": 16000}, *LONELY[1:10], *LONELY[:1] * 2), "",
+     sounded(0.05), ["一番多い形に合わせてあります。"]),
+    # 形が同じ 2 件も, 周波数をそろえると違う長さになる
+    (({"count": 400, "rate": 16000}, *LONELY[:11]), "", sounded(0.06),
+     ["真ん中の長さに合わせてあります。"])
 ])
 def test_uneven_sounds_are_evened(
     tmp_path: Path, sounds: tuple, size: str, steps: list, words: list
@@ -295,6 +314,29 @@ def test_uneven_sounds_are_evened(
     assert [word for word in words if word not in text] == []
     shape = (1, round(steps[-1]["seconds"] * 8000))
     assert exported(problem, tmp_path / "dataset")["x"].shape[1:] == shape
+
+
+@pytest.mark.parametrize(("lengths", "length", "middle"), [
+    ([3], 3, False), ([3, 3], 3, False), ([3, 9], 9, True),
+    ([3, 9, 5], 5, True), ([3, 3, 9], 3, False), ([3, 9, 5, 7], 7, True),
+    ([3, 3, *range(10, 16)], 3, False), ([3, 3, *range(10, 17)], 12, True),
+    ([3, 3, 3, *range(10, 19)], 3, False),
+    ([3, 3, 3, *range(10, 20)], 13, True)
+])
+def test_common_length_or_middle(
+    lengths: list[int], length: int, middle: bool
+) -> None:
+    """
+    一番多い長さが全体の 4 分の 1 以上ならその長さ, 満たないか 1 件だけなら真ん中の長
+    さにする. チャンネルは, 真ん中の長さにするときと, 同じ形の件が無いときは, 一番多い
+    数にする. ML-EDA のテストと同じ境目
+    """
+    forms = Counter((1, item) for item in lengths)
+    assert sound_form(forms) == ([1, length], middle)
+    forms = Counter((1 if place else 2, item)
+                    for place, item in enumerate(lengths))
+    [found, _], told = sound_form(forms)
+    assert told == middle and found == (2 if len(lengths) < 3 else 1)
 
 
 def test_long_uneven_sounds_are_shortened(tmp_path: Path) -> None:

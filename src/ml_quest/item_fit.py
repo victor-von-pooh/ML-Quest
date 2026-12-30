@@ -19,8 +19,8 @@ from ml_quest.folder_pairs import paired_files
 from ml_quest.item_forms import CLOUD, form_changes, is_uneven, uses_lens
 from ml_quest.long_sounds import length_text
 from ml_quest.mixed_pairs import (
-    AXES, STEP_TEXTS, compared_shape, drafted_shape, is_whole, long_seconds,
-    picture_steps, shape_alike, shaped_problem, sound_steps
+    AXES, MIDDLE_TEXT, STEP_TEXTS, compared_shape, drafted_shape, is_whole,
+    long_seconds, picture_steps, shape_alike, shaped_problem, sound_steps
 )
 from ml_quest.problem import content_kind_of
 
@@ -536,7 +536,9 @@ def reason_text(
     elif kind == CLOUD or "uneven" not in trait:
         text = ""
     elif "scattered" in trait:
-        text = "同じ形の件が無いので、先頭の件に合わせてあります。"
+        text = MIDDLE_TEXT if kind == SOUND else (
+            "同じ形の件が無いので、先頭の件に合わせてあります。"
+        )
     else:
         text = "一番多い形に合わせてあります。"
 
