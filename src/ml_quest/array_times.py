@@ -3,16 +3,19 @@
 # 立てる課題では, そのデータの形を見せて聞く
 from pathlib import Path
 from typing import Any, Callable, Optional
-
-import numpy as np
+from zipfile import BadZipFile
 
 from ml_quest.compose_names import FRAME_WORDS
 from ml_quest.compose_role import is_composed
 from ml_quest.problem import applies, get_value, is_answered, set_value
 from ml_quest.questions import BY_ID, PART, STACKED, STACKED_TITLE
 
-# フォルダに並べた .npy の, ML-EDA の読み込みの名前
+# フォルダに並べた .npy か .npz の, ML-EDA の読み込みの名前
 FOLDER_LOADER = "array_folder"
+
+# 1 回の計算の配列を 1 つにまとめたファイルの拡張子. 中の配列の場所は
+# run_000.npz/force の形
+PACKED_SUFFIX = ".npz"
 
 # 先頭の軸を時刻として分ける設定の名前 (ML-EDA の OPTION_NAMES の写し. 同じことを
 # テストで確かめる)
@@ -83,7 +86,7 @@ def field_shapes(
     location: Path, options: dict, arrays: Any
 ) -> list[tuple[int, ...]]:
     """
-    フォルダの .npy の形を, 中身を読まずに返す関数
+    フォルダの配列の形を, 中身を読まずに返す関数
 
     Parameters
     ----------
@@ -107,11 +110,10 @@ def field_shapes(
             table, "array"
         ) if table.is_file() else None, options)["files"]
         shapes, *others = [
-            [None if file is None else tuple(
-                np.load(file, mmap_mode="r").shape
-            ) for file in side] for side in files
+            [None if file is None else file_shape(file, arrays)
+             for file in side] for side in files
         ]
-    except (OSError, ValueError, EOFError):
+    except (OSError, ValueError, EOFError, KeyError, BadZipFile):
         return []
     # 組として読むと, 正解の無い件は None になる
     if any(len(shape) not in TIMED_AXES or 0 in shape for shape in shapes) or (
@@ -121,6 +123,40 @@ def field_shapes(
         shapes = []
 
     return shapes
+
+
+def file_shape(file: Path, arrays: Any) -> tuple[int, ...]:
+    """
+    1 つの配列の形を, 中身を読まずに返す関数
+
+    Parameters
+    ----------
+    file: Path
+        .npy か, 配列が 1 つだけの .npz か, .npz の中の配列の場所
+        (run_000.npz/force)
+    arrays: Any
+        ML-EDA の arrays
+
+    Returns
+    ----------
+    shape: tuple[int, ...]
+        形
+
+    Raises
+    ----------
+    KeyError
+        その名前の配列が .npz に無い場合
+    """
+    pack = next((place for place in file.parents if (
+        place.suffix.lower() == PACKED_SUFFIX and place.is_file()
+    )), None)
+    headers = arrays.file_headers(pack or file)
+    name = next(iter(headers), "") if pack is None else (
+        file.relative_to(pack).as_posix()
+    )
+    shape = tuple(headers[name][0])
+
+    return shape
 
 
 def holds_times(
