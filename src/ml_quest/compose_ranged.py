@@ -4,6 +4,7 @@
 # 値を範囲全体の図にする. データだけから決まる値 (画像の特徴など) は, 点の数だけ計算
 # し直さないように, 1 件に 1 回計算してから並べる
 import ast
+import bisect
 import copy
 import math
 from typing import TYPE_CHECKING, Iterable, Mapping, NamedTuple, Optional
@@ -11,13 +12,14 @@ from typing import TYPE_CHECKING, Iterable, Mapping, NamedTuple, Optional
 from ml_quest.compose_check import used_names
 from ml_quest.compose_counts import COUNT
 from ml_quest.compose_file_axes import file_order
+from ml_quest.compose_fit import misfit
 from ml_quest.compose_intent import written
 from ml_quest.compose_kinds import plain_text
-from ml_quest.compose_lines import Reading
+from ml_quest.compose_lines import Form, Reading, form_words
 from ml_quest.compose_names import size_text
 from ml_quest.compose_pooled import mixes
 from ml_quest.compose_range_shapes import (
-    item_cells, item_form, item_form_message
+    CELLS, item_cells, item_form, item_form_message
 )
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
 from ml_quest.compose_spread_names import SpreadNames
@@ -40,8 +42,24 @@ CROWDED_TEXT = (
     "さい。"
 )
 
+# 画像のように大きな値を, 点の数だけ並べることになる式の文
+SWOLLEN_TEXT = (
+    "画像のように縦横に並ぶ大きな値を、範囲の全ての点に 1 つずつ並べて計算すること"
+    "になり、値が多すぎます。座標と一緒に計算する前に、モデルに渡すか、mean などで"
+    "まとめて、1 件に 1 つの並びにしてください。"
+)
+
 # 点ごとに計算できない関数. 微分は, 並べた点の座標をたどれない
 UNSPREAD = ("d", "at", *DRAWS)
+
+# 件ごとの行列など, 軸が 2 つ以上ある値を点の数だけ並べるときの, 1 件の値の数の上限.
+# 学習の見本は 4 件をまとめて計算するので, メモリは 3 GB ほどになる. 立体では, 3 x 3
+# の行列が, 決まった細かさで 22 個まで, 一番細かくして 2 個まで. 件ごとの画像を並べ
+# る式は, ほとんどが超える
+MOST_SPREAD = 24_000_000
+
+# 並べる値が多すぎるときに勧める, 立体や輪郭の細かさの下限
+LEAST_CELLS = 8
 
 
 class Axis(NamedTuple):
@@ -154,13 +172,16 @@ def spread_use(
         直した行 (決まらなければ空)
     """
     takes, form = [*item.get("takes", ())], item_form(checker, item, places)
+    message = sized_message(checker, item["formula"], takes)
+    if message:
+        return message, ""
     places = places if form is None else file_order(places)
     ranged = None if {"rate", "path"} & {*item} else ranged_use(
         checker, item["formula"], places, takes,
         None if form is None else item_cells(item, form) + 1
     )
     if ranged is None:
-        return mixed_places_text(places), ""
+        return unspread_text(checker, name, item, places, form)
     if ranged.crowded:
         return CROWDED_TEXT, ""
     if form is not None:
@@ -221,9 +242,130 @@ def mixed_places_text(places: list[str]) -> str:
     return text
 
 
+def sized_message(checker: "Checker", text: str, takes: list[str]) -> str:
+    """
+    1 つの点での計算で, 値の大きさが合わないことを伝える関数
+
+    点を並べた後の式では, 自動で付けた名前が文に出るので, 書き換える前に確かめる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表と, データの形を持つもの
+    text: str
+        使う値の式
+    takes: list[str]
+        測った値を渡す名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っていれば空)
+    """
+    shapes = taken_shapes(checker, takes)
+    tree = parse_formula(text, checker.reading.models, mixed=True)
+    rows = shapes.book.rows
+    trees = [rows[name] for name in used_names(tree, shapes.book)
+             if name in rows]
+    message = next(filter(None, (
+        misfit(shapes, item, None) for item in (*trees, tree)
+    )), "")
+
+    return message
+
+
+def unspread_text(
+    checker: "Checker", name: str, item: Mapping, places: list[str],
+    form: Optional[Form]
+) -> tuple[str, str]:
+    """
+    範囲全体の図にできない式の, 直す所の文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表と, データの形を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の設定 (書き換える前の formula と, 測った値を渡す行なら takes)
+    places: list[str]
+        式が使う座標の名前
+    form: Optional[Form]
+        受け取る形 (図のままなら None)
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    example: str
+        直した行 (決まらなければ空)
+    """
+    reading, takes = checker.reading, [*item.get("takes", ())]
+    tree = parse_formula(item["formula"], reading.models, mixed=True)
+    sizes = taken_shapes(checker, takes).tree(tree)
+
+    # 1 つの点の値が縦横に並ぶ式
+    if is_whole_rows(sizes) and point_width(sizes) is None:
+        axis = len(sizes) - 1
+        message = (
+            "範囲全体の図や形にするには、1 つの点の値を、数か 1 つの並びにします。今"
+            f"は {size_text(sizes[1:])} の並びです。"
+            f"「[{', '.join([':'] * axis)}, 0]」を後に付けて選ぶか、"
+            f"「sum(…, dim={axis})」のようにまとめてください。"
+        )
+        return message, ""
+
+    # 並べる値が多すぎるだけの式. 立体と輪郭は, 粗く分ければ計算できる
+    given = (checker, item["formula"], places, takes)
+    if {"rate", "path"} & {*item} or ranged_use(*given, most=None) is None:
+        return mixed_places_text(places), ""
+    if form is None:
+        return SWOLLEN_TEXT, ""
+    cells = item_cells(item, form)
+    tried = range(LEAST_CELLS, min(cells - 1, CELLS[form.key][1]) + 1)
+    fitted = bisect.bisect_left(
+        tried, True, key=lambda count: ranged_use(*given, count + 1) is None
+    )
+    if not fitted:
+        return SWOLLEN_TEXT, ""
+    fewer = tried[fitted - 1]
+    message = (
+        "1 件ごとの行列などの値を、範囲の全ての点に 1 つずつ並べて計算します。細かさ"
+        f"が {cells} だと値が多すぎるので、{fewer} までの数にしてください。"
+    )
+    noted = form_words({form.key: fewer})
+    formula = plain_text(reading, item["formula"].strip())
+
+    return message, f"{name} ({noted}): {formula}"
+
+
+def point_width(sizes: list) -> Optional[int]:
+    """
+    1 つの点での値の数を返す関数
+
+    Parameters
+    ----------
+    sizes: list
+        値の大きさ (先頭は件)
+
+    Returns
+    ----------
+    width: Optional[int]
+        数 (1 より大きい軸が 2 つ以上あるか, 大きさが分からない軸があれば None)
+    """
+    wide = [size for size in sizes[1:] if size != 1]
+    width = None if len(wide) > 1 or not all(
+        isinstance(size, int) for size in wide
+    ) else math.prod(wide)
+
+    return width
+
+
 def ranged_use(
     checker: "Checker", text: str, places: list[str],
-    takes: Iterable[str] = (), count: Optional[int] = None
+    takes: Iterable[str] = (), count: Optional[int] = None,
+    most: Optional[int] = MOST_SPREAD
 ) -> Optional[Ranged]:
     """
     データと範囲の座標の両方を使う式を, 点を並べる式に書き換える関数
@@ -240,6 +382,9 @@ def ranged_use(
         測った値を渡す名前 (その値を計算する式の中はたどらない)
     count: Optional[int] = None
         座標 1 つの点の数 (無ければ, 動かす座標の数から決める)
+    most: Optional[int] = MOST_SPREAD
+        軸が 2 つ以上ある値を点の数だけ並べたときの, 1 件の値の数の上限 (None なら
+        いくつでもよい)
 
     Returns
     ----------
@@ -259,7 +404,7 @@ def ranged_use(
     if reading.graph or not row or COUNT in used:
         return None
     names = SpreadNames(reading, checker.names)
-    opener = Opener(shapes, axes, row, names)
+    opener = Opener(shapes, axes, row, names, most)
     try:
         # 条件を満たす所の図は, 比べる前の値を並べてから比べる
         shown = opener.followed(tree)
@@ -271,9 +416,8 @@ def ranged_use(
             made = opener.gridded(tree)
     except Unspread:
         return None
-    sizes = shapes.tree(tree) or [None]
     ranged = Ranged(written(made), plain_text(reading, text.strip()), axes,
-                    sizes[-1] if len(sizes) > 1 else 1,
+                    point_width(shapes.tree(tree) or []) or 1,
                     *spot_line(shapes, tree, places, takes), names.rows,
                     names.is_crowded(made))
 
@@ -547,11 +691,13 @@ class Opener:
     # 式の中の座標を並べた点に, データだけから決まる値を点の数だけ並べた値に替える
     # 部分. 先頭の軸は, 件の数 x 点の数になる
     def __init__(self, shapes: Shapes, axes: list[Axis], row: str,
-                 names: SpreadNames):
-        # 名前ごとの大きさと, 件の数だけ値の並ぶ式と, 並べた値に付ける名前を保存
+                 names: SpreadNames, most: Optional[int]):
+        # 名前ごとの大きさと, 件の数だけ値の並ぶ式と, 並べた値に付ける名前と, 並べ
+        # る値の数の上限を保存
         self.shapes = shapes
         self.row = row
         self.names = names
+        self.most = math.inf if most is None else most
 
         # 途中の量の名前から, 点を並べて計算した値の名前
         self.known: dict[str, ast.expr] = {}
@@ -586,8 +732,8 @@ class Opener:
         counts = [axis.count for axis in self.axes if axis.count > 1]
         if not self.moves(tree) and sizes in ([], [1]):
             return tree
-        width = 1 if sizes is None or len(sizes) == 1 else sizes[-1]
-        if not isinstance(width, int):
+        width = point_width(sizes or [])
+        if width is None:
             raise Unspread
         if width > 1:
             text = f"transpose(reshape({text}, -1, {self.total}, {width}))"
@@ -659,7 +805,7 @@ class Opener:
         sizes = self.shapes.tree(node)
         if not self.moves(node) and not isinstance(node, ast.Compare):
             return self.repeated(node, sizes)
-        if not sizes or not is_rows(sizes[0]) or len(sizes) > 2 or (
+        if not sizes or not is_rows(sizes[0]) or (
             any(map(is_rows, sizes[1:])) or mixes(self.shapes, node)
         ):
             raise Unspread
@@ -679,6 +825,11 @@ class Opener:
                 raise Unspread
             made = ast.Subscript(self.opened(node.value), node.slice)
         elif isinstance(node, ast.Call) and node.func.id not in UNSPREAD:
+            # 画像などを受け取るモデルは, 点の数だけ計算すると時間がかかり過ぎる
+            if node.func.id in self.shapes.book.models and any(
+                len(self.shapes.tree(item) or []) > 2 for item in node.args
+            ):
+                raise Unspread
             made = ast.Call(node.func, [
                 self.opened(item) for item in node.args
             ], [ast.keyword(item.arg, copy.deepcopy(item.value))
@@ -741,14 +892,15 @@ class Opener:
         Raises
         ----------
         Unspread
-            件ごとの値が, 数か 1 つの並びでない場合
+            件ごとの値の大きさが決まらないか, 画像のように, 点の数だけ並べると大き
+            すぎる場合
         """
         if sizes is None:
             raise Unspread
         if not any(map(is_rows, sizes)):
             return node
-        if not is_rows(sizes[0]) or len(sizes) > 2 or not all(
-            isinstance(size, int) for size in sizes[1:]
+        if not is_whole_rows(sizes) or len(sizes) > 2 and (
+            self.total * math.prod(sizes[1:]) > self.most
         ):
             raise Unspread
         width = "".join(f", {size}" for size in sizes[1:])

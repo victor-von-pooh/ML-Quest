@@ -2,6 +2,7 @@
 # る. 全ての式の値が同じなら, 学習しても, f(x, y, z) <= 0 のどちら側が中かは決ま
 # らない. 計算はしないので PyTorch を読まない
 import ast
+import math
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_lines import Reading
@@ -25,6 +26,10 @@ EVEN = {"abs", "cos", "cosh", "norm", "var", "std"}
 
 # 2 つの引数の差の大きさだけで決まる関数
 GAPS = {"mse", "mae", "huber"}
+
+# どの引数の正負が逆になっても, 値の正負が逆になる関数. 2 つなら元に戻る. モデルの
+# 答えた四元数で点を回す式 (cross を 2 度使う) は, 四元数の正負を逆にしても同じ
+PRODUCTS = {"cross", "einsum"}
 
 
 def loose_models(reading: Reading, tree: ast.expr) -> list[str]:
@@ -175,6 +180,8 @@ def call_change(tree: ast.Call, parts: list[int], model: str) -> int:
         change *= FLIPPED
     elif name in GAPS:
         change = paired_change(*tree.args[:2], parts)**2
+    elif name in PRODUCTS:
+        change = math.prod(parts)
     elif name in ODD | EVEN and all(part == SAME for part in parts[1:]):
         change = parts[0] if name in ODD else parts[0]**2
 
