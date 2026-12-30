@@ -7,6 +7,7 @@ import re
 from typing import Collection, Iterator, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_chosen import wrapped
+from ml_quest.compose_defs import Rule, written_rules
 from ml_quest.compose_lines import (
     FIELDS, Fault, Reading, numbered_lines, split_outside
 )
@@ -14,8 +15,10 @@ from ml_quest.compose_numbers import NAME
 from ml_quest.compose_repair import closing
 from ml_quest.formula_syntax import DRAWS, MAX_LENGTH
 
-# 受け取る値の並び. a=2 のように, 渡さないときの値も書ける
-TAKEN = rf"\s*{NAME}\s*(?:=[^=,()]+)?(?:,\s*{NAME}\s*(?:=[^=,()]+)?)*,?\s*"
+# 受け取る値の並び. a=2 のように, 渡さないときの値も書ける. a: float の型は読み飛ば
+# す
+VALUE = rf"\s*{NAME}\s*(?::\s*[A-Za-z][\w.]*\s*)?(?:=[^=,()]+)?"
+TAKEN = rf"{VALUE}(?:,{VALUE})*,?\s*"
 
 # 流量(k) = 式 と, 流量 = lambda k: 式
 MADE_LINES = (
@@ -35,6 +38,9 @@ DRAWN = {
     "sample", "rsample", "choice", "permutation"
 }
 
+TOO_LONG = (f"呼んだ式を全て書き出すと、{MAX_LENGTH:,} 字を超えます。途中の値に"
+            "名前を付けて、行を分けてください。")
+
 Texts = Mapping[str, Optional[str]]
 
 
@@ -44,16 +50,6 @@ class Token(NamedTuple):
     place: int
     word: str
     named: bool
-
-
-@dataclass
-class Rule:
-    # 値を受け取る形で書いた 1 行. taken は, 受け取る値の名前から, 渡さないときの
-    # 値 (無ければ空)
-    name: str
-    line: int
-    taken: dict[str, str]
-    body: str
 
 
 @dataclass
@@ -122,38 +118,48 @@ def made_rules(
     faults: list[Fault]
         同じ名前が 2 つある所と, 決まりの中で同じ決まりを呼ぶ所
     """
-    rules, faults = {}, []
-    for number, shown, plain in numbered_lines(texts.get("names")):
-        made = next(filter(None, (way.match(plain) for way in MADE_LINES)),
-                    None)
-        if made is None:
-            continue
-        name, taken, body = made.groups()
-        pieces = [piece.partition("=") for piece in taken.split(",")
-                  if piece.strip()]
+    written, faults = written_rules(texts.get("names"))
+    held = {number for rule in written for number in (rule.line, *rule.rest)}
+    rows = {number: (shown, plain) for number, shown, plain
+            in numbered_lines(texts.get("names"))}
+    for number, (_, plain) in rows.items():
+        made = None if number in held else next(
+            filter(None, (way.match(plain) for way in MADE_LINES)), None
+        )
+        if made:
+            name, taken, body = made.groups()
+            pieces = [piece.partition("=") for piece in taken.split(",")
+                      if piece.strip()]
+            written.append(Rule(name, number, {
+                word.partition(":")[0].strip(): given.strip()
+                for word, _, given in pieces
+            }, body))
+    inner = {number for rule in written for number in rule.rest}
+    rules: dict[str, Rule] = {}
+    for rule in sorted(written, key=lambda rule: rule.line):
+        name, number = rule.name, rule.line
         before = rules[name].line if name in rules else (
             reading.lines.get(("names", name), (number,))[0]
         )
-        if name in data:
-            faults.append(Fault(
-                "names", number, shown, f"{name} は、入れたデータの名前です。別"
-                "の名前にしてください。"
-            ))
-        elif before != number:
-            faults.append(Fault(
-                "names", number, shown, f"{name} は {before} 行目でも書いていま"
-                "す。どちらかの名前を替えてください。"
-            ))
-        elif any(token.named and token.word == name for token in tokens(body)):
-            faults.append(Fault(
-                "names", number, shown, f"{name} の式の中で {name} を呼ぶと、計"
-                "算が終わりません。前の値から次の値を決めるなら、「r: 40 回, 始め"
-                " 0, 次 r + 1」のように書きます。"
-            ))
+
+        # def の中の名前は, ほかの行の名前と同じでもよい
+        before = number if before in inner else before
+        message = (
+            f"{name} は、入れたデータの名前です。別の名前にしてください。"
+            if name in data else
+            f"{name} は {before} 行目でも書いています。どちらかの名前を替えてくだ"
+            "さい。" if before != number else
+            f"{name} の式の中で {name} を呼ぶと、計算が終わりません。前の値から次"
+            "の値を決めるなら、「r: 40 回, 始め 0, 次 r + 1」のように書きます。"
+            if name not in rule.inner() and any(
+                token.named and token.word == name
+                for text in rule.texts() for token in tokens(text)
+            ) else ""
+        )
+        if message:
+            faults.append(Fault("names", number, rows[number][0], message))
         else:
-            rules[name] = Rule(name, number, {
-                word.strip(): given.strip() for word, _, given in pieces
-            }, body)
+            rules[name] = rule
 
     return rules, faults
 
@@ -297,10 +303,14 @@ class Opener:
         """
         faults, changed = [], {place: {} for place in self.texts}
         lines = {rule.line: rule for rule in self.rules.values()}
+        inner = {number for rule in lines.values() for number in rule.rest}
         for place in (name for name in FIELDS if name in self.texts):
             for number, shown, plain in numbered_lines(self.texts[place]):
                 rule = lines.get(number) if place == "names" else None
                 self.spot, self.looped = (place, number), False
+                if place == "names" and number in inner:
+                    changed[place][number] = ""
+                    continue
                 try:
                     line = self.kept_line(rule) if rule else (
                         self.opened_line(place, plain)
@@ -346,7 +356,8 @@ class Opener:
         """
         if not self.is_bare(rule.name):
             return ""
-        used = {token.word for token in tokens(rule.body) if token.named}
+        used = {token.word for text in rule.texts() for token in tokens(text)
+                if token.named}
         unknown = [name for name in rule.taken
                    if name in used and name not in self.known]
         if unknown:
@@ -355,7 +366,7 @@ class Opener:
                 f"{rule.name} とだけ書いた所を、{rule.name}(渡す値) のように書いて"
                 "ください。"
             )
-        line = f"{rule.name} = {self.spelled(rule.body, (rule.name,))}"
+        line = f"{rule.name} = {self.filled(rule, {}, (rule.name,))}"
 
         return line
 
@@ -373,13 +384,15 @@ class Opener:
         bare: bool
             あれば True
         """
-        rules = {rule.line: rule for rule in self.rules.values()}
+        inner = {number for rule in self.rules.values()
+                 for number in (rule.line, *rule.rest)}
         bodies = [
-            rules[number].body if place == "names" and number in rules else
             plain[self.head_end(place, plain):]
             for place, text in self.texts.items()
             for number, _, plain in numbered_lines(text)
-        ]
+            if place != "names" or number not in inner
+        ] + [text for rule in self.rules.values()
+             if name not in rule.inner() for text in rule.texts()]
         bare = any(
             token.named and token.word == name
             and text[token.place + len(name):].lstrip()[:1] != "("
@@ -435,7 +448,12 @@ class Opener:
         # 次の値の式より前は, 名前と始めの値. 見つからなければ, 行の全体を回ごとに計
         # 算するものとみなす
         turn = max(spot, end)
-        line = plain[:end] + self.spelled(plain[end:turn])
+
+        # 使う値の見出しの (f(y) と並べる) も, 計算する式
+        start = plain.find("(", 0, end) + 1 if place == "uses" else 0
+        line = plain[:start or end] + (
+            self.spelled(plain[start:end]) if start else ""
+        ) + self.spelled(plain[end:turn])
         self.looped = bool(followed)
         line += self.spelled(plain[turn:])
 
@@ -481,18 +499,52 @@ class Opener:
                 for piece in split_outside(text[place + 1:last], ",")
                 if piece
             ])
-            body = self.spelled(replaced(self.rules[word].body, given),
-                                (*within, word))
+            body = self.filled(self.rules[word], given, (*within, word))
             pieces += [text[end:start], placed(text, start, last + 1, body)]
             end = last + 1
         spelled = "".join([*pieces, text[end:]])
         if len(spelled) > MAX_LENGTH >= len(text):
-            raise CallError(
-                f"呼んだ式を全て書き出すと、{MAX_LENGTH:,} 字を超えます。途中の値"
-                "に名前を付けて、行を分けてください。"
-            )
+            raise CallError(TOO_LONG)
 
         return spelled
+
+    def filled(
+        self, rule: Rule, given: Mapping[str, str], within: tuple[str, ...]
+    ) -> str:
+        """
+        決まりの式に, 渡した値と, def の中で名前を付けた値を入れる関数
+
+        Parameters
+        ----------
+        rule: Rule
+            決まり
+        given: Mapping[str, str]
+            受け取る名前から, 入れる値の式
+        within: tuple[str, ...]
+            今展開している決まりの名前
+
+        Returns
+        ----------
+        text: str
+            展開した式
+
+        Raises
+        ----------
+        CallError
+            渡す値が合わない場合と, 式が長くなりすぎる場合
+        """
+        held = dict(given)
+        for made in rule.made:
+            # a, b = b, a のように, 同じ行の値は, 行の前の値から計算する
+            texts = [self.spelled(replaced(text, held), within)
+                     for text in made.texts]
+            if max(map(len, texts)) > MAX_LENGTH:
+                raise CallError(TOO_LONG)
+            held.update({name: self.shared(rule, name, text)
+                         for name, text in zip(made.names, texts)})
+        text = self.spelled(replaced(rule.body, held), within)
+
+        return text
 
     def bound(
         self, rule: Rule, call: str, given: list[str]
@@ -567,7 +619,7 @@ class Opener:
             and value[token.place + len(token.word):].lstrip()[:1] == "("
             for token in tokens(value)
         )
-        places = [token for token in tokens(rule.body)
+        places = [token for text in rule.texts() for token in tokens(text)
                   if token.named and token.word == name]
         if len(places) < 2 or not drawn and not any(
             word in self.reading.models for word in words
