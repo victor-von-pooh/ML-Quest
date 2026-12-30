@@ -354,7 +354,12 @@ def test_unknown_points_are_told_apart(tmp_path: Path) -> None:
             np.save(place, values)
         problem = asked(source, shapes=["map"])
         assert problem["data"]["shapes"]["face_id"].get("integers") == found
-        assert compose_of(problem)["terms"] == "差: mse(予測, face_id)"
+        fields = compose_of(problem)
+        assert fields["terms"] == "差: mse(予測, face_id)"
+        assert ("# face_id は -1 から 1 の整数ですが、個数や" in (
+            fields["names"]
+        )) == (found is not None)
+        assert "0 と 1 だけ" not in fields["names"]
 
 
 def test_unnamed_kinds_are_learned_beside_values(tmp_path: Path) -> None:

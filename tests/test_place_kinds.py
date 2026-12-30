@@ -16,7 +16,7 @@ from ml_quest import (
     answer, attach_data, check, make_project, questions, reread_data
 )
 from ml_quest.place_kinds import (
-    AMOUNTS, BLANK, CLASSES, MOST_KINDS, PICKED, SKIPPED, UNKNOWN,
+    AMOUNTS, BLANK, BLANKS, CLASSES, MOST_KINDS, PICKED, SKIPPED, UNKNOWN,
     is_class_name, target_integers
 )
 from ml_quest.problem import get_value
@@ -396,6 +396,52 @@ def test_other_marks_keep_the_guess(
             assert guess == CLASSES
         elif kinds > 2 or more == {"blank": SKIPPED}:
             assert guess == WAYS[way][1]
+
+
+@pytest.mark.parametrize("blank", [None, *BLANKS])
+@pytest.mark.parametrize(("origin", "guess"), [
+    ("action", CLASSES), ("robot_actions", CLASSES), ("targets", AMOUNTS),
+    ("next_action", AMOUNTS)
+])
+def test_ordered_steps_are_named(
+    origin: str, guess: str, blank: Optional[int]
+) -> None:
+    """
+    順に進む段階の番号は, 値だけでは高さなどと区別できないので, 動作の名前なら種類と
+    みなす. 名前の付いていない時刻の番号によって, 見分け方を変えない
+    """
+    items = [np.repeat(np.arange(5), 3 + place) for place in range(ITEMS)]
+    items = [item if blank is None else marked(item, blank)
+             for item in items]
+    record = target_integers(loaded(items), {
+        "shape": [1, len(items[0])], "origin": origin
+    })
+    assert record == {"count": 5, "guess": guess,
+                      **({} if blank is None else {"blank": blank})}
+
+
+@pytest.mark.parametrize("origin", ["direction", "action"])
+def test_directions_are_told_with_their_range(
+    tmp_path: Path, origin: str
+) -> None:
+    """
+    -1 と 0 と 1 だけの正解は, 動作の名前でも向きのことが多いので, 数とみなす. 値の範
+    囲は -1 から伝え, 種類と選び直すと, -1 を除いた範囲を伝える
+    """
+    numbers = np.random.default_rng(0)
+    source = write_pairs(tmp_path / "data", "folders", [
+        (photo, numbers.integers(-1, 2, (SIZE, SIZE))) for photo, _ in photos()
+    ], ("inputs", origin))
+    problem = answer(attach_data(started(), str(source)), SOUGHT, origin)
+    problem = reread_data(problem)
+    assert get_value(problem, INTEGERS) == AMOUNTS
+    fields = compose_of(problem)
+    assert f"# {origin} は -1 から 1 の整数ですが、個数や" in fields["names"]
+    assert "0 と 1 だけ" not in fields["names"]
+    fields = compose_of(answer(problem, INTEGERS, CLASSES))
+    assert f"# {origin} は -1 を除くと 0 と 1 だけなので、2 種類の" in (
+        fields["names"]
+    )
 
 
 def test_unseen_kind_is_not_needed() -> None:

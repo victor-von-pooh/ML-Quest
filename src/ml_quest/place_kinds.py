@@ -96,10 +96,10 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
         return {"count": kinds, "guess": CLASSES, "marks": True}
     name, count = str(trait.get("origin") or ""), most + 1
     if blank == UNKNOWN:
-        # 残りが 0 と 1 だけなら, 向き (-1, 0, 1) のことも多いので, 名前だけで見分け
-        # る
+        # 残りが 0 と 1 だけなら, 向き (-1, 0, 1) のことも多く, 向きを動作とすること
+        # もあるので, 種類の番号に付ける名前だけで見分ける
         classes = is_class_name(name) or count > 2 and (
-            is_scattered(items, count, blank)
+            names_kinds(name) or is_scattered(items, count, blank)
         )
     else:
         classes = count == 2 or names_kinds(name) or (

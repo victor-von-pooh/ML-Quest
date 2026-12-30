@@ -107,7 +107,9 @@ def integers_note(
         note = (f"# {name} は{each or ' 1 件ごとに'} 1 が 1 つだけで残りが 0 {read}"
                 f"なら、{again}")
         return note
-    held = "0 と 1 だけ" if count == 2 else f"{first} から {count - 1} の整数"
+    held = "0 と 1 だけ" if (first, count) == (0, 2) else (
+        f"{first} から {count - 1} の整数"
+    )
     made = f"0 から {count - 1} の " if first else ""
     blank = "" if integers.blank is None else f"{integers.blank} を除くと "
     read, other = (
