@@ -99,6 +99,30 @@ def is_answer(name: str) -> bool:
     return answer
 
 
+def is_run(name: str) -> bool:
+    """
+    何回目の記録かを表す番号の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        配列か値の名前
+
+    Returns
+    ----------
+    run: bool
+        episode, episode_index, traj_id, run_id などなら True. 長さや合計
+        (episode_length など) は False
+    """
+    words = words_of(name)
+    run = len(words) == 1 and words[0] in RUN_WORDS or (
+        len(words) == 2 and words[0] in RUN_HEADS
+        and words[1] in NUMBER_WORDS
+    )
+
+    return run
+
+
 def is_counter(name: str) -> bool:
     """
     何回目の記録か, 何番目の行かを表す番号の名前かを返す関数
@@ -111,13 +135,12 @@ def is_counter(name: str) -> bool:
     Returns
     ----------
     counter: bool
-        episode, episode_index, traj_id, index, frame_index などなら True. 長さや
-        合計 (episode_length など), 課題の番号 (task_index), 時刻 (timestamp, step)
-        は, 求めたいものを決めるのに使えるので False
+        is_run の名前か, index, frame_index などなら True. 課題の番号 (task_index)
+        と時刻 (timestamp, step) は, 求めたいものを決めるのに使えるので False
     """
     words = words_of(name)
-    counter = len(words) == 1 and words[0] in (*RUN_WORDS, *ROW_NAMES) or (
-        len(words) == 2 and words[0] in (*RUN_HEADS, *ROW_HEADS)
+    counter = is_run(name) or len(words) == 1 and words[0] in ROW_NAMES or (
+        len(words) == 2 and words[0] in ROW_HEADS
         and words[1] in NUMBER_WORDS
     )
 

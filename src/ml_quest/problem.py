@@ -3314,8 +3314,8 @@ def forget_demonstrations(problem: dict) -> None:
 
 def fill_scenes(problem: dict, before: dict) -> None:
     """
-    場面や計算のフォルダを並べたデータとカメラのある実演の記録で, まとめて分ける
-    列の答えを入れる関数
+    場面や計算のフォルダを並べたデータと, カメラのある実演の記録と, 何回目の記録か
+    の列がある配列で, まとめて分ける列の答えを入れる関数
 
     1 本の動画のコマや 1 回の計算の時刻は隣どうしがほとんど同じなので, 1 件ずつ
     分けると評価が実際より良く出る. カメラの無い記録では, 式で使う前後の行から分
@@ -3335,7 +3335,7 @@ def fill_scenes(problem: dict, before: dict) -> None:
     ----------
     None
     """
-    old, column = scene_column(before), scene_column(problem)
+    old, column = alike_column(before), alike_column(problem)
     current = get_value(problem, TOGETHER)
     if column == old or (is_answered(current) and current != old):
         return
@@ -3362,6 +3362,29 @@ def scene_column(problem: dict) -> Optional[str]:
     column = record["recipe"]["split"]["column"] if (
         record.get("cameras")
     ) else (get_value(problem, "data.scenes") or {}).get("column")
+
+    return column
+
+
+def alike_column(problem: dict) -> Optional[str]:
+    """
+    入れたデータの, 値が同じ件がよく似ているので, まとめて分ける列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: Optional[str]
+        scene_column の結果か, 無ければ, 2 回分以上ある記録の, 何回目かの列 (どちら
+        も無ければ None)
+    """
+    runs = get_value(problem, "data.reading.runs") or {"count": 0}
+    column = scene_column(problem) or (
+        runs["column"] if runs["count"] > 1 else None
+    )
 
     return column
 

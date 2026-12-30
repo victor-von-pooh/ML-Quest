@@ -11,7 +11,9 @@ from typing import Any, Callable, Container, Iterable, Mapping, Optional
 
 import pandas as pd
 
-from ml_quest.array_actions import is_counter
+from ml_quest.array_actions import (
+    RUN_HEADS, is_counter, is_run, words_of
+)
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, EDGE_COUNT, FRAME_WORDS, LINK_NAMES, NODE_COUNT,
     OWNER, SOURCE_END, STACKED_PLACE, STATE, TARGET_END, TARGET_NAME,
@@ -400,6 +402,42 @@ def counter_columns(data: Any) -> list[str]:
     ]
 
     return found
+
+
+def run_record(data: Any) -> Optional[dict]:
+    """
+    件が何回目の記録のものかを表す列と, 回の数を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (kind が array)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        column (episode や traj_id のような名前の, 1 件に 1 つの値の列か, 一緒に置い
+        た表の列. いくつかあれば RUN_HEADS の順) と count (値の種類の数. 1 回分だけ
+        なら 1). そのような列が無いか, 値の無い件か整数でない数があるか, 1 件ずつ違
+        えば None
+    """
+    columns, _ = value_columns(data)
+    placed = (data.source.get("metadata") or {}).get("columns") or []
+    named = {column: str(columns.get(column) or column)
+             for column in (*columns, *placed)}
+    ranks = {column: RUN_HEADS.index(words_of(name)[0])
+             for column, name in named.items() if is_run(name)}
+    for column in sorted(ranks, key=ranks.__getitem__):
+        values = data.frame[column]
+        whole = not pd.api.types.is_numeric_dtype(values) or (
+            (values % 1 == 0).all()
+        )
+        count = int(values.nunique())
+        if values.notna().all() and whole and count < len(values):
+            record = {"column": column, "count": count}
+            return record
+
+    return None
 
 
 def rare_marks(values: pd.Series) -> dict[str, Any]:
