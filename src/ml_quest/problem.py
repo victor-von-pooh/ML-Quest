@@ -616,12 +616,12 @@ def worded(problem: dict, question: dict) -> dict:
         own_texts があれば, 題と説明をその文に替えたもの. 式で使うものの
         問いでは, 説明に入れたデータの名前を足したもの. データを読む式を書い
         た課題のデータの問いでは, 要る理由の説明にしたもの. 1 件に集めるファ
-        イルと求めたい配列の問いでは, 選択肢に入れたデータの配列の名前を使った
-        もの. 求めたい列の問いでは, 選択肢を一緒に置いた表の列にしたもの. どれ
+        イルと求めたい配列の問いでは, 選択肢と説明を入れたデータの配列に合わせ
+        たもの. 求めたい列の問いでは, 選択肢を一緒に置いた表の列にしたもの. どれ
         も無ければ受け取ったもの)
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
-    from ml_quest.array_sets import sets_choices, sought_choices
+    from ml_quest.array_sets import sets_choices, sets_help, sought_choices
     from ml_quest.array_times import stacked_title
     from ml_quest.compose_role import needed_keys, waiting_names
 
@@ -647,7 +647,8 @@ def worded(problem: dict, question: dict) -> dict:
     elif question.get("id") == STACKED:
         item = {**item, "title": stacked_title(problem)}
     elif question.get("id") == SETS:
-        item = {**item, "choices": sets_choices(problem, item["choices"])}
+        item = {**item, "choices": sets_choices(problem, item["choices"]),
+                "help": sets_help(problem, item["help"])}
     elif question.get("id") == SOUGHT:
         item = {**item, "choices": sought_choices(problem)}
     elif question.get("id") == SOUGHT_COLUMN:

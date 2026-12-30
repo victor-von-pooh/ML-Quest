@@ -14,11 +14,12 @@ from typing import Any, Optional
 from ml_quest.array_sets import (
     CLASS_WAY, SET_OPTIONS, STACKED_WAY, sets_changed, sets_record
 )
+from ml_quest.array_tables import packs_changed, table_loader
 from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
     CAPTURE_LOADER, GOAL_OPTION, ITEMS_LOADER, PHOTO_LOADER, READING_KEYS,
     STEPS_OPTION, answered_loader, classes_unread, import_eda, kinds_changed,
-    needs_arrays, photos_changed, put_reading, read_values
+    needs_arrays, packed_guess, photos_changed, put_reading, read_values
 )
 from ml_quest.folder_pairs import (
     FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
@@ -135,9 +136,10 @@ def stale_reading(problem: dict) -> list[str]:
     ):
         keys.append(GOAL)
 
-    # 撮影の写真を 1 枚ずつ読むかと, 文字の列に種類ごとの番号を付けるか
+    # 撮影の写真を 1 枚ずつ読むか, 文字の列に種類ごとの番号を付けるか, .npz の全て
+    # の配列を読むか
     if photos_changed(problem) or kinds_changed(problem) or (
-        classes_unread(problem)
+        classes_unread(problem) or packs_changed(problem)
     ):
         keys.append(ROLE)
 
@@ -294,7 +296,10 @@ def usable_options(problem: dict, location: Path) -> dict:
     ):
         return options
     eda = import_eda()
-    loader = answered_loader(problem, location, options) or next(
+    guess = packed_guess(problem, location, options)
+    loader = table_loader(problem, guess) or answered_loader(
+        problem, location, options
+    ) or next(
         (item["loader"] for item in eda.detect(location, **options)), current
     )
     if loader != current:
