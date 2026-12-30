@@ -55,7 +55,8 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     ----------
     record: Optional[dict]
         cameras (カメラの列), goals (目標の写真の列の名前から, その写真を撮った
-        カメラの列. 付けなければ空), state (状態の列), action (行動の名前 names
+        カメラの列. 付けなければ空), depths (cameras のうち, 測った距離で使う深度
+        のカメラの列), state (状態の列), action (行動の名前 names
         と, まとめる歩数 steps), episodes (実演の数), length (1 回の実演の行の数の,
         一番短い min と一番長い max など), recipe (レシピの下書き),
         rating (報酬の列を reward, 成功した行にだけ 1 が付く列を success とす
@@ -71,6 +72,7 @@ def demonstration_record(eda: Any, data: Any) -> Optional[dict]:
     record = {name: copy.deepcopy(found[name])
               for name in ("cameras", "state", "action", "episodes", "length")}
     record["goals"] = dict(found.get("goals") or {})
+    record["depths"] = [*(found.get("depths") or {})]
     record["recipe"] = eda.demonstration_recipe(data)
     names = record["recipe"]["targets"][:len(record["action"]["names"])]
     record["rating"] = rating_of(data.frame[found.get("outcomes") or []])

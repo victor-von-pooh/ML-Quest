@@ -222,7 +222,7 @@ def clashes(shapes: Shapes, tree: ast.expr) -> Iterator[Clash]:
         tables = [
             Table(part, size[0]) for part, size in zip(parts, sizes)
             if isinstance(size[0], int) and (joins or size[0] > 1)
-            and is_fixed(shapes, part, others)
+            and is_fixed(shapes, Table(part, size[0]), others)
         ]
         if others and tables:
             yield Clash(tables, others, joins)
@@ -258,7 +258,7 @@ def joins_columns(shapes: Shapes, node: ast.Call) -> bool:
 
 
 def is_fixed(
-    shapes: Shapes, tree: ast.expr, others: list[ast.expr]
+    shapes: Shapes, table: Table, others: list[ast.expr]
 ) -> bool:
     """
     求める値だけから決まり, 一緒に使う値と行の数が合わない値かを返す関数
@@ -267,8 +267,8 @@ def is_fixed(
     ----------
     shapes: Shapes
         名前ごとの大きさ
-    tree: ast.expr
-        式の構文木
+    table: Table
+        行の数が決まっている値
     others: list[ast.expr]
         一緒に使う, 件や点ごとの値の式
 
@@ -276,21 +276,80 @@ def is_fixed(
     ----------
     fixed: bool
         求める値を使い, データも座標も乱数も使わなければ True. 相手がデータだけの
-        ときは, 学習の式が番号で行を選んでいる表に限る. 荷物ごとに積むかを求める課
-        題のように, 表の全ての行を 1 度に使うなら, 求める値の行とデータの行がそろ
-        っている
+        ときは, 学習の式が番号で行を選んでいる表と, 1 行の値に限る. 荷物ごとに積
+        むかを求める課題のように, 表の全ての行を 1 度に使うなら, 求める値の行とデ
+        ータの行がそろっている
     """
     reading, book = shapes.reading, shapes.book
-    used = used_names(tree, book)
+    used = used_names(table.part, book)
     known = {*reading.defined, *FUNCTIONS} - {*reading.places, *DRAWS}
     tables = [name for name in reading.unknowns if name in used]
     placed = any({*reading.places} & used_names(other, book)
                  for other in others)
-    fixed = bool(tables) and used <= known and (placed or None not in [
-        chosen_row(shapes, name) for name in tables
-    ])
+    fixed = bool(tables) and used <= known and (
+        placed or None not in [chosen_row(shapes, name) for name in tables]
+        or table.count == 1 and not joins_lone_row(shapes)
+    )
 
     return fixed
+
+
+def joins_lone_row(shapes: Shapes) -> bool:
+    """
+    学習の式が, 求める値の 1 行をデータの行とそのままつないでいるかを返す関数
+
+    1 件しか無いデータで学習する課題では, 1 行の値とデータの行の数がそろう
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+
+    Returns
+    ----------
+    joins: bool
+        つないでいれば True
+    """
+    unknowns, joins = {*shapes.reading.unknowns}, False
+    for node in (part for tree in learned_trees(shapes)
+                 for part in ast.walk(tree)):
+        if not isinstance(node, ast.Call) or not joins_columns(shapes, node):
+            continue
+        rows = [(shapes.tree(part) or [None])[0] for part in node.args]
+        lone = [part for part, count in zip(node.args, rows) if count == 1]
+        joins = any(map(is_rows, rows)) and any(
+            unknowns & used_names(part, shapes.book) for part in lone
+        )
+        if joins:
+            break
+
+    return joins
+
+
+def learned_trees(shapes: Shapes) -> list[ast.expr]:
+    """
+    学習で計算する式の構文木を, 途中の量と繰り返しをたどって集める関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+
+    Returns
+    ----------
+    trees: list[ast.expr]
+        構文木
+    """
+    reading, book = shapes.reading, shapes.book
+    trees = [parse_formula(item["formula"], reading.models, mixed=True)
+             for item in reading.terms.values()]
+    names = {name for tree in trees for name in used_names(tree, book)}
+    trees += [row for name, row in book.rows.items() if name in names]
+    for loop in book.loops.values():
+        if names & {*loop.starts}:
+            trees += [*loop.starts.values(), *loop.nexts.values()]
+
+    return trees
 
 
 def whole_names(shapes: Shapes, table: Table) -> Optional[list[ast.Name]]:
@@ -373,12 +432,9 @@ def chosen_row(shapes: Shapes, name: str) -> Optional[ast.Subscript]:
     chosen: Optional[ast.Subscript]
         例: z[品] (無ければ None)
     """
-    reading, book = shapes.reading, shapes.book
-    trees = [
-        *(parse_formula(item["formula"], reading.models, mixed=True)
-          for item in reading.terms.values()), *book.rows.values()
-    ]
-    for node in (part for tree in trees for part in ast.walk(tree)):
+    book = shapes.book
+    for node in (part for tree in learned_trees(shapes)
+                 for part in ast.walk(tree)):
         if not isinstance(node, ast.Subscript) or (
             ast.unparse(node.value) != name
         ):

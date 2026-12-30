@@ -84,7 +84,15 @@ def test_mixed_uses_spread_over_the_range(
     reading = used(f"棒全体の温度: {formula}")
     assert not reading.faults and not reading.unfit
     made = compose_config(reading)["uses"]["棒全体の温度"]
-    assert [*made] == ["formula"]
+    assert [*made] == ["formula", "written", "axes"]
+    assert made["written"] == formula
+
+    # 図の軸は, 動かす座標ごとの範囲と点の数
+    counts = size if len(size) == 1 else size[1:]
+    assert [axis["count"] for axis in made["axes"]] == counts
+    for axis in made["axes"]:
+        low = -1 if axis["name"][0] in "y点" else 0
+        assert (axis["low"], axis["high"]) == (low, 1)
 
     # 座標の名前は, 並べた点の値に替わっている
     tree = parse_formula(made["formula"], reading.models, mixed=True)
@@ -205,6 +213,20 @@ def test_beside_values_are_spread_too() -> None:
     assert not reading.faults and "x" not in item["beside"][0].split("(")
     assert item["beside"][0] == item["formula"].replace("[:, 0], -1, 1, 128",
                                                         "[:, 1], -1, 1, 128")
+    made = compose_config(reading)["uses"]["温度 2 つ"]
+    assert made["written"] == "U[:, 0]"
+    assert made["beside"] == [{"formula": item["beside"][0],
+                               "written": "U[:, 1]"}]
+
+
+def test_values_of_a_row_have_no_axes() -> None:
+    """
+    範囲全体の図にしない値の設定には, 書き換える前の式も図の軸も足さない
+    """
+    reading = used("値 (始め と並べる): u(cat(形, 場所, 時刻, dim=1))")
+    assert compose_config(reading)["uses"] == {"値": {
+        "formula": "u(cat(形, 場所, 時刻, dim=1))", "beside": ["始め"]
+    }}
 
 
 @pytest.mark.parametrize("name", [

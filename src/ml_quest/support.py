@@ -5,11 +5,12 @@
 from itertools import combinations
 from typing import Optional, Sequence, Union
 
+from ml_quest.compose_depths import depth_sentences
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import (
     FEATURES, HELD, PICTURED, SAME_NAME, STILL_NAME, Columns, Pictures,
-    frame_lines, goals_apart, past_lines, seen_images
+    frame_lines, given_images, goals_apart, past_lines, seen_images
 )
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
@@ -1815,6 +1816,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
 
     # 例に手を入れた後は, 例の話をしない
     sentences = placed_sentences(kind, columns) if drafted else []
+    sentences += depth_sentences(problem) if filmed else []
     if drafted and columns is not None and kind not in ("model", "world"):
         sentences += task_sentences(problem, columns.task)
     if kind == "path":
@@ -1931,9 +1933,10 @@ def unfilmed_sentences(problem: dict) -> list[str]:
     """
     record = demonstrations_of(problem)
     sentences = [
-        "入れた記録には、モデルに渡せる写真がありません。深度のカメラだけの記録も"
-        "、深度をまだ使えないので、同じです。写真も見て動くなら、カラーのカメラの写"
-        "真か動画がある記録を入れてください。写真を使わないなら、「"
+        "入れた記録には、モデルに渡せる写真も深度もありません。深度のカメラの動画は"
+        "、記録に距離の範囲 (video.depth_min など) が書いてあるときだけ使えます。写"
+        "真も見て動くなら、カラーか深度のカメラの画像がある記録を入れてください。写"
+        "真を使わないなら、「"
         f"{BY_ID[f'{PART}.materials']['title']}」の答えを「"
         f"{answer_names('materials', ['trajectory'])[0]}」だけにしてください。入れ"
         "た記録の状態から操作を決める式の例に替わります。"
@@ -2207,7 +2210,8 @@ def filmed_guides(pictures: Pictures) -> list[str]:
     sentences: list[str]
         画面の文の並び
     """
-    image, count = pictures.images[0], len(pictures.sizes[pictures.action])
+    [image, *_] = given_images(pictures, pictures.images)
+    count = len(pictures.sizes[pictures.action])
     sentences = [
         "「次の状態のずれ」は、「動かないとしたときの次の状態のずれ」と比べてくだ"
         "さい。それより小さくならなければ、動きを学べていません。"

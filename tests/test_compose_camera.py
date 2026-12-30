@@ -297,10 +297,10 @@ def test_any_cameras_fit_any_materials(
     cameras: tuple, materials: list[str], tmp_path: Path
 ) -> None:
     """
-    カメラの無い記録や, 深度のカメラだけの記録を入れても, 画像を選ぶかによらず,
-    次にすることが出て止まらない. 使える写真が無ければ, 画像を外すよう伝え, その
-    とおりに答えると学習のコードを書き出せる. 確認を求めるのは, 写真を使わない例
-    で繰り返す, 最後の操作だけ
+    カメラの無い記録や, 8 ビットの写真にした深度だけの記録を入れても, 画像を選ぶか
+    によらず, 次にすることが出て止まらない. 使える写真が無ければ, 画像を外すよう伝
+    え, そのとおりに答えると学習のコードを書き出せる. 確認を求めるのは, 写真を使わ
+    ない例で繰り返す, 最後の操作だけ
     """
     pytest.importorskip("ml_eda")
     records = test_demonstrations.write_records(tmp_path / "robot", cameras, 1)
@@ -318,16 +318,15 @@ def test_any_cameras_fit_any_materials(
     told = "".join(form_support(problem)["next"])
 
     # カメラのある記録では, 軌跡だけを選んでも, 写真を見る例が入る
-    seen = "top" in cameras
+    seen = bool(cameras)
     lost = "image" in materials and not seen
     assert (FRAMES_TITLE in told) == seen
-    assert ("モデルに渡せる写真がありません" in told) == lost
+    assert ("モデルに渡せる写真も深度もありません" in told) == lost
     if lost:
-        assert "深度をまだ使えない" in told
         assert "「軌跡」だけにしてください" in told
         problem = answer(problem, f"{PART}.materials", ["trajectory"])
         told = "".join(form_support(problem)["next"])
-        assert "写真がありません" not in told
+        assert "深度もありません" not in told
         assert "state_x" in written_of(problem)["names"]
     problem = finished(problem)
     asked = [item["message"] for item in check(problem)]

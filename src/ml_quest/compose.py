@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の答えの, 読み取りの入口. 4 つの欄に 1 行ずつ書いた
 # 文を読み, 直す所か, ML-Found の compose に渡す config を返す. 画面が書いた行
 # をその場で確かめるので, PyTorch を読まない
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Union
 
 from ml_quest.compose_check import (
     add_fault, check_reading, config_formula, used_names
@@ -15,6 +15,7 @@ from ml_quest.compose_letters import (
 from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
+from ml_quest.compose_ranged import ranged_config
 from ml_quest.compose_row_names import TABLES, is_parted
 from ml_quest.compose_rows import row_faults, row_notes, row_shapes
 from ml_quest.compose_search import is_searched, search_config
@@ -355,11 +356,37 @@ def use_config(reading: Reading, item: Mapping[str, Any]) -> dict:
         式を config の書き方にした設定. グラフを 1 枚ずつ学習する課題では, 新しい
         グラフの答えを並べる表の名前 (table) も
     """
-    config = {key: list(map(config_formula, value)) if key == "beside"
-              else config_formula(value) if key == "formula" else value
-              for key, value in item.items()}
+    config = {key: [beside_config(reading, text) for text in value]
+              if key == "beside" else config_formula(value)
+              if key == "formula" else value for key, value in item.items()}
+    config.update(ranged_config(reading, item["formula"]))
     if is_parted(reading) and item.get("rows"):
         config["table"] = TABLES[item["rows"]]
+
+    return config
+
+
+def beside_config(reading: Reading, text: str) -> Union[str, dict]:
+    """
+    使う値の横に並べる値 1 つを, ML-Found の config の形にする関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+    text: str
+        並べる値の式
+
+    Returns
+    ----------
+    config: Union[str, dict]
+        式. 範囲全体の図にした式なら, formula (式) と written (書き換える前の式)
+    """
+    formula = config_formula(text)
+    written = ranged_config(reading, text).get("written")
+    config = formula if written is None else {
+        "formula": formula, "written": written
+    }
 
     return config
 

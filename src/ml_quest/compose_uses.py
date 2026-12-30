@@ -5,7 +5,9 @@ import copy
 from dataclasses import replace
 from typing import Iterable, Mapping, Optional
 
-from ml_quest.compose_axes import axes_message, mixed_message
+from ml_quest.compose_axes import (
+    axes_message, is_axis_lost, mixed_message
+)
 from ml_quest.compose_check import (
     UNEVEN_PARTS, Checker, called_names, used_names
 )
@@ -14,6 +16,9 @@ from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_fixed_rows import fixed_rows, row_trees
 from ml_quest.compose_handed import check_counts
+from ml_quest.compose_heights import (
+    height_message, height_samples, place_message
+)
 from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_language import is_language, writing_names
@@ -149,8 +154,8 @@ def check_uses(
         if silent:
             reading.faults.append(Fault("uses", number, shown, silent))
             continue
-        if name in reading.ranged:
-            message = ranged_note(reading, name)
+        if item["formula"] in reading.ranged:
+            message = ranged_note(reading, item["formula"])
             reading.notes.append(Fault("uses", number, shown, message))
             continue
         message = side_message(reading, item, measured) if formed else (
@@ -227,6 +232,11 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     message = (counted_message(checker, formula, used=True)
                or checker.formula_message(formula))
     if message:
+        told, plain = place_message(
+            checker, name, item, use_kind(checker, formula)[0]
+        ) if is_axis_lost(item, message) else ("", "")
+        if told:
+            return Fault("uses", number, shown, told, plain)
         fixed = like_written(repaired(checker, formula, mixed=True), shown)
         told, plain = axes_message(checker, name, item, message)
         if told:
@@ -295,12 +305,19 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             return Fault("uses", number, shown, message, example)
         formula = item["formula"]
     form = None if message else written_form(reading, checker.data, item)
+    if form_of(item) and form and kind != PLACES:
+        told, plain = height_message(checker, name, item, kind)
+        if told:
+            return Fault("uses", number, shown, told, plain)
     if form_of(item) and form and is_array(reading, checker.data, item):
         message = array_message(reading, checker.data, name, item, kind)
         item.setdefault("cell", 1)
     elif form:
         message = form_message(reading, checker.data, item, form)
         item.setdefault(form.key, True)
+        told, plain = place_message(checker, name, item, kind)
+        if told:
+            return Fault("uses", number, shown, told, plain)
         told, plain = ("", "") if message else mixed_message(
             checker, name, item
         )
@@ -421,7 +438,7 @@ def untaken_message(
     if message:
         return message, example
     given = "、".join(key for key in names if key not in places)
-    size = size_text(checker.reading.ranged[name].counts)
+    size = size_text(checker.reading.ranged[plain["formula"]].counts)
     message = (
         f"「を渡す」を消すと、1 件につき {size} の、範囲全体の値になります。"
     ) + (
@@ -1006,7 +1023,7 @@ def use_samples(
     calls = [call for name, network in reading.networks.items()
              if "inputs" in network
              for call in [model_use(reading, name)] if call is not None]
-    solids = array_samples(reading, calls)
+    solids = [*array_samples(reading, calls), *height_samples(reading)]
 
     # ほかのモデルに渡す途中の値より, 最後に出る値を先に並べる. 雑音から作る課
     # 題では, 作った値を見分けるモデルより, 作るモデルを先に並べる

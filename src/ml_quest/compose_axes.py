@@ -67,6 +67,30 @@ class Handed(ast.NodeTransformer):
         return turned
 
 
+def is_axis_lost(item: dict, message: str) -> bool:
+    """
+    立体か輪郭の式の直す所が, 決めていない座標の名前かを返す関数
+
+    Parameters
+    ----------
+    item: dict
+        使う値 (書いてあれば surface か outline)
+    message: str
+        式の直す所の文
+
+    Returns
+    ----------
+    lost: bool
+        座標の名前なら True (読めない式の文は, 名前の無いことから始まらない)
+    """
+    form, first = form_of(item), message.split(" ")[0]
+    lost = form is not None and first in form.axes.split(", ") and (
+        message.startswith(f"{first} という名前がありません。")
+    )
+
+    return lost
+
+
 def axes_message(
     checker: Checker, name: str, item: dict, message: str
 ) -> tuple[str, str]:
@@ -95,12 +119,11 @@ def axes_message(
     fixed: str
         直した式 (足す行だけで直るなら空)
     """
-    form, reading = form_of(item), checker.reading
-    axes = form.axes.split(", ") if form else []
-    first = message.split(" ")[0]
-    told = f"{first} という名前がありません。"
-    if first not in axes or not message.startswith(told):
+    if not is_axis_lost(item, message):
         return "", ""
+    form, reading = form_of(item), checker.reading
+    axes = form.axes.split(", ")
+    told = f"{message.split(' ')[0]} という名前がありません。"
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     known = {normal_name(key) for key in checker.names}
     lost = [key for key in axes
@@ -133,7 +156,7 @@ def axes_message(
     }).tree(tree)
     single = None not in (whole or [None]) and value_count(whole) == 1
     part, text, sizes = (None, "", []) if single else array_part(
-        checker, tree, lost, form
+        checker, tree, lost, form.size
     )
     if part is not None:
         rows, meaning = axis_rows(sizes, lost, form)
@@ -211,7 +234,7 @@ def flat_message(
         画面の文 (縦と横だけの配列が無いか, 輪郭で受け取る行なら空)
     """
     part, text, sizes = (None, "", []) if form is FLAT else array_part(
-        checker, tree, lost, FLAT
+        checker, tree, lost, FLAT.size
     )
     message = "" if part is None else (
         f"{text} ({size_text(sizes)}) は軸が 2 つなので、{form.mark}にはできませ"
@@ -254,7 +277,7 @@ def mixed_message(checker: Checker, name: str, item: dict) -> tuple[str, str]:
     moving = {*reading.places, *({*data} - {*reading.defined})}
     mixed = [key for key in formula_names(tree)
              if used_names(ast.Name(id=key), shapes.book) & moving]
-    part, text, sizes = array_part(checker, tree, mixed, form)
+    part, text, sizes = array_part(checker, tree, mixed, form.size)
     if part is None:
         message = flat_message(checker, name, tree, mixed, form) or (
             f"1 点の値が 1 つに決まらないので、{form.edge}を決められません。マスの"
@@ -290,10 +313,10 @@ def written(tree: ast.AST) -> str:
 
 
 def array_part(
-    checker: Checker, tree: ast.expr, lost: list[str], form: Form
+    checker: Checker, tree: ast.expr, lost: list[str], count: int
 ) -> tuple[Optional[ast.expr], str, list]:
     """
-    座標の名前を使わずに, 形の軸の数だけ軸を持つ配列になる部分を返す関数
+    座標の名前を使わずに, 決めた数の軸を持つ配列になる部分を返す関数
 
     合計や番号で選んだ値のように, 座標を使わない部分は, その中を調べない
 
@@ -305,8 +328,8 @@ def array_part(
         使う値の式
     lost: list[str]
         座標の名前と, 座標から計算する名前
-    form: Form
-        受け取る形
+    count: int
+        軸の数
 
     Returns
     ----------
@@ -320,13 +343,13 @@ def array_part(
     shapes = Shapes(checker.reading, checker.data, OUTSIDE)
     for part in free_parts(tree, lost):
         whole = shapes.tree(part) or []
-        sizes = whole[-form.size:]
-        if len(whole) < form.size or not all(
+        sizes = whole[-count:]
+        if len(whole) < count or not all(
             isinstance(size, int) and size > 1 for size in sizes
         ):
             continue
         text = written(part)
-        front = whole[:-form.size]
+        front = whole[:-count]
         if len(front) == 2 and front[1] not in (1, None):
             text = f"{text if is_unit(part) else f'({text})'}[:, 0]"
         if len(front) < 3:

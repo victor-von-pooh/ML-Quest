@@ -13,7 +13,7 @@ from ml_quest import (
     answer, attach_data, data_changes, get_value, inspect_data, new_problem,
     questions, reread_data, stale_message, stale_reading
 )
-from ml_quest.array_times import TIMES_OPTION
+from ml_quest.array_times import TIMES_OPTION, field_shapes
 from ml_quest.questions import STACKED, TOGETHER
 
 
@@ -127,6 +127,34 @@ def test_shape_is_shown_and_answer_splits_times(tmp_path: Path) -> None:
     assert TIMES_OPTION not in (get_value(whole, "data.options") or {})
     assert get_value(whole, TOGETHER) is None
     assert "frame" not in get_value(whole, "information.columns")
+
+
+def test_shapes_in_npz_are_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    1 回の計算の配列を 1 つの .npz にまとめて並べても, .npy と同じ形を調べられる.
+    読めないファイルが 1 つでもあれば, 聞かない
+    """
+    eda = pytest.importorskip("ml_eda")
+    sides: list[list] = [[], []]
+    for index, steps in enumerate((12, 9)):
+        wave = np.zeros((steps, 2, 16, 16), "float32")
+        np.savez(tmp_path / f"run_{index}.npz", x=wave, y=wave[:, 0])
+        np.savez(tmp_path / f"one_{index}.npz", wave)
+        for side, name in zip(sides, "xy"):
+            side.append(tmp_path / f"run_{index}.npz" / name)
+
+    # ML-EDA が, .npz の中の配列の場所を 1 件ずつの場所として渡したとき
+    monkeypatch.setattr(eda.arrays, "folder_pairs",
+                        lambda *given: {"files": sides})
+    shapes = [(12, 2, 16, 16), (9, 2, 16, 16)]
+    assert field_shapes(tmp_path, {}, eda.arrays) == shapes
+    sides[:] = [[tmp_path / f"one_{index}.npz" for index in range(2)]]
+    assert field_shapes(tmp_path, {}, eda.arrays) == shapes
+    for lost in ("run_0.npz/z", "none.npz"):
+        sides[0][1] = tmp_path / lost
+        assert field_shapes(tmp_path, {}, eda.arrays) == []
 
 
 @pytest.mark.parametrize("shape, item", [
