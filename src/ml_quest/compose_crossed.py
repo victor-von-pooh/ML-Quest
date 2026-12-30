@@ -12,6 +12,7 @@ from ml_quest.compose_fit import (
 from ml_quest.compose_intent import POOLED_WORDS, read_part, written
 from ml_quest.compose_lines import FIELDS, Fault, Reading
 from ml_quest.compose_shapes import REDUCED, SAME_SIZE, Shapes
+from ml_quest.compose_spots import corner_message
 from ml_quest.formula_syntax import formula_names
 
 # 表を渡しても, 行と列の並びが変わらない関数 (行列として計算する関数と, 向きの計算
@@ -375,5 +376,6 @@ def pooled_calls(shapes: Shapes, tree: ast.expr) -> list[ast.Call]:
 
 # 確認を求める文を作る関数. 1 つの行には, 初めに見つけた 1 つだけを伝える
 NOTED: tuple[Callable[[Shapes, ast.expr], str], ...] = (
-    crossed_message, pairs_message, single_axis_message
+    crossed_message, pairs_message, corner_message,
+    single_axis_message
 )
