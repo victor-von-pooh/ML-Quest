@@ -4,6 +4,7 @@ import math
 import re
 from typing import Container, NamedTuple, Optional, Sequence
 
+from ml_quest.array_actions import follows_action
 from ml_quest.compose_class_drafts import (
     Integers, class_lines, integers_note
 )
@@ -31,6 +32,13 @@ PART_NAMES = (("re", "im"), ("real_part", "imag_part"))
 # 条件の列から求める, 名前の無い 1 件の配列の呼び名と, 求めたい列の問いの選択肢の言葉
 WHOLE_NAME = "1 件ごとの配列"
 WHOLE_LABEL = "表の列でなく、1 件ごとの配列そのもの (array)"
+
+# まとめて求めるモデルの, 出すものの名前の頭と, 差を割る訳
+PORT_NAME = "値"
+JOINED_NOTE = (
+    "# 大きさの違う配列でも同じくらい重く見るように、それぞれの大きさで割ります。"
+    "1e-6 は、0 で割らないために足す小さな数です"
+)
 
 # 縦と横の場とみる, 縦と横の長さの下限 (3 x 4 や 4 x 4 は, 回転や移動の行列が多い)
 FIELD_LEAST = 5
@@ -62,14 +70,17 @@ class Sets(NamedTuple):
     integers: Optional[Integers]
         求めたい配列か値に入っている, 0 から始まる整数 (整数だけでなければ None)
     later: tuple[str, ...]
-        動作の後で分かるので, 入力から除いた配列と値の, 式で使う名前
+        動作の後か, 求める配列と同じ時に分かるので, 入力から除いた配列と値の, 式で使
+        う名前
     action: str
-        動作の配列の, フォルダかファイルに書いてあった名前 (除いたものがあるときだけ
-        使う)
+        動作の配列 (無ければ求める次の状態) の, フォルダかファイルに書いてあった名前
+        (除いたものがあるときだけ使う)
     counters: tuple[str, ...]
         記録や行の番号なので, 入力から除いた値の, 式で使う名前
     words: tuple[str, ...]
         種類ごとの番号を付けた文字のうち, 入力から除いたものの, 式で使う名前
+    joined: tuple[tuple[str, str], ...]
+        求めたい配列と一緒に求める配列の, 式で使う名前と, 書いてあった名前
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -84,6 +95,7 @@ class Sets(NamedTuple):
     action: str = ""
     counters: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
+    joined: tuple[tuple[str, str], ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -110,11 +122,14 @@ def set_draft(sets: Sets) -> dict[str, str]:
         sets.sought in {*used, WHOLE_NAME}
     ) else sets.sought
     called = f"{model}({', '.join(given)})"
+    goals = " と ".join([sets.sought, *(name for _, name in sets.joined)])
     lines = [f"# 入れた配列に合わせてあります。{model} は、"
-             f"{'、'.join(sets.origins)} から {sets.sought}"
+             f"{'、'.join(sets.origins)} から {goals}"
              f"{f' ({sets.target})' * whole} を求めるモデルです"]
     unused = [(names, reason) for names, reason in (
-        (sets.later, f"{sets.action} の後で分かる値"),
+        (sets.later, f"{sets.action} と同じ時に分かる値" if follows_action(
+            sets.action
+        ) else f"{sets.action} の後で分かる値"),
         (sets.counters, "記録や行に付けた通し番号"), (sets.words, "文字")
     ) if names]
     lines += [f"# {'、'.join(names)} は、{reason}なので、{model} に渡していません"
@@ -140,6 +155,12 @@ def set_draft(sets: Sets) -> dict[str, str]:
             f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
             sets.shape, sets.integers, sets.padded, label,
             [sets.inputs[0][0]] * (placed and not whole), used
+        )
+        draft["names"] = "\n".join([*lines, *made, draft["names"]])
+        return draft
+    if sets.joined:
+        draft = joined_lines(
+            sets, f"{model}: モデル {', '.join(ports)}", called, used
         )
         draft["names"] = "\n".join([*lines, *made, draft["names"]])
         return draft
@@ -192,6 +213,58 @@ def set_draft(sets: Sets) -> dict[str, str]:
         "names": "\n".join(lines), "terms": f"差: {term}",
         "measures": "\n".join(measures),
         "uses": f"{label} ({beside} と並べる): {value}"
+    }
+
+    return draft
+
+
+def joined_lines(
+    sets: Sets, model: str, called: str, used: Container[str]
+) -> dict[str, str]:
+    """
+    1 つのモデルで, 2 つ以上の配列をまとめて求める式の例を作る関数
+
+    Parameters
+    ----------
+    sets: Sets
+        配列の名前と形 (joined のあるもの)
+    model: str
+        出すものの前までの, モデルの行
+    called: str
+        モデルに値を渡す式
+    used: Container[str]
+        例とデータで使っている名前
+
+    Returns
+    ----------
+    draft: dict[str, str]
+        欄の名前 (compose_lines の FIELDS) から, 例 (names はモデルの行から)
+    """
+    goals = [(sets.target, sets.sought), *sets.joined]
+    ports, values = [[free_name([f"{word}{place}"], used)
+                      for place in range(1, len(goals) + 1)]
+                     for word in (PORT_NAME, VALUE_NAMES[0])]
+    shapes = ", ".join(f"{port} は {name} と同じ"
+                       for port, (name, _) in zip(ports, goals))
+    texts = [name if MARKS.search(name) is None else f"{place} つ目"
+             for place, (_, name) in enumerate(goals, 1)]
+    rows = [*zip(values, (name for name, _ in goals), texts)]
+    draft = {
+        "names": "\n".join([f"{model} -> {shapes}", *(
+            f"{value} = {called}[{place}]"
+            for place, value in enumerate(values)
+        )]),
+        "terms": "\n".join([JOINED_NOTE, *(
+            f"{text} の差: mse({value}, {name}) / "
+            f"(mean({name}^2) + 1e-6)"
+            for value, name, text in rows
+        )]),
+        "measures": "\n".join(
+            f"{text} の相対誤差 (小さいほど良い): norm({value} - {name}) / "
+            f"norm({name})" for value, name, text in rows
+        ),
+        "uses": "\n".join(f"求めた {text} ({name} と並べる): {value}"
+                          for value, name, text in rows)
     }
 
     return draft

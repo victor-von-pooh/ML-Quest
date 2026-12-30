@@ -183,9 +183,58 @@ def told(problem: dict, word: str) -> list[tuple[str, str]]:
     return found
 
 
+def trained_all(
+    problem: dict, folder: Path, name: str
+) -> list["np.ndarray"]:
+    """
+    式の例のまま学習し, 学習の後に使う値の全てで, 新しいデータに予測を出す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    folder: Path
+        学習のコードと結果を書き出す場所
+    name: str
+        新しいデータの, folder の中の名前
+
+    Returns
+    ----------
+    made: list[np.ndarray]
+        使う値ごとの, 1 件が 1 列の並びの予測 (件の順)
+    """
+    inference = pytest.importorskip("ml_inference")
+    project = folder / "project"
+    # 困りごとなど, 学習のコードに関わらない問いには答えていない
+    make_project(problem, project, accept_errors=True)
+    export_dataset(problem, project)
+    ended = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=40"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert ended.returncode == 0, ended.stderr[-3000:]
+
+    [place] = (project / "outputs/compose").glob("*/*/inference")
+    rows = json.loads(
+        (place / "formulas.json").read_text("utf-8")
+    )["formulas"]
+    made = []
+    for number, row in enumerate(rows):
+        out = folder / f"made_{number}"
+        inference.write_result(
+            inference.infer(place / row["bundle"], folder / name), out
+        )
+        made.append(np.stack([np.load(path).reshape(-1) for path in sorted(
+            (out / "artifacts").glob("*.npy")
+        )]))
+
+    return made
+
+
 def trained(problem: dict, folder: Path, name: str) -> "np.ndarray":
     """
-    式の例のまま学習し, 新しいデータに予測を出す関数
+    式の例のまま学習し, 学習の後に使う 1 つの値で, 新しいデータに予測を出す関数
 
     Parameters
     ----------
@@ -201,28 +250,7 @@ def trained(problem: dict, folder: Path, name: str) -> "np.ndarray":
     made: np.ndarray
         1 件が 1 列の並びの予測 (件の順)
     """
-    inference = pytest.importorskip("ml_inference")
-    project = folder / "project"
-    # 困りごとなど, 学習のコードに関わらない問いには答えていない
-    make_project(problem, project, accept_errors=True)
-    export_dataset(problem, project)
-    ended = subprocess.run(
-        [sys.executable, "train.py", "experiment.device=cpu",
-         "trainer.epochs=40"],
-        cwd=project, capture_output=True, text=True, timeout=600
-    )
-    assert ended.returncode == 0, ended.stderr[-3000:]
-
-    [place] = (project / "outputs/compose").glob("*/*/inference")
-    [row] = json.loads(
-        (place / "formulas.json").read_text("utf-8")
-    )["formulas"]
-    inference.write_result(
-        inference.infer(place / row["bundle"], folder / name), folder / "made"
-    )
-    made = np.stack([np.load(path).reshape(-1) for path in sorted(
-        (folder / "made/artifacts").glob("*.npy")
-    )])
+    [made] = trained_all(problem, folder, name)
 
     return made
 

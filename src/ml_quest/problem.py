@@ -1593,7 +1593,9 @@ def set_names(problem: dict) -> Optional[Sets]:
         では学習できないので None
     """
     # どの配列を求めるかを決めるモジュールは, この問題の設定を読む
-    from ml_quest.array_sets import action_before, sets_record
+    from ml_quest.array_sets import (
+        action_before, joined_states, sets_record
+    )
 
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
@@ -1633,13 +1635,15 @@ def set_names(problem: dict) -> Optional[Sets]:
 
     # 動作をした後で分かる値は, 動作を決めるときにも, その結果を予測するときにも使えない
     action = action_before(sets_record(problem))
+    joined = [name for origin in joined_states(problem) for name in others
+              if called[name] == origin]
     later = [name for name in others if action and is_later(called[name])]
     columns = get_value(problem, "data.reading.counters") or []
     counters = [name for name, trait in traits.items()
                 if name != goal and trait.get("column") in columns]
     held = {**({} if whole else {main: traits.get(main) or {}}), **{
         name: trait for name, trait in others.items()
-        if name not in (*later, *counters)
+        if name not in (*later, *counters, *joined)
     }}
     if not origin or not held or not all(
         trait.get("shape") for trait in (*held.values(), target)
@@ -1651,8 +1655,10 @@ def set_names(problem: dict) -> Optional[Sets]:
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
-        tuple(target["shape"]), integers_of(problem), tuple(later),
-        action or "", tuple(counters), tuple(words)
+        tuple(target["shape"]), integers_of(problem),
+        tuple(name for name in later if name not in joined), action or "",
+        tuple(counters), tuple(words),
+        tuple((name, called[name]) for name in joined)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 
