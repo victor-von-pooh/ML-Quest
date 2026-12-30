@@ -1,10 +1,13 @@
 import copy
 from typing import Any, Optional
 
+from ml_quest.base_model import based_method
 from ml_quest.form import (
     AXES, TEMPLATES, WIDER_TEMPLATES, matched_values, own_words
 )
-from ml_quest.parts import part_index, part_problem, parts_of
+from ml_quest.parts import (
+    is_chained, part_index, part_problem, parts_of
+)
 from ml_quest.problem import (
     KEEPS_KEY, PART_TYPE, answer, form_allows, get_value, upgrade_problem
 )
@@ -118,6 +121,40 @@ PART_TYPES = [{**item, "shown": shown_list(item)}
 TYPES_BY_VALUE = {item["value"]: item for item in PART_TYPES}
 
 
+def fitted_type(problem: dict, index: int, item: dict) -> dict:
+    """
+    型の定義を, 問題の設定に合わせて返す関数
+
+    元にする公開のモデルと層の記録 (base) がある問題では, 作り方を, 記録を使う
+    ものに替える. 一から学習する答えを入れると, 選んだ層を使わないモデルを学
+    習してしまうため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    index: int
+        段の番号
+    item: dict
+        PART_TYPES の 1 つ (元は変えない)
+
+    Returns
+    ----------
+    fitted: dict
+        answers と shown を合わせた型の定義. 記録を使わなければ, 同じ中身
+    """
+    # 型の答えを入れる前の段. 役割に答える前でも決まる
+    part = part_problem(problem, index)
+    method = based_method(part, item["answers"].get("task"),
+                          not is_chained(problem))
+    fitted = copy.deepcopy(item)
+    if method is not None:
+        fitted["answers"]["method"] = method
+        fitted["shown"] = shown_list(fitted)
+
+    return fitted
+
+
 def type_index(problem: Any, part: int) -> int:
     """
     型を扱う段の番号を確かめて返す関数
@@ -168,7 +205,7 @@ def part_types(problem: dict, part: int) -> list[dict]:
     Returns
     ----------
     types: list[dict]
-        PART_TYPES の項目をコピーした並び (画面に出す順)
+        PART_TYPES の項目を問題に合わせた (fitted_type) 並び (画面に出す順)
 
     Raises
     ----------
@@ -179,7 +216,8 @@ def part_types(problem: dict, part: int) -> list[dict]:
     # れるので, 後ろに段がある段でも型を絞らない
     problem = upgrade_problem(problem)
     index = type_index(problem, part)
-    types = [copy.deepcopy(item) for item in PART_TYPES
+    types = [item for item in (fitted_type(problem, index, entry)
+                               for entry in PART_TYPES)
              if type_fits(problem, index, item)]
 
     return types
@@ -332,7 +370,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
         )
 
     # 型の答えを順に入れてから型の値
-    item = TYPES_BY_VALUE[value]
+    item = fitted_type(problem, index, TYPES_BY_VALUE[value])
     updated = without_unfit_keeps(problem, index, item)
     updated = with_type_answers(updated, index, item)
     updated = with_type(updated, index, value)
@@ -438,11 +476,12 @@ def part_type(problem: dict, part: int) -> dict:
     # 書いてある型か, type が無ければ答えが全て同じ型
     item: Optional[dict] = None
     if isinstance(stored, str) and stored in TYPES_BY_VALUE:
-        item = TYPES_BY_VALUE[stored]
+        item = fitted_type(problem, index, TYPES_BY_VALUE[stored])
         state["chosen"] = True
     elif stored is None and parts:
-        item = next((entry for entry in PART_TYPES
-                     if matches(problem, index, entry)), None)
+        item = next((entry for entry in (
+            fitted_type(problem, index, entry) for entry in PART_TYPES
+        ) if matches(problem, index, entry)), None)
     if item is None:
         return state
 

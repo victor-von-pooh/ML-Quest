@@ -307,6 +307,43 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     return text
 
 
+def based_method(problem: dict, task: Any, alone: bool) -> Optional[str]:
+    """
+    元にする公開のモデルの記録を使う, 作り方の答えを返す関数
+
+    段の型が, 記録を使わない作り方を入れないようにするため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段に分けた問題は, 段を取り出した問題)
+    task: Any
+        型が入れるタスク. 入れない型なら None
+    alone: bool
+        段が 1 つだけか. 段に分けた問題では, 入れたデータの種類が記録と同じ
+        段だけが記録を使う
+
+    Returns
+    ----------
+    method: Optional[str]
+        作り方の値. 記録を使う作り方に答えていれば, その答え. まだなら, 選ん
+        だ層の特徴の上に頭だけを学習するもの. 記録が無いか, その型では使えな
+        ければ None
+    """
+    # 層から組む例のあるタスクで, 入れたデータの種類が合うか
+    base = base_of(problem)
+    if base is None or (base["kind"], task) not in LAYER_EXAMPLES:
+        return None
+    kind = content_kind_of(problem)
+    waiting = kind is None and alone and not is_table(problem, base)
+    if kind != base["kind"] and not waiting:
+        return None
+    answered = get_value(problem, f"{PART}.method")
+    method = answered if answered in BASED_METHODS else BASED_METHODS[0]
+
+    return method
+
+
 def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     """
     元にする公開のモデルの記録を使えない理由と, 使うために直す所を返す関数
