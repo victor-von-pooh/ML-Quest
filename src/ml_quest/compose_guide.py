@@ -4,7 +4,7 @@ import re
 
 from ml_quest.compose_names import (
     ACTION, FRAME_WORDS, KIND_WORDS, STACKED_PLACE, STATE, graph_names,
-    kinds_text, listed_names, located_text, renamed_data
+    kinds_text, length_text, listed_names, located_text, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -115,6 +115,8 @@ def known_names(problem: dict) -> list[dict]:
             ) + " (クラス)"
         elif traits.get(name, {}).get("framed"):
             text = FRAME_WORDS[traits[name]["column"]]
+        elif traits.get(name, {}).get("lengths"):
+            text = length_text(traits[name]["lengths"])
         elif traits.get(name, {}).get("beside"):
             origin = traits[name]["column"]
             packed = traits[name].get("packed")

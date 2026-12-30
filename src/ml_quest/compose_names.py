@@ -282,6 +282,27 @@ def size_text(shape: Any) -> str:
     return text
 
 
+def length_text(names: list[str]) -> str:
+    """
+    長さの違う配列をそろえたときに, ML-EDA が足す元の長さの列が何かを伝える文を作
+    る関数
+
+    Parameters
+    ----------
+    names: list[str]
+        長さをそろえた配列の, 元の名前
+
+    Returns
+    ----------
+    text: str
+        文 (文の終わりの「。」は付けない)
+    """
+    space = " " if names[-1].isascii() else ""
+    text = f"{'、'.join(names)}{space}の、そろえる前の件ごとの長さ"
+
+    return text
+
+
 def trait_text(
     trait: Mapping, origin: Optional[str] = None, noun: str = ""
 ) -> str:
@@ -311,7 +332,8 @@ def trait_text(
         words.append("フォルダの名前" if "written" not in trait else "表の列")
     elif trait.get("beside") and "columns" not in trait:
         words.append(FRAME_WORDS[trait["column"]] if trait.get("framed") else (
-            "1 件に 1 つの値" if trait.get("packed") else "表の列"
+            length_text(trait["lengths"]) if trait.get("lengths")
+            else "1 件に 1 つの値" if trait.get("packed") else "表の列"
         ))
     elif trait.get("shape") and "names" not in trait and (
         "uneven" not in trait

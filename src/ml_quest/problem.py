@@ -22,6 +22,7 @@ from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
     column_names, kind_columns, names_text
 )
+from ml_quest.compose_padded import padded_target
 from ml_quest.compose_set_drafts import SETS_KIND, Sets, made_names
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
@@ -1586,7 +1587,7 @@ def set_names(problem: dict) -> Optional[Sets]:
               for name, trait in held.items()),
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
-              if trait.get("complex"))
+              if trait.get("complex")), padded_target(traits, goal)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 

@@ -37,6 +37,7 @@ from ml_quest.compose_language import is_nested
 from ml_quest.compose_names import (
     CONTENT_NAMES, FILE_WORDS, FRAME_WORDS, MAX_NAMES
 )
+from ml_quest.compose_padded import LENGTH_FINDINGS, fitted_text
 from ml_quest.compose_role import (
     data_columns, data_traits, file_columns, is_composed, joined_columns,
     loading_options, read_composed, row_count_message, takes_all_rows,
@@ -3531,6 +3532,11 @@ def data_findings(
         ):
             continue
         message = item["message"]
+        if item["code"] == "fitted_lengths":
+            message = fitted_text(message, data_traits(problem), [
+                active_value(problem, f"{PART}.compose.{field}")
+                for field in ("names", "terms")
+            ])
         if item["code"] == "paired_zeros" and is_composed(problem):
             name = next(pair["name"] for pair in data.source["paired_files"]
                         if pair["column"] == item["columns"][0])
@@ -3551,7 +3557,7 @@ def data_findings(
         if item["code"] in RELEVANT_FINDINGS or (
             is_composed(problem) and (
                 item["code"].startswith(CAMERA_FINDINGS)
-                or item["code"] in PAIR_FINDINGS
+                or item["code"] in PAIR_FINDINGS | LENGTH_FINDINGS
             )
         ):
             found.append(finding(
