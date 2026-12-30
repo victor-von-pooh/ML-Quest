@@ -4086,10 +4086,12 @@ def together_text(frame: pd.DataFrame, column: str) -> Optional[str]:
             "動画のように、何件かで同じ値になる列を選んでください"
         )
     elif count < FEW_TOGETHER:
+        # 1 種類は学習に使うので, 残りだけを確かめに使える
+        kept = "1 種類だけ" if count == 2 else "1 種類か 2 種類"
         message = (
-            f"列「{column}」の値は {count} 種類だけなので、確かめに使えるのは 1 種"
-            "類か 2 種類です。どれを使うかで値が大きく変わります。種類を増やせるな"
-            "ら、増やしてください"
+            f"列「{column}」の値は {count} 種類だけなので、確かめに使えるのは {kept}"
+            "です。どれを使うかで値が大きく変わります。種類を増やせるなら、増やして"
+            "ください"
         )
     else:
         message = None
