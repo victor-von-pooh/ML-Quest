@@ -146,7 +146,15 @@ def read_value(reading: Reading, held: Mapping[str, Any]) -> Any:
     "torch.full(P.shape, 2) * P",
     # 件数の無い大きさ
     "torch.zeros((2, 3)) + 1", "torch.eye(6) * 2",
-    "torch.linspace(0, 1, 6) * P"
+    "torch.linspace(0, 1, 6) * P",
+    # 前の軸を ... でまとめる書き方. 3 つ目は, 点ごとに回転の行列を掛ける計算
+    "Q[..., 0] * x", "I[..., 1:, ::2]", "Q[0, ..., 1]", "I[...] * 2",
+    "(本[:3].mT @ (Q - 本[3])[..., None])[..., 0]", "Q[..., 0][..., 1]",
+    # ... と軸を足す None を一緒に書く選び方. 表の列では, 件でなく列を選ぶ
+    *(f"{name}[{way}] * 2" for name in ("x", "P", "Q", "I") for way in (
+        "..., 0, None", "..., None, 0", "None, ..., 0", "..., 0:1, None",
+        "..., None, -1:", "..., None, 0, None"
+    )), "x[..., 0, None] * P"
 ])
 def test_sizes_follow_the_number_of_cases(text: str) -> None:
     """
@@ -164,6 +172,18 @@ def test_sizes_follow_the_number_of_cases(text: str) -> None:
                              "batch_size": count, **held}) * 1.0
         assert value.shape == wanted.shape
         assert value.numpy() == pytest.approx(wanted.numpy())
+
+
+@pytest.mark.parametrize("text", [
+    # 大きさの分からない値と, 2 つの ... と, None の後で選ぶ所
+    "値[..., 0]", "P[..., 0, ...]", "P[..., None, 0, ...]"
+])
+def test_dots_need_the_number_of_axes(text: str) -> None:
+    """
+    ... は, 軸の数が 1 つに決まる所だけを読む
+    """
+    reading = sized_reading(f"値 = 表[0]\n答え = {text}")
+    assert any("書き方は" in fault.message for fault in reading.faults)
 
 
 @pytest.mark.parametrize("text, shape", [

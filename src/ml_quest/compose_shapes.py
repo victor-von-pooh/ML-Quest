@@ -8,7 +8,8 @@ from typing import (
     Any, Callable, Container, Iterable, Mapping, Optional, Union
 )
 
-from ml_quest.compose_numbers import NAME, arithmetic, number_of
+from ml_quest.compose_known_numbers import KnownNumbers
+from ml_quest.compose_numbers import arithmetic
 from ml_quest.compose_lines import (
     PORT_KINDS, Reading, plain_line
 )
@@ -688,13 +689,7 @@ class Shapes:
             node, (ast.Slice, ast.Tuple)
         ):
             return None
-        text = ast.unparse(node)
-        for name in set(re.findall(NAME, text)):
-            value = self.reading.constants.get(name)
-            if isinstance(value, (int, float)):
-                text = re.sub(rf"(?<![\w.]){re.escape(name)}(?!\w)",
-                              f"({value})", text)
-        number = number_of(text)
+        number = KnownNumbers(self.reading).number(node)
         count = None if number is None or number != int(number) or (
             number < 0 and not signed
         ) else int(number)

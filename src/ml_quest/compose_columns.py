@@ -364,6 +364,9 @@ def names_table(node: ast.Subscript) -> bool:
     """
     x[:, None, 0] のように, 2 つ目の軸も選んでいるかを返す関数
 
+    x[..., 0, None] のように「...」と一緒に選んだ所も, 1 次元の配列とみなすと, 列
+    でなく件を選んでしまう
+
     Parameters
     ----------
     node: ast.Subscript
@@ -374,11 +377,14 @@ def names_table(node: ast.Subscript) -> bool:
     named: bool
         件数 x 1 の表と分かって書いた所なら True
     """
-    named = sum(
-        not is_mark(piece) and not (isinstance(piece, ast.Constant)
-                                    and piece.value is Ellipsis)
-        for piece in chosen_pieces(node)
-    ) > 1
+    marks = [piece for piece in chosen_pieces(node) if not is_mark(piece)]
+    chosen = [piece for piece in marks if not (
+        isinstance(piece, ast.Constant) and piece.value is Ellipsis
+    )]
+    named = len(chosen) > 1 or len(marks) > len(chosen) and any(
+        not isinstance(piece, ast.Slice)
+        or any((piece.lower, piece.upper, piece.step)) for piece in chosen
+    )
 
     return named
 

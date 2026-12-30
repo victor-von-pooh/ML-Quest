@@ -297,7 +297,9 @@ def alike_call(
             continue
         for item in node.args[MADE[name][0]:]:
             if is_measured(checker, item):
-                return source, node, item
+                # zeros(*x) は, x だけを式として伝える
+                value = item.value if isinstance(item, ast.Starred) else item
+                return source, node, value
 
     return source, None, None
 

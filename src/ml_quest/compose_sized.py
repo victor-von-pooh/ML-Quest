@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING, Iterator, Optional
 
 from ml_quest.compose_axis_marks import numbered
-from ml_quest.compose_chosen import bracketed
+from ml_quest.compose_chosen import bracketed, spliced
 from ml_quest.compose_counts import (
     COUNT, COUNTED_NAMES, MADE, lent_text, like_text
 )
@@ -130,7 +130,7 @@ def rewritten_counts(
     Yields
     ----------
     node: ast.expr
-        形を調べる所か, 件数を渡した呼び出し
+        形を調べる所か, 件数を渡した呼び出しか, ... で軸をまとめて書いた所
     fixed: str
         同じ値になる書き方
     """
@@ -141,8 +141,57 @@ def rewritten_counts(
             fixed = sized_call(checker, source, node, looped) or (
                 lessened_text(checker, source, node, looped)
             )
+        if isinstance(node, ast.Subscript):
+            fixed = fixed or dotted_text(checker, source, node, looped)
         if fixed:
             yield node, fixed
+
+
+def dotted_text(
+    checker: "Checker", source: str, node: ast.Subscript, looped: bool
+) -> str:
+    """
+    x[..., 0] の ... を, 軸の数だけの : に直した式を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    node: ast.Subscript
+        選ぶ所
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Returns
+    ----------
+    fixed: str
+        式. 例: x[:, 0] (... が無いか, 軸の数が決まらないか, 軸を足す None も書いて
+        あれば空)
+    """
+    items = node.slice.elts if isinstance(
+        node.slice, ast.Tuple
+    ) else [node.slice]
+    marks = [item.value if isinstance(item, ast.Constant) else item
+             for item in items]
+    if marks.count(...) != 1 or None in marks:
+        return ""
+    found = likely_sizes(
+        checker, ast.get_source_segment(source, node.value) or "", looped
+    )
+
+    # 回ごとに軸の数が変わって見える値は, どの軸を選ぶかが決まらない
+    rest = len(found[0]) - len(items) + 1 if len(found) == 1 else -1
+    if rest < 0:
+        return ""
+    parts, spot = [spliced(source, item) for item in items], marks.index(...)
+    parts[spot:spot + 1] = [":"] * rest
+    while len(parts) > 1 and parts[-1] == ":":
+        parts.pop()
+    fixed = f"{bracketed(source, node.value)}[{', '.join(parts)}]"
+
+    return fixed
 
 
 def counted_value(checker: "Checker", node: ast.expr) -> Optional[int]:
@@ -400,7 +449,7 @@ def sized_call(
     )
     if first is None or node.keywords or name in checker.names or (
         name in checker.models
-    ):
+    ) or name in SHAPING and not given:
         return ""
 
     # 大きさは, (3, 3) のように囲んで渡すこともある
@@ -687,7 +736,7 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
             message = (f"{value} ({' x '.join(map(str, found[0]))}) は、件ごとの値で"
                        "はないので、件数を書けません。大きさは数で書いてください。")
         else:
-            shown = ["-1" if count else ast.get_source_segment(source, size)
+            shown = ["-1" if count else ast.unparse(size).replace("**", "^")
                      for size, count in zip(sizes, counted)]
             message = (f"{value} の大きさが、書いた行だけでは分かりません。件数の所を"
                        f" -1 にして、「reshape({', '.join([value, *shown])})」のように"
