@@ -19,9 +19,9 @@ import yaml
 
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
-    CLASS_WAY, FOLDERS_OPTION, SINGLE_WAY, TARGET_OPTION, apart_sets,
-    forget_sets, role_note, set_options, sets_note, sets_record, told_sets,
-    unsure_note, with_sets
+    CLASS_WAY, FOLDERS_OPTION, INPUT_OPTION, SINGLE_WAY, TARGET_OPTION,
+    action_note, apart_sets, forget_sets, role_note, set_options, sets_note,
+    sets_record, told_sets, unsure_note, with_sets
 )
 from ml_quest.array_tables import (
     PACKS, table_guess, table_loader, unread_arrays_text, with_table
@@ -1732,8 +1732,10 @@ def read_values(
     options, folders = with_pairs(problem, location, options, loader, eda)
     if folders and folders.get("led") and folders["paired"]:
         loader = PICTURE_LOADER
-    options, sets = with_table(problem, options, guess) if guess else (
-        with_sets(problem, location, options, loader, eda)
+    options, sets = with_table(
+        problem, location, options, guess, origin
+    ) if guess else with_sets(
+        problem, location, options, loader, eda, origin
     )
     options, stacked = with_times(problem, location, options, loader, eda)
     try:
@@ -1752,10 +1754,13 @@ def read_values(
         data, options, sets = again
     if sets is not None:
         told = told_sets(problem, sets, single_values(data))
-        if told["sought"] != sets["sought"]:
-            # 正解に選んだ種類が, 目的変数の列にする値だと, 読んで分かったとき
-            options = {key: value for key, value in options.items()
-                       if key != TARGET_OPTION}
+        turned = bool(told.get("acts")) != bool(sets.get("acts"))
+        if told["sought"] != sets["sought"] or turned:
+            # 正解に選んだ種類が, 目的変数の列にする値か, 仮に選んだ動作が 1 件に
+            # 1 つの値だと, 読んで分かったとき
+            options = {key: value for key, value in options.items() if not (
+                key == TARGET_OPTION or turned and key == INPUT_OPTION
+            )}
             data, _ = read_data(location, loader, options, None)
         sets = told
     check_options(eda, data, options)
@@ -2188,11 +2193,10 @@ def packed_guess(
     Returns
     ----------
     guess: Optional[dict]
-        array_tables の table_guess の結果 (入力か正解が数値の配列と答えた課題で
-        は, 答えで読み方が決まるので None)
+        array_tables の table_guess の結果
     """
-    guess = None if needs_arrays(problem) else table_guess(
-        problem, location, options, import_eda(), origin
+    guess = table_guess(
+        problem, location, options, import_eda(), origin, needs_arrays(problem)
     )
 
     return guess
@@ -3529,6 +3533,11 @@ def data_findings(
     gathered = sets_note(problem) if array else None
     if gathered:
         found.append(finding(*gathered))
+
+    # 名前から, 動作の配列を仮に求めたい配列にしたとき
+    acted = action_note(problem) if array else None
+    if acted:
+        found.append(finding(*acted))
 
     # まとめた配列とみなしたファイルが, 1 件ずつのこともあるとき
     unsure = unsure_note(problem) if array else None

@@ -183,6 +183,50 @@ def told(problem: dict, word: str) -> list[tuple[str, str]]:
     return found
 
 
+def trained(problem: dict, folder: Path, name: str) -> "np.ndarray":
+    """
+    式の例のまま学習し, 新しいデータに予測を出す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    folder: Path
+        学習のコードと結果を書き出す場所
+    name: str
+        新しいデータの, folder の中の名前
+
+    Returns
+    ----------
+    made: np.ndarray
+        1 件が 1 列の並びの予測 (件の順)
+    """
+    inference = pytest.importorskip("ml_inference")
+    project = folder / "project"
+    # 困りごとなど, 学習のコードに関わらない問いには答えていない
+    make_project(problem, project, accept_errors=True)
+    export_dataset(problem, project)
+    ended = subprocess.run(
+        [sys.executable, "train.py", "experiment.device=cpu",
+         "trainer.epochs=40"],
+        cwd=project, capture_output=True, text=True, timeout=600
+    )
+    assert ended.returncode == 0, ended.stderr[-3000:]
+
+    [place] = (project / "outputs/compose").glob("*/*/inference")
+    [row] = json.loads(
+        (place / "formulas.json").read_text("utf-8")
+    )["formulas"]
+    inference.write_result(
+        inference.infer(place / row["bundle"], folder / name), folder / "made"
+    )
+    made = np.stack([np.load(path).reshape(-1) for path in sorted(
+        (folder / "made/artifacts").glob("*.npy")
+    )])
+
+    return made
+
+
 @pytest.mark.parametrize("materials", [
     (), ("trajectory",), ("table",), ("series",), ("trajectory", "image")
 ])
@@ -195,7 +239,7 @@ def test_every_array_is_usable(tmp_path: Path, materials: tuple) -> None:
     problem = attach_data(started(materials=materials), str(source))
     assert problem["data"]["loader"] == FILE_LOADER
     assert usable(problem) == {
-        "array": [1, JOINTS], "qvel": [JOINTS], "action": [JOINTS]
+        "array": [1, JOINTS], "target": [1, JOINTS], "qvel": [JOINTS]
     }
     assert labels(problem, SETS) == {
         KINDS_WAY: "qpos、qvel、action を使う (40 件として読みます)",
@@ -207,19 +251,19 @@ def test_every_array_is_usable(tmp_path: Path, materials: tuple) -> None:
         "式で使う配列を選びます。画面では、答えるとデータを読み直します。"
     )
     assert told(problem, "使えます。") == [("info", (
-        "qpos、qvel、action を使えます。式では、qpos は array と書きます。qpos だけを"
-        f"表の列 (x0、x1、…、x6) として使うなら、「{SETS_TITLE}」で選び直してくださ"
-        "い。"
+        "qpos、qvel、action を使えます。式では、qpos は array、action は target と書"
+        "きます。qpos だけを表の列 (x0、x1、…、x6) として使うなら、"
+        f"「{SETS_TITLE}」で選び直してください。"
     ))]
     assert stale_reading(problem) == []
 
     # 求めたい配列を選ぶと, 残りの配列から求める式の例が入る
     assert [*labels(problem, SOUGHT)] == [*ARM]
-    problem = reread_data(answer(problem, SOUGHT, "action"))
+    problem = reread_data(answer(problem, SOUGHT, "qvel"))
     assert usable(problem) == {
-        "array": [1, JOINTS], "target": [1, JOINTS], "qvel": [JOINTS]
+        "array": [1, JOINTS], "target": [1, JOINTS], "action": [JOINTS]
     }
-    assert "qpos、qvel から action を求める" in get_value(problem, NAMES)
+    assert "qpos、action から qvel を求める" in get_value(problem, NAMES)
 
 
 def test_pair_is_drafted(tmp_path: Path) -> None:
@@ -317,9 +361,8 @@ def test_changed_names_are_told(tmp_path: Path) -> None:
     problem = attach_data(started(), str(source))
     [(_, text)] = told(problem, "使えます。")
     assert (
-        "式では、observations/qpos は array、observations/qvel は "
-        "observations_qvel、norm は norm_、info/reward は info_reward と書きま"
-        "す。"
+        "式では、observations/qpos は array、action は target、observations/qvel は"
+        " observations_qvel、norm は norm_、info/reward は info_reward と書きます。"
     ) in text
     assert {"observations_qvel", "norm_", "info_reward"} <= {*usable(problem)}
 
@@ -401,7 +444,7 @@ def test_earlier_problem_is_kept(tmp_path: Path, changed: bool) -> None:
     # 伝えた手順で, 全ての配列を使える
     problem = attach_data(answer(problem, "data.source", None), str(source),
                           copy_to=str(tmp_path / "copies"))
-    assert [*usable(problem)] == ["array", "qvel", "action"]
+    assert [*usable(problem)] == ["array", "target", "qvel"]
 
 
 def test_values_alone_are_told(tmp_path: Path) -> None:
@@ -499,7 +542,6 @@ def test_robot_log_reaches_inference(tmp_path: Path) -> None:
     """
     for name in TRAINING:
         pytest.importorskip(name)
-    inference = pytest.importorskip("ml_inference")
     numbers = np.random.default_rng(0)
     pose, speed = numbers.uniform(-1.5, 1.5, (2, 600, JOINTS))
     push = -2 * np.sin(pose) - 0.4 * speed
@@ -513,27 +555,5 @@ def test_robot_log_reaches_inference(tmp_path: Path) -> None:
     problem = attach_data(started(), str(tmp_path / "arm.npz"),
                           copy_to=str(tmp_path / "copies"))
     problem = reread_data(answer(problem, SOUGHT, "action"))
-    project = tmp_path / "project"
-    # 困りごとなど, 学習のコードに関わらない問いには答えていない
-    make_project(problem, project, accept_errors=True)
-    export_dataset(problem, project)
-    ended = subprocess.run(
-        [sys.executable, "train.py", "experiment.device=cpu",
-         "trainer.epochs=40"],
-        cwd=project, capture_output=True, text=True, timeout=600
-    )
-    assert ended.returncode == 0, ended.stderr[-3000:]
-
-    [place] = (project / "outputs/compose").glob("*/*/inference")
-    [row] = json.loads(
-        (place / "formulas.json").read_text("utf-8")
-    )["formulas"]
-    inference.write_result(
-        inference.infer(place / row["bundle"], tmp_path / "new.npz"),
-        tmp_path / "made"
-    )
-    made = np.stack([np.load(path).reshape(-1) for path in sorted(
-        (tmp_path / "made/artifacts").glob("*.npy")
-    )])
-    truth = log["action"][-8:]
+    made, truth = trained(problem, tmp_path, "new.npz"), log["action"][-8:]
     assert np.linalg.norm(made - truth) < 0.3 * np.linalg.norm(truth)

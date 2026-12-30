@@ -56,6 +56,8 @@ class Sets(NamedTuple):
         求めたい配列の 1 件の形
     integers: Optional[Integers]
         求めたい配列に入っている, 0 から始まる整数 (整数だけでなければ None)
+    later: tuple[str, ...]
+        動作を求めるときに, 入力から除いた配列と値の, 式で使う名前
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -66,6 +68,7 @@ class Sets(NamedTuple):
     padded: Optional[Padded] = None
     shape: tuple[int, ...] = ()
     integers: Optional[Integers] = None
+    later: tuple[str, ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -93,6 +96,12 @@ def set_draft(sets: Sets) -> dict[str, str]:
     called = f"{model}({', '.join(given)})"
     lines = [f"# 入れた配列に合わせてあります。{model} は、"
              f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
+    if sets.later:
+        lines.append(
+            f"# {'、'.join(sets.later)} は、{sets.sought} の後で分かる値なので、"
+            f"{model} に渡していません。渡すなら、モデルの行と {model}(…) の両方に、"
+            "同じ順で名前を足します"
+        )
     if sets.waves:
         lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
     if sets.integers is not None:

@@ -1,13 +1,15 @@
-# 1 件が 1 列の並びの配列だけを入れた .npz (ロボットの記録の obs と action など) の,
-# 読み方の決定. ML-EDA の推定では, ファイルの初めの 1 つの配列だけを表として読み,
-# 残りの配列を使えない. 式で組み立てる課題では, 1 件にそろう全ての配列を読む. 表と
-# して読む方も問いで選べる. この決まりの前に入れたデータの読み方は変えない
+# 1 件にそろう配列を入れた .npz (ロボットの記録の obs と action など) の, 読み方の決
+# 定. 1 件が 1 列の並びの配列だけなら, ML-EDA の推定では, ファイルの初めの 1 つの配
+# 列だけを表として読み, 残りの配列を使えない. 式で組み立てる課題では, 1 件にそろう全
+# ての配列を読む. 表として読む方も問いで選べる. どちらを求めるかも問いで選べる. この
+# 決まりの前に入れたデータの読み方は変えない
 from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.array_sets import (
     EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, KINDS_WAY, TABLE_WAY,
-    chosen_sought, chosen_way, is_named, named, set_options, sets_record
+    chosen_sought, chosen_way, is_named, is_seen, named, seeks_action,
+    set_options, sets_record, with_action
 )
 from ml_quest.compose_role import is_composed
 from ml_quest.problem import applies, get_value
@@ -32,10 +34,13 @@ KINDS_TEXT = "使えるのは、数の配列と、1 件に 1 つの値の配列�
 
 def table_guess(
     problem: dict, location: Path, options: dict, eda: Any,
-    origin: Optional[Path] = None
+    origin: Optional[Path] = None, arrays: bool = False
 ) -> Optional[dict]:
     """
     表としても, 1 件にそろう配列としても読める .npz の, 両方の読み方を返す関数
+
+    配列としてしか読まない .npz でも, 名前で向きの決まらない 2 つの配列なら, どちら
+    を求めるかを選べるように返す
 
     Parameters
     ----------
@@ -49,22 +54,31 @@ def table_guess(
         ML-EDA
     origin: Optional[Path] = None
         元のファイルの場所 (コピーして入れるときだけ)
+    arrays: bool = False
+        表に見えるファイルも, 数値の配列として読む課題か
 
     Returns
     ----------
     guess: Optional[dict]
         ML-EDA の guess_kinds の結果と同じ形の files, clear, readings と, table
         (表として読むときの name (配列の名前) と columns (列の数. 表にできなけれ
-        ば None) と, 1 件に 1 つの値の配列の名前の values). ML-EDA の推定が表でな
-        いか, そろう配列が 1 つだけか, 読み方を設定で選んでいるか, この決まりの前
-        に表として読んだデータを入れ直すところなら None
+        ば None) と, 1 件に 1 つの値の配列の名前の values) か, 表として読まなけれ
+        ば settled (True. まとめ方を聞かない). そろう配列が 1 つだけか, 3 つ以上で
+        ML-EDA の guess_kinds が返すか, 読み方を設定で選んでいるか, この決まりの前
+        に読んだデータを入れ直すところなら None. 表として読まないデータでは, 名前で
+        向きが決まるときも None
     """
     if options or location.suffix.lower() != FILE_SUFFIX or (
-        not location.is_file() or is_kept(problem, location, origin)
+        not location.is_file()
     ):
         return None
     found = [item["loader"] for item in eda.detect(location)]
-    if found[:1] != [TABLE_LOADER] or FILE_LOADER not in found:
+    tabled = found[:1] == [TABLE_LOADER] and not arrays
+    if FILE_LOADER not in found or not (
+        tabled or arrays or found[0] == FILE_LOADER
+    ) or is_kept(
+        problem, location, TABLE_LOADER if tabled else FILE_LOADER, origin
+    ) or not tabled and eda.guess_kinds(location) is not None:
         return None
 
     # 入力と正解と, 件の数の同じ残りの配列
@@ -80,29 +94,29 @@ def table_guess(
               if shape[:1] == count and eda.arrays.is_single(shape)
               and dtype.kind in eda.arrays.COLUMN_KINDS
               and name not in names]
-    if len(names) + len(values) < 2:
-        return None
     reading = {
         "names": names, "main": main, "target": target,
         "items": headers[main][0][0], "options": {EXTRA_OPTION: True}
     }
+    reading["named"] = is_named(reading, eda)
+    if len(names) + len(values) < 2 or not tabled and (
+        len(names) < 2 or reading["named"]
+    ):
+        return None
     first, (shape, _) = next(iter(headers.items()))
-    guess = {
-        "files": 1, "clear": True,
-        "readings": [{**reading, "named": is_named(reading, eda)}],
-        "table": {"name": first, "values": values, "columns": (
-            (*shape, 1)[1] if len(shape) in (1, 2) else None
-        )}
-    }
+    guess = {"files": 1, "clear": True, "readings": [reading]}
+    guess |= {"table": {"name": first, "values": values, "columns": (
+        (*shape, 1)[1] if len(shape) in (1, 2) else None
+    )}} if tabled else {"settled": True}
 
     return guess
 
 
 def is_kept(
-    problem: dict, location: Path, origin: Optional[Path] = None
+    problem: dict, location: Path, loader: str, origin: Optional[Path] = None
 ) -> bool:
     """
-    この決まりの前に表として読んだデータを, もう一度読むところかを返す関数
+    この決まりの前に読んだデータを, 同じ読み込みでもう一度読むところかを返す関数
 
     Parameters
     ----------
@@ -110,22 +124,21 @@ def is_kept(
         データを入れる前の問題の設定
     location: Path
         これから読むデータの場所
+    loader: str
+        これから読むときの, 読み込みの名前
     origin: Optional[Path] = None
         元のファイルの場所 (コピーして入れるときだけ)
 
     Returns
     ----------
     kept: bool
-        同じ場所か, 同じ元のファイルのデータを, 表の列を使う式のまま読み直すなら
-        True
+        同じ場所か, 同じ元のファイルのデータを, 書いた式の名前と向きのまま読み直す
+        なら True
     """
     reading = get_value(problem, "data.reading")
-    known = {get_value(problem, f"data.{key}") for key in (
-        "source", "origin"
-    )} - {None}
-    kept = get_value(problem, "data.loader") == TABLE_LOADER and (
+    kept = get_value(problem, "data.loader") == loader and (
         not isinstance(reading, dict) or PACKS not in reading
-    ) and bool(known & {str(location), str(origin)})
+    ) and is_seen(problem, location, origin)
 
     return kept
 
@@ -155,7 +168,8 @@ def table_loader(problem: dict, guess: Optional[dict]) -> Optional[str]:
 
 
 def with_table(
-    problem: dict, options: dict, guess: dict
+    problem: dict, location: Path, options: dict, guess: dict,
+    origin: Optional[Path] = None
 ) -> tuple[dict, Optional[dict]]:
     """
     1 件にそろう配列を全て読む設定と, 後で答え直されたかを調べる記録を返す関数
@@ -164,10 +178,14 @@ def with_table(
     ----------
     problem: dict
         問題の設定
+    location: Path
+        これから読むデータの場所
     options: dict
         読み方の設定
     guess: dict
         table_guess の結果
+    origin: Optional[Path] = None
+        元のファイルの場所 (コピーして入れるときだけ)
 
     Returns
     ----------
@@ -177,9 +195,16 @@ def with_table(
     """
     if not is_composed(problem):
         return options, None
-    record = {**guess, "way": KINDS_WAY, "sought": None, "asks": True}
+    # ほかの役割で読んだだけなら, 式の向きはまだ決まっていない
+    record = with_action(problem, {
+        **guess, "way": KINDS_WAY, "sought": None, "asks": True
+    }, sets_record(problem) is not None and (
+        is_seen(problem, location, origin)
+    ))
     record["way"] = chosen_way(problem, record)
     record["sought"] = chosen_sought(problem, record)
+    if "acts" in record:
+        record["acts"] = seeks_action(problem, record)
     options = set_options(options, record)
 
     return options, record
