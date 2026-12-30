@@ -149,7 +149,12 @@ def read_value(reading: Reading, held: Mapping[str, Any]) -> Any:
     "torch.linspace(0, 1, 6) * P",
     # 前の軸を ... でまとめる書き方. 3 つ目は, 点ごとに回転の行列を掛ける計算
     "Q[..., 0] * x", "I[..., 1:, ::2]", "Q[0, ..., 1]", "I[...] * 2",
-    "(本[:3].mT @ (Q - 本[3])[..., None])[..., 0]", "Q[..., 0][..., 1]"
+    "(本[:3].mT @ (Q - 本[3])[..., None])[..., 0]", "Q[..., 0][..., 1]",
+    # ... と軸を足す None を一緒に書く選び方. 表の列では, 件でなく列を選ぶ
+    *(f"{name}[{way}] * 2" for name in ("x", "P", "Q", "I") for way in (
+        "..., 0, None", "..., None, 0", "None, ..., 0", "..., 0:1, None",
+        "..., None, -1:", "..., None, 0, None"
+    )), "x[..., 0, None] * P"
 ])
 def test_sizes_follow_the_number_of_cases(text: str) -> None:
     """
