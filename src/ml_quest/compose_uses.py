@@ -12,7 +12,7 @@ from ml_quest.compose_check import (
     Checker, called_names, movable_parts, used_names
 )
 from ml_quest.compose_compared import compared_message
-from ml_quest.compose_counts import COUNT, counted_message
+from ml_quest.compose_counts import COUNT, counted_message, counting
 from ml_quest.compose_file_axes import placed_note
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_fixed_rows import fixed_rows, row_trees
@@ -97,10 +97,7 @@ def check_uses(
     """
     if not reading.uses:
         return
-    checker = Checker(reading, data, traits, levels)
-    if COUNT not in checker.names:
-        checker.names.append(COUNT)
-        checker.moving.append(COUNT)
+    checker = counting(Checker(reading, data, traits, levels))
     texts = {name: item["formula"] for name, item in reading.uses.items()}
     for name, item in reading.uses.items():
         fault = use_fault(checker, name, item)

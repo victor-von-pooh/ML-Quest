@@ -2,10 +2,12 @@
 # 小分けにして進めるので, 件数は式に書けない. 入れたデータと同じ件数だけ値を作る
 # 書き方を伝える
 import ast
+import copy
 import re
 from typing import TYPE_CHECKING, Optional
 
 from ml_quest.compose_chosen import parsed, spliced, wrapped
+from ml_quest.compose_lines import NAME
 from ml_quest.compose_names import TARGET_NAME
 from ml_quest.compose_shapes import calls_of
 from ml_quest.formula_book import PROGRESS, STEP
@@ -16,6 +18,7 @@ from ml_quest.formula_syntax import (
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
+    from ml_quest.compose_lines import Reading
 
 # 1 件ごとの値を作ることの言い方 (結果と, そうしたい場合)
 DRAWN = ("1 件ごとに違う乱数になります", "1 件ごとに違う乱数にするなら")
@@ -79,7 +82,7 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     if node is None:
         return ""
     name = node.func.id
-    place, alike, (made, making) = MADE[name]
+    place, _, (made, making) = MADE[name]
     count = spliced(source, node.args[place])
 
     # ほかの数にも使えない名前があれば, 数に替えた例だけを出す
@@ -101,16 +104,105 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     refused = f"{spliced(source, node)} の {count} は、式では使えません。"
     if used:
         return f"{refused}「{fixed}」と書くと、使うときに作る数を決められます。"
-    like = "" if broken else like_text(checker, sizes)
-    if not like:
+    each = "" if broken else lent_text(checker, name, texts)
+    if not each:
         return f"{refused}作る数を、「{fixed}」のように数で書いてください。"
-    each = alike.format(like=like, most=wrapped(texts[0]))
     message = refused + (
         f"代わりに「{each}」と書くと、{made}。" if clear else
         f"{making}「{each}」、決まった数だけ作るなら「{fixed}」と書きます。"
     )
 
     return message
+
+
+def lent_text(checker: "Checker", name: str, given: list[str]) -> str:
+    """
+    入れたデータと同じ件数だけ値を作る式を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        並べる数を書いて値を作る関数の名前
+    given: list[str]
+        渡した値 (件数を書いた所も含む). 例: ["件数", "1"]
+
+    Returns
+    ----------
+    text: str
+        式. 例: (image[:, :1, 0, 0] * 0 + 1) (件数を借りられる値が無ければ空)
+    """
+    place, alike, _ = MADE[name]
+    like = like_text(checker, given[place + 1:])
+    text = alike.format(like=like, most=wrapped(given[0])) if like else ""
+
+    return text
+
+
+def later_names(reading: "Reading") -> set[str]:
+    """
+    学習した後に使う値だけのために計算する, 途中の量の名前を返す関数
+
+    学習の間は計算しないので, 使う値の式と同じように, 作る数を「件数」で書ける. 繰
+    り返しは, 進み方の図を学習の終わりに残すために, 学習の間の件数でも計算する
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (式に直す所が残っていてもよい)
+
+    Returns
+    ----------
+    names: set[str]
+        名前 (小さくする式, 確認に使う値, 繰り返しやモデルなどの行からもたどれる
+        ものは除く)
+    """
+    made = {*reading.values}
+    trained, later = (
+        {word for spot, (_, line) in reading.lines.items()
+         if (spot[0] == "uses") == wanted and not (
+             spot[0] == "names" and spot[1] in made
+         )
+         for word in map(normal_name, re.findall(NAME, line))}
+        for wanted in (False, True)
+    )
+    for found in (trained, later):
+        waiting = [*found & made]
+        while waiting:
+            line = reading.lines[("names", waiting.pop())][1]
+            fresh = {
+                normal_name(word) for word in re.findall(NAME, line)
+            } - found
+            found |= fresh
+            waiting += fresh & made
+    names = later & made - trained
+
+    return names
+
+
+def counting(checker: "Checker") -> "Checker":
+    """
+    作る数を表す「件数」を, 式で使える名前に足した表を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+
+    Returns
+    ----------
+    counted: Checker
+        「件数」も使える表 (使う人がその名前を付けていれば, 元の表)
+    """
+    if COUNT in checker.names:
+        return checker
+    counted = copy.copy(checker)
+    counted.names = [*checker.names, COUNT]
+    counted.moving = [*checker.moving, COUNT]
+    counted.views = {}
+
+    return counted
 
 
 def alike_message(checker: "Checker", text: str) -> str:

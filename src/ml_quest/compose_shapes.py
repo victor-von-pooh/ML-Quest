@@ -174,7 +174,7 @@ class Shapes:
         elif name in self.book.owners:
             loop = self.book.owners[name]
             sizes = self.state(name) if self.place in (None, loop.name) else (
-                history_sizes(loop, Shapes(
+                history_sizes(loop, type(self)(
                     reading, self.data, loop.name, self.settled()
                 ).named(name))
             )
@@ -203,7 +203,7 @@ class Shapes:
             自身). 外でだけ使うなら, 全ての回数の値を並べたものとみなすもの
         """
         if self.outer is None:
-            self.outer = self if not self.book.loops else Shapes(
+            self.outer = self if not self.book.loops else type(self)(
                 self.reading, self.data, OUTSIDE, self.held
             )
             self.stepped = stepped_names(self.book)

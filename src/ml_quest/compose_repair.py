@@ -18,7 +18,8 @@ from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
 from ml_quest.compose_logic import UNEQUAL, spelled_logic
-from ml_quest.compose_same_calls import spelled_calls, spelled_picks
+from ml_quest.compose_same_calls import spelled_picks
+from ml_quest.compose_widened import spelled_calls
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, SPREAD, FormulaError, clean_text, formula_names,
     parse_formula, relation_of
