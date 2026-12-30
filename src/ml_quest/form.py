@@ -1184,6 +1184,48 @@ def makes_solid(answers: dict) -> bool:
     return fits
 
 
+def gives_places(answers: dict) -> bool:
+    """
+    出すものの形の答えが, 位置ごとの値かクラスだけかを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    fits: bool
+        位置ごとの値か, 位置ごとのクラスか, その両方だけなら True
+    """
+    shapes = known_values("shapes", answers.get("shapes"))
+    fits = bool(shapes) and {*shapes} <= {"map", "dense"}
+
+    return fits
+
+
+def values_points(answers: dict) -> bool:
+    """
+    課題の形の答えが, 点ごとの値を求める式の例から組み立てられるかを返す関数
+
+    Parameters
+    ----------
+    answers: dict
+        部品の名前 (AXES) から答え
+
+    Returns
+    ----------
+    fits: bool
+        材料に点群かメッシュを選び, 出すものの形が位置ごとの値かクラスだけなら True
+    """
+    materials = known_values("materials", answers.get("materials"))
+    fits = bool({"points", "geometry"} & {*materials}) and (
+        gives_places(answers)
+    )
+
+    return fits
+
+
 def answer_names(axis: str, answer: object) -> list[str]:
     """
     部品の答えを, 画面の選択肢の言葉にする関数

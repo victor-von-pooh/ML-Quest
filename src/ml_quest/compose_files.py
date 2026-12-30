@@ -190,8 +190,16 @@ def table_way(files: Mapping[str, Mapping], renamed: str) -> str:
     kind, others = files[lead]["kind"], {
         column: item for column, item in files.items() if column != lead
     }
+    clouds = [column for column, item in files.items()
+              if item["kind"] == CLOUD]
     if kind not in KIND_WORDS and others:
-        return arrays_way(f"列 {' と '.join(files)} のファイル", len(files))
+        if len(clouds) != 1:
+            return arrays_way(f"列 {' と '.join(files)} のファイル",
+                              len(files))
+        # 点群と組にできるのは配列だけなので, 点群を件にする
+        (lead,), kind = clouds, CLOUD
+        others = {column: item for column, item in files.items()
+                  if column != lead}
     noun = FILE_WORDS[kind]
     ending = PurePosixPath(files[lead]["example"]).suffix
     changed = ""
@@ -216,9 +224,10 @@ def table_way(files: Mapping[str, Mapping], renamed: str) -> str:
     if apart:
         nouns = dict.fromkeys(FILE_WORDS[others[column]["kind"]]
                               for column in apart)
-        text += (f"列 {'、'.join(apart)} の{'と'.join(nouns)}は、1 件ずつ、どの"
-                 f"件も同じ形の {ARRAY_FILE} の配列に変えて置き、列にその場所を書"
-                 "くと、組の配列として読み込みます。")
+        form = "" if kind == CLOUD else "どの件も同じ形の "
+        text += (f"列 {'、'.join(apart)} の{'と'.join(nouns)}は、1 件ずつ、"
+                 f"{form}{ARRAY_FILE} の配列に変えて置き、列にその場所を書くと、"
+                 "組の配列として読み込みます。")
 
     return text
 
@@ -255,13 +264,21 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
     kinds = [main, *(item["kind"] for item in held.values())]
     lead = next((item for item in kinds if item in KIND_WORDS), None)
     ending = PurePosixPath(files["example"]).suffix.lower()
+    valued = main == CLOUD and kind == "array" and lead is None
     if is_readable(files, main) and (
-        main == lead or main == "array" and len(held) == 1
+        main == lead or main == "array" and len(held) == 1 or valued
     ):
         text = (
             f"{noun}は、ファイルが見つかれば、組として読み込みます。{meant}その"
             "ファイルも同じフォルダに置き、列に、フォルダから見た場所 (0001"
             f"{ending} や files/0001{ending} など) を書いて、{AGAIN}"
+        )
+    elif valued:
+        # 点の数は件ごとに違ってもよいので, 同じ形とは言わない
+        text = (
+            f"{FILE_WORDS[main]}と組にして読み込めるのは、{ARRAY_FILE} の配列で"
+            f"す。{meant}1 件ずつ、{ARRAY_FILE} の配列に変えて同じフォルダに置き、"
+            f"列にその場所を書いて、{AGAIN}"
         )
     elif main == lead:
         partners = "と".join(FILE_WORDS[kind] for kind in PARTNER_KINDS[main])

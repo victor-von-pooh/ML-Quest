@@ -5,6 +5,7 @@
 from itertools import combinations
 from typing import Optional, Sequence, Union
 
+from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_depths import depth_sentences
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_lines import FIELDS
@@ -19,19 +20,23 @@ from ml_quest.form import (
     answer_names, derived_values, distance, exact_templates, is_exact,
     is_near, joined_values, known_values, language_kind, makes_solid,
     matched_values, missed_axes, missing_needs, motion_kind, needs_sentences,
-    own_words, role_label, role_rows, uncovered, unused_text, with_derived
+    own_words, role_label, role_rows, uncovered, unused_text, values_points,
+    with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
+from ml_quest.place_kinds import MOST_KINDS
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, cloud_names, content_kind_of,
     count_values, demonstrations_of, follows_demonstrations, form_answers,
-    get_value, holds_graphs, is_answered, picks_behavior, read_goal,
-    recorded_columns, steps_fault, talk_names
+    get_value, holds_graphs, is_answered, picks_behavior, point_goals,
+    point_values, read_goal, recorded_columns, steps_fault, talk_names,
+    value_names
 )
 from ml_quest.questions import (
-    AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, PAST_TITLE, TOGETHER
+    AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, PAST_TITLE,
+    POINT_GOALS_TITLE, TOGETHER
 )
 from ml_quest.verdict import spaced
 
@@ -253,6 +258,29 @@ SOLID_PLACE = (
 SOLID_DRAFT = (
     "画像から点群を作る式の例を、入れたデータに合わせて入れました。学習したモデル"
     "に新しい画像を渡すと、点の位置 (x, y, z) の並びが返ります。"
+)
+
+# 点群の点ごとの値かクラスを求める課題で, 例の入る道と, 要るデータの置き方
+VALUES_STEP = (
+    "点群の 1 点ずつに、正解の値かクラスの番号があるなら、"
+    f"「{ROLE_NAMES[COMPOSE]}」を選びます。点ごとの値を求める式の例が入ります。"
+)
+VALUES_PLACE = (
+    "点群と、点と同じ順に並べた値の配列を同じ名前 (001.ply と 001.npy など) で 1 "
+    "つのフォルダに置いて入れると、点ごとの値を求める式の例が入ります。点の数は、件"
+    "ごとに違っても構いません。メッシュは、頂点を点群にして置きます。クラスは、0 か"
+    "ら始まる番号にします。"
+)
+VALUES_ASK = (
+    f"「{POINT_GOALS_TITLE}」に答えると、点ごとの値を求める式の例が入ります。"
+)
+VALUES_KINDS = (
+    f"入れた値は 0 から {MOST_KINDS - 1} までの整数ではないので、点ごとのクラスを"
+    "求める式の例は入れていません。クラスを番号にした配列を入れてください。"
+)
+VALUES_DRAFT = (
+    "点ごとの値を求める式の例を、入れたデータに合わせて入れました。学習したモデルに"
+    "新しい点群を (入力に使う値があれば一緒に) 渡すと、点ごとの値が返ります。"
 )
 
 # 式でも書けない課題で, 形だけを残す案内
@@ -1647,6 +1675,41 @@ def solid_sentences(problem: dict) -> list[str]:
         sentences = [SOLID_DRAFT]
     elif not is_answered(get_value(problem, "data.source")):
         sentences = [SOLID_PLACE]
+    else:
+        sentences = []
+
+    return sentences
+
+
+def value_sentences(problem: dict) -> list[str]:
+    """
+    点ごとの値かクラスを求める課題で, 式の例を入れたことか, 例が入るまでに要ることの
+    文を作る関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+
+    Returns
+    ----------
+    sentences: list[str]
+        文 (自分で式を書いたか, ほかの種類のデータを入れた後なら空)
+    """
+    fields = {name: get_value(problem, f"{PART}.compose.{name}")
+              for name in FIELDS}
+    values, held = value_names(problem), point_values(problem)
+    if values is not None:
+        drafted = placed_kind(fields, values=values) is not None
+        sentences = [VALUES_DRAFT] if drafted else []
+    elif any(fields.values()):
+        sentences = []
+    elif held:
+        sentences = [VALUES_KINDS if point_goals(problem) else VALUES_ASK]
+    elif not is_answered(get_value(problem, "data.source")) or (
+        content_kind_of(problem) == CLOUD
+    ):
+        sentences = [VALUES_PLACE]
     else:
         sentences = []
 
@@ -3160,10 +3223,14 @@ def form_support(problem: dict) -> Optional[dict]:
         sentences = ["雛形を使わずに、書いた式から学習のコードを組み立てます"
                      "。"]
         guides = [*(solid_sentences(problem) if makes_solid(answers) else []),
+                  *(value_sentences(problem) if values_points(answers)
+                    else []),
                   "残りの問いに答えると、学習のコードを書き出せます。"]
     elif status != "ready" and makes_solid(answers) and SHORT not in answers:
         # 深度の足りない撮影を入れたときは, 撮影の入れ直しだけを勧める
         guides = [SOLID_STEP, *guides]
+    elif status != "ready" and values_points(answers):
+        guides = [VALUES_STEP, *guides]
     support = {
         "status": status,
         "templates": [] if stages else template_items(answers, rows),

@@ -20,7 +20,7 @@ from ml_quest.item_forms import CLOUD, form_changes, is_uneven, uses_lens
 from ml_quest.long_sounds import length_text
 from ml_quest.mixed_pairs import (
     AXES, STEP_TEXTS, compared_shape, drafted_shape, is_whole, long_seconds,
-    picture_steps, shaped_problem, sound_steps
+    picture_steps, shape_alike, shaped_problem, sound_steps
 )
 from ml_quest.problem import content_kind_of
 
@@ -149,7 +149,9 @@ def asked_shape(
              if port.get("data") in names and is_whole(port, kind)]
     if taken:
         name, shape = taken[0]
-        shape = shape if name == first else [drafts[first][0], *shape[1:]]
+        shape = shape if name == first else shape_alike(
+            kind, drafts[first], shape
+        )
     else:
         shape = compared_shape(problem, reading, drafts, kind,
                                ("outputs", "inputs"))
@@ -300,12 +302,20 @@ def cloud_fit(
         手順とそろえた後の形
     """
     (name, trait), = group.items()
-    count = even_count(reading, trait)
-    drafts = {name: [count, *trait["shape"][1:]]}
+    count, traits = even_count(reading, trait), data_traits(problem)
+
+    # 点ごとの値は, ML-EDA が, 点群と同じ点のものを選ぶ
+    values = [item for item in used_data(problem, reading)
+              if "along" in traits.get(item, {})
+              and traits[item].get("shape")]
+    drafts = {item: [count, *traits[item]["shape"][1:]]
+              for item in (name, *values)}
     written = asked_shape(problem, reading, drafts, CLOUD)
     shape = written or drafts[name]
-    fit = ItemFit([{"op": "sample_points", "points": shape[0]}],
-                  {name: shape}, {}, written is not None)
+    shapes = {item: shape_alike(CLOUD, draft, shape)
+              for item, draft in drafts.items()}
+    fit = ItemFit([{"op": "sample_points", "points": shape[0]}], shapes, {},
+                  written is not None)
 
     return fit
 
@@ -412,9 +422,14 @@ def items_text(problem: dict, fit: ItemFit) -> str:
         f"{reason_text(kind, trait, fit, models)}"
     ) + changes_text(kind, trait, fit, models) + partners_text(noun, fit, [
         other for other in others
-        if other not in fit.apart and (is_uneven(trait)
-                                       or not is_uneven(traits[other]))
+        if other not in fit.apart and "along" not in traits[other] and (
+            is_uneven(trait) or not is_uneven(traits[other])
+        )
     ])
+    values = [other for other in others if "along" in traits[other]]
+    if values:
+        text += (f"点ごとの値 {'、'.join(values)} も、使う点と同じ点の値だけを使い"
+                 "ます。")
 
     # 大きい画像と長い音声は, 小さくした理由と, 戻し方も伝える
     if kind == IMAGE and is_shrunk(trait, fit, models):

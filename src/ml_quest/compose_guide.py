@@ -4,7 +4,8 @@ import re
 
 from ml_quest.compose_names import (
     ACTION, FILE_WORDS, FRAME_WORDS, STACKED_PLACE, STATE, graph_names,
-    kinds_text, length_text, listed_names, located_text, renamed_data
+    kinds_text, length_text, listed_names, located_text, point_text,
+    renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -105,7 +106,8 @@ def known_names(problem: dict) -> list[dict]:
             text = (f"{CONTENT_TEXTS[kind]}と組にした"
                     f"{FILE_WORDS.get(trait.get('kind'), '配列')}"
                     + (f"「{origin}」" if origin else "")
-                    + few_text(trait))
+                    + (f"。{point_text(trait)}" if "along" in trait
+                       and trait.get("shape") else "") + few_text(trait))
         elif traits.get(name, {}).get("classes"):
             written = traits[name].get("written")
             text = CONTENT_TEXTS[kind] + (

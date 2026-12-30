@@ -484,7 +484,8 @@ def movable_parts(
     データの分析の手順で 1 件の形を変えられるデータを返す関数
 
     件と種類の違う組の相手 (写真の件の音声など) は, 名前は自由でも, 件と同じように形
-    を変えられる. 件と同じ種類の相手は, 形がそろわないときだけ, 件と一緒にそろえる
+    を変えられる. 件と同じ種類の相手は, 形がそろわないときだけ, 件と一緒にそろえる.
+    点ごとの値は, 点群の点の数を変えると, 同じ点の値だけになる
 
     Parameters
     ----------
@@ -504,7 +505,7 @@ def movable_parts(
         part = CONTENT_NAMES[trait["kind"]] if "main_kind" in trait or (
             "kind" in trait and "shape" in trait
             and {"uneven", "fitted"} & {*trait}
-        ) else name
+        ) else CONTENT_NAMES["pointcloud"] if "along" in trait else name
         if part in UNEVEN_PARTS:
             parts[name] = part
 

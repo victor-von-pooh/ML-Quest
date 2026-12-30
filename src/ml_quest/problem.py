@@ -29,13 +29,15 @@ from ml_quest.compose_names import (
 )
 from ml_quest.compose_padded import padded_target
 from ml_quest.compose_set_drafts import SETS_KIND, Sets, made_names
+from ml_quest.compose_value_drafts import VALUES_KIND, Goal, Values
 from ml_quest.form import (
-    AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES, OWN,
-    SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance, exact_templates,
-    forecasts_field, implied_keeps, is_exact, is_near, language_kind,
-    makes_solid, matched_values, misfit_text, missing_needs, motion_kind,
-    near_templates, needs_text, role_label, role_rows, shared_label,
-    short_label, tunes_language, uncovered, unused_text
+    AXES, COLUMN_MATERIALS, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES,
+    GIVEN, GIVES, OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values,
+    distance, exact_templates, forecasts_field, gives_places, implied_keeps,
+    is_exact, is_near, known_values, language_kind, makes_solid,
+    matched_values, misfit_text, missing_needs, motion_kind, near_templates,
+    needs_text, role_label, role_rows, shared_label, short_label,
+    tunes_language, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -57,7 +59,7 @@ from ml_quest.questions import (
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS, PAST,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
+    PART_NAME_QUESTION, PART_USES_QUESTION, POINT_GOALS, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
     SECTIONS, SETS, SOUGHT, SOUGHT_COLUMN, STACKED, TEXT_COLUMN, TOGETHER,
@@ -467,7 +469,9 @@ def applies(problem: dict, question: dict) -> bool:
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
     # その中の全てを満たすか. content は入力の種類が決まるか. has は複数
     # 選ぶ問いの答えに, どれかの値が入るか. beside は, 画像などと一緒に置
-    # いた表の, 求めるか渡す列にできる列が, その数だけあるか
+    # いた表の, 求めるか渡す列にできる列が, その数だけあるか. along は,
+    # 点群と組にした点ごとの値が, goals は, そのうち求めたい値が, その数
+    # だけあるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -479,6 +483,16 @@ def applies(problem: dict, question: dict) -> bool:
         if "beside" in condition:
             needed = needed and (
                 len(placed_columns(problem)) >= condition["beside"]
+            )
+            continue
+        if "along" in condition:
+            needed = needed and (
+                len(point_values(problem)) >= condition["along"]
+            )
+            continue
+        if "goals" in condition:
+            needed = needed and (
+                len(point_goals(problem)) >= condition["goals"]
             )
             continue
         if "all" in condition:
@@ -618,8 +632,8 @@ def worded(problem: dict, question: dict) -> dict:
         問いでは, 説明に入れたデータの名前を足したもの. データを読む式を書い
         た課題のデータの問いでは, 要る理由の説明にしたもの. 1 件に集めるファ
         イルと求めたい配列の問いでは, 選択肢と説明を入れたデータの配列に合わせ
-        たもの. 求めたい列の問いでは, 選択肢を一緒に置いた表の列にしたもの. どれ
-        も無ければ受け取ったもの)
+        たもの. 求めたい列と点ごとの値の問いでは, 選択肢を, 一緒に置いた表の列と
+        点ごとの値にしたもの. どれも無ければ受け取ったもの)
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
     from ml_quest.array_sets import (
@@ -660,6 +674,9 @@ def worded(problem: dict, question: dict) -> dict:
             {"value": column, "label": column}
             for column in placed_columns(problem)
         ]}
+    elif question.get("id") == POINT_GOALS:
+        item = {**item, "choices": [{"value": column, "label": column}
+                                    for column in point_values(problem)]}
 
     return item
 
@@ -1726,7 +1743,8 @@ def fill_sought(problem: dict, before: dict) -> None:
 
 def forget_columns(problem: dict) -> None:
     """
-    入れ替えたデータに無い列の, 求めたい列と一緒に使う列の答えを消す関数
+    入れ替えたデータに無い列の, 求めたい列と点ごとの値と, 一緒に使う列の答えを消す関
+    数
 
     Parameters
     ----------
@@ -1745,6 +1763,10 @@ def forget_columns(problem: dict) -> None:
     if isinstance(chosen, list):
         kept = [column for column in chosen if column in columns]
         set_value(problem, JOINED_COLUMNS, kept or None)
+    chosen, held = get_value(problem, POINT_GOALS), point_values(problem)
+    if isinstance(chosen, list):
+        set_value(problem, POINT_GOALS,
+                  [column for column in chosen if column in held] or None)
 
 
 def columns_fault(problem: dict, key: str) -> Optional[str]:
@@ -1798,9 +1820,11 @@ def beside_names(problem: dict) -> Optional[Beside]:
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES[content]
     chosen = get_value(problem, JOINED_COLUMNS) or [*columns]
     together = active_value(problem, TOGETHER)
+
+    # 点ごとの値は, 求めたい列と同じ計算の結果のことが多いので渡さない
     paired = [name for name, trait in traits.items()
               if "material" in trait and trait.get("shape")
-              and not trait.get("few")]
+              and not {"few", "along"} & {*trait}]
     given = [main, *paired, *(
         name for column, name in columns.items()
         if column in chosen and name != sought and column != together
@@ -1842,6 +1866,163 @@ def cloud_names(problem: dict) -> Optional[Clouds]:
     return clouds
 
 
+def point_values(problem: dict) -> dict[str, str]:
+    """
+    点群と組にした, 求めるか, モデルに渡す値にできる, 点ごとの値を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    values: dict[str, str]
+        列の名前から, 式で使う名前 (複素数と, 1 点の値の数が件ごとに違うものは入れな
+        い. 点群のデータでなければ空)
+    """
+    traits = get_value(problem, "data.shapes")
+    held = content_kind_of(problem) == CLOUD and isinstance(traits, dict)
+    values = {
+        str(trait["column"]): name for name, trait in traits.items()
+        if "along" in trait and trait.get("shape") and not trait.get("complex")
+    } if held else {}
+
+    return values
+
+
+def point_goals(problem: dict) -> list[str]:
+    """
+    点ごとの値のうち, 求めたいものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    goals: list[str]
+        列の名前 (1 つしか無いときは, 出すものの形が点ごとの値かクラスなら, それ. 2
+        つ以上あるときは, 答えたもの)
+    """
+    values = [*point_values(problem)]
+    shapes = get_value(problem, f"{PART}.shapes")
+    if len(values) == 1:
+        goals = values if gives_places({"shapes": shapes}) else []
+    else:
+        chosen = get_value(problem, POINT_GOALS) or []
+        goals = [column for column in values if column in chosen]
+
+    return goals
+
+
+def goals_fault(problem: dict) -> Optional[str]:
+    """
+    求めたい点ごとの値の答えの, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    reason: Optional[str]
+        選べない値を選んでいることを伝える画面の文 (直す所が無ければ None)
+    """
+    values = point_values(problem)
+    lost = [str(column) for column in get_value(problem, POINT_GOALS) or []
+            if column not in values]
+    reason = (
+        f"{'、'.join(lost)} は、入れたデータの点ごとの値ではありません。"
+        f"{'、'.join(values)} から選んでください。"
+    ) if lost else None
+
+    return reason
+
+
+def fill_goals(problem: dict, before: dict) -> None:
+    """
+    求めたい点ごとの値の問いが新しく出るときに, 出させるものの答えにある値を入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: dict
+        データを入れるか, 答えを変える前の問題の設定 (前から出ていた問いを空にし
+        た答えは, 入れ直さない)
+
+    Returns
+    ----------
+    None
+    """
+    question = BY_ID[POINT_GOALS]
+    if not applies(problem, question) or applies(before, question) or (
+        is_answered(get_value(problem, POINT_GOALS))
+    ):
+        return
+    told = get_value(problem, f"{PART}.what")
+    goals = [column for column in point_values(problem)
+             if named_column(told, [column])]
+    set_value(problem, POINT_GOALS, goals or None)
+
+
+def value_names(problem: dict) -> Optional[Values]:
+    """
+    点ごとの値を求める課題の, 式の例に入れる名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    values: Optional[Values]
+        点群と, 点ごとの値と, 表の列の名前 (求めたい値が決まらないか, 点ごとのクラス
+        を求めるのに, 値が番号でなければ None). 表の列は, 材料に表などを選んだときだ
+        け渡す
+    """
+    held, goals = point_values(problem), point_goals(problem)
+    if not goals:
+        return None
+    traits, cloud = get_value(problem, "data.shapes"), CONTENT_NAMES[CLOUD]
+    asked = {"dense", "map"} & {*known_values(
+        "shapes", get_value(problem, f"{PART}.shapes")
+    )}
+    records = {held[column]: traits[held[column]].get("integers")
+               for column in goals}
+    if asked == {"dense"} and not all(records.values()):
+        return None
+    named = {name for name, record in records.items()
+             if record and record["guess"] == CLASSES}
+
+    # 値かクラスかは, 出すものの形の答えで決める. 両方を選んでいれば, 名前などで見分け
+    # た種類の番号だけをクラスにする. 1 つも見分けられなければ, クラスも求めると答えて
+    # いるので, 整数だけの値を全てクラスにする (どちらとみなしたかは, 例に書く)
+    sought = [Goal(name, Integers(
+        int(record["count"]), "dense" in asked and (
+            len(asked) == 1 or not named or name in named
+        )
+    ) if record else None, name in named) for name, record in records.items()]
+    placed, together = {}, active_value(problem, TOGETHER)
+    if {*COLUMN_MATERIALS} & {*known_values(
+        "materials", get_value(problem, f"{PART}.materials")
+    )}:
+        placed = placed_columns(problem)
+    chosen = get_value(problem, JOINED_COLUMNS) or [*placed]
+    values = Values(
+        cloud, tuple(sought),
+        tuple(name for column, name in held.items() if column not in goals),
+        tuple(name for column, name in placed.items()
+              if column in chosen and column != together), tuple(traits)
+    )
+
+    return values
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1867,6 +2048,8 @@ def draft_kind(problem: dict) -> Optional[str]:
         SETS_KIND if set_names(problem) else None
     ) or (
         CLOUD_KIND if makes_solid(answers) and cloud_names(problem) else None
+    ) or (
+        VALUES_KIND if value_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
@@ -1895,7 +2078,8 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
     past, now = [(talk_names(held), recorded_columns(held), run_names(held),
-                  set_names(held), beside_names(held), cloud_names(held))
+                  set_names(held), beside_names(held), cloud_names(held),
+                  value_names(held))
                  for held in (before or problem, problem)]
     drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)
@@ -4084,9 +4268,14 @@ def answer(problem: dict, key: str, value: Any) -> dict:
             fill_demonstrations(updated)
         fill_sought(updated, problem)
         fill_integers(updated, problem)
+        fill_goals(updated, problem)
         place_draft(updated)
+        if value_names(problem):
+            # 点ごとの値の例は, 出すものの形と材料の答えで中身が変わる. 前の答えに合
+            # わせた例のままなら, 今の答えに合わせて入れ直す
+            place_draft(updated, problem)
     if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
-               INTEGERS):
+               INTEGERS, POINT_GOALS):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
@@ -4610,14 +4799,16 @@ DATASET_EXCLUDED = (
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
 # 既製のモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 当たりの
 # クラス, 学習と評価の設定, 課題の形の部品 (データセットに効くのは, 部品から
-# 決まる役割と出力の形と正解の種類))
+# 決まる役割と出力の形と正解の種類), 求めたい点ごとの値 (データセットに効くのは, 答
+# えから入れる式))
 DATASET_PART_EXCLUDED = (
     "keeps", "receives", "materials", "arrival", "shapes", "traits", "clues",
     "movable", "builds", "checks", "truth", "held", "safety",
     "id", "uses", "current", "what", "ready", "policy", "simulator",
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
-    "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels"
+    "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels",
+    "compose.goals"
 )
 
 

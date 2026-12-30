@@ -201,11 +201,18 @@ SOUGHT_TITLE = "求めたい配列はどれですか"
 INTEGERS = f"{PART}.compose.integers"
 INTEGERS_TITLE = "正解の整数は何を表しますか"
 
+# 出すものの形の問いの題 (点ごとの値の例の覚え書きにも書く)
+SHAPES_TITLE = "どんな形で出しますか"
+
 # 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
 # 問いの識別子 (材料に, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
 SOUGHT_COLUMN = f"{PART}.compose.sought"
 SOUGHT_COLUMN_TITLE = "求めたい列はどれですか"
 JOINED_COLUMNS = f"{PART}.compose.joined"
+
+# 点群と組にした, 点ごとの値のうち, どれを求めるかの問いの識別子と題
+POINT_GOALS = f"{PART}.compose.goals"
+POINT_GOALS_TITLE = "求めたい点ごとの値はどれですか"
 
 # 実演をまねるモデルに, 前の時刻の状態も渡す行の数の問いの識別子と題
 PAST = f"{PART}.past"
@@ -1545,7 +1552,7 @@ QUESTIONS: list[dict[str, Any]] = [
              "手がかりになります。"},
     {"id": f"{PART}.shapes", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
-     "choices": SHAPES, "title": "どんな形で出しますか",
+     "choices": SHAPES, "title": SHAPES_TITLE,
      "help": "モデルやシステムが 1 回に出すものの形。違う形を組で出すなら、"
              "全て選びます。モデルを手元に残す課題でも、そのモデルが出すものの"
              "形を選びます。当てはまるものが無ければ、自分の言葉で書きます。"},
@@ -1731,12 +1738,25 @@ QUESTIONS: list[dict[str, Any]] = [
              "文字の列です。1 つの列を求める課題でなければ、空のままにします。"},
     {"id": JOINED_COLUMNS, "section": 5, "kind": "columns",
      "required": False,
-     "when": [*JOINED, {"id": SOUGHT_COLUMN, "filled": True}],
+     "when": [{"any": [
+         {"all": [*JOINED, {"id": SOUGHT_COLUMN, "filled": True}]},
+         {"all": [*COMPOSED, {"goals": 1}, {"beside": 1}, {
+             "id": f"{PART}.materials", "has": [*COLUMN_MATERIALS]
+         }]}
+     ]}],
      "title": "一緒に使う列はどれですか",
      "help": "画像などと一緒にモデルに渡す列です。使うときにまだ分からない列 (売れ"
              "るまでの日数など) を渡すと、使えないモデルになるので、分かっている列"
              "だけを選びます。空なら、求めたい列のほかの、数の列と、同じ値が何度"
              "も出てくる文字の列を全て使います。"},
+    # 選択肢は, 点群と組にした点ごとの値 (worded が入れる)
+    {"id": POINT_GOALS, "section": 5, "kind": "choices", "required": False,
+     "when": [*COMPOSED, {"along": 2}], "choices": [],
+     "title": POINT_GOALS_TITLE,
+     "help": "形と、面にかかる力から、動いた量を求めるなら、動いた量です。いくつで"
+             "も選べます。選ぶと、点の位置と、選ばなかった値から、選んだ値を計算"
+             "する式の例を入れます (自分で書いた式は変わりません)。使うときにま"
+             "だ分からない値が残っていれば、それも選ぶか、式から外してください。"},
     {"id": INTEGERS, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED,
               {"id": "data.shapes.target.integers.guess", "filled": True},
@@ -2703,10 +2723,12 @@ ONE_LINE = {
 # と, 種類と計算を取り違えた読み方に気付けないため. 求めたい配列は, 飛ばすと, その
 # 配列の無い新しいデータで計算できなくなることがあるため. 画像などと一緒に置いた表
 # の, 求めたい列と一緒に使う列は, 飛ばすと, 式の例が入らないためと, 使うときに分から
-# ない列まで渡す例になるため. 正解の整数が何を表すかは, 飛ばすと, 種類の番号を大きさ
+# ない列まで渡す例になるため. 点ごとの値のうちどれを求めるかは, 飛ばすと, 式の例が
+# 入らないため. 正解の整数が何を表すかは, 飛ばすと, 種類の番号を大きさ
 # のある数として学ぶ例 (かその逆) が入っても気付けないため
 ASKED = {
     "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, INTEGERS,
+    POINT_GOALS,
     STACKED, AHEAD, FRAMES, GOAL, PAST,
     f"{PART}.target.extra",
     f"{PART}.horizon_mode",
