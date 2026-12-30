@@ -20,6 +20,7 @@ from ml_quest.compose import (
 from ml_quest.compose_batch import FEW, Limit, batch_limit
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import mark_clouds
+from ml_quest.compose_file_axes import written_order
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_grids import fitted_problem, grids_text
 from ml_quest.compose_imitated import (
@@ -2542,7 +2543,9 @@ def compose_text(
             **({"batch_size": LANGUAGE_BATCH if ready
                 else size}
                if batched and not law else {}),
-            "names": data_names(problem, names),
+            "names": data_names(problem, written_order(
+                reading, read_shapes(problem, reading), names
+            )),
             **({"tables": row_tables(data_traits(problem), names)}
                if lined else {}),
             **({"place": place_column(problem)} if near else {}),

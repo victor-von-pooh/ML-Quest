@@ -104,7 +104,9 @@ def test_outline_is_read(name: str, line: str, found: dict) -> None:
     """
     reading = read(name, line)
     assert [fault.sentence for fault in reading.faults] == []
-    assert reading.notes == []
+    # 横と縦のような名前では, どれがファイルの x と y になるかだけを伝える
+    assert all(note.message.startswith("ファイルの x、y は、")
+               for note in reading.notes)
     (_, item), = compose_config(reading)["uses"].items()
     assert {key: item[key] for key in item if key != "formula"} == found
 

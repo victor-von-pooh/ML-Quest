@@ -13,6 +13,7 @@ from ml_quest.compose_check import (
 )
 from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
+from ml_quest.compose_file_axes import placed_note
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_fixed_rows import fixed_rows, row_trees
 from ml_quest.compose_handed import (
@@ -172,6 +173,9 @@ def check_uses(
             reading.notes.append(Fault("uses", number, shown, message))
             if not formed:
                 continue
+        turned = placed_note(reading, data, item)
+        if turned:
+            reading.notes.append(Fault("uses", number, shown, turned))
         message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(
                 reading, data, name, item, kind

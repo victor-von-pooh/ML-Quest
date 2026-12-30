@@ -10,6 +10,7 @@ from ml_quest.compose_check import (
 )
 from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
+from ml_quest.compose_file_axes import written_order
 from ml_quest.compose_files import file_notes
 from ml_quest.compose_fit import UNEVEN
 from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
@@ -449,7 +450,8 @@ def compose_config(reading: Reading, restart: bool = False) -> dict:
     """
     count = starts_count(reading)
     config: dict[str, Any] = {
-        "places": reading.places,
+        "places": {name: reading.places[name]
+                   for name in written_order(reading, {}, reading.places)},
         "constants": {name: config_formula(item) if isinstance(item, str)
                       else item for name, item in reading.constants.items()},
         "unknowns": reading.unknowns, "sequences": reading.sequences,
