@@ -27,9 +27,6 @@ MADE_LINES = (
 NAMED = re.compile(rf"({NAME})\s*=(?!=)\s*(\S.*)$")
 TOKEN = re.compile(rf"'[^']*'|\"[^\"]*\"|{NAME}|\d[\w.]*|.", re.DOTALL)
 
-# 繰り返しの行. この中では, 乱数を回ごとに引き直す
-LOOP_LINE = re.compile(r"\d\s*回|始め|次\s")
-
 Texts = Mapping[str, Optional[str]]
 
 
@@ -264,6 +261,14 @@ class Opener:
         self.texts, self.rules, self.reading = texts, rules, reading
         self.known = known
 
+        # 繰り返しの行の番号から, 回ごとに計算する次の値の式. 始めの値は, 1 度だけ
+        # 計算する
+        self.nexts = {
+            reading.lines[("names", name)][0]: state["next"]
+            for name, state in reading.states.items()
+            if ("names", name) in reading.lines
+        }
+
         # 式の後に足す行と, 呼んだ行. 足す行は, 名前から式
         self.extra: dict[str, str] = {}
         self.spots: list[tuple[str, int]] = []
@@ -287,10 +292,7 @@ class Opener:
         for place in (name for name in FIELDS if name in self.texts):
             for number, shown, plain in numbered_lines(self.texts[place]):
                 rule = lines.get(number) if place == "names" else None
-                self.spot = place, number
-                self.looped = place == "names" and bool(
-                    LOOP_LINE.search(plain)
-                )
+                self.spot, self.looped = (place, number), False
                 try:
                     line = self.kept_line(rule) if rule else (
                         self.opened_line(place, plain)
@@ -419,7 +421,15 @@ class Opener:
             展開した行 (呼んだ所が無ければ, 受け取った行)
         """
         end = self.head_end(place, plain)
-        line = plain[:end] + self.spelled(plain[end:])
+        followed = self.nexts.get(self.spot[1], "") if place == "names" else ""
+        spot = plain.rfind(followed) if followed else len(plain)
+
+        # 次の値の式より前は, 名前と始めの値. 見つからなければ, 行の全体を回ごとに計
+        # 算するものとみなす
+        turn = max(spot, end)
+        line = plain[:end] + self.spelled(plain[end:turn])
+        self.looped = bool(followed)
+        line += self.spelled(plain[turn:])
 
         return line
 

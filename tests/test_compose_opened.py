@@ -167,6 +167,43 @@ def test_models_are_computed_once_for_a_value_used_twice() -> None:
     }
 
 
+@pytest.mark.parametrize("rows, name, wanted", [
+    # 「始め」や「回」の字のある名前の行は, 繰り返しではない
+    ("始めの値 = 差(noise(x))", "始めの値", "差_u - 差_u"),
+    ("始め = 2 * x\n答え = 差(noise(始め))", "答え", "差_u - 差_u"),
+    ("二回目 = 差(noise(x))", "二回目", "差_u - 差_u"),
+    # 始めの値は, 繰り返しの前に 1 度だけ計算する
+    ("r: 3 回, 始め 差(noise(x)), 次 r + 差(r)", "r",
+     "(差_u - 差_u)")
+])
+def test_draws_outside_the_steps_are_shared(
+    rows: str, name: str, wanted: str
+) -> None:
+    """
+    繰り返しの次の値の式でなければ, 受け取った値を 2 か所で使う決まりに乱数を渡せる
+    """
+    reading = opened_reading(f"差(u) = u - u\n{rows}",
+                             f"合わせる: sum({name})")
+    assert not reading.faults
+    assert reading.values["差_u"].startswith("noise(")
+    assert wanted == (
+        reading.states[name]["start"] if name in reading.states
+        else reading.values[name]
+    )
+
+
+def test_data_named_like_a_step_is_not_a_step() -> None:
+    """
+    データの名前が「始め」でも, その値を使う行は繰り返しにならない
+    """
+    reading = read_written({
+        "names": "差(u) = u^2 - u\n答え = 差(noise(始め))",
+        "terms": "小さく: mean(答え)", "measures": None, "uses": None
+    }, data={"始め": [1]})
+    assert reading.values == {"答え": "差_u^2 - 差_u", "差_u": "noise(始め)"}
+    assert not [fault for fault in reading.faults if "乱数" in fault.message]
+
+
 def test_draws_are_shared_only_within_a_call() -> None:
     """
     受け取った値を 2 か所で使う決まりに乱数を渡すと, 1 度の呼び出しの中では同じ乱
