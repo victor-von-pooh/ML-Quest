@@ -7,6 +7,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_crossings import settle_crossed
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_made_counts import drawn_uses
+from ml_quest.compose_opened import opened_texts
 from ml_quest.compose_rows import row_shapes
 
 # 直して読み直す回数の上限 (式を読めるようになると, 次の段の確かめに進む)
@@ -33,7 +34,15 @@ def read_written(
         読んだ行 (式は直した後のもの, 行の文は書いたままのもの)
     """
     reading = first = read_compose(**texts, **known)
-    current = dict(texts)
+
+    # 値を受け取る形で書いた決まりは, 呼んだ所に展開してから読む
+    opened = opened_texts(texts, first, known.get("data") or {})
+    current = opened.texts
+    if opened.faults:
+        first.faults = opened.faults
+        return first
+    if current != texts:
+        reading = read_compose(**current, **known)
     for _ in range(MOST_READ):
         fixed = {(fault.field, fault.line): fault.sure
                  for fault in reading.faults if fault.sure and fault.line}
@@ -51,6 +60,12 @@ def read_written(
         }) for field, text in current.items()}
         reading = read_compose(**current, **known)
     if reading is not first:
+        reading.faults = [
+            replace(fault, field=opened.added[fault.line][0],
+                    line=opened.added[fault.line][1])
+            if fault.field == "names" and fault.line in opened.added else fault
+            for fault in reading.faults
+        ]
         restore_lines(reading, first, texts)
 
     return reading
