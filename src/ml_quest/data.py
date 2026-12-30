@@ -1731,7 +1731,8 @@ def goal_integers(
 
 
 def record_counters(
-    problem: dict, record: Optional[dict], data: Any, seen: bool
+    problem: dict, record: Optional[dict], data: Any, seen: bool,
+    shapes: Optional[dict[str, dict]]
 ) -> dict:
     """
     記録や行の番号の列があるときに, データの読み方の記録に足すものを返す関数
@@ -1746,6 +1747,8 @@ def record_counters(
         ML-EDA の Data
     seen: bool
         前に入れたデータを, もう一度読むところか (is_seen)
+    shapes: Optional[dict[str, dict]]
+        今のデータの content_shapes の結果
 
     Returns
     ----------
@@ -1753,11 +1756,13 @@ def record_counters(
         counters (counter_columns の結果. 番号の列が無ければ空). 前に同じ配列を選ん
         で読んだときに式の例に入れていた番号は, 例を変えないように除く
     """
-    columns = counter_columns(data) if data.kind == "array" else []
+    columns = [] if data.kind != "array" else (
+        counter_columns(data, shapes or {})
+    )
     old = get_value(problem, "data.reading") or {}
     if seen and goal_name(old.get("sets")) == goal_name(record):
-        shapes = get_value(problem, "data.shapes") or {}
-        given = {trait.get("column") for trait in shapes.values()}
+        before = get_value(problem, "data.shapes") or {}
+        given = {trait.get("column") for trait in before.values()}
         columns = [column for column in columns if column not in given
                    or column in (old.get("counters") or [])]
     held = {"counters": columns} if columns else {}
@@ -1888,11 +1893,11 @@ def read_values(
     if stacked is not None:
         reading["stacked"] = stacked
     known = is_seen(problem, location, origin)
-    reading |= record_counters(problem, sets, data, known)
     reading |= record_runs(problem, data, known)
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)
+    reading |= record_counters(problem, sets, data, known, shapes)
 
     # 長い録音は, 値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
     # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
