@@ -2,8 +2,11 @@
 # 算して決まる値を書いた所を見つける部分. 学習では, 式を計算する前に大きさを決めるの
 # で, 確認を通すと, 学習の始めに止まる
 import ast
+import re
 
-from ml_quest.compose_numbers import number_of
+from ml_quest.compose_known_numbers import KnownNumbers
+from ml_quest.compose_lines import Reading
+from ml_quest.compose_numbers import NAME, number_of
 from ml_quest.compose_shapes import GROUPED, Shapes
 
 # 大きさを書く関数から, 大きさの始まる場所と, 書くもの, 例
@@ -25,6 +28,10 @@ SIZED = {
 # 大きさのほかに, 形を写す値も渡せるので, 数を書いたときだけ確かめる関数. 例:
 # zeros(x), sum_at(値, 番号, 頂点)
 COPYING = ("zeros", "ones", "normal", "uniform", "eye", *GROUPED)
+
+# 大きさを書く関数の呼び出しと, 並べた値から 1 つを選ぶ所
+SIZED_CALL = re.compile(rf"(?<!\w)(?:view|{'|'.join(SIZED)})\s*\(")
+CHOSEN = re.compile(rf"(?<![\w.])(?:{NAME})\[\s*-?\s*\d+\s*\]")
 
 
 def settled_message(shapes: Shapes, node: ast.Call) -> str:
@@ -98,3 +105,59 @@ def is_computed(
     )
 
     return computed
+
+
+def rounded_rows(reading: Reading) -> dict[tuple[str, int], str]:
+    """
+    決まった数だけから整数を計算する行と, 並べた数から選んだ数を大きさに書いた行を,
+    その数を書いた行に直す関数
+
+    学習で大きさに使えるのは, 四則だけで決まる数だけなので, 先に計算しておく
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行
+
+    Returns
+    ----------
+    rows: dict[tuple[str, int], str]
+        欄の名前と行の番号から, 直した行. 例: h = floor(24 / w) は h = 6
+    """
+    rounded, plain = KnownNumbers(reading, rounded=True), KnownNumbers(reading)
+    rows = {}
+    for name in reading.values:
+        number = rounded.named(name)
+        line, row = reading.lines.get(("names", name), (0, ""))
+        if type(number) is int and plain.named(name) is None and "=" in row:
+            rows[("names", line)] = f"{row.partition('=')[0]}= {number}"
+    for (place, _), (line, row) in reading.lines.items():
+        if (place, line) not in rows and SIZED_CALL.search(row):
+            fixed = CHOSEN.sub(
+                lambda found: chosen_text(rounded, found.group()), row
+            )
+            if fixed != row:
+                rows[(place, line)] = fixed
+
+    return rows
+
+
+def chosen_text(known: KnownNumbers, text: str) -> str:
+    """
+    並べた数から選んだ整数を返す関数
+
+    Parameters
+    ----------
+    known: KnownNumbers
+        名前の指す数を調べる部分
+    text: str
+        選ぶ所. 例: window[0]
+
+    Returns
+    ----------
+    fixed: str
+        数. 例: 2 (並べた数の名前でないか, 整数でなければ元のまま)
+    """
+    number = known.number(ast.parse(text, mode="eval").body)
+
+    return str(number) if type(number) is int else text

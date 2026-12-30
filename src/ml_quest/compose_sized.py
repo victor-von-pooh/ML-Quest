@@ -736,7 +736,7 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
             message = (f"{value} ({' x '.join(map(str, found[0]))}) は、件ごとの値で"
                        "はないので、件数を書けません。大きさは数で書いてください。")
         else:
-            shown = ["-1" if count else ast.get_source_segment(source, size)
+            shown = ["-1" if count else ast.unparse(size).replace("**", "^")
                      for size, count in zip(sizes, counted)]
             message = (f"{value} の大きさが、書いた行だけでは分かりません。件数の所を"
                        f" -1 にして、「reshape({', '.join([value, *shown])})」のように"

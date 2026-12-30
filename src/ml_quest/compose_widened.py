@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Iterator, Optional
 from ml_quest.compose_axis_marks import numbered
 from ml_quest.compose_chosen import bracketed
 from ml_quest.compose_counts import COUNT, MADE
+from ml_quest.compose_known_numbers import ROUNDING, KnownNumbers
 from ml_quest.compose_same_calls import called, respelled, rewritten_calls
 from ml_quest.compose_sized import (
     SHAPING, CountedShapes, counted_value, is_count, likely_sizes,
     rewritten_counts
 )
+from ml_quest.formula_syntax import FUNCTIONS
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
@@ -21,6 +23,9 @@ if TYPE_CHECKING:
 SPREADING = ("expand", "broadcast_to")
 REPEATING = ("repeat", "tile")
 MATCHING = {"expand_as": "expand", "view_as": "view", "reshape_as": "view"}
+
+# 式の関数のうち, 道具の書き方では, 軸の番号か始めの数も順に渡す関数
+PLACED = ("cat", "stack", "arange")
 
 
 def spelled_calls(
@@ -87,6 +92,7 @@ def rewritten_all(
         if fixed:
             yield node, fixed
     yield from rewritten_counts(checker, looped, source, tree)
+    yield from rewritten_numbers(checker, source, tree)
 
 
 def spread_text(
@@ -425,3 +431,94 @@ def zeros_sizes(
             return None
 
     return sizes
+
+
+def rewritten_numbers(
+    checker: "Checker", source: str, tree: ast.AST
+) -> Iterator[tuple[ast.expr, str]]:
+    """
+    数しか書けない所に, 決まった整数の名前を書いた所と, その数を返す関数
+
+    ほかに直す所の無い式だけに使う. 名前のまま読める所は, 書いたまま残す. 整数を丸
+    括弧で並べた行も, 角括弧で並べた行に直す
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式. 例: sum(q, dim=w - 3)
+    tree: ast.AST
+        その構文木
+
+    Yields
+    ----------
+    node: ast.expr
+        名前か計算を書いた所
+    fixed: str
+        数. 例: 1
+    """
+    if isinstance(tree, ast.Tuple) and all(
+        numbered(item) is not None for item in tree.elts
+    ):
+        # window = (2, 4) の行は, 数を並べた行として読む
+        yield tree, f"[{', '.join(str(numbered(item)) for item in tree.elts)}]"
+    known = KnownNumbers(checker.reading, rounded=True)
+    called_names = {node.func for node in ast.walk(tree)
+                    if isinstance(node, ast.Call)}
+    for node in ast.walk(tree):
+        for item in number_places(checker, node):
+            # 数だけの計算は, 掛け算の書き忘れのこともあるので, 切り捨てる割り算だけ
+            named = item is node and isinstance(node, ast.BinOp) or any(
+                isinstance(part, ast.Name) and part not in called_names
+                for part in ast.walk(item)
+            )
+            number = known.number(item) if named else None
+            if type(number) is int:
+                yield item, str(number)
+
+
+def number_places(checker: "Checker", node: ast.AST) -> list[ast.expr]:
+    """
+    整数を書くことのある所のうち, 名前のままでは読めない所を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    node: ast.AST
+        式の部分
+
+    Returns
+    ----------
+    places: list[ast.expr]
+        // の計算, int や max の呼び出し, 道具の関数に渡した値, dim= のように名前を
+        付けて渡した値, 並べて選ぶ番号
+    """
+    places: list[ast.expr] = []
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.FloorDiv):
+        places = [node]
+    elif isinstance(node, ast.Call):
+        name, package, given = called(checker, node)
+        tooled = package or name not in FUNCTIONS or (
+            name in PLACED and len(given) > 1
+        )
+        if name and name not in (*checker.names, *checker.models):
+            places = [*([node] if name in ROUNDING else []),
+                      *(given[package == ".":] if tooled else []),
+                      *(item.value for item in node.keywords)]
+    elif isinstance(node, ast.Subscript):
+        listed = isinstance(node.slice, ast.Tuple)
+        places = [item for item in (
+            node.slice.elts if listed else [node.slice]
+        ) if isinstance(item, ast.List) or isinstance(
+            node.value, (ast.Attribute, ast.Call)
+        ) and not isinstance(item, ast.Slice)]
+
+    # (w, 4) のように囲んで渡した大きさは, 1 つずつ調べる
+    while any(isinstance(item, (ast.List, ast.Tuple)) for item in places):
+        places = [part for item in places for part in (
+            item.elts if isinstance(item, (ast.List, ast.Tuple)) else [item]
+        )]
+
+    return places

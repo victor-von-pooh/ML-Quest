@@ -10,6 +10,7 @@ from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_opened import opened_texts
 from ml_quest.compose_rows import row_shapes
+from ml_quest.compose_written_sizes import rounded_rows
 
 # 直して読み直す回数の上限 (式を読めるようになると, 次の段の確かめに進む)
 MOST_READ = 8
@@ -52,7 +53,8 @@ def read_written(
     for _ in range(MOST_READ):
         fixed = {(fault.field, fault.line): fault.sure
                  for fault in reading.faults if fault.sure and fault.line}
-        if not reading.faults:
+        fixed = fixed or rounded_rows(reading)
+        if not fixed and not reading.faults:
             data = known.get("data") or {}
             given = (reading, first,
                      {**data, **row_shapes(reading.rows, data)},
