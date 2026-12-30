@@ -3,6 +3,7 @@
 # の間の答えが 2 になり, 学べたように見えても意味が無い
 import importlib
 import re
+from types import SimpleNamespace
 from typing import Any, Collection, Iterator, Mapping, Optional, Sequence
 
 import numpy as np
@@ -129,6 +130,36 @@ def is_numbered(least: int, most: int) -> bool:
         0 か 1 から始まり, 2 つ以上の値があり, MOST_KINDS より小さければ True
     """
     return least in (0, 1) and least < most < MOST_KINDS
+
+
+def main_integers(data: Any, trait: Mapping) -> Optional[dict]:
+    """
+    正解の無い配列のデータの, 1 件の中身の配列に target_integers を使う関数
+
+    条件の値から場を求める課題では, 入力として読んだ配列が正解になる
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (kind が array)
+    trait: Mapping
+        1 件の中身の配列の記録 (shape と, あれば complex, padded, origin)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        target_integers の結果
+    """
+    # 正解の配列は件の名前で, 入力の配列は行の番号で読む
+    frame = data.frame.rename(columns={
+        name: f"{TARGET_NAME}_{name}" for name in ("min", "max", "mean")
+    }).assign(**{TARGET_NAME: range(len(data.frame))})
+    held = SimpleNamespace(
+        frame=frame, file_loader=getattr(data, "item_loader", None)
+    )
+    record = target_integers(held, trait)
+
+    return record
 
 
 def marked_kinds(
