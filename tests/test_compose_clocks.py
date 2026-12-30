@@ -138,6 +138,28 @@ def test_plain_numbers_are_not_dates(form: str, tmp_path: Path) -> None:
     assert recipe_from(problem)["recipe"]["steps"][0]["to"] == "float"
 
 
+@pytest.mark.parametrize("texts", [
+    ("-3", "-2", "-1"), ("-3.0", "-2.5", "-2.0"), ("-300.5", "-299.5"),
+    ("1013.1", "1013.5", "1013.12"), ("-20261130", "0"), ("-0.0", "20261130")
+])
+def test_signed_or_split_numbers_are_not_dates(
+    texts: tuple[str, ...], tmp_path: Path
+) -> None:
+    """
+    負の数や小数の列 (ロボットの関節の角度や, 気圧など) があってもデータを読め, 紀元前
+    の年や, 年と月とはみなさず, 数のまま使う
+    """
+    problem = near_problem(tmp_path, write_clocks(
+        tmp_path, "%M.5", texts
+    ), **CLOCKED)
+    trait = problem["data"]["shapes"]["時刻"]
+    assert trait["cast"] == "float" and "clock" not in trait
+    [text] = [item["text"] for item in known_names(problem)
+              if item["name"] == "時刻"]
+    assert "と読みます。" not in text
+    assert recipe_from(problem)["recipe"]["steps"][0]["to"] == "float"
+
+
 @pytest.mark.parametrize(("form", "times"), [
     ("%Y%m%d", ("20261129", "20261130", "20261201", "20261202")),
     ("%Y%m%d%H%M%S.0", ("20261201100058.0", "20261201100059.0",
