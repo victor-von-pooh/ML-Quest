@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from typing import Any
+import wave
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,7 @@ from ml_quest.bridge import recipe_features
 from ml_quest.materials import single_forms, size_text
 
 from test_array_values import value_problem, write_values
+from test_assembly import load_script
 from test_contract import problem_of
 
 # 件数と, 学習と推論パッケージまで通すのに要るもの (CI の train のジョブで
@@ -593,6 +595,127 @@ def test_materials_table_photo(tmp_path: Path) -> None:
     assert {"decision_test.json", "baseline_test.json"} <= names
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "材料ごとの 1 件の形: x (1,), photo (3, 8, 8)" in log
+
+
+def sounds_project(root: Path, rates: dict) -> tuple[Path, Any]:
+    """
+    表に音声の列を 2 つ足した問題の, データセットを置いたプロジェクトを作る
+    関数
+
+    Parameters
+    ----------
+    root: Path
+        一時ディレクトリ
+    rates: dict
+        音声の列から, リサンプリングでそろえる周波数 (None なら, そろえる手順
+        を置かない)
+
+    Returns
+    ----------
+    project: Path
+        プロジェクトのディレクトリ
+    script: Any
+        学習のスクリプトのモジュール
+    """
+    # どの音声も 16000 Hz の短い音
+    eda = pytest.importorskip("ml_eda")
+    folder = root / "sounds"
+    folder.mkdir()
+    rng = np.random.default_rng(0)
+    rows = []
+    for index in range(COUNT):
+        row = {"price": float(index % 7), "sold": ["no", "yes"][index % 2]}
+        for name in rates:
+            row[name] = f"{name}_{index:02d}.wav"
+            with wave.open(str(folder / row[name]), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(16000)
+                out.writeframes(rng.integers(-999, 999, 1600)
+                                .astype("<i2").tobytes())
+        rows.append(row)
+    table = folder / "sounds.csv"
+    pd.DataFrame(rows).to_csv(table, index=False)
+
+    # 表の列と, 音声ごとの手順
+    problem = attach_data(example_problem("解約の引き止め"), str(table))
+    for key, value in [("information.known", ["price"]),
+                       ("information.forbidden", []),
+                       ("action.current", None),
+                       *TASKS["classification"].items(),
+                       ("ml.parts.0.method", "finetune")]:
+        problem = answer(problem, key, value)
+    recipe = recipe_from(problem)["recipe"]
+    recipe["steps"] = [{"op": "drop_columns", "columns": list(rates)}]
+    recipe["materials"] = [{
+        "name": name, "kind": "audio", "column": name,
+        "item_steps": [
+            *([] if rate is None else [{"op": "resample", "rate": rate}]),
+            {"op": "mix_channels", "channels": 1},
+            {"op": "fix_length", "seconds": 0.1},
+        ],
+    } for name, rate in rates.items()]
+    problem = apply_recipe(problem, recipe)["problem"]
+    project = root / "project"
+    make_project(problem, project, accept_errors=True)
+    eda.export_dataset(eda.load_data(table), problem["data"]["recipe"],
+                       project / "outputs" / "dataset")
+    script = load_script(project, f"{root.name}_sounds")
+
+    return project, script
+
+
+def test_sound_rates_by_material(tmp_path: Path) -> None:
+    """
+    音声の材料が 2 つあれば, 部品の受け取る周波数を, つながる材料の手順と
+    比べることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    for name in TRAINING:
+        pytest.importorskip(name)
+    project, script = sounds_project(tmp_path, {"near": 16000, "far": 8000,
+                                                "raw": None})
+    dataset = project / "outputs" / "dataset"
+    place = project / "models" / "model.yaml"
+
+    def told(**wanted: int) -> tuple[Any, list]:
+        """部品の周波数を書いた定義で比べ, 止める文と残す文を返す関数"""
+        # 定義の入力は, データセットの材料と逆の順に書く
+        nodes = {f"{name}_body": {
+            "unit": "hf.PretrainedLayer", "inputs": {"input_values": name},
+            "params": {"model_name": "someone/speech", "sampling_rate": rate},
+        } for name, rate in wanted.items()}
+        place.write_text(yaml.safe_dump({
+            "format_version": 1, "name": "sounds", "nodes": nodes,
+            "inputs": {name: {"shape": [2, 1, 1600]}
+                       for name in ("raw", "far", "near", "x")},
+            "outputs": {"y": "near_body"},
+        }), encoding="utf-8")
+        problem = script.recipe_problems(place, dataset, list(nodes))
+
+        return problem, list(script.METHOD_NOTES)
+
+    # 合っていれば何も言わない. 違えば, その材料の周波数で伝える
+    assert told(near=16000, far=8000) == (None, [])
+    for wanted, name, rates in (
+        ({"near": 16000, "far": 16000}, "far", (8000, 16000)),
+        ({"near": 8000, "far": 8000}, "near", (16000, 8000)),
+    ):
+        problem, notes = told(**wanted)
+        assert f"データセットの音声は {rates[0]} Hz" in problem and not notes
+        assert f"ノード {name}_body は {rates[1]} Hz" in problem
+
+    # そろえる手順の無い材料だけを, 確かめられないと伝える
+    problem, notes = told(near=16000, raw=16000)
+    assert problem is None and len(notes) == 1 and "raw_body" in notes[0]
 
 
 def test_materials_array_columns(tmp_path: Path) -> None:

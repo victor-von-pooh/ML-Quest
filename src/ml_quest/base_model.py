@@ -15,7 +15,9 @@ from ml_quest.parts import is_chained, part_problem, parts_of
 from ml_quest.problem import (
     BY_ID, active_value, applies, content_kind_of, get_value
 )
-from ml_quest.questions import BASED_METHODS, BASED_TEXT, PART
+from ml_quest.questions import (
+    BASED_METHODS, BASED_TEXT, INPUT_LOADERS, PART
+)
 
 # 記録の場所
 BASE_KEY = "base"
@@ -278,6 +280,7 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     # 音声の周波数か, 文を番号にするモデル (それぞれ最後の手順の値. 変更の
     # 番号は, 書いていなければ main)
     wanted = {step["op"]: step for step in base_item_steps(base)}
+    unknown = not fixes
     for op, names in (("resample", ("rate",)),
                       ("pretrained_tokenizer", ("model", "revision"))):
         if op not in wanted:
@@ -287,6 +290,8 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
         wrong = [name for name in names if name in wanted[op]
                  and (not found or found[-1].get(name) != wanted[op][name])]
         if wrong:
+            # そろえる手順の無い音声は, 元のファイルの周波数のまま
+            unknown = unknown and op == "resample" and not found
             values = "、".join(f"「{BASE_PARAM_NAMES[name]}」を "
                               f"{wanted[op][name]}" for name in wrong)
             fixes.append(f"「{BASE_STEP_NAMES[op]}」"
@@ -295,7 +300,8 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     if not fixes:
         return None
     text = (f"反映したレシピは、元にする公開のモデル ({base_text(base)}) に"
-            f"合っていません。データの分析の段階で、{'、'.join(fixes)}、"
+            + ("合うかを確かめられません。" if unknown else "合っていません。")
+            + f"データの分析の段階で、{'、'.join(fixes)}、"
             "データセットを書き出し直してください")
 
     return text
@@ -351,7 +357,9 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     )
     if len(parts) > 1:
         reason = "どの段でも使いません"
-    elif kind is not None and kind != base["kind"]:
+    elif is_table(parts[0], base) or (
+        kind is not None and kind != base["kind"]
+    ):
         reason = (f"{BASE_KIND_NAMES[base['kind']]}のモデルなので、入れた"
                   "データでは使いません")
     elif isinstance(method, str) and method not in BASED_METHODS:
@@ -371,6 +379,38 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     faults = [("info", place, text + reason)]
 
     return faults
+
+
+def is_table(problem: dict, base: dict) -> bool:
+    """
+    入れたデータが, 選んだモデルに渡す中身の無い表かを返す関数
+
+    表の列に書いた音声や画像の場所は, 足した材料になり, 記録を使うのは先頭の
+    材料だけ
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3. 段が 1 つ)
+    base: dict
+        base_of の値
+
+    Returns
+    ----------
+    found: bool
+        表か. 文のモデルで, 表に文の列があり, 使ってよい列をまだ答えていな
+        ければ, 文として読むことがあるので False
+    """
+    loader = get_value(problem, "data.loader")
+    if content_kind_of(problem) is not None or not (
+        isinstance(loader, str) and INPUT_LOADERS.get(loader) == "table"
+    ):
+        return False
+    waiting = (base["kind"] == "text"
+               and bool(get_value(problem, "data.text_columns"))
+               and active_value(problem, "information.known") is None)
+
+    return not waiting
 
 
 def base_item_steps(base: dict) -> list[dict]:

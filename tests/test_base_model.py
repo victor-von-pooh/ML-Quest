@@ -638,7 +638,58 @@ def test_applied_recipe_edge_cases(tmp_path: Path) -> None:
         texts = [item["message"] for item in check(written)
                  if "「リサンプリング」を足して、「標本化の周波数」を 24000 に"
                  in item["message"]]
-        assert len(texts) == 1
+        assert len(texts) == 1 and "合うかを確かめられません。" in texts[0]
+
+    # ほかにも直す所があれば, 合っていないと分かる
+    written = copy.deepcopy(sound)
+    written["data"]["recipe"] = {**recipe, "item_steps": [
+        {"op": "pretrained_feature_extractor", "model": "someone/speech"}
+    ]}
+    texts = told(written, sound)
+    assert len(texts) == 1 and "に合っていません。" in texts[0]
+
+
+def test_table_does_not_use_base(tmp_path: Path) -> None:
+    """
+    表のデータでは記録を使わないので, 作り方にかかわらず使わないと伝え, 文の
+    列だけを使えば文として読む表では, 列を答えるまで決めないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    plain = based_problem(tmp_path, "text_table")
+    unused = "モデルなので、入れたデータでは使いません"
+
+    def told_unused(problem: dict, kind: str) -> list[str]:
+        """記録を足すと増える確認の文を返す関数"""
+        return [item["message"] for item in
+                check(with_base(problem, BASES[kind]))
+                if item not in check(problem)]
+
+    # 文の列だけを使う表は文として読むので, 使う
+    assert told_unused(plain, "text") == []
+
+    # 使ってよい列を答える前は, 文のモデルを使うかが決まらない
+    waiting = copy.deepcopy(plain)
+    del waiting["information"]["known"]
+    assert not [text for text in told_unused(waiting, "text")
+                if unused in text]
+
+    # 数の列も使えば表のまま. 作り方にかかわらず伝える
+    table = answer(plain, "information.columns", ["text", "size", "label"])
+    table = answer(table, "information.known", ["text", "size"])
+    for method in ("head", "finetune", "scratch"):
+        problem = answer(table, f"{PART}.method", method)
+        for kind, name in (("audio", "音声"), ("text", "文")):
+            texts = told_unused(problem, kind)
+            assert len(texts) == 1 and f"{name}の{unused}" in texts[0]
 
 
 def check_rates(project: Path, modelcontrol: Any) -> None:

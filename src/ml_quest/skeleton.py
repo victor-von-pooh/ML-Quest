@@ -4381,7 +4381,8 @@ def rate_problem(spec: Path, path: Path, based: list[str]) -> Optional[str]:
     関数
 
     ノードは渡された波形の周波数を知れないので, 違っていても止まらず, 高さと
-    速さの違う音として学習してしまう
+    速さの違う音として学習してしまう. 1 件に材料が 2 つ以上あれば, 入力ごとに
+    自分の材料の手順と比べる
 
     Parameters
     ----------
@@ -4398,23 +4399,29 @@ def rate_problem(spec: Path, path: Path, based: list[str]) -> Optional[str]:
         周波数が違えば止める文 (無ければ None. レシピから周波数が分からな
         ければ METHOD_NOTES に文を足す)
     """
-    # 波形を直に読むノードと, 受け取る周波数
+    # 波形を直に読むノードと材料の組ごとの, 受け取る周波数
     definition = load_spec(spec)
     nodes = definition.get("nodes") or {}
-    linked = {name for source in definition.get("inputs") or {}
-              for name in linked_nodes(nodes, str(source), True)}
-    wanted = {name: (nodes[name].get("params") or {}).get("sampling_rate")
-              for name in based if name in linked}
-    wanted = {name: rate for name, rate in wanted.items() if rate is not None}
+    owners = {item["name"]: item.get("material")
+              for item in model_inputs(path)["inputs"]}
+    wanted = {}
+    for source in map(str, definition.get("inputs") or {}):
+        for name in linked_nodes(nodes, source, True):
+            rate = (nodes[name].get("params") or {}).get("sampling_rate")
+            if name in based and rate is not None:
+                wanted[name, owners.get(source)] = rate
     if not wanted:
         return None
 
-    # 最後にそろえた周波数. そろえていなければ, 元のファイルの周波数のまま
+    # 足した材料の手順 (先頭の材料の手順は, レシピの直下)
     recipe = load_dataset(path).recipe or {}
-    rates = [step.get("rate") for step in recipe.get("item_steps") or []
-             if step.get("op") == "resample"]
+    added = {item["name"]: item for item in recipe.get("materials") or []}
     problem = None
-    for name, rate in wanted.items():
+    for (name, owner), rate in wanted.items():
+        # 最後にそろえた周波数. そろえていなければ, 元のファイルの周波数のまま
+        steps = added.get(owner, recipe).get("item_steps") or []
+        rates = [step.get("rate") for step in steps
+                 if step.get("op") == "resample"]
         if not rates:
             METHOD_NOTES.append(
                 f"定義のノード {name} は {rate} Hz の音声を受け取りますが "
