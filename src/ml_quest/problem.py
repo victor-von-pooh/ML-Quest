@@ -11,6 +11,9 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.compose_beside_drafts import (
+    BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
+)
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
@@ -42,7 +45,7 @@ from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
     AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
     DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, GOAL,
-    IMPLIED, INPUT_LOADERS, MAX_ACTIONS,
+    IMPLIED, INPUT_LOADERS, JOINED_COLUMNS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
     METRIC_TITLES, METRICS, PART,
@@ -51,7 +54,8 @@ from ml_quest.questions import (
     PART_NAME_QUESTION, PART_USES_QUESTION, QUESTIONS,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, SETS, SOUGHT, STACKED, TEXT_COLUMN, TOGETHER, USES_ML,
+    SECTIONS, SETS, SOUGHT, SOUGHT_COLUMN, STACKED, TEXT_COLUMN, TOGETHER,
+    USES_ML,
     V1_METRICS
 )
 
@@ -456,7 +460,8 @@ def applies(problem: dict, question: dict) -> bool:
     # 条件の並びの全てで, 項目の値が等しいか, 並びに入るか, 答えたか.
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
     # その中の全てを満たすか. content は入力の種類が決まるか. has は複数
-    # 選ぶ問いの答えに, どれかの値が入るか
+    # 選ぶ問いの答えに, どれかの値が入るか. beside は, 画像などと一緒に置
+    # いた表の, 求めるか渡す列にできる列が, その数だけあるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -464,6 +469,11 @@ def applies(problem: dict, question: dict) -> bool:
         if "content" in condition:
             found = content_kind_of(problem) is not None
             needed = needed and found == condition["content"]
+            continue
+        if "beside" in condition:
+            needed = needed and (
+                len(placed_columns(problem)) >= condition["beside"]
+            )
             continue
         if "all" in condition:
             needed = needed and applies(problem, {"when": condition["all"]})
@@ -602,7 +612,8 @@ def worded(problem: dict, question: dict) -> dict:
         問いでは, 説明に入れたデータの名前を足したもの. データを読む式を書い
         た課題のデータの問いでは, 要る理由の説明にしたもの. 1 件に集めるファ
         イルと求めたい配列の問いでは, 選択肢に入れたデータの配列の名前を使った
-        もの. どれも無ければ受け取ったもの)
+        もの. 求めたい列の問いでは, 選択肢を一緒に置いた表の列にしたもの. どれ
+        も無ければ受け取ったもの)
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
     from ml_quest.array_sets import sets_choices, sought_choices
@@ -634,6 +645,11 @@ def worded(problem: dict, question: dict) -> dict:
         item = {**item, "choices": sets_choices(problem, item["choices"])}
     elif question.get("id") == SOUGHT:
         item = {**item, "choices": sought_choices(problem)}
+    elif question.get("id") == SOUGHT_COLUMN:
+        item = {**item, "choices": [
+            {"value": column, "label": column}
+            for column in placed_columns(problem)
+        ]}
 
     return item
 
@@ -1577,6 +1593,150 @@ def set_names(problem: dict) -> Optional[Sets]:
     return sets
 
 
+def placed_columns(problem: dict) -> dict[str, str]:
+    """
+    画像などと一緒に置いた表の, 求めるか, モデルに渡す列にできる列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        列の名前から, 式で使う名前 (2 種類以上の配列を集めた 1 件では, 求めたい配列
+        を別の問いで選ぶので空)
+    """
+    traits = get_value(problem, "data.shapes")
+    joined = isinstance(traits, dict) and (
+        content_kind_of(problem) in CONTENT_WORDS
+    ) and not is_answered(get_value(problem, "data.reading.sets.files"))
+    columns = usable_columns(traits) if joined else {}
+
+    return columns
+
+
+def fill_sought(problem: dict, before: dict) -> None:
+    """
+    求めたい列の問いが新しく出るときに, ほかの答えから分かる列を入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: dict
+        データを入れるか, 答えを変える前の問題の設定 (前から出ていた問いを空にし
+        た答えは, 入れ直さない)
+
+    Returns
+    ----------
+    None
+    """
+    question = BY_ID[SOUGHT_COLUMN]
+    if not applies(problem, question) or applies(before, question) or (
+        is_answered(get_value(problem, SOUGHT_COLUMN))
+    ):
+        return
+    columns = placed_columns(problem)
+    target = get_value(problem, f"{PART}.target.column")
+    column = target if target in columns else named_column(
+        get_value(problem, f"{PART}.what"), columns
+    )
+    set_value(problem, SOUGHT_COLUMN, column)
+
+
+def forget_columns(problem: dict) -> None:
+    """
+    入れ替えたデータに無い列の, 求めたい列と一緒に使う列の答えを消す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れた問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    columns = get_value(problem, "information.columns") or []
+    sought = get_value(problem, SOUGHT_COLUMN)
+    if is_answered(sought) and sought not in columns:
+        set_value(problem, SOUGHT_COLUMN, None)
+    chosen = get_value(problem, JOINED_COLUMNS)
+    if isinstance(chosen, list):
+        kept = [column for column in chosen if column in columns]
+        set_value(problem, JOINED_COLUMNS, kept or None)
+
+
+def columns_fault(problem: dict, key: str) -> Optional[str]:
+    """
+    求めたい列か, 一緒に使う列の答えの, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    key: str
+        問いの識別子 (SOUGHT_COLUMN か JOINED_COLUMNS)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        選べない列を選んでいることを伝える画面の文 (直す所が無ければ None)
+    """
+    held, columns = get_value(problem, key), placed_columns(problem)
+    chosen = held if isinstance(held, list) else [held] * is_answered(held)
+    lost = [str(column) for column in chosen if column not in columns]
+    reason = (
+        f"{'、'.join(lost)} は、画像などと一緒に使える列ではありません。使えるの"
+        "は、一緒に置いた表の、数の列と、同じ値が何度も出てくる文字の列です。"
+        f"{'、'.join(columns)} から選んでください。"
+    ) if lost else None
+
+    return reason
+
+
+def beside_names(problem: dict) -> Optional[Beside]:
+    """
+    画像などと一緒に置いた表の列を求める課題の, 式の例に入れる名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    beside: Optional[Beside]
+        1 件の中身と, 組にした配列と, 表の列の名前 (求めたい列に答えていないか,
+        例に使えない列なら None). まとめて分ける列は, 初めて見る値で確かめるので,
+        モデルに渡さない
+    """
+    columns, content = placed_columns(problem), content_kind_of(problem)
+    sought = columns.get(get_value(problem, SOUGHT_COLUMN))
+    if sought is None or not applies(problem, BY_ID[SOUGHT_COLUMN]):
+        return None
+    traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES[content]
+    chosen = get_value(problem, JOINED_COLUMNS) or [*columns]
+    together = active_value(problem, TOGETHER)
+    paired = [name for name, trait in traits.items()
+              if "material" in trait and trait.get("shape")
+              and not trait.get("few")]
+    given = [main, *paired, *(
+        name for column, name in columns.items()
+        if column in chosen and name != sought and column != together
+    )]
+    beside = Beside(
+        content, tuple((name, tuple(traits[name].get("shape") or (1,)))
+                       for name in given),
+        sought, int(traits[sought].get("kinds") or 0), tuple(traits),
+        tuple(name for name in given if traits[name].get("complex"))
+    )
+
+    return beside
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1597,6 +1757,8 @@ def draft_kind(problem: dict) -> Optional[str]:
         FIELD_KIND if forecasts_field(answers) and run_names(problem) else None
     ) or (
         SETS_KIND if set_names(problem) else None
+    ) or (
+        BESIDE_KIND if beside_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
@@ -1614,9 +1776,9 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     problem: dict
         答えを入れた後の問題の設定 (書き換える)
     before: Optional[dict] = None
-        データを読んだ後か, 渡す写真の枚数か前の状態の行の数に答えた後に呼ぶとき
-        は, その前の問題の設定. 前のデータと数に合わせた例のままかを見る. 例が入
-        るはずなのに空だった欄は, 自分で消したものなので入れ直さない
+        データを読んだ後か, 例に入れる数か列に答えた後に呼ぶときは, その前の問題
+        の設定. 前のデータと答えに合わせた例のままかを見る. 例が入るはずなのに空
+        だった欄は, 自分で消したものなので入れ直さない
 
     Returns
     ----------
@@ -1625,7 +1787,8 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
     past, now = [(talk_names(held), recorded_columns(held), run_names(held),
-                  set_names(held)) for held in (before or problem, problem)]
+                  set_names(held), beside_names(held))
+                 for held in (before or problem, problem)]
     drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)
     draft = example_of(kind, *now)
@@ -3803,8 +3966,9 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         # 実演をまねる課題になったときだけ (後で空にした答えを, 入れ直さない)
         if not follows_demonstrations(problem):
             fill_demonstrations(updated)
+        fill_sought(updated, problem)
         place_draft(updated)
-    if key in (FRAMES, PAST):
+    if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除

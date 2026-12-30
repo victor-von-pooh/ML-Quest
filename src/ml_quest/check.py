@@ -9,14 +9,15 @@ from ml_quest.compose_role import (
     read_composed, unbundled_lines, unneeded_keys, waiting_names
 )
 from ml_quest.form import (
-    FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT, SHORT_STEP, TEMPLATES,
-    TRUTHS, misfit_text, missing_needs, needs_text, unused_text
+    COLUMN_MATERIALS, COMPOSE, FORM_NAMES, FREE_ROLES, SHARED_NAMES, SHORT,
+    SHORT_STEP, TEMPLATES, TRUTHS, misfit_text, missing_needs, needs_text,
+    unused_text
 )
 from ml_quest.frames import assembly_output
 from ml_quest.materials import waiting_materials
 from ml_quest.names import (
     DECISION_FIELD_NAMES, METHOD_NAMES, METRIC_NAMES, OUTPUT_NAMES,
-    RETIRED_METHODS, TASK_NAMES
+    RETIRED_METHODS, ROLE_NAMES, TASK_NAMES
 )
 from ml_quest.parts import (
     PART_CURRENT, PART_LINKS, PART_SECTIONS, chained_key, is_chained,
@@ -27,11 +28,13 @@ from ml_quest.parts import (
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
     LEGACY_KEYS, PART_SETTLED, PART_TYPE, action_columns,
-    active_value, applies, choice_fits, closed, content_kind_of,
+    active_value, applies, choice_fits, closed, columns_fault,
+    content_kind_of,
     demonstrations_of, follows_demonstrations, form_answers, form_values,
     frames_fault, get_value, goal_fault, holds_graphs, input_fits,
     input_kind_of, is_answered, is_part_item, lacking_needs, left_actions,
-    metric_range, metric_recorded, past_fault, role_name, steps_fault,
+    metric_range, metric_recorded, past_fault, placed_columns, role_name,
+    steps_fault,
     unused_answers, upgrade_problem, used_value, version_message,
     waiting_text, worded
 )
@@ -41,10 +44,11 @@ from ml_quest.questions import (
     COORDINATE_FRAMES, DECIDES,
     DEMAND_ASSIGNED, FALLBACKS, FRAMES, GOAL, GROUP_ASSIGNED,
     GROUP_STABILITIES, GROUP_TAKEN, GUARD_COUNTS, HORIZON_MODES,
-    INPUT_NAMES, ISSUE_KINDS,
+    INPUT_NAMES, ISSUE_KINDS, JOINED_COLUMNS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
     PAST, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS, SOUGHT,
+    SOUGHT_COLUMN, SOUGHT_COLUMN_TITLE,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
@@ -733,13 +737,41 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
         text = (f"{names}は、このままでは学習に使いません。使うなら、データの"
                 "分析で、レシピの材料に足してください。")
     made = isinstance(get_value(problem, "data.recipe"), dict)
+    text += ("学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
+             "てください。")
+    if joins_by_formula(problem, waiting):
+        text += (f"「{BY_ID[f'{PART}.role']['title']}」で「{ROLE_NAMES[COMPOSE]}」を"
+                 f"選び、「{SOUGHT_COLUMN_TITLE}」に答えると、一緒に置いた表の列"
+                 "も使う式の例が入り、レシピを変えずに書き出せます。")
     found = [finding(
-        "warning" if made else "info", f"{PART}.materials",
-        text + "学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
-        "てください。"
+        "warning" if made else "info", f"{PART}.materials", text
     )]
 
     return found
+
+
+def joins_by_formula(problem: dict, waiting: list[str]) -> bool:
+    """
+    足していない材料を, 式で組み立てる役割なら, 問いだけで一緒に使えるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    waiting: list[str]
+        レシピに足していない材料の答え
+
+    Returns
+    ----------
+    joined: bool
+        足していないのが表の列だけで, 画像などと一緒に置いた表に, 式で使える列が
+        2 つ以上あるか
+    """
+    joined = {*waiting} <= {*COLUMN_MATERIALS} and (
+        len(placed_columns(problem)) > 1
+    )
+
+    return joined
 
 
 def check_captures(problem: dict) -> list[dict]:
@@ -2125,7 +2157,9 @@ def check_compose(problem: dict) -> list[dict]:
     found += [
         finding("error", key, fault) for key, fault in (
             (FRAMES, frames_fault(problem)), (GOAL, goal_fault(problem)),
-            (PAST, past_fault(problem)), (SOUGHT, sought_fault(problem))
+            (PAST, past_fault(problem)), (SOUGHT, sought_fault(problem)),
+            *((key, columns_fault(problem, key))
+              for key in (SOUGHT_COLUMN, JOINED_COLUMNS))
         ) if fault and applies(problem, BY_ID[key])
     ]
 

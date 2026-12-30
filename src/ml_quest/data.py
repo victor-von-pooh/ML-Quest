@@ -63,14 +63,16 @@ from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, GATHERED, active_value, answer, applies, chosen_steps,
     content_kind_of, data_location,
-    fill_demonstrations, fill_scenes, forget_demonstrations, get_value,
-    holds_graphs,
-    is_chained, live_cameras, place_draft, read_goal, reading_options,
-    scene_column, set_value, settle_form, skips_payoff, upgrade_problem
+    fill_demonstrations, fill_scenes, fill_sought, forget_columns,
+    forget_demonstrations, get_value, holds_graphs,
+    is_chained, live_cameras, place_draft, placed_columns, read_goal,
+    reading_options, scene_column, set_value, settle_form, skips_payoff,
+    upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
-    FILE_ID_COLUMNS, GOAL, PART, SPLIT_NAMES, TEXT_COLUMN, TOGETHER
+    FILE_ID_COLUMNS, GOAL, JOINED_COLUMNS, PART, SOUGHT_COLUMN, SPLIT_NAMES,
+    TEXT_COLUMN, TOGETHER
 )
 
 # まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
@@ -2020,6 +2022,7 @@ def put_reading(
     # 前のデータの形への答えは, 別の形のデータに使わない
     forget_sets(updated, problem)
     forget_times(updated, problem)
+    forget_columns(updated)
 
     # 実演の記録から決まる答え
     if values.get("demonstrations"):
@@ -2033,6 +2036,7 @@ def put_reading(
         updated, GATHERED
     ) != get_value(problem, GATHERED)) and not is_chained(updated):
         settle_form(updated, chosen=False)
+    fill_sought(updated, problem)
 
     # 前のデータに合わせて入れた式の例を, 今のデータの列に合わせる. 例を入れる
     # かは役割で決まるので, 役割を決め直した後に行う
@@ -2903,6 +2907,14 @@ def suggestions_of(
     cameras = live_cameras(problem)
     if cameras and applies(problem, BY_ID[GOAL]):
         items.append(suggestion(GOAL, cameras, "カメラの写真の列"))
+
+    # 画像などと一緒にモデルに渡す列
+    if applies(problem, BY_ID[JOINED_COLUMNS]):
+        sought = get_value(problem, SOUGHT_COLUMN)
+        items.append(suggestion(JOINED_COLUMNS, [
+            column for column in placed_columns(problem) if column != sought
+        ], "一緒に置いた表の、数の列と、同じ値が何度も出てくる文字の列 (求めたい"
+           "列、日付や件の番号に見える列、少しの件にしか無い列は除く)"))
 
     return items
 

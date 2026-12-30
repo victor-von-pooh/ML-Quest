@@ -1,10 +1,14 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる式の例. 言語モデルの調整の例
 # (compose_language_drafts), 動き方を決める課題の例 (compose_motion_drafts), 次の時
 # 刻の場を予測する課題の例 (compose_field_drafts), 1 件に 2 種類以上の配列を使う課題
-# の例 (compose_set_drafts) を同じ形で扱う. 問いの答えから決めるので, 問題の設定の
-# モジュールを読まない
+# の例 (compose_set_drafts), 画像などと一緒に置いた表の列を求める課題の例
+# (compose_beside_drafts) を同じ形で扱う. 問いの答えから決めるので, 問題の設定のモ
+# ジュールを読まない
 from typing import Mapping, Optional, Union
 
+from ml_quest.compose_beside_drafts import (
+    BESIDE_KIND, Beside, beside_draft
+)
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs, field_draft
 from ml_quest.compose_language_drafts import draft_of, drafted_kind
 from ml_quest.compose_motion_drafts import (
@@ -16,7 +20,8 @@ from ml_quest.compose_set_drafts import SETS_KIND, Sets, set_draft
 def example_of(
     kind: Optional[str], talks: Optional[Mapping[str, bool]] = None,
     columns: Union[Columns, Pictures, None] = None,
-    runs: Optional[Runs] = None, sets: Optional[Sets] = None
+    runs: Optional[Runs] = None, sets: Optional[Sets] = None,
+    beside: Optional[Beside] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -34,6 +39,9 @@ def example_of(
         計算ごとに並べた配列の名前 (次の時刻の場を予測する課題の例だけが使う)
     sets: Optional[Sets] = None
         1 件にそろえた配列の名前と形 (2 種類以上の配列を使う課題の例だけが使う)
+    beside: Optional[Beside] = None
+        1 件の中身と一緒に置いた表の列の名前 (その 1 つの列を求める課題の例だけが
+        使う)
 
     Returns
     ----------
@@ -46,6 +54,8 @@ def example_of(
         return field_draft(runs)
     if kind == SETS_KIND and sets is not None:
         return set_draft(sets)
+    if kind == BESIDE_KIND and beside is not None:
+        return beside_draft(beside)
     drafts = motion_drafts(columns)
     example = dict(drafts[kind]) if kind in drafts else draft_of(kind, talks)
 
@@ -56,7 +66,8 @@ def placed_kind(
     fields: Mapping[str, Optional[str]],
     talks: Optional[Mapping[str, bool]] = None,
     columns: Union[Columns, Pictures, None] = None,
-    runs: Optional[Runs] = None, sets: Optional[Sets] = None
+    runs: Optional[Runs] = None, sets: Optional[Sets] = None,
+    beside: Optional[Beside] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -74,6 +85,8 @@ def placed_kind(
         計算ごとに並べた配列の名前
     sets: Optional[Sets] = None
         1 件にそろえた配列の名前と形
+    beside: Optional[Beside] = None
+        1 件の中身と一緒に置いた表の列の名前
 
     Returns
     ----------
@@ -85,6 +98,8 @@ def placed_kind(
         return FIELD_KIND
     if sets is not None and written == set_draft(sets):
         return SETS_KIND
+    if beside is not None and written == beside_draft(beside):
+        return BESIDE_KIND
     kind = next((kind for kind, draft in motion_drafts(columns).items()
                  if written == draft), None)
     if kind is None:

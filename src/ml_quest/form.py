@@ -208,6 +208,9 @@ CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
                      "audio": ("wave",), "pointcloud": ("points",),
                      "array": ("field", "signal"), "graph": ("graph",)}
 
+# 表の列として学習に使う材料の答え
+COLUMN_MATERIALS = ("table", "series", "events", "trajectory")
+
 # 値やクラスを当てる雛形で, 読み込んだデータの 1 件に足せる材料 (ML-EDA の
 # レシピの materials. 時系列とイベントのログは, 表の列として足す)
 ADDED_MATERIALS = ("table", "series", "events", "image", "text")
