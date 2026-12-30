@@ -16,11 +16,16 @@ FIXED_NAMES = (*FUNCTIONS, *CONSTANTS, STEP, PROGRESS)
 CONTENT_NAMES = {"image": "image", "text": "text", "audio": "audio",
                  "pointcloud": "points", "array": "array", "graph": "graph"}
 
-# 組にできる種類の, 画面での名前
+# 組の件の側にできる種類の, 画面での名前
 KIND_WORDS = {"image": "画像", "audio": "音声"}
 
 # 1 件を 1 つのファイルに入れる種類の, 画面での名前 (組にできる種類が先)
 FILE_WORDS = {**KIND_WORDS, "array": "配列", "pointcloud": "点群"}
+
+# 件の種類から, ファイルのまま組にできる相手の種類 (.npy の配列は, どちらの相手にも
+# なる)
+PARTNER_KINDS = {"image": ("image", "audio", "pointcloud"),
+                 "audio": ("image", "audio")}
 
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
@@ -339,7 +344,7 @@ def trait_text(
     origin: Optional[str] = None
         式で使う名前と違うときの, 元のフォルダか列の名前
     noun: str = ""
-        組の片方の, 種類の名前 (KIND_WORDS の値)
+        組の片方の, 種類の名前 (FILE_WORDS の値)
 
     Returns
     ----------

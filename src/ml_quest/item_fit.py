@@ -8,7 +8,7 @@ from typing import NamedTuple, Optional
 
 from ml_quest.compose_clouds import even_count
 from ml_quest.compose_lines import Reading
-from ml_quest.compose_names import CONTENT_NAMES, KIND_WORDS
+from ml_quest.compose_names import CONTENT_NAMES, FILE_WORDS
 from ml_quest.compose_photos import shrinking_step
 from ml_quest.compose_public import (
     IMAGE, READS, SOUND, fitting_steps, public_names
@@ -398,16 +398,14 @@ def items_text(problem: dict, fit: ItemFit) -> str:
     """
     kind, traits = content_kind_of(problem), data_traits(problem)
     name, *others = fit.shapes
-    trait, noun = traits[name], KIND_WORDS.get(kind, "点群")
+    trait, noun = traits[name], FILE_WORDS[kind]
     uneven = [f"{noun}の{uneven_text(kind, trait)}"] if is_uneven(trait) else [
         f"組にした{noun} {other} の{uneven_text(kind, traits[other])}"
         for other in others if is_uneven(traits[other])
     ]
     models = public_names(read_composed(problem), kind)
-    shown = "、".join(
-        f"「点の数の統一」で {step['points']:,} 点に" if kind == CLOUD else
-        STEP_TEXTS[step["op"]].format(**step) for step in fit.steps
-    )
+    shown = "、".join(STEP_TEXTS[step["op"]].format(**step)
+                     for step in fit.steps)
     text = (
         f"{'と、'.join(uneven)}が件ごとに違うので、{shown}そろえる手順を、書き出"
         "しの手順の下書きに入れてあります。"
@@ -594,7 +592,7 @@ def partners_text(noun: str, fit: ItemFit, same: list[str]) -> str:
     text: str
         文 (相手が無ければ空)
     """
-    sizes = "長さ" if noun == KIND_WORDS[SOUND] else "大きさ"
+    sizes = "長さ" if noun == FILE_WORDS[SOUND] else "大きさ"
     text = f"組にした{noun} {'、'.join(same)} も、同じ{sizes}になります。" if (
         same
     ) else ""

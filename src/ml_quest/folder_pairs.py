@@ -6,18 +6,23 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_names import (
-    CONTENT_NAMES, KIND_WORDS, listed_names, usable_name
+    CONTENT_NAMES, FILE_WORDS, KIND_WORDS, listed_names, usable_name
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, beside_columns, data_traits, is_composed, letter_materials,
     paired_names, read_composed
 )
-from ml_quest.problem import active_value, applies, get_value
+from ml_quest.form import makes_solid
+from ml_quest.problem import active_value, applies, form_answers, get_value
 from ml_quest.questions import BY_ID, PART
 
 # フォルダの分け方の設定を持つ, ML-EDA の読み込みの名前から, データの種類
 FOLDER_KINDS = {"image_folder": "image", "audio_folder": "audio"}
+
+# 点群の読み込みと, 点群を画像の組の相手として読むときの読み込みの名前
+CLOUD_LOADER, PICTURE_LOADER = "pointcloud", "image_folder"
 
 # 件の種類から, 種類の違う組の相手になる種類
 OTHER_KINDS = {"image": "audio", "audio": "image"}
@@ -101,7 +106,7 @@ def materials_text(problem: dict, names: list[str]) -> str:
     traits = data_traits(problem)
     parts: dict[str, list[str]] = {}
     for name, part in paired_names(problem, names).items():
-        word = KIND_WORDS.get(traits[name].get("kind"), "配列")
+        word = FILE_WORDS.get(traits[name].get("kind"), "配列")
         parts.setdefault(f"組にした{word}", []).append(f"`{part}`")
     for columns in beside_columns(problem, names).values():
         parts.setdefault("表の列", []).append(
@@ -147,7 +152,8 @@ def with_pairs(
         のフォルダ), names (相手を式で使う名前), count (組の数), alike (組どうし
         の中身が似ているか. 種類の違う組では, 組にしても件が変わらないか),
         paired (組として読んだか) と, 種類の違う組では kinds (相手の種類) と way
-        (名前の違う所. 正解の表の列なら table), 画像どうしの組と同じ名前の音声か,
+        (名前の違う所. 正解の表の列なら table), 組にしないと点群だけを読むデータな
+        ら led (True), 画像どうしの組と同じ名前の音声か,
         音声どうしの組と同じ名前の画像があれば unread (読まないものの数). 組に見え
         ないか, 分け方を設定で選んでいれば None
     """
@@ -156,9 +162,12 @@ def with_pairs(
     name = loader or next(
         (item["loader"] for item in eda.detect(location, **options)), ""
     )
-    kind = FOLDER_KINDS.get(name)
+    kind, led = FOLDER_KINDS.get(name), name == CLOUD_LOADER
+    if led:
+        # 点群の場所を表に書いた写真のフォルダなどは, 点群だけのデータに見える
+        kind = FOLDER_KINDS[PICTURE_LOADER]
     guess = eda.guess_pairs(location, kind, mixed=True) if kind else None
-    if guess is None:
+    if guess is None or led and CLOUD not in guess.get("kinds", []):
         return options, None
     names: list[str] = []
     for item in guess["names"]:
@@ -167,7 +176,7 @@ def with_pairs(
               "names": names, "count": int(guess["count"]),
               "alike": bool(guess["alike"]),
               **{key: guess[key] for key in ("kinds", "way")
-                 if "kinds" in guess}}
+                 if "kinds" in guess}, **({"led": True} if led else {})}
     if kind in OTHER_KINDS and "kinds" not in guess:
         # 写真と深度と音声や, 写真と 2 種類の音声のように 3 種類あると, 同じ種類ど
         # うしの組になり, 残りの 1 種類は組に入らない
@@ -207,6 +216,13 @@ def wants_pairs(problem: dict, record: dict) -> bool:
         return False
     if record.get("way") == "table" and is_numbered(problem, record["others"]):
         return False
+    if record.get("led"):
+        # 点群だけを使う課題の読み方は変えない
+        wanted = is_written(problem, [CONTENT_NAMES["image"]]) or (
+            makes_solid(form_answers(problem))
+            and not is_written(problem, [CONTENT_NAMES[CLOUD]])
+        )
+        return wanted
     wanted = record["alike"] or is_written(
         problem, [*record["names"], *record["others"]]
     )
@@ -288,7 +304,9 @@ def pairs_changed(problem: dict) -> Optional[str]:
     if record["paired"]:
         key = None if is_composed(problem) else role
     elif wants_pairs(problem, record):
-        key = role if record["alike"] else COMPOSE_KEYS["names"]
+        key = role if record["alike"] and not record.get("led") else (
+            COMPOSE_KEYS["names"]
+        )
 
     return key
 
@@ -332,6 +350,9 @@ def separate_text(problem: dict) -> str:
     record = pairs_record(problem)
     if record is None or record["paired"] or not is_composed(problem):
         return ""
+    if record.get("led"):
+        text = led_text(record)
+        return text
     kind = FOLDER_KINDS.get(get_value(problem, "data.loader"), "")
     if not kind:
         return ""
@@ -369,7 +390,7 @@ def mixed_text(record: dict, kind: str) -> str:
         画面の文
     """
     noun, names = KIND_WORDS[kind], "、".join(record["names"])
-    other = "と".join(KIND_WORDS[item]
+    other = "と".join(FILE_WORDS[item]
                      for item in dict.fromkeys(record["kinds"]))
     place = "表に場所を書いた" if record.get("way") == "table" else (
         "名前か番号が同じ"
@@ -380,6 +401,33 @@ def mixed_text(record: dict, kind: str) -> str:
         f"タを読み直してください。{CONTENT_NAMES[kind]} が{noun}になり、{names} "
         "がその相手になります。" + (
             "" if record["alike"] else f"相手の無い{noun}は使いません。"
+        )
+    )
+
+    return text
+
+
+def led_text(record: dict) -> str:
+    """
+    画像と点群の組の, 点群だけを読んだことを伝える文を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        with_pairs の記録 (led のあるもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    image, names = CONTENT_NAMES["image"], "、".join(record["names"])
+    text = (
+        f"点群だけを読みました。点群と組になる画像も {record['count']:,} 件ありま"
+        f"す。画像から 3D の形を作る課題のように、画像も使うなら、{image} と、組の"
+        f"相手の名前 {names} を式に書いてから、データを読み直してください。"
+        f"{image} が画像になり、{names} がその相手になります。" + (
+            "" if record["alike"] else "相手の無い画像は使いません。"
         )
     )
 

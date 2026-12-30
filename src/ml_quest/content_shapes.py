@@ -106,11 +106,11 @@ def content_shapes(
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
         kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
         さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
-        違う件があれば rates (その件の数). 件と種類の違う相手は, 形が件ごとに違っ
-        ても, レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形
-        を shape に入れる. 一緒に置いた表の列で
-        は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文
-        字として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
+        違う件があれば rates (その件の数) と, 点群では cloud_marks の値. 件と種類の
+        違う相手は, 形が件ごとに違っても, レシピの下書きが 1 つの形にそろえるので,
+        uneven のほかに, 最も多い形を shape に入れる. 一緒に置いた表の列では,
+        beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字
+        として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
         (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
         る), 半分より少ない件にしか無ければ few (few_values の結果), 件の番号に見
         えれば serial (True), 1 つの .npy に並べた時刻ごとに分けて付けた列なら
@@ -168,7 +168,7 @@ def content_shapes(
                 "shape", "main_kind", "rate", "rates"
             ) if item.get("main_kind") and item.get(key)},
             **({"steps": copy.deepcopy(item["steps"])}
-               if item.get("steps") else {})
+               if item.get("steps") else {}), **cloud_marks(item)
         }
 
         # 灰色とカラーの混ざる相手には, 3 つの色にそろえる手順がもう付いている
@@ -391,6 +391,31 @@ def is_serial(values: pd.Series) -> bool:
     )
 
     return serial
+
+
+def cloud_marks(item: dict) -> dict[str, int]:
+    """
+    件と組にした点群の, 点の数をそろえるための値を返す関数
+
+    Parameters
+    ----------
+    item: dict
+        組にした相手の, ML-EDA の記録
+
+    Returns
+    ----------
+    marks: dict[str, int]
+        points (そろえる点の数) と, 位置が数でない点のある件があれば lost (その件の
+        数). 点群でないか, 点の数がそろっていて多すぎなければ空
+    """
+    # ML-EDA の書き出しの下書きと同じ数にする
+    fit = (item.get("fit") or {}) if item.get("kind") == "pointcloud" else {}
+    counts = [step["points"] for step in fit.get("steps", [])
+              if step["op"] == "sample_points"]
+    marks = {**({"points": counts[0]} if counts else {}),
+             **({"lost": fit["lost"]} if counts and fit.get("lost") else {})}
+
+    return marks
 
 
 def few_items(item: dict) -> Optional[list[int]]:

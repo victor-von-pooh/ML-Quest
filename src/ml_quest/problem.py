@@ -15,6 +15,8 @@ from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
 from ml_quest.compose_class_drafts import Integers
+from ml_quest.compose_cloud_drafts import CLOUD_KIND, Clouds
+from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
@@ -26,13 +28,12 @@ from ml_quest.compose_names import (
 from ml_quest.compose_padded import padded_target
 from ml_quest.compose_set_drafts import SETS_KIND, Sets, made_names
 from ml_quest.form import (
-    AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
-    OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
-    exact_templates, forecasts_field, implied_keeps, is_exact, is_near,
-    language_kind,
-    matched_values, misfit_text, missing_needs, motion_kind, near_templates,
-    needs_text, role_label, role_rows, shared_label, short_label,
-    tunes_language, uncovered, unused_text
+    AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES, OWN,
+    SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance, exact_templates,
+    forecasts_field, implied_keeps, is_exact, is_near, language_kind,
+    makes_solid, matched_values, misfit_text, missing_needs, motion_kind,
+    near_templates, needs_text, role_label, role_rows, shared_label,
+    short_label, tunes_language, uncovered, unused_text
 )
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
@@ -1798,6 +1799,33 @@ def beside_names(problem: dict) -> Optional[Beside]:
     return beside
 
 
+def cloud_names(problem: dict) -> Optional[Clouds]:
+    """
+    写真と点群の組の, 式の例に入れる名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    clouds: Optional[Clouds]
+        写真と, 組にした点群の名前 (写真を件にして, 点群を 1 つだけ組にしたデータで
+        なければ None)
+    """
+    traits = get_value(problem, "data.shapes")
+    if content_kind_of(problem) != "image" or not isinstance(traits, dict):
+        return None
+    found = [name for name, trait in traits.items()
+             if trait.get("kind") == CLOUD and trait.get("shape")]
+    clouds = Clouds(CONTENT_NAMES["image"], found[0], tuple(traits)) if (
+        len(found) == 1
+    ) else None
+
+    return clouds
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
     入れる式の例を, 役割と課題の形の答えから決める関数
@@ -1821,6 +1849,8 @@ def draft_kind(problem: dict) -> Optional[str]:
         BESIDE_KIND if beside_names(problem) else None
     ) or (
         SETS_KIND if set_names(problem) else None
+    ) or (
+        CLOUD_KIND if makes_solid(answers) and cloud_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
@@ -1849,7 +1879,7 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in FIELDS}
     past, now = [(talk_names(held), recorded_columns(held), run_names(held),
-                  set_names(held), beside_names(held))
+                  set_names(held), beside_names(held), cloud_names(held))
                  for held in (before or problem, problem)]
     drafted = placed_kind(fields, *past)
     kind = draft_kind(problem)

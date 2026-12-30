@@ -17,18 +17,18 @@ from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
     SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
     answer_names, derived_values, distance, exact_templates, is_exact,
-    is_near, joined_values, known_values, language_kind, matched_values,
-    missed_axes, missing_needs, motion_kind, needs_sentences, own_words,
-    role_label, role_rows, uncovered, unused_text, with_derived
+    is_near, joined_values, known_values, language_kind, makes_solid,
+    matched_values, missed_axes, missing_needs, motion_kind, needs_sentences,
+    own_words, role_label, role_rows, uncovered, unused_text, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
 from ml_quest.parts import must_join, require_single
 from ml_quest.problem import (
-    KEEPS_KEY, active_value, chosen_steps, content_kind_of, count_values,
-    demonstrations_of, follows_demonstrations, form_answers, get_value,
-    holds_graphs, is_answered, picks_behavior, read_goal, recorded_columns,
-    steps_fault, talk_names
+    KEEPS_KEY, active_value, chosen_steps, cloud_names, content_kind_of,
+    count_values, demonstrations_of, follows_demonstrations, form_answers,
+    get_value, holds_graphs, is_answered, picks_behavior, read_goal,
+    recorded_columns, steps_fault, talk_names
 )
 from ml_quest.questions import (
     AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, PAST_TITLE, TOGETHER
@@ -238,6 +238,21 @@ PICTURE_STEP = (
     "雛形では、写真と状態の両方を受け取るモデルを、モデルの作成の段階で組みます"
     f"。組まずに進めるなら、「{ROLE_NAMES[COMPOSE]}」を選ぶと、モデルの定義も自"
     "動で決まる式の例が入ります。"
+)
+
+# 画像から 3D の形を作る課題で, 撮影が無くても学べる道と, 要るデータの置き方
+SOLID_STEP = (
+    "カメラの位置と深度が無くても、画像ごとに正解の点群があるなら、"
+    f"「{ROLE_NAMES[COMPOSE]}」を選びます。画像から点群を作る式の例が入ります。"
+)
+SOLID_PLACE = (
+    "画像と点群を同じ名前 (001.png と 001.ply など) で 1 つのフォルダに置いて入れ"
+    "ると、画像から点群を作る式の例が入ります。点の数は、件ごとに違っても構いません"
+    "。"
+)
+SOLID_DRAFT = (
+    "画像から点群を作る式の例を、入れたデータに合わせて入れました。学習したモデル"
+    "に新しい画像を渡すと、点の位置 (x, y, z) の並びが返ります。"
 )
 
 # 式でも書けない課題で, 形だけを残す案内
@@ -1606,6 +1621,34 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
         known_values("clues", answers["clues"])
     )
     sentences += limit_sentences(rows) + caution_sentences(rows)
+
+    return sentences
+
+
+def solid_sentences(problem: dict) -> list[str]:
+    """
+    画像から 3D の形を作る課題で, 式の例を入れたことか, 要るデータの置き方の文を作る
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (役割が「式で組み立てる」)
+
+    Returns
+    ----------
+    sentences: list[str]
+        文 (例に手を入れた後か, ほかの置き方のデータを入れた後なら空)
+    """
+    fields = {name: get_value(problem, f"{PART}.compose.{name}")
+              for name in FIELDS}
+    clouds = cloud_names(problem)
+    if clouds is not None and placed_kind(fields, clouds=clouds) is not None:
+        sentences = [SOLID_DRAFT]
+    elif not is_answered(get_value(problem, "data.source")):
+        sentences = [SOLID_PLACE]
+    else:
+        sentences = []
 
     return sentences
 
@@ -3116,7 +3159,11 @@ def form_support(problem: dict) -> Optional[dict]:
         needs = []
         sentences = ["雛形を使わずに、書いた式から学習のコードを組み立てます"
                      "。"]
-        guides = ["残りの問いに答えると、学習のコードを書き出せます。"]
+        guides = [*(solid_sentences(problem) if makes_solid(answers) else []),
+                  "残りの問いに答えると、学習のコードを書き出せます。"]
+    elif status != "ready" and makes_solid(answers) and SHORT not in answers:
+        # 深度の足りない撮影を入れたときは, 撮影の入れ直しだけを勧める
+        guides = [SOLID_STEP, *guides]
     support = {
         "status": status,
         "templates": [] if stages else template_items(answers, rows),

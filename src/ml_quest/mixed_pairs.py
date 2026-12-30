@@ -4,7 +4,8 @@
 from typing import Optional, Sequence
 
 from ml_quest.compose_lines import Reading
-from ml_quest.compose_names import KIND_WORDS
+from ml_quest.compose_clouds import CLOUD
+from ml_quest.compose_names import FILE_WORDS
 from ml_quest.compose_photos import LONG_SIDE, shrinking_step, small_sides
 from ml_quest.compose_public import (
     IMAGE, READS, SOUND, fitting_steps, public_names
@@ -23,12 +24,13 @@ STEP_TEXTS = {
     "fix_length": "「長さの統一」で {seconds:g} 秒に",
     "rgb": "「RGB への変換」で 3 つの色に",
     "grayscale": "「グレースケール化」で白黒に",
-    "resize": "「画像のリサイズ」で {width:,} x {height:,} に"
+    "resize": "「画像のリサイズ」で {width:,} x {height:,} に",
+    "sample_points": "「点の数の統一」で {points:,} 点に"
 }
 
 # 画像と音声と点群の, 1 件の形の軸の数と, チャンネルか座標の軸の場所と, 書ける数
-AXES = {IMAGE: 3, SOUND: 2, "pointcloud": 2}
-CHANNELS = {IMAGE: (0, (1, 3)), SOUND: (0, (1, 2)), "pointcloud": (1, (3,))}
+AXES = {IMAGE: 3, SOUND: 2, CLOUD: 2}
+CHANNELS = {IMAGE: (0, (1, 3)), SOUND: (0, (1, 2)), CLOUD: (1, (3,))}
 
 
 def partner_steps(
@@ -63,6 +65,8 @@ def partner_steps(
         written = written_shape(problem, reading, name)
         if kind == SOUND:
             shaped = sound_steps(trait, written, fitted)
+        elif kind == CLOUD:
+            shaped = cloud_steps(trait, written)
         elif written not in (None, trait["shape"]) or "uneven" in trait:
             shaped = picture_steps(trait, written)
         else:
@@ -140,6 +144,32 @@ def even_seconds(count: int, rate: int) -> float:
     return seconds
 
 
+def cloud_steps(trait: dict, written: Optional[list[int]]) -> list[dict]:
+    """
+    点群の相手の, 点の数をそろえる手順を返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録
+    written: Optional[list[int]]
+        モデルの行に書いた形 (無ければ None)
+
+    Returns
+    ----------
+    steps: list[dict]
+        ML-EDA の手順 (点の数がそろっていて, 多すぎず, モデルの行に書いた数とも合え
+        ば空)
+    """
+    count, *_ = written or drafted_shape(trait)
+    needed = "points" in trait or "uneven" in trait or (
+        count != trait["shape"][0]
+    )
+    steps = [{"op": "sample_points", "points": count}] if needed else []
+
+    return steps
+
+
 def picture_steps(
     trait: dict, written: Optional[list[int]]
 ) -> list[dict]:
@@ -181,9 +211,13 @@ def drafted_shape(trait: dict) -> list[int]:
     Returns
     ----------
     shape: list[int]
-        1 件の形. 大きさのそろわない大きい写真は小さくし, 長い音声は短くする (公開の
-        モデルに渡せる形にする手順は数えない)
+        1 件の形. 大きさのそろわない大きい写真は小さくし, 長い音声は短くし, 点の数の
+        そろわない点群は ML-EDA が決めた数にする (公開のモデルに渡せる形にする手順は
+        数えない)
     """
+    if trait["kind"] == CLOUD:
+        shape = [trait.get("points", trait["shape"][0]), *trait["shape"][1:]]
+        return shape
     channels, *sides = trait["shape"]
     if trait["kind"] == SOUND:
         seconds = long_seconds(trait)
@@ -353,6 +387,32 @@ def long_seconds(trait: dict) -> Optional[float]:
     return seconds
 
 
+def points_reason(trait: dict) -> str:
+    """
+    点群の相手の点の数を, なぜその数にそろえるかの文を作る関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録
+
+    Returns
+    ----------
+    text: str
+        理由と, 数を変えた方がよい課題
+    """
+    reason = "点の数が件ごとに違うので、" if "uneven" in trait else (
+        "位置が数でない点を除くので、" if "lost" in trait else
+        "点が多いと、近さの計算に時間がかかるので、"
+    )
+    text = (
+        f"{reason}ほとんどの件で同じ点を重ねずに済む数にしてあります。細かい形ま"
+        "で比べる課題なら、点の数を大きくしてください。"
+    )
+
+    return text
+
+
 def fitted_partners(problem: dict) -> dict:
     """
     種類の違う相手の形を, 下書きの手順でそろえた後の形にした問題の設定を返す関数
@@ -422,6 +482,8 @@ def partners_text(
         if written:
             reasons.append("モデルの行に書いた大きさに合わせてあります。手順の数"
                            "を変えるときは、その行も合わせてください。")
+        elif kind == CLOUD:
+            reasons.append(points_reason(trait))
         elif "uneven" in trait or trait.get("rates"):
             reasons.append("件ごとに違うので、一番多い形に合わせてあります。")
         if kind == SOUND and not written and long_seconds(trait):
@@ -432,7 +494,7 @@ def partners_text(
                 "音が要る課題なら、秒数を大きくしてください。"
             )
         texts.append(
-            f"組にした{KIND_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"
+            f"組にした{FILE_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"
             "す。この手順は、データの分析の「書き出す材料」の下書きに入れてありま"
             f"す。{''.join(reasons)}"
         )
