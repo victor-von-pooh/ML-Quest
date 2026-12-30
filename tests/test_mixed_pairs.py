@@ -335,7 +335,8 @@ def test_arrays_join_the_pairs(tmp_path: Path) -> None:
 def test_unread_sounds_are_told(tmp_path: Path) -> None:
     """
     写真と深度と音声の 3 種類があるデータでは, 写真と深度の組として読み, 音声を読ん
-    でいないことを伝える
+    でいないことを伝える. 部品が全ての種類を足す読み方を知っていれば, 伝えたとおり式
+    に名前を書いて読み直すと, 音声も同じ件に入る
     """
     source = write_pairs(tmp_path / "data")
     image_module = pytest.importorskip("PIL.Image")
@@ -347,7 +348,13 @@ def test_unread_sounds_are_told(tmp_path: Path) -> None:
     assert [*problem["data"]["shapes"]] == ["image", "depth"]
     text = messages(problem)
     assert "同じ音声も 12 件ありますが、読んでいません。" in text
-    assert "画像どうしの組 (image、depth) と音声は、まだ一緒に使えません。" in text
+    if hasattr(pytest.importorskip("ml_eda"), "guess_every"):
+        assert "画像どうしの組と音声を一緒に使うなら、sound という名前を" in text
+        named = reread_data(answer(problem, NAMES, "H: モデル sound -> 4"))
+        assert {*named["data"]["shapes"]} == {"image", "depth", "sound"}
+        assert "読んでいません" not in messages(named)
+    else:
+        assert "画像どうしの組 (image、depth) と音声は、まだ一緒に" in text
     plain = attach_data(started(), str(write_pairs(tmp_path / "plain")))
     assert "読んでいません" not in messages(plain)
 
@@ -368,7 +375,11 @@ def test_unread_pictures_are_told(tmp_path: Path) -> None:
     for item, shown in ((problem, ""), (named, " (audio、wind) ")):
         text = messages(item)
         assert "同じ画像も 12 件ありますが、読んでいません。" in text
-        assert f"音声どうしの組{shown}と画像は、まだ一緒に使えません。" in text
+        assert (
+            "音声どうしの組と画像を一緒に使うなら、cam という名前を"
+            if hasattr(pytest.importorskip("ml_eda"), "guess_every")
+            else f"音声どうしの組{shown}と画像は、まだ一緒に使えません。"
+        ) in text
 
 
 @pytest.mark.parametrize(("sounds", "model", "steps"), [

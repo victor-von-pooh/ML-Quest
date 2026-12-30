@@ -2041,15 +2041,18 @@ def cloud_names(problem: dict) -> Optional[Clouds]:
     Returns
     ----------
     clouds: Optional[Clouds]
-        写真と, 組にした点群の名前 (写真を件にして, 点群を 1 つだけ組にしたデータで
-        なければ None)
+        写真と, 組にした点群の名前と, ほかの組の写真の名前 (写真を件にして, 点群を
+        1 つだけ組にしたデータでなければ None)
     """
     traits = get_value(problem, "data.shapes")
     if content_kind_of(problem) != "image" or not isinstance(traits, dict):
         return None
     found = [name for name, trait in traits.items()
              if trait.get("kind") == CLOUD and trait.get("shape")]
-    clouds = Clouds(CONTENT_NAMES["image"], found[0], tuple(traits)) if (
+    main = CONTENT_NAMES["image"]
+    others = tuple(name for name, trait in traits.items() if name != main
+                   and trait.get("kind") == "image" and trait.get("shape"))
+    clouds = Clouds(main, found[0], tuple(traits), others) if (
         len(found) == 1
     ) else None
 
