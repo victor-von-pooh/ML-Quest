@@ -146,8 +146,8 @@ def check_uses(
         if silent:
             reading.faults.append(Fault("uses", number, shown, silent))
             continue
-        if name in reading.ranged:
-            message = ranged_note(reading, name)
+        if item["formula"] in reading.ranged:
+            message = ranged_note(reading, item["formula"])
             reading.notes.append(Fault("uses", number, shown, message))
             continue
         message = side_message(reading, item, measured) if formed else (
@@ -418,7 +418,7 @@ def untaken_message(
     if message:
         return message, example
     given = "、".join(key for key in names if key not in places)
-    size = size_text(checker.reading.ranged[name].counts)
+    size = size_text(checker.reading.ranged[plain["formula"]].counts)
     message = (
         f"「を渡す」を消すと、1 件につき {size} の、範囲全体の値になります。"
     ) + (
