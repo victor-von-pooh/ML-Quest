@@ -1007,10 +1007,12 @@ def table_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
         return None
     names = named([*record["readings"][0]["names"], *table["values"]])
     shapes = get_value(problem, "data.shapes") or {}
-    called = "、".join(
-        f"{trait['origin']} は {name}" for name, trait in shapes.items()
-        if trait.get("origin") not in (None, name)
-    )
+
+    # array と target のほかに, 式に書けない文字や, 式の名前と重なる名前も替わる
+    before = {name: trait.get("origin") or trait.get("column")
+              for name, trait in shapes.items()}
+    called = "、".join(f"{held} は {name}" for name, held in before.items()
+                      if held not in (None, name))
     how = f"式では、{called} と書きます。" if called else ""
     again = "" if table["columns"] is None else (
         f"{table['name']} だけを表の列 ({column_text(table['columns'])}) として"

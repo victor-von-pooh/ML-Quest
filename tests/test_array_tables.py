@@ -118,7 +118,7 @@ def made_before(source: Path, copies: Path) -> dict:
 
 def usable(problem: dict) -> dict:
     """
-    式で使えるデータの名前と 1 件の形を返す関数
+    式で使えるデータの名前と 1 件の形を返す関数 (文字の列は除く)
 
     Parameters
     ----------
@@ -131,7 +131,8 @@ def usable(problem: dict) -> dict:
         名前から形 (表として読んでいれば空)
     """
     shapes = {name: item["shape"] for name, item
-              in (problem["data"].get("shapes") or {}).items()}
+              in (problem["data"].get("shapes") or {}).items()
+              if "shape" in item}
 
     return shapes
 
@@ -258,6 +259,69 @@ def test_values_are_listed(tmp_path: Path) -> None:
     )
     assert labels(problem, SETS)[TABLE_WAY].endswith("(列は x0、x1、x2)")
     assert labels(problem, SOUGHT) == {}
+
+
+@pytest.mark.parametrize("shapes, names", [
+    ({"obs": (5,)}, "obs、task"),
+    ({"obs": (5,), "action": (3,)}, "obs、action、task")
+])
+@pytest.mark.parametrize("words", [
+    ["カップを取る", "皿を置く"], ["カップを取る"],
+    [f"{index} 番の箱を取る" for index in range(STEPS)], [b"pick", b"place"],
+    [np.datetime64("2026-01-01"), np.datetime64("2026-01-02")]
+])
+def test_words_are_usable(
+    tmp_path: Path, shapes: dict, names: str, words: list
+) -> None:
+    """
+    1 件に 1 つの文字 (指示の文など) と日時の配列も, 使える名前に数える. 値が 1 通りで
+    もよい
+    """
+    source = write_log(tmp_path / "log.npz", {
+        **shapes, "task": np.resize(np.array(words), STEPS)
+    })
+    problem = attach_data(started(), str(source))
+    assert problem["data"]["loader"] == FILE_LOADER
+    assert "task" in problem["data"]["shapes"]
+    assert labels(problem, SETS)[KINDS_WAY] == (
+        f"{names} を使う (40 件として読みます)"
+    )
+    [(_, text)] = told(problem, "使えます。")
+    assert text.startswith(f"{names} を使えます。")
+    assert told(problem, "使って") == []
+
+
+def test_unreadable_array_is_told(tmp_path: Path) -> None:
+    """
+    入れ直しても読めない配列には, 入れ直す手順でなく, 使える配列の種類を伝える
+    """
+    source = write_log(tmp_path / "log.npz", {
+        "obs": (5,), "tasks": np.full((STEPS, 2), "取る")
+    })
+    problem = attach_data(started(), str(source))
+    assert problem["data"]["loader"] == TABLE_LOADER
+    assert told(problem, "使って") == [("warning", (
+        "obs だけを表として読みました。tasks は使っていません。使えるのは、数の配列"
+        "と、1 件に 1 つの値の配列です。"
+    ))]
+
+
+def test_changed_names_are_told(tmp_path: Path) -> None:
+    """
+    / のある名前や, 式の名前と重なる名前は, 式での書き方を全て伝える
+    """
+    source = write_log(tmp_path / "log.npz", {
+        "observations/qpos": (JOINTS,), "observations/qvel": (JOINTS,),
+        "norm": (2,), "info/reward": (), "action": (JOINTS,)
+    })
+    problem = attach_data(started(), str(source))
+    [(_, text)] = told(problem, "使えます。")
+    assert (
+        "式では、observations/qpos は array、observations/qvel は "
+        "observations_qvel、norm は norm_、info/reward は info_reward と書きま"
+        "す。"
+    ) in text
+    assert {"observations_qvel", "norm_", "info_reward"} <= {*usable(problem)}
 
 
 def test_table_can_be_chosen(tmp_path: Path) -> None:

@@ -3514,7 +3514,9 @@ def data_findings(
         found.append(finding("warning", "data.source", unread))
 
     # .npz の 1 つの配列だけを, 表として読んだとき
-    left = unread_arrays_text(problem, raw, len(data.frame))
+    left = unread_arrays_text(
+        problem, raw, len(data.frame), Path(source), import_eda()
+    ) if source else ""
     if left:
         found.append(finding("warning", "data.source", left))
 

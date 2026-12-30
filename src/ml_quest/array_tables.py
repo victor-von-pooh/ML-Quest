@@ -19,10 +19,15 @@ TABLE_LOADER = "npy"
 # data.reading の, 役割で読み方が決まる .npz を, どちらの役割で読んだかの項目の名前
 PACKS = "packs"
 
-# 使っていない配列を, 使えるようにする手順. 1 件が 1 列の並びの配列があれば, 前に
-# 入れたデータも, 入れ直すと全ての配列を読める
-ATTACH_TEXT = "データを外してから、同じファイルを入れ直してください。"
-TABLE_TEXT = "全ての列を 1 つの CSV にまとめて、入れ直してください。"
+# 使っていない配列の後に続ける文. 前に表として読んだデータは, 入れ直すと全ての配列を
+# 読める. 1 件に 1 つの値だけなら, 1 つの表にする. ほかは, 読めない型か形の配列
+ATTACH_TEXT = (
+    "使うには、データを外してから、同じファイルを入れ直してください。"
+)
+TABLE_TEXT = (
+    "使うには、全ての列を 1 つの CSV にまとめて、入れ直してください。"
+)
+KINDS_TEXT = "使えるのは、数の配列と、1 件に 1 つの値の配列です。"
 
 
 def table_guess(
@@ -70,7 +75,11 @@ def table_guess(
         name for name in chosen["others"]
         if name != target and name not in chosen["held"]
     ), *([] if target is None else [target])]
-    values = [name for name in (chosen["single"], *chosen["values"]) if name]
+    count = headers[main][0][:1]
+    values = [name for name, (shape, dtype) in headers.items()
+              if shape[:1] == count and eda.arrays.is_single(shape)
+              and dtype.kind in eda.arrays.COLUMN_KINDS
+              and name not in names]
     if len(names) + len(values) < 2:
         return None
     reading = {
@@ -202,7 +211,9 @@ def packs_changed(problem: dict) -> bool:
     return changed
 
 
-def unread_arrays_text(problem: dict, source: dict, rows: int) -> str:
+def unread_arrays_text(
+    problem: dict, source: dict, rows: int, location: Path, eda: Any
+) -> str:
     """
     表として読んだ .npz の, 式で使えない配列を伝える文を返す関数
 
@@ -214,6 +225,10 @@ def unread_arrays_text(problem: dict, source: dict, rows: int) -> str:
         ML-EDA の読み込みの記録 (Data の source)
     rows: int
         読んだ表の行の数
+    location: Path
+        読んだデータの場所
+    eda: Any
+        ML-EDA
 
     Returns
     ----------
@@ -228,10 +243,15 @@ def unread_arrays_text(problem: dict, source: dict, rows: int) -> str:
         record is not None and record["way"] == TABLE_WAY
     ):
         return ""
-    how = ATTACH_TEXT if unread["as_arrays"] else TABLE_TEXT
+    if not unread["as_arrays"]:
+        how = TABLE_TEXT
+    else:
+        # 新しく入れるときに, 全ての配列を読めるか
+        again = table_guess({}, location, {}, eda) is not None
+        how = ATTACH_TEXT if again else KINDS_TEXT
     text = (
         f"{unread['read']} だけを表として読みました。{named(names)} は使って"
-        f"いません。使うには、{how}"
+        f"いません。{how}"
     )
 
     return text
