@@ -102,7 +102,7 @@ TIME_COLUMN_NAME = "日時の列"
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
-    "grouped_items", "unread_metadata",
+    "grouped_items", "unread_metadata", "merged_splits", "missing_targets",
 }
 
 # 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の

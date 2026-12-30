@@ -603,7 +603,10 @@ def test_names_match_eda() -> None:
     """
     pairs = pytest.importorskip("ml_eda.filepairs")
     eda = pytest.importorskip("ml_eda")
-    assert OPTION_VALUES[FOLDERS_OPTION] == pairs.FOLDER_WAYS
+    # まとめた配列 (stacked) の値と名前は, test_array_sets.py で確かめる
+    assert {value: name for value, name
+            in OPTION_VALUES[FOLDERS_OPTION].items()
+            if value != "stacked"} == pairs.FOLDER_WAYS
     assert PAIR_WAY in pairs.FOLDER_WAYS
     assert FOLDERS_OPTION in eda.OPTION_NAMES
     options = {item["name"]: item["options"]

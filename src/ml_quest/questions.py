@@ -1653,7 +1653,8 @@ QUESTIONS: list[dict[str, Any]] = [
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
     {"id": SETS, "section": 5, "kind": "choice", "required": False,
-     "when": [*COMPOSED, {"id": "data.reading.sets.files", "filled": True}],
+     "when": [*COMPOSED, {"id": "data.reading.sets.files", "filled": True},
+              {"id": "data.reading.sets.settled", "filled": False}],
      "choices": [{"value": "kinds", "label": "名前の違う配列を集めて 1 件"},
                  {"value": "swapped", "label": "もう一方の名前で集めて 1 件",
                   "when": [{"id": "data.reading.sets.readings.1.names",

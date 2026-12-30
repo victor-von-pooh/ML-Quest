@@ -26,6 +26,10 @@ TARGET_NAME = "target"
 # ものと重なるときは, compose_role の beside_name が番号を付ける)
 BESIDE_NAME = "columns"
 
+# 1 件に 1 つの値の配列が, 全ての件をまとめた配列のフォルダに入っていたときの, 置き
+# 場所の記録 (packed の値. .npz なら True)
+STACKED_PLACE = "folder"
+
 # 文のモデルに渡す文字の列の材料の, データセットの中の名前 (重なるときは番号を付け
 # る)
 TEXT_NAME = "text"
