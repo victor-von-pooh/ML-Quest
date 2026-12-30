@@ -1,6 +1,6 @@
 import copy
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from ml_quest.base_model import (
     BASE_SECONDS, base_item_steps, recipe_fault, used_base
@@ -311,6 +311,13 @@ COMPOSE_SINGLE_NOTE = (
     "その分け方には検証用が無く、学習用も 1 件だけなので、検証用に使う件が無く、"
     "学習を始められません。学習用を 2 件以上にするか、検証用の件を足してから、"
     "データを入れ直してください。"
+)
+COMPOSE_ABSENT_NOTE = (
+    "{title}の {count:,} 件には {columns} が 1 件も無いので、書き出しません。"
+)
+COMPOSE_UNTESTED_NOTE = (
+    "書き出すデータにテスト用が無いので、学習に使っていないデータでの成績を後で測"
+    "るには、{columns}別のデータが要ります。"
 )
 COMPOSE_LACKING_NOTE = (
     "列「{columns}」の値が無い件は、書き出すときに除きます。"
@@ -1660,16 +1667,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for name in names
         ]))
     if given:
-        counts = given["counts"]
-        notes.append(COMPOSE_SPLIT_NOTE.format(counts="、".join(
-            f"{SPLIT_TITLES[name]} {count:,} 件"
-            for name, count in counts.items()
-        )))
-        if "valid" not in counts:
-            notes.append(COMPOSE_SINGLE_NOTE if counts["train"] < 2
-                         else COMPOSE_HELD_RUNS_NOTE
-                         if near and kind in CONTENT_NAMES
-                         else COMPOSE_HELD_NOTE)
+        needed = {column: column for column in lacking}
+        if TARGET_NAME in names and TARGET_NAME in traits:
+            origin = traits[TARGET_NAME].get("origin")
+            needed[ARRAY_TARGET] = origin or "正解"
+        notes += split_notes(
+            given, needed, bool(near) and kind in CONTENT_NAMES
+        )
     unused = None if whole else get_value(problem, "data.unused_split")
     if unused:
         notes.append(unused_text(unused))
@@ -1690,6 +1694,52 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         notes.append(COMPOSE_SCALE_NOTE)
 
     return recipe
+
+
+def split_notes(
+    given: Mapping[str, Any], needed: Mapping[str, str], runs: bool
+) -> list[str]:
+    """
+    データに書いてある分け方のうち, 書き出されるものと, 足りない分割を伝える文を作る関
+    数
+
+    Parameters
+    ----------
+    given: Mapping[str, Any]
+        given_split の split の記録
+    needed: Mapping[str, str]
+        式で使うので, 値の無い件を書き出せない列から, 画面に出す名前
+    runs: bool
+        学習のコードが, 検証用を記録の回ごとに選ぶか
+
+    Returns
+    ----------
+    notes: list[str]
+        画面の文
+    """
+    lost = {name: [needed[column] for column in columns if column in needed]
+            for name, columns in (given.get("absent") or {}).items()
+            if name != "train"}
+    counts = {name: count for name, count in given["counts"].items()
+              if not lost.get(name)}
+    notes = [COMPOSE_SPLIT_NOTE.format(counts="、".join(
+        f"{SPLIT_TITLES[name]} {count:,} 件" for name, count in counts.items()
+    ))]
+    notes += [COMPOSE_ABSENT_NOTE.format(
+        title=SPLIT_TITLES[name], count=given["counts"][name],
+        columns="、".join(columns)
+    ) for name, columns in lost.items() if columns]
+    if "valid" not in counts:
+        notes.append(COMPOSE_SINGLE_NOTE if counts["train"] < 2
+                     else COMPOSE_HELD_RUNS_NOTE if runs
+                     else COMPOSE_HELD_NOTE)
+    if "test" not in counts:
+        notes.append(COMPOSE_UNTESTED_NOTE.format(columns="".join(
+            f"{'、'.join(columns)} もある" for columns in [lost.get("test")]
+            if columns
+        )))
+
+    return notes
 
 
 def kind_steps(

@@ -45,7 +45,8 @@ def given_split(data: Any, names: Mapping[str, str]) -> dict:
     ----------
     found: dict
         split (column に分け方の列, counts に分割の名前から件数, 分け方の無い件
-        があれば lacking に True. 使える分け方が無ければ None) と,
+        があれば lacking に True, 値が 1 件も無い列のある分割があれば absent に
+        absent_columns の結果. 使える分け方が無ければ None) と,
         unused_split (分け方のようでも使えないもの. unused_text の形. 無ければ
         None)
     """
@@ -74,8 +75,48 @@ def given_split(data: Any, names: Mapping[str, str]) -> dict:
         unused = {"columns": [item["column"] for item in usable]}
     elif found and split is None:
         unused = found[0]
+    absent = {} if split is None else absent_columns(data.frame, split, names)
+    if absent:
+        split = {**split, "absent": absent}
 
     return {"split": split, "unused_split": unused}
+
+
+def absent_columns(
+    frame: pd.DataFrame, split: Mapping[str, Any], names: Mapping[str, str]
+) -> dict[str, list[str]]:
+    """
+    ほかの分割には値があるのに, その分割には値が 1 件も無い列を返す関数
+
+    正解を付けずに配られたテスト用のデータなど. その列を使う課題では, その分割の件は書
+    き出されない
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        データの表
+    split: Mapping[str, Any]
+        column_split の結果 (counts のあるもの)
+    names: Mapping[str, str]
+        分け方の列に書ける値から, 分割の名前
+
+    Returns
+    ----------
+    absent: dict[str, list[str]]
+        分割の名前から, 列の名前 (そのような列の無い分割は入れない)
+    """
+    named = split_names(frame[split["column"]], names)
+    held = frame.notna()
+    gaps = [column for column in frame
+            if held[column].any() and not held[column].all()]
+    absent = {}
+    for name in split["counts"]:
+        rows = held.loc[named == name, gaps]
+        lost = [str(column) for column in gaps if not rows[column].any()]
+        if lost:
+            absent[name] = lost
+
+    return absent
 
 
 def split_names(values: pd.Series, names: Mapping[str, str]) -> pd.Series:
