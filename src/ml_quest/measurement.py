@@ -7,7 +7,8 @@
 
 幅は 90% 信頼区間にする. 片側 5% の検定と同じ境になり, 学習の結果の
 判定 (verdict の SIGNIFICANCE) とそろうため. 件が少ないときは, 言い過ぎる
-より広めに出す式を選ぶ
+より広めに出す式を選ぶ. 平均の幅は, 値が偏っていれば外れる側の端を遠くする
+ので, 左右の長さは同じとは限らない
 """
 
 import math
@@ -502,6 +503,104 @@ def error_of(sums: list[float], count: int, scale: float) -> float:
     return error
 
 
+def skewness_of(sums: list[float]) -> float:
+    """
+    まとまりごとの効き方の和の, 左右の偏り (歪度) を求める関数
+
+    Parameters
+    ----------
+    sums: list[float]
+        まとまりごとの和 (平均は 0. 全てが 0 ではないもの)
+
+    Returns
+    ----------
+    skewness: float
+        歪度 (少ない数から求めたときのずれを直したもの). 大きいほうに外れた
+        ものがあれば正. 3 つより少なければ決められないので 0
+    """
+    groups = len(sums)
+    if groups < 3:
+        return 0.0
+    largest = max(abs(value) for value in sums)
+    scaled = [value / largest for value in sums]
+    square = math.fsum(value ** 2 for value in scaled) / groups
+    cube = math.fsum(value ** 3 for value in scaled) / groups
+    skewness = (cube / square ** 1.5
+                * math.sqrt(groups * (groups - 1)) / (groups - 2))
+
+    return skewness
+
+
+def leaned_point(point: float, lean: float) -> float:
+    """
+    t 分布の点を, 平均の偏りに合わせて動かす関数 (Hall の変換の逆)
+
+    平均を標準誤差で割った値は, 元の値が偏っていると左右対称にならない.
+    偏りを消す 3 次式で t 分布に合わせ, その式を逆に解く. 点の向きと偏りを
+    両方とも逆にすると, 符号だけが逆の値になる.
+
+    解いた式の 3 乗根は, 偏りが大きいと 0 に近づき, 偏りが少し変わるだけで
+    点が急に遠くなる. 3 乗根が半分になる偏りまでで止めて, 点を元の 1.8 倍
+    までにする. それより遠くしても, 外れる割合はほとんど減らない
+
+    Parameters
+    ----------
+    point: float
+        t 分布の点
+    lean: float
+        歪度を, まとまりの数の平方根で割った値
+
+    Returns
+    ----------
+    moved: float
+        動かした点
+    """
+    if lean == 0.0:
+        return point
+
+    # 3 乗根が半分になる偏り (lean * (|point| + lean / 6) = 7 / 8 の解) まで
+    most = 3 * (math.sqrt(point ** 2 + 7 / 12) - abs(point))
+    lean = max(-most, min(lean, most))
+
+    # 偏りが小さいときに桁が落ちないように, 3 乗根と 1 の差を直に求める
+    inside = lean * (point - lean / 6)
+    moved = 3 * math.expm1(math.log1p(inside) / 3) / lean
+
+    return moved
+
+
+def mean_reaches(sums: list[float], error: float) -> tuple[float, float]:
+    """
+    平均の値から, 幅の下の端と上の端までの長さを求める関数
+
+    誤差の大きさのように, たまに大きく外れる値では, 左右を同じ長さにすると,
+    外れる側の端が内側に寄りすぎる. 値の偏りに合わせて直した長さと, t 分布
+    の長さの, 長いほうにする. 偏りは少ない件からは正しく測れず, 裾の重い差
+    では, 直した長さだけにすると t 分布より外れやすくなるため
+
+    Parameters
+    ----------
+    sums: list[float]
+        まとまりごとの和 (2 つ以上)
+    error: float
+        標準誤差 (error_of の値)
+
+    Returns
+    ----------
+    reaches: tuple[float, float]
+        下の端までと, 上の端までの長さ (ばらつきが無ければどちらも 0)
+    """
+    if error == 0.0:
+        return 0.0, 0.0
+    groups = len(sums)
+    point = t_point(groups - 1)
+    lean = skewness_of(sums) / math.sqrt(groups)
+    down = max(point, leaned_point(point, lean)) * error
+    up = max(point, -leaned_point(-point, lean)) * error
+
+    return down, up
+
+
 def is_hit_or_miss(pairs: dict[str, tuple]) -> bool:
     """
     全ての件が, 当たりか外れかだけかを返す関数
@@ -628,17 +727,21 @@ def interval_of(pairs: dict[str, tuple], form: str) -> Interval:
         return Interval(value, None, None, count, groups, NO_SPREAD)
 
     # 平方根は, 外れた件が上に偏るので比で幅を取る (差で取ると, 件が
-    # 少ないときに上の端が低すぎる)
+    # 少ないときに上の端が低すぎる). 上の端は, 平方根にする前の平均の端の
+    # 平方根より低くしない
     half = t_point(groups - 1) * error
-    low, high = value - half, value + half
+    down, up = mean_reaches(sums, error)
+    low, high = value - down, value + up
     if form == "root":
-        scale = math.exp(half / value)
-        low, high = value / scale, value * scale
+        low = value * math.exp(-down / value)
+        high = value * max(math.exp(half / value),
+                           math.sqrt(1 + 2 * up / value))
 
-    # 種類を書いていない割合かもしれない数は, 二項分布の幅も覆う
+    # 種類を書いていない割合かもしれない数は, 二項分布の幅も覆う. 偏りは
+    # 二項分布の幅が見ているので, 重ねて直さない
     if form == "ratio" and binary:
         ends = rate_ends(value, float(groups))
-        low, high = min(low, ends[0]), max(high, ends[1])
+        low, high = min(value - half, ends[0]), max(value + half, ends[1])
     interval = Interval(value, low, high, count, groups)
 
     return interval
@@ -878,18 +981,17 @@ def difference(
             return Interval(0.0, 0.0, 0.0, count, groups)
         return Interval(0.0, None, None, count, groups, NO_GAP)
 
-    # ほかの差は t 分布から (割合の差は -1 から 1)
-    half = t_point(groups - 1) * error
+    # ほかの差は平均の幅から (割合の差は -1 から 1)
+    down, up = mean_reaches(sums, error)
     if form == "rate":
-        down, up = half, half
         if uneven:
             wider = stretches_of(left, right)
-            down, up = half * wider[0], half * wider[1]
+            down, up = down * wider[0], up * wider[1]
         share = unseen_share(left, right, places)
         return Interval(gap, max(gap - max(down, share), -1.0),
                         min(gap + max(up, share), 1.0), count, groups)
-    interval = Interval(gap * scale, (gap - half) * scale,
-                        (gap + half) * scale, count, groups)
+    interval = Interval(gap * scale, (gap - down) * scale,
+                        (gap + up) * scale, count, groups)
 
     return interval
 
