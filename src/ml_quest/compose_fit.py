@@ -7,6 +7,7 @@ import itertools
 import math
 from typing import Callable, Iterable, Mapping, Optional
 
+from ml_quest.compose_axis_sources import marked_hint
 from ml_quest.compose_begin import begun_row, written
 from ml_quest.compose_kinds import kind_advice, plain_text
 from ml_quest.compose_laws import column_of, followed_row, law_column
@@ -61,6 +62,7 @@ PARTLY_HINT = "個だけから選んでいます。"
 
 # 食い違いの文の終わりに付ける, 式の直し方
 ALIGN_HINT = "大きさをそろえてください。"
+UNEVEN = "軸の数が違うので計算できません。"
 SINGLE_HINT = (
     "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
 )
@@ -995,6 +997,9 @@ def spread_message(
     for (left, first), (right, second) in pairs:
         if is_mixed(first, second):
             pair = [(left, first), (right, second)]
+            marked = marked_hint(
+                shapes, left if len(first) > len(second) else right
+            )
             aligned = (
                 columns_hint(shapes, pair)
                 if first[0] == second[0] and is_rows(first[0]) else
@@ -1003,8 +1008,8 @@ def spread_message(
             )
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
-                "軸の数が違うので計算できません。"
-                f"{every_pair_hint(shapes, pair) or aligned}"
+                f"{UNEVEN}"
+                f"{every_pair_hint(shapes, pair) or marked or aligned}"
             )
             return message
 
@@ -1038,7 +1043,10 @@ def kept_hint(
     """
     # まとまらずに残った値は, その元の所の直し方が後に付くので, 比べる方の列の軸を
     # 残すことは勧めない
-    lone = any(unmerged_message(shapes, node) for node in nodes)
+    # 件数 x 件数 の表には, 終わりに軸を足すことを勧める
+    lone = any(unmerged_message(shapes, node) for node in nodes) or any(
+        pairs_cases(*pair) for pair in itertools.permutations(given, 2)
+    )
     for keeper_type in (AxisKeeper, EdgeKeeper, *(
         () if lone else (ColumnKeeper,)
     )):
@@ -1083,13 +1091,37 @@ def is_fit(sizes: list, other: list) -> bool:
     return fit
 
 
+def pairs_cases(few: list, wide: list) -> bool:
+    """
+    件どうしの組ごとに 1 つの数と, 組ごとに並んだ数の組かを返す関数
+
+    Parameters
+    ----------
+    few: list
+        軸の少ない方の大きさ. 例: 件数 x 件数
+    wide: list
+        多い方の大きさ. 例: 件数 x 件数 x 2
+
+    Returns
+    ----------
+    paired: bool
+        多い方が, 少ない方と同じ 2 つの件の軸で始まるなら True
+    """
+    paired = len(few) == 2 < len(wide) and all(map(is_rows, few)) and (
+        few == wide[:2]
+    )
+
+    return paired
+
+
 def crosses_rows(few: list, wide: list) -> bool:
     """
     軸の少ない方の件の並ぶ軸が, 多い方の別の軸と重なるかを返す関数
 
     軸の数が同じ組と, 多い方に件の並ぶ軸が無い組 (128 件の値と 128 x 128 の表)
     は, 件数しだいで計算できる正しい式かもしれないので除く. 件数 x 件数 の表も,
-    どちらの件とそろえるつもりかが分からないので除く
+    件数 x 件数 x 2 のように, 多い方が同じ 2 つの軸で始まる組のほかは, どちらの件
+    とそろえるつもりかが分からないので除く
 
     Parameters
     ----------
@@ -1106,9 +1138,12 @@ def crosses_rows(few: list, wide: list) -> bool:
     """
     rows = [[size for size in sizes if is_rows(size)]
             for sizes in (few, wide)]
-    if len(few) >= len(wide) or len(rows[0]) != 1 or rows[0] != rows[1]:
+    paired = pairs_cases(few, wide)
+    if len(few) >= len(wide) or rows[0] != rows[1] or (
+        len(rows[0]) != 1 and not paired
+    ):
         return False
-    faced = wide[few.index(rows[0][0]) - len(few)]
+    faced = wide[-1 if paired else few.index(rows[0][0]) - len(few)]
     crosses = isinstance(faced, int) and faced > 1
 
     return crosses
@@ -1190,8 +1225,14 @@ def crossed_hint(
         text = ast.unparse(node).replace("**", "^")
         parts = ", ".join(str(-1 if is_rows(size) else size)
                           for size in fits[0])
+
+        # -1 は 1 つしか書けないので, 件数 x 件数 の表では, 終わりに軸を足す書き方
+        remade = f"reshape({text}, {parts})" if parts.count("-1") == 1 else (
+            (text if isinstance(node, (ast.Name, ast.Call)) else f"({text})")
+            + f"[{':, ' * len(few)}{', '.join(['None'] * len(gap))}]"
+        )
         hint = (
-            f"{text} を「reshape({text}, {parts})」と書くと、"
+            f"{text} を「{remade}」と書くと、"
             f"{ROW_WORDS[few[place]]}の並ぶ軸がそろいます。"
         )
         return hint

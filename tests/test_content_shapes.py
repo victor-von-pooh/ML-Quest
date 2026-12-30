@@ -993,8 +993,8 @@ def test_renamed_arrays_are_told(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    フォルダの名前のままでは式に書けない配列は, 問いの説明に元の名前も出し, 元
-    の名前を書いた式では, 式で使う名前と直した行を伝える
+    フォルダの名前のままでは式に書けない配列は, 問いの説明に元の名前も出す. 元の
+    名前を書いた式はそのまま読み, モデルの行では, 式で使う名前と直した行を伝える
     """
     pytest.importorskip("ml_eda.paired")
     root = write_images(tmp_path / "scene/images", [(8, 8, 3)]).parent
@@ -1015,15 +1015,16 @@ G: モデル target -> 3
     assert known["image"] == "データの画像"
     assert known["array"] == "データの画像と組にした配列「カメラの位置」"
     assert known["target_array"] == "データの画像と組にした配列「target」"
-    found = messages(problem, "error")
-    for text, origin, name, row in zip(
-        found, ("カメラの位置", "target", "target"),
-        ("array", "target_array", "target_array"),
-        ("目 = array[:, :, 3]", "G: モデル target_array -> 3",
-         "差: mean((G(目) - target_array[:, :, 0])^2)"), strict=True
-    ):
-        assert f"入れたデータの「{origin}」は、式では {name} と書きます。" in text
-        assert f"「{row}」" in text
+    found, = messages(problem, "error")
+    assert "入れたデータの「target」は、式では target_array と書きます。" in found
+    assert "「G: モデル target_array -> 3」" in found
+
+    # モデルの行を直すと, 元の名前の式のままで, 使う配列が材料に入る
+    problem = answer(problem, NAMES,
+                     "目 = カメラの位置[:, :, 3]\nG: モデル 目 -> 3")
+    assert messages(problem, "error") == []
+    materials = recipe_from(problem)["recipe"]["materials"]
+    assert {item["name"] for item in materials} == {"array", "target_array"}
 
 
 def test_photos_without_pose_are_dropped(

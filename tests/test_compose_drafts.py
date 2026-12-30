@@ -266,10 +266,10 @@ def test_half_written_part_opens() -> None:
 
 def test_half_written_answer_is_kept_and_fixed(tmp_path: Path) -> None:
     """
-    * を書き忘れた答えは, そのまま残って直す所を伝え, 直すと消える
+    閉じる括弧を書き忘れた答えは, そのまま残って直す所を伝え, 直すと消える
     """
     whole = FORMULAS["heat"][1].strip()
-    wrong = whole.replace("sin(pi * x)", "sin(pi x)")
+    wrong = whole.replace("sin(pi * x)", "sin(pi * x")
     assert wrong != whole
     problem = answer(composed("heat"), KEYS[1], wrong)
     save_problem(problem, tmp_path / "problem.yaml")
@@ -280,7 +280,7 @@ def test_half_written_answer_is_kept_and_fixed(tmp_path: Path) -> None:
     assert [(item["id"], item["level"]) for item in found] == [
         (KEYS[1], "error")
     ]
-    assert "sin(pi x)" in found[0]["message"]
+    assert "sin(pi * x" in found[0]["message"]
     assert check(answer(opened, KEYS[1], whole)) == []
 
 

@@ -273,7 +273,7 @@ def test_wrapped_angle_stays_in_one_turn(name: str) -> None:
     ("rms(p)", "sqrt(mean(x^2)) と書くと、同じ値", "近い名前"),
     ("d2(u, x)", "d(u, x, x) と書くと、同じ値", "近い名前"),
     ("cross_entropy(p, D)", "ce(A, i) と書きます。", "近い名前"),
-    ("sum(unsqueeze(p, 0))", "stack(x, dim=1) と書きます。", "モデル"),
+    ("sum(unsqueeze(p, 0))", "「a: sum(stack(p, dim=0))」のように", "モデル"),
     ("sum(squeeze(A))", "x[:, 0] と書きます。", "モデル"),
     ("sum(expand(p, 2, 3))", "x + zeros(3, 5) と書きます。", "モデル"),
     ("sum(tril(A))", "A が 4 × 4 なら where(", "まだ使えません"),

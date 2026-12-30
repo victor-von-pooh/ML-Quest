@@ -14,6 +14,7 @@ from ml_quest.compose_begin import (
 from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
+from ml_quest.compose_columns import is_unclear_axis, unclear_mark
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_counts import alike_message, counted_message
 from ml_quest.compose_fields import note_fields
@@ -53,7 +54,7 @@ from ml_quest.compose_public import (
 )
 from ml_quest.compose_repair import (
     label_places, like_written, moves_with, repaired, short_message,
-    spelled_pointed, spelled_sides, split_rows, titled
+    spelled_pointed, spelled_sides, split_rows, sure_line, titled
 )
 from ml_quest.compose_rows import misused_class
 from ml_quest.compose_scales import note_scales
@@ -142,6 +143,10 @@ class Checker:
         ]
         still = (*reading.models, *reading.outputs, *reading.texts)
         self.moving = [name for name in self.names if name not in still]
+
+        # 名前と, たどっている途中の繰り返しから, 値の見え方. 同じ途中の量を何度も使
+        # う式でも, 1 つの名前は 1 度だけたどる
+        self.views: dict[tuple[str, ...], str] = {}
 
     def settled_message(self, text: str, begins: bool = False) -> str:
         """
@@ -266,6 +271,21 @@ class Checker:
         elif spelled_pointed(self, text) != text:
             hint = ("番号が指すものの名前は、結果の表に並べる言葉です。式では、0"
                     " から数えた番号で書いてください。")
+        elif unclear_mark(self, text):
+            value = unclear_mark(self, text)
+            name = value if value.isidentifier() else f"({value})"
+            hint = (
+                f"{value} を 1 次元の配列と見るか、件数 x 1 の表と見るかで、軸を"
+                "足した後の形が変わります。1 件に 1 つの数なら "
+                f"{name}[:, None, 0] のように列も選んで書き、いくつかの列を並べ"
+                "た表なら cat(x, y, dim=1) で作ってください。"
+            )
+        elif is_unclear_axis(self, text):
+            hint = (
+                "1 件に 1 つの数では、dim=-1 が、件の並ぶ軸か、1 件の中の軸かが"
+                "決まりません。全ての件に沿って計算するなら dim=0、1 件ごとに計算"
+                "するなら dim=1 と書いてください。"
+            )
         elif "という関数は使えません" in message and (
             word in self.reading.values and place is not None
         ):
@@ -780,7 +800,8 @@ def fault_place(fault: Fault) -> tuple[int, int]:
 
 
 def add_fault(
-    reading: Reading, place: str, name: str, message: str, example: str = ""
+    reading: Reading, place: str, name: str, message: str, example: str = "",
+    sure: str = ""
 ) -> None:
     """
     名前を書いた行に, 直す所を 1 つ足す関数
@@ -797,13 +818,17 @@ def add_fault(
         何が合わないかの文
     example: str = ""
         直した行の例
+    sure: str = ""
+        ほかに読み方の無い行の, 直した行
 
     Returns
     ----------
     None
     """
     number, shown = reading.lines.get((place, name), (0, ""))
-    reading.faults.append(Fault(place, number, shown, message, example))
+    reading.faults.append(
+        Fault(place, number, shown, message, example, sure)
+    )
 
 
 def check_data(
@@ -937,7 +962,8 @@ def check_values(checker: Checker) -> None:
                     (f"{label}の式: " if label else "") + message,
                     f"{name} = {fixed}" if fixed and not label
                     else shown.replace(text, fixed) if fixed
-                    and text in shown else ""
+                    and text in shown else "",
+                    sure_line(checker, ("names", name), text, looped)
                 )
 
 
@@ -1052,7 +1078,9 @@ def check_formulas(checker: Checker) -> None:
                 "と".join(f"「{row}」" for row in whole)
                 + f"の {len(whole)} 行"
             )
-            add_fault(reading, place, name, message, example)
+            add_fault(reading, place, name, message, example, sure_line(
+                checker, (place, name), text, mixed=mixed
+            ))
 
     # 大きくしたいと書いたのに, 小さくする式
     for name, item in reading.terms.items():

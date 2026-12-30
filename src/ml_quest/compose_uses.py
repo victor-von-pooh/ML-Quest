@@ -32,7 +32,7 @@ from ml_quest.compose_ranged import (
     mixed_places_text, ranged_note, ranged_use, spread_places, spread_use
 )
 from ml_quest.compose_repair import (
-    like_written, repaired, short_message, titled
+    like_written, repaired, short_message, sure_line, titled
 )
 from ml_quest.compose_routes import name_columns, route_message, route_note
 from ml_quest.compose_row_names import is_parted, rows_side
@@ -337,7 +337,8 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             message, fixed = told, plain
         return Fault(
             "uses", number, shown, short_message(message, fixed),
-            titled(reading, "uses", name, fixed) if fixed else ""
+            titled(reading, "uses", name, fixed) if fixed else "",
+            "" if told else sure_line(checker, ("uses", name), formula)
         )
     for text in item.get("beside", []):
         message = checker.formula_message(text)

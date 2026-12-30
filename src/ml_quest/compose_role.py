@@ -7,7 +7,6 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Sequence
 
-from ml_quest.compose import read_compose
 from ml_quest.compose_check import UNEVEN_PARTS
 from ml_quest.compose_drafts import placed_kind
 from ml_quest.compose_fit import (
@@ -28,6 +27,7 @@ from ml_quest.compose_reasons import unbundled_reasons
 from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
+from ml_quest.compose_sure import read_written
 from ml_quest.compose_uses import use_kinds
 from ml_quest.compose_voxels import FIXED
 from ml_quest.demonstrations import unstopped_rows
@@ -447,9 +447,13 @@ def packed_reading(answers: Answers) -> bytes:
     Returns
     ----------
     packed: bytes
-        read_compose の結果を pickle にしたもの
+        read_written の結果を pickle にしたもの
     """
-    packed = pickle.dumps(read_compose(**answers.given))
+    known = {name: value for name, value in answers.given.items()
+             if name not in COMPOSE_KEYS}
+    packed = pickle.dumps(read_written(
+        {name: answers.given[name] for name in COMPOSE_KEYS}, **known
+    ))
 
     return packed
 

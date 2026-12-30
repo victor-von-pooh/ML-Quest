@@ -4,6 +4,7 @@
 # その場で確かめるので, PyTorch を読まない
 from collections import Counter
 import copy
+import dataclasses
 import itertools
 import keyword
 import re
@@ -496,12 +497,14 @@ class LineError(ValueError):
 @dataclass
 class Fault:
     # 直す所 1 つの, 欄 (FIELDS), 行の番号 (1 から. 0 は欄の全体), 書いた行,
-    # 何が合わないかの文, 直した行の例 (無ければ空)
+    # 何が合わないかの文, 直した行の例 (無ければ空), 例のほかに読み方の無い行の,
+    # 直した行 (ほかにも読めるなら空)
     field: str
     line: int
     text: str
     message: str
     example: str = ""
+    sure: str = dataclasses.field(default="", compare=False)
 
     @property
     def sentence(self) -> str:
