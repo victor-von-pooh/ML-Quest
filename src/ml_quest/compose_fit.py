@@ -13,6 +13,7 @@ from ml_quest.compose_kinds import kind_advice, plain_text
 from ml_quest.compose_laws import column_of, followed_row, law_column
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import number_span
+from ml_quest.compose_written_sizes import SIZED, settled_message
 from ml_quest.compose_shapes import (
     GROUPED, OUTSIDE, PARTS, PER_ROWS, REDUCED, ROW_WORDS, ROWS, SAME_SIZE,
     SOLVERS, Shapes, Size, Sizes, followed, is_listed, is_placed, is_rows,
@@ -3123,6 +3124,9 @@ def reshape_message(shapes: Shapes, node: ast.Call) -> str:
     counts = [shapes.count(item, signed=True) for item in counts]
     if counts.count(-1) > 1:
         return "reshape の -1 は、1 か所だけに書いてください。"
+    unsettled = settled_message(shapes, node)
+    if unsettled:
+        return unsettled
     if sizes is None or not all(
         isinstance(size, int) for size in (*sizes, *counts)
     ):
@@ -3155,7 +3159,9 @@ def grouped_message(shapes: Shapes, node: ast.Call) -> str:
     message: str
         直す所の文 (合っていれば空)
     """
-    message = grouped_sides_message(shapes, node)
+    message = grouped_sides_message(shapes, node) or (
+        settled_message(shapes, node)
+    )
     if message:
         return message
     name = node.func.id
@@ -3389,8 +3395,11 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
     Returns
     ----------
     message: str
-        直す所の文 (書いた数か, 大きさが分からなければ空)
+        直す所の文 (1 以上の整数か, 大きさが分からなければ空)
     """
+    unsettled = settled_message(shapes, node)
+    if unsettled:
+        return unsettled
     item = node.args[0]
 
     # 件数を count で数えても, 計算した値なので行の数には使えない
@@ -3424,6 +3433,7 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
 
 # 関数から, 渡した値の大きさの確かめ方
 CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
+    **dict.fromkeys(SIZED, settled_message),
     "chamfer": clouds_message, "dist": clouds_message, "rays": rays_message,
     "argmax": place_message, "argmin": place_message, "cat": joined_message,
     "stack": joined_message, "reshape": reshape_message,
