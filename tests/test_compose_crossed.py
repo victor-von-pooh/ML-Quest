@@ -179,6 +179,73 @@ def test_other_tables_stop_as_before() -> None:
     assert reading.notes == []
 
 
+@pytest.mark.parametrize(("formula", "line"), [
+    ("sum(差 / reshape(dist(p) + eye(3), 3, 3, 1)^3, dim=1)", "dist(p)"),
+    ("1 / (dist(p)^2 + eye(3))", "dist(p)^2"),
+    ("sum(差, dim=2) / dist(p)", "dist(p)"),
+    ("where(sum(差^2, dim=2) <= dist(p), 1, 0)", "dist(p)"),
+    ("dist(p, p) * dist(p)", "dist(p)"),
+])
+def test_pairs_of_three_points_are_noticed(formula: str, line: str) -> None:
+    """
+    点が 3 つだと, 2 点の組の並びと点どうしの表の大きさが偶然合う. 点が 4 つのと
+    きに直す所として出る書き方を, 確認を求める文で伝える
+    """
+    names = ("p: 求める 3 x 3\n"
+             "差 = reshape(p, 3, 1, 3) - reshape(p, 1, 3, 3)\n")
+    term = "a: sum(({})^2) + sum(差^2)"
+    reading = read_compose(names, term.format(formula))
+    note, = reading.notes
+    assert reading.faults == [] and f" と {line} の計算は" in note.message
+    assert "全ての点どうしの表にするなら、dist(p, p) と書きます。" in note.message
+    fixed = read_compose(names, term.format(
+        formula.replace("dist(p)", "dist(p, p)")
+    ))
+    assert fixed.faults == fixed.notes == []
+
+    # 点が 4 つなら, 書き出す前に止まる
+    wide = read_compose(names.replace("3 x 3", "4 x 3").replace("3, 1", "4, 1")
+                        .replace("1, 3", "1, 4"), term.format(
+        formula.replace("eye(3)", "eye(4)").replace("3, 3, 1", "4, 4, 1")
+    ))
+    assert wide.faults != []
+
+
+def test_pairs_of_three_points_in_a_loop() -> None:
+    """
+    3 つの星の動きのように, 途中の量を通して繰り返しの中で使う式でも見つける
+    """
+    reading = read_compose(
+        "p: 求める 3 x 2\n離れ = dist(r) + 0.01\n"
+        "差 = reshape(r, 3, 1, 2) - reshape(r, 1, 3, 2)\n"
+        "引く力 = sum(差 / reshape(離れ + eye(3), 3, 3, 1)^3, dim=1)\n"
+        "r: 9 回, 始め p, 次 r - 0.01 * 引く力", "a: sum(r[-1]^2)"
+    )
+    note, = reading.notes
+    assert reading.faults == [] and (note.field, note.line) == ("names", 4)
+    assert "dist(r, r) と書きます。" in note.message
+
+
+@pytest.mark.parametrize("formula", [
+    # 組ごとの値, まとめた値, 点どうしの表
+    "relu(1 - dist(p))", "sum(dist(p)) * eye(3)", "dist(p, p) + eye(3)",
+    # 組ごとの向きの, 座標 x 組 の表と 組 x 座標 の表
+    "transpose(辺) / dist(p)", "辺 / reshape(dist(p), 3, 1)",
+    # 組ごとの重みを列に並べた表
+    "重み * dist(p)", "sum(重み * dist(p), dim=1)",
+])
+def test_right_pairs_of_three_points_are_accepted(formula: str) -> None:
+    """
+    2 点の組を 1 回ずつ使う正しい式には, 点が 3 つでも確認を求めない
+    """
+    reading = read_compose(
+        "p: 求める 3 x 3\n重み: 求める 3 x 3\n"
+        "辺 = stack(p[1] - p[0], p[2] - p[0], p[2] - p[1])",
+        f"a: sum(({formula})^2) + sum(重み^2) + sum(辺^2)"
+    )
+    assert reading.faults == reading.notes == []
+
+
 def test_drafts_and_tasks_are_not_noticed() -> None:
     """
     下書きとテストの課題には, 間違って確認を求めない (写せる見本は
