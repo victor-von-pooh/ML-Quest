@@ -484,7 +484,7 @@ def movable_parts(
     データの分析の手順で 1 件の形を変えられるデータを返す関数
 
     件と種類の違う組の相手 (写真の件の音声など) は, 名前は自由でも, 件と同じように形
-    を変えられる
+    を変えられる. 件と同じ種類の相手は, 形がそろわないときだけ, 件と一緒にそろえる
 
     Parameters
     ----------
@@ -501,8 +501,9 @@ def movable_parts(
     parts = {}
     for name in names:
         trait = traits.get(name) or {}
-        part = CONTENT_NAMES[trait["kind"]] if (
-            "main_kind" in trait
+        part = CONTENT_NAMES[trait["kind"]] if "main_kind" in trait or (
+            "kind" in trait and "shape" in trait
+            and {"uneven", "fitted"} & {*trait}
         ) else name
         if part in UNEVEN_PARTS:
             parts[name] = part
@@ -1422,11 +1423,11 @@ def counted_mismatch(
     shapes: Shapes, name: str, traits: Mapping[str, Mapping]
 ) -> tuple[str, str]:
     """
-    組の種類の違う相手から計算した値の大きさが, モデルの行に書いた数と違うことを伝
-    える関数
+    下書きの手順でそろえるデータから計算した値の大きさが, モデルの行に書いた数と違
+    うことを伝える関数
 
-    相手そのものは, 書いた数にそろえる手順がレシピの下書きに入る. 計算した値は, 相手
-    を下書きの形にそろえた後の大きさに決まり, 書いた数には合わせられない
+    データそのものは, 書いた数にそろえる手順がレシピの下書きに入る. 計算した値は, デ
+    ータを下書きの形にそろえた後の大きさに決まり, 書いた数に合わないことがある
 
     Parameters
     ----------
@@ -1444,7 +1445,8 @@ def counted_mismatch(
     """
     reading = shapes.reading
     ports = reading.networks[name]["inputs"]
-    partners = {item for item, trait in traits.items() if "main_kind" in trait}
+    partners = {item for item, trait in traits.items()
+                if {"main_kind", "fitted"} & {*trait}}
     for (key, port), given in zip(ports.items(), passed_trees(reading, name)):
         written = port.get("shape") or []
         for tree in given:

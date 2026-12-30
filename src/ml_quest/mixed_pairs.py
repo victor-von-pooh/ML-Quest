@@ -26,9 +26,9 @@ STEP_TEXTS = {
     "resize": "「画像のリサイズ」で {width:,} x {height:,} に"
 }
 
-# 画像と音声の, 1 件の形の軸の数と, チャンネルの軸に書ける数
-AXES = {IMAGE: 3, SOUND: 2}
-CHANNELS = {IMAGE: (1, 3), SOUND: (1, 2)}
+# 画像と音声と点群の, 1 件の形の軸の数と, チャンネルか座標の軸の場所と, 書ける数
+AXES = {IMAGE: 3, SOUND: 2, "pointcloud": 2}
+CHANNELS = {IMAGE: (0, (1, 3)), SOUND: (0, (1, 2)), "pointcloud": (1, (3,))}
 
 
 def partner_steps(
@@ -214,21 +214,24 @@ def written_shape(
     ----------
     shape: Optional[list[int]]
         そのデータを受け取る所の形. 書いていなければ, そのデータと比べる値を出す所
-        の形 (どちらも無いか, データの形のままで式に合うなら None)
+        の形 (どちらも無いか, 下書きの形のままで式に合うなら None)
     """
     ports = [port for network in reading.networks.values()
              for port in network.get("inputs", {}).values()]
     kind = data_traits(problem)[name]["kind"]
     taken = [port["shape"] for port in ports
              if port.get("data") == name and is_whole(port, kind)]
-    shape = taken[0] if taken else compared_shape(problem, reading, name)
+    shape = taken[0] if taken else compared_shape(problem, reading, {
+        name: drafted_shape(data_traits(problem)[name])
+    }, kind)
 
     return shape
 
 
 def is_whole(port: dict, kind: str) -> bool:
     """
-    モデルが受け取るか出すところの大きさが, 1 件の画像か音声の形に見えるかを返す関数
+    モデルが受け取るか出すところの大きさが, 1 件の画像か音声か点群の形に見えるかを返
+    す関数
 
     Parameters
     ----------
@@ -240,22 +243,23 @@ def is_whole(port: dict, kind: str) -> bool:
     Returns
     ----------
     whole: bool
-        軸の数と, チャンネルの数が合えば True
+        軸の数と, チャンネルか座標の数が合えば True
     """
-    shape = port.get("shape") or []
-    whole = len(shape) == AXES[kind] and shape[0] in CHANNELS[kind]
+    shape, (place, counts) = port.get("shape") or [], CHANNELS[kind]
+    whole = len(shape) == AXES[kind] and shape[place] in counts
 
     return whole
 
 
 def compared_shape(
-    problem: dict, reading: Reading, name: str
+    problem: dict, reading: Reading, drafts: dict[str, list[int]], kind: str,
+    parts: Sequence[str] = ("outputs",)
 ) -> Optional[list[int]]:
     """
-    相手と比べる値を出すモデルに書いた形のうち, 相手をその形にすると式に合うものを返
-    す関数
+    モデルの行に書いた形のうち, データをその形にすると式に合うものを返す関数
 
-    潜在変数にも, 音声や画像と同じ軸の数の形を書けるので, 形の見た目だけでは決めない
+    潜在変数にも, 音声や画像と同じ軸の数の形を書けるので, 形の見た目だけでは決めない.
+    下書きの形, 今の形, 書いた形の順に試し, 直す所の一番少ないものにする
 
     Parameters
     ----------
@@ -263,53 +267,67 @@ def compared_shape(
         問題の設定 (式に直す所の無いもの)
     reading: Reading
         読んだ行
-    name: str
-        データの名前
+    drafts: dict[str, list[int]]
+        一緒に形を変えるデータの名前から, 下書きの形 (初めのデータの形を返す)
+    kind: str
+        データの種類 (AXES のキー)
+    parts: Sequence[str] = ("outputs",)
+        書いた形を探す所 (モデルの inputs と outputs)
 
     Returns
     ----------
     shape: Optional[list[int]]
-        形 (今の形のままで合うか, どの形にしても合わなければ None)
+        形 (下書きの形のままで合うか, どの形にしても合わなければ None)
     """
-    trait = data_traits(problem)[name]
-    base = trait["shape"]
+    traits, (name, *others) = data_traits(problem), drafts
     found = [port["shape"] for network in reading.networks.values()
-             for port in network.get("outputs", {}).values()
-             if is_whole(port, trait["kind"]) and port["shape"] != base]
-    if not found:
-        return None
+             for part in parts for port in network.get(part, {}).values()
+             if is_whole(port, kind)]
+
+    # チャンネルの数は, 式に合うなら変えない
+    own, sides = drafts[name], len(drafts[name]) - 1
+    shapes = [own, traits[name]["shape"]]
+    for shape in found:
+        shapes += [[own[0], *shape[1:]] if kind != "pointcloud" else shape,
+                   shape]
+    shapes = [shape for index, shape in enumerate(shapes)
+              if shape not in shapes[:index]]
     counts = []
-    for shape in (base, *found):
-        changed = read_composed(shaped_problem(problem, name, shape))
+    for shape in shapes if len(shapes) > 1 else []:
+        changed = read_composed(shaped_problem(problem, {
+            name: shape, **{other: [*drafts[other][:-sides], *shape[-sides:]]
+                            for other in others}
+        }))
         counts.append(len(changed.faults) + len(changed.unfit))
-    best = min(range(len(counts)), key=counts.__getitem__)
-    shape = found[best - 1] if best else None
+    best = counts.index(min(counts)) if counts else 0
+    shape = shapes[best] if best else None
 
     return shape
 
 
-def shaped_problem(problem: dict, name: str, shape: list[int]) -> dict:
+def shaped_problem(problem: dict, shapes: dict[str, list[int]]) -> dict:
     """
-    相手の 1 件の形を変えた後の, 問題の設定を作る関数
+    件か相手の 1 件の形を変えた後の, 問題の設定を作る関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
-    name: str
-        データの名前
-    shape: list[int]
-        変えた後の形
+    shapes: dict[str, list[int]]
+        データの名前から, 変えた後の形
 
     Returns
     ----------
     changed: dict
-        1 件の形の記録だけを変えた問題の設定 (元の辞書は変えない)
+        1 件の形の記録だけを変えた問題の設定 (元の辞書は変えない). 変えた記録には
+        fitted (True) を付け, そろっていないことの記録は除く
     """
-    shapes = dict(problem["data"]["shapes"])
-    shapes[name] = {**{key: value for key, value in shapes[name].items()
-                       if key != "uneven"}, "shape": shape}
-    changed = {**problem, "data": {**problem["data"], "shapes": shapes}}
+    traits = dict(problem["data"]["shapes"])
+    for name, shape in shapes.items():
+        traits[name] = {**{key: value for key, value in traits[name].items()
+                           if key not in ("uneven", "rates")},
+                        "shape": shape, "fitted": True}
+    changed = {**problem, "data": {**problem["data"], "shapes": traits}}
 
     return changed
 
@@ -360,7 +378,7 @@ def fitted_partners(problem: dict) -> dict:
         shape = written_shape(problem, reading, name) or (
             drafted_shape(traits[name])
         )
-        fitted = shaped_problem(fitted, name, shape)
+        fitted = shaped_problem(fitted, {name: shape})
 
     return fitted
 

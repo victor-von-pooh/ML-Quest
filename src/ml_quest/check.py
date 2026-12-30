@@ -15,6 +15,7 @@ from ml_quest.form import (
     unused_text
 )
 from ml_quest.frames import assembly_output
+from ml_quest.item_fit import fitted_items
 from ml_quest.materials import waiting_materials
 from ml_quest.mixed_pairs import fitted_partners
 from ml_quest.names import (
@@ -2149,7 +2150,9 @@ def check_compose(problem: dict) -> list[dict]:
         *(finding("error", key, message)
           for key, message in compose_faults(problem)),
         *(finding("warning", key, message)
-          for key, message in compose_notes(fitted_partners(problem))),
+          for key, message in compose_notes(
+              fitted_partners(fitted_items(problem))
+          )),
         *(finding("info", COMPOSE_KEYS["uses"], line)
           for line in unbundled_lines(problem, read_composed(problem)))
     ]

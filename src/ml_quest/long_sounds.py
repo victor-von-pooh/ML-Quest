@@ -7,7 +7,9 @@ from ml_quest.compose_batch import FEW
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_photos import AMOUNTS, learned_ports, model_amounts
 from ml_quest.compose_public import SOUND, public_names
-from ml_quest.compose_role import is_composed, read_composed, read_shapes
+from ml_quest.compose_role import (
+    data_traits, is_composed, read_composed, read_shapes
+)
 from ml_quest.compose_shapes import Shapes
 from ml_quest.folder_pairs import pairs_record
 from ml_quest.problem import applies, get_value
@@ -38,6 +40,10 @@ WHOLE_WAY = (
     "間に分けてください。初めの所だけで足りる課題なら、1 件ごとの前処理に「長さの統"
     "一」を足しても短くできます (はみ出した音は使いません)。"
 )
+
+# 長さのそろわない音では, 「長さの統一」がもう下書きに入っている
+FITTED_PLACE = ("1 件ごとの前処理に「長さの統一」を足しても短くできます",
+                "「長さの統一」の秒数を小さくしても短くできます")
 PARTS_WAY = (
     "今は {seconds:g} 秒ずつの区間に分けています。もっと短い音で学べる課題なら、読み"
     f"込みの設定「{SECONDS_NAME}」の秒数を小さくしてください。"
@@ -276,6 +282,8 @@ def sounds_text(problem: dict) -> str:
             seconds=float(seconds)
         )
     )
+    if "fitted" in data_traits(problem).get(CONTENT_NAMES[SOUND], {}):
+        text = text.replace(*FITTED_PLACE)
 
     return text
 

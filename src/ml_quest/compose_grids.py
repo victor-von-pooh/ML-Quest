@@ -19,6 +19,7 @@ from ml_quest.compose_role import (
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes
 from ml_quest.formula_syntax import constant_number, parse_formula
+from ml_quest.item_fit import fitted_items
 from ml_quest.mixed_pairs import fitted_partners
 from ml_quest.problem import content_kind_of
 
@@ -458,8 +459,8 @@ def coarse_step(problem: dict) -> Optional[dict]:
 
 def fitted_problem(problem: dict) -> dict:
     """
-    下書きで, 写真を縮めるか, 種類の違う相手の形を変えるか, 格子を粗くする課題なら, そ
-    の後の大きさにした問題の設定を返す関数
+    下書きで, 写真を縮めるか, 件か相手の形をそろえるか, 格子を粗くする課題なら, その後
+    の大きさにした問題の設定を返す関数
 
     学習のコードと config は, 下書きの手順をかけた後の大きさに合わせて書き出す
 
@@ -473,7 +474,7 @@ def fitted_problem(problem: dict) -> dict:
     fitted: dict
         問題の設定 (どれもしなければ, 渡したもの)
     """
-    fitted, plan = shrunk_problem(problem), coarse_plan(problem)
+    fitted, plan = shrunk_problem(fitted_items(problem)), coarse_plan(problem)
     if plan is not None and not plan.reason:
         fitted = resized_problem(
             problem, plan.names, coarse_sides(plan.sides, plan.cells)

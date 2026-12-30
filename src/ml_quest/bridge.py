@@ -20,7 +20,8 @@ from ml_quest.compose_language import asked_name
 from ml_quest.compose_letters import token_step, tokens_text
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import (
-    CONTENT_NAMES, OWNER, TARGET_NAME, kinds_text, listed_names, plain_name
+    CONTENT_NAMES, KIND_WORDS, OWNER, TARGET_NAME, kinds_text, listed_names,
+    plain_name
 )
 from ml_quest.compose_photos import (
     photos_text, shrinking_step
@@ -51,6 +52,8 @@ from ml_quest.handoff import (
     build_stages, column_model_example, export_split, export_stages,
     no_ml_message, project_of, writer_of
 )
+from ml_quest.item_fit import fitted_items, item_fit, items_text
+from ml_quest.item_forms import uses_lens
 from ml_quest.long_sounds import sounds_text
 from ml_quest.mixed_pairs import partner_steps, partners_text
 from ml_quest.parts import require_single
@@ -149,10 +152,24 @@ ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャ�
                    "並びにそろえる必要があります。正解の手順に、正解の配列をそろえる手順 "
                    "(align_array) を置いてください。")
 
-# 画像を使う式の下書きで, 色と値について伝える通知
-COMPOSE_COLOR_NOTE = (
-    "灰色とカラーが混ざるなら、どちらかにそろえてください。式の image は、0 から 1 "
-    "の画素の値になります。"
+# 画像, 音声, 点群を使う式の下書きで, 式の値の範囲を伝える通知
+COMPOSE_VALUE_NOTES = {
+    "image": "式の image は、0 から 1 の画素の値になります。",
+    "audio": "式の audio は、-1 から 1 の波形の値になります。",
+    "pointcloud": ""
+}
+
+# 大きさの違う写真を, カメラの焦点距離と一緒に使う式の通知
+COMPOSE_LENS_NOTE = (
+    "画像の大きさが件ごとに違いますが、そろえる手順は下書きに入れていません。式で使"
+    "うカメラの焦点距離と主点は、元の画像の画素で書かれているので、大きさを変えると"
+    "合わなくなります。同じ大きさの画像だけにして、データを入れ直してください。"
+)
+
+# 件ごとに形が違うことだけを記録した, 前に入れたデータの通知
+COMPOSE_OLD_NOTE = (
+    "{noun}の形が件ごとに違います。前に入れたデータなので、そろえる手順が下書きに入"
+    "っていません。データを入れ直すと、下書きに入ります。"
 )
 
 # 書いた式で学ぶ問題の下書きで, 1 件の中身の種類ごとに決めることの通知. 式は
@@ -161,11 +178,12 @@ COMPOSE_NOTES = {
     None: "式の値は、ここで書き出した値の単位になります。欠けた値があれば、"
           "「欠損の補完」か「欠損のある行の削除」の手順で無くしてください。",
     "image": "画像の大きさがそろわないなら、1 件ごとの前処理に「画像のリサイズ」"
-             "を足してください。" + COMPOSE_COLOR_NOTE,
+             "を足してください。灰色とカラーが混ざるなら、どちらかにそろえて"
+             "ください。" + COMPOSE_VALUE_NOTES["image"],
     "text": "文は、語彙の番号の並びにして書き出します。語彙の大きさと並びの長さ"
             "を、式に書いた大きさに合わせてください。",
     "audio": "音声の長さとチャンネルの数がそろわないなら、1 件ごとの前処理でそろ"
-             "えてください。式の audio は、-1 から 1 の波形の値になります。",
+             "えてください。" + COMPOSE_VALUE_NOTES["audio"],
     "pointcloud": "点の数がそろわないなら、1 件ごとの前処理に「点の数の統一」を"
                   "足してください。",
     "array": ARRAY_GROUP_NOTE,
@@ -1457,9 +1475,13 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             )
         names = source_names(near, names)
     traits, files = data_traits(problem), paired_files(problem, names)
-    mixed = mixed_files(problem, names)
+    mixed, own = mixed_files(problem, names), CONTENT_NAMES.get(kind)
+
+    # 件の側の形が件ごとに違えば, 相手や通知は, 下書きの手順でそろえた後の形で決める
+    fit, fitted = item_fit(problem), fitted_items(problem)
     fitting = fitting_text(
-        reading, [name for name in names if name not in mixed], files
+        reading, [name for name in names if name not in mixed], files,
+        fit is not None
     ) if kind in READS else ""
     if fitting:
         shape = data_shapes(problem).get(CONTENT_NAMES[kind])
@@ -1472,7 +1494,9 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     shrinking = shrinking_step(problem) if kind == "image" else (
         coarse_step(problem)
     )
-    if shrinking:
+    if fit is not None:
+        recipe["item_steps"] = copy.deepcopy(fit.steps)
+    elif shrinking:
         recipe["item_steps"] = [shrinking]
 
     # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
@@ -1480,16 +1504,21 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     shots = {name: camera_steps(reading, name, trait, fillings.get(name, True))
              for name, trait in traits.items() if "camera" in trait}
     basics = COMPOSE_NOTES[kind]
-    photos = photos_text(problem) if (
+    photos = photos_text(fitted) if (
         kind == "image" or "image" in mixed.values()
     ) else ""
-    if photos and kind == "image":
-        # 大きさはそろっているので, 写真を縮めることと, 色だけを伝える
-        basics = photos + COMPOSE_COLOR_NOTE
+    evened = "" if fit is None else items_text(problem, fit)
+    if kind in COMPOSE_VALUE_NOTES and traits.get(own):
+        # 形がそろっているか, そろえる手順が下書きに入るか, 入らない理由を伝える
+        basics = (
+            evened if fit is not None or "uneven" not in traits[own] else
+            COMPOSE_LENS_NOTE if uses_lens(problem, names) else
+            COMPOSE_OLD_NOTE.format(noun=KIND_WORDS.get(kind, "点群"))
+        ) + (photos if kind == "image" else "") + COMPOSE_VALUE_NOTES[kind]
     if kind == "audio":
-        basics = sounds_text(problem) + basics
-    count = even_count(reading, traits.get(CONTENT_NAMES["pointcloud"])) if (
-        kind == "pointcloud"
+        basics = sounds_text(fitted) + basics
+    count = even_count(reading, traits.get(own)) if (
+        kind == "pointcloud" and fit is None
     ) else None
     if kind == "array" and split["method"] in ("group", "time"):
         # 計算ごとか時刻の順に分けてあれば, 似た件の分け方を伝えない
@@ -1512,17 +1541,21 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe["item_steps"] = shots.pop(CONTENT_NAMES[kind])
 
     # 画像や音声と組にした, 配列と画像と音声
-    shots |= partner_steps(problem, reading, names)
+    shots |= partner_steps(fitted, reading, names)
+    apart = {} if fit is None else fit.apart
+    shots |= copy.deepcopy(apart)
     paired = [{**traits[name], "steps": shots[name]} if name in shots
               else traits[name] for name in paired_names(problem, names)]
+    aligned = [item["column"] for name, item in traits.items()
+               if name in files and name not in apart]
     if paired:
         # 件と同じ種類の相手には, 件の側の大きさや周波数の手順を, 同じ値でかける
         # (片方だけ変わると, 画素や時刻がずれる)
         recipe["materials"] = [
             {"name": item["material"], "kind": item.get("kind", "array"),
              "column": item["column"],
-             **({"align": True} if "kind" in item and not (
-                 {"camera", "main_kind"} & {*item}
+             **({"align": True} if item["column"] in aligned and (
+                 "camera" not in item
              ) else {}),
              **({"item_steps": copy.deepcopy(item["steps"])}
                 if item.get("steps") else {})}
@@ -1583,16 +1616,16 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     notes += [*([COMPOSE_TEXT_NOTE] if has_texts(reading) else []),
               *([COMPOSE_JOINT_NOTE] if reading.joints else []),
               *([COMPOSE_TALK_NOTE] if has_talks(reading) else [])] or [
-        text for text in [fitting or (
+        text for text in [evened + fitting if fitting else (
             tokens if kind == "text" and tokens else basics
         )] if text
     ]
     # 件と種類の違う相手は, 件とは別にそろえる
-    apart = partners_text(problem, reading, names) + (
+    beyond = partners_text(fitted, reading, names) + (
         "" if kind == "image" else photos
     )
-    if apart:
-        notes.append(apart)
+    if beyond:
+        notes.append(beyond)
     if letters:
         notes.append(tokens)
     if together:

@@ -205,7 +205,9 @@ def test_uneven_clouds_are_evened(
     assert start["recipe"]["item_steps"] == [
         {"op": "sample_points", "points": count}
     ]
-    assert f"{count} 点にそろえる手順を入れてあります。" in "".join(start["notes"])
+    assert f"「点の数の統一」で {count} 点にそろえる手順を、書き出しの手順の下書" in (
+        "".join(start["notes"])
+    )
 
     source = write_clouds(tmp_path / "same", texts is MADE, uneven=False)
     problem = written(attach_data(started(), str(source)), MADE if (

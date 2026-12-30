@@ -165,6 +165,10 @@ def content_shapes(
                if item.get("steps") else {})
         }
 
+        # 灰色とカラーの混ざる相手には, 3 つの色にそろえる手順がもう付いている
+        if item.get("main_kind") and {"op": "rgb"} in item.get("steps", []):
+            shapes[next(reversed(shapes))]["shape"][0] = 3
+
     # 撮影のフォルダには, 小さくした写真など, カメラの位置の無い画像も並ぶ. 組の
     # 相手の無い件を除くと形がそろうなら, その形を残す. 式で使わない相手の無い件ま
     # で除かないように, 見る列は, そろう所まで 1 つずつ足す
