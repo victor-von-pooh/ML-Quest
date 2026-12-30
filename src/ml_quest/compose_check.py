@@ -65,9 +65,9 @@ from ml_quest.compose_settled import (
     moving_reason, settle_rows, unread_rows
 )
 from ml_quest.compose_shapes import (
-    OUTSIDE, Shapes, calls_of, fill_ports, followed, item_shape,
-    model_example, opened, passed_places, passed_trees, read_data,
-    size_mismatch
+    OUTSIDE, Shapes, called_from, calls_of, fill_ports, followed,
+    item_shape, model_example, opened, passed_places, passed_trees,
+    read_data, resized_port, size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_spread import spread_note
@@ -1389,6 +1389,8 @@ def check_sizes(
                       *unsized_message(guess, name, unsized, lost, causes))
             continue
         message, example = size_mismatch(shapes, name)
+        if not message:
+            message, example = counted_mismatch(shapes, name, traits)
         if message:
             number, shown = reading.lines[("names", name)]
             reading.unfit.append(
@@ -1401,6 +1403,58 @@ def check_sizes(
                 item: data[item] for item in used_names(tree, shapes.book)
                 if data.get(item) not in (None, [], [1])
             })
+
+
+def counted_mismatch(
+    shapes: Shapes, name: str, traits: Mapping[str, Mapping]
+) -> tuple[str, str]:
+    """
+    組の種類の違う相手から計算した値の大きさが, モデルの行に書いた数と違うことを伝
+    える関数
+
+    相手そのものは, 書いた数にそろえる手順がレシピの下書きに入る. 計算した値は, 相手
+    を下書きの形にそろえた後の大きさに決まり, 書いた数には合わせられない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (今のデータの形)
+    name: str
+        モデルの名前
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    fault: tuple[str, str]
+        何が合わないかの文と, 直した行の例 (合っているか, 分からなければ空)
+    """
+    reading = shapes.reading
+    ports = reading.networks[name]["inputs"]
+    partners = {item for item, trait in traits.items() if "main_kind" in trait}
+    for (key, port), given in zip(ports.items(), passed_trees(reading, name)):
+        written = port.get("shape") or []
+        for tree in given:
+            shape = item_shape(called_from(shapes, name, tree).tree(tree))
+            value = ast.unparse(tree)
+            if len(written) < 2 or shape is None or value in partners or (
+                partners.isdisjoint(used_names(tree, shapes.book))
+            ):
+                continue
+
+            # 1 だけの軸は, 書かなくても合う
+            if [size for size in shape if size > 1] != (
+                [size for size in written if size > 1]
+            ):
+                message = (
+                    f"モデル {name} が受け取る大きさは {size_text(written)} と"
+                    f"書いてありますが、渡している値 {value} の 1 件の大きさは "
+                    f"{size_text(shape)} です。"
+                )
+                right = {**ports, key: resized_port(port, shape)}
+                return message, model_example(reading, name, right)
+
+    return "", ""
 
 
 def fill_fed(shapes: Shapes, name: str) -> None:
@@ -1662,8 +1716,7 @@ def partner_text(name: str, trait: Mapping, wanted: str) -> str:
     Returns
     ----------
     text: str
-        文. 件と種類の違う相手では, 手順はレシピの下書きに入る (画面では材料に手順
-        を足せない)
+        文 (件と種類の違う相手は, レシピの下書きがそろえるので, ここには来ない)
     """
     part = CONTENT_NAMES[trait["kind"]]
     noun = "画像の大きさか色の形式" if part == CONTENT_NAMES["image"] else (
@@ -1672,12 +1725,9 @@ def partner_text(name: str, trait: Mapping, wanted: str) -> str:
     step = UNEVEN_PARTS[part][1][0]
     text = (
         f"組にした{noun}がそろっていないので、{name} の 1 件の形が決まりません ("
-        f"最も多い形は {size_text(trait['uneven'][0])})。モデルの行に、そろえた"
-        f"後の {wanted} の大きさを数で書いてください。"
-    ) + (
-        "書いた大きさにそろえる手順は、データの分析の「書き出す材料」の下書きに入"
-        "ります。" if trait.get("main_kind") else
-        f"データの分析では、「{step}」などの手順を足してそろえてください。"
+        f"最も多い形は {size_text(trait['uneven'][0])})。データの分析で「{step}」"
+        f"などの手順を足してそろえ、モデルの行には、そろえた後の {wanted} の大きさ"
+        "を数で書いてください。"
     )
 
     return text

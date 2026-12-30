@@ -55,14 +55,15 @@ def partner_steps(
     traits, steps = data_traits(problem), {}
     for name, kind in mixed_files(problem, list(names)).items():
         trait = traits[name]
-        fitted = fitting_steps(reading, kind, trait.get("shape"), [name, *(
-            row for row, item in reading.rows.items()
-            if item.get("data") == name
-        )])
+        fitted = fitting_steps(
+            reading, kind, None if "uneven" in trait else trait["shape"],
+            [name, *(row for row, item in reading.rows.items()
+                     if item.get("data") == name)]
+        )
         written = written_shape(problem, reading, name)
         if kind == SOUND:
             shaped = sound_steps(trait, written, fitted)
-        elif written not in (None, trait.get("shape")) or "uneven" in trait:
+        elif written not in (None, trait["shape"]) or "uneven" in trait:
             shaped = picture_steps(trait, written)
         else:
             shrinking = shrinking_step(problem)
@@ -96,7 +97,7 @@ def sound_steps(
     steps: list[dict]
         ML-EDA の手順 (そろっていて, モデルの行に書いた形とも合い, 長くもなければ空)
     """
-    rate, shape = trait["rate"], trait.get("shape") or trait["uneven"][0]
+    rate, shape = trait["rate"], trait["shape"]
     target = written or shape
     seconds = None if written else long_seconds(trait)
     steps = [{"op": "resample", "rate": rate}] if trait.get("rates") else []
@@ -157,18 +158,41 @@ def picture_steps(
     steps: list[dict]
         ML-EDA の手順. 大きさを書いていない大きい写真は, 小さくしてそろえる
     """
-    shape = written or trait["uneven"][0]
-    sides = shape[1:] if written or max(shape[1:]) <= LONG_SIDE else (
-        small_sides(shape[1:])
-    )
+    shape = written or drafted_shape(trait)
     # 元の数で使う深度の画像は, 色の形式を変えない
     color = None if trait.get("steps") else (
         {3: "rgb", 1: "grayscale"}.get(shape[0])
     )
     steps: list[dict] = [{"op": color}] if color else []
-    steps.append({"op": "resize", "width": sides[1], "height": sides[0]})
+    steps.append({"op": "resize", "width": shape[2], "height": shape[1]})
 
     return steps
+
+
+def drafted_shape(trait: dict) -> list[int]:
+    """
+    モデルの行に大きさを書いていない相手を, 下書きの手順でそろえた後の形を返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        形の記録
+
+    Returns
+    ----------
+    shape: list[int]
+        1 件の形. 大きさのそろわない大きい写真は小さくし, 長い音声は短くする (公開の
+        モデルに渡せる形にする手順は数えない)
+    """
+    channels, *sides = trait["shape"]
+    if trait["kind"] == SOUND:
+        seconds = long_seconds(trait)
+        sides = sides if seconds is None else [int(seconds * trait["rate"])]
+    elif "uneven" in trait and max(sides) > LONG_SIDE:
+        sides = small_sides(sides)
+    shape = [channels, *sides]
+
+    return shape
 
 
 def written_shape(
@@ -248,7 +272,7 @@ def compared_shape(
         形 (今の形のままで合うか, どの形にしても合わなければ None)
     """
     trait = data_traits(problem)[name]
-    base = trait.get("shape") or trait["uneven"][0]
+    base = trait["shape"]
     found = [port["shape"] for network in reading.networks.values()
              for port in network.get("outputs", {}).values()
              if is_whole(port, trait["kind"]) and port["shape"] != base]
@@ -304,8 +328,7 @@ def long_seconds(trait: dict) -> Optional[float]:
     seconds: Optional[float]
         長い録音を件にしたときの区間と同じ秒数 (長くなければ None)
     """
-    shape = trait.get("shape") or trait["uneven"][0]
-    seconds = None if shape[-1] <= WHOLE_SAMPLES else next(
+    seconds = None if trait["shape"][-1] <= WHOLE_SAMPLES else next(
         (way for way in WAYS if way * trait["rate"] <= PART_SAMPLES), WAYS[-1]
     )
 
@@ -314,29 +337,30 @@ def long_seconds(trait: dict) -> Optional[float]:
 
 def fitted_partners(problem: dict) -> dict:
     """
-    下書きで種類の違う相手の形を変える課題なら, その後の形にした問題の設定を返す関数
+    種類の違う相手の形を, 下書きの手順でそろえた後の形にした問題の設定を返す関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (式に直す所の無いもの)
+        問題の設定
 
     Returns
     ----------
     fitted: dict
-        問題の設定 (モデルの行に書いた形か, 短くした長さにする. どちらも無ければ, 渡
-        したもの)
+        問題の設定 (種類の違う相手が無いか, 式に直す所があれば, 渡したもの)
     """
-    reading, traits = read_composed(problem), data_traits(problem)
+    traits, fitted = data_traits(problem), problem
+    if not mixed_files(problem, [*traits]):
+        return fitted
+    reading = read_composed(problem)
+    if reading.faults:
+        return fitted
     names = source_names(reading.rows, used_data(problem, reading))
-    fitted = problem
-    for name, kind in mixed_files(problem, names).items():
-        trait, shape = traits[name], written_shape(problem, reading, name)
-        seconds = long_seconds(trait) if kind == SOUND else None
-        if shape is None and seconds is not None and "shape" in trait:
-            shape = [trait["shape"][0], int(seconds * trait["rate"])]
-        if shape is not None:
-            fitted = shaped_problem(fitted, name, shape)
+    for name in mixed_files(problem, names):
+        shape = written_shape(problem, reading, name) or (
+            drafted_shape(traits[name])
+        )
+        fitted = shaped_problem(fitted, name, shape)
 
     return fitted
 
@@ -383,11 +407,11 @@ def partners_text(
         elif "uneven" in trait or trait.get("rates"):
             reasons.append("件ごとに違うので、一番多い形に合わせてあります。")
         if kind == SOUND and not written and long_seconds(trait):
-            shape = trait.get("shape") or trait["uneven"][0]
+            seconds = trait["shape"][-1] / trait["rate"]
             reasons.append(
-                f"元の音声は {length_text(shape[-1] / trait['rate'])}と長く、そ"
-                "のままでは 1 件でもメモリが足りなくなることがあるので、始めの所"
-                "だけを使います。長い音が要る課題なら、秒数を大きくしてください。"
+                f"元の音声は {length_text(seconds)}と長く、そのままでは 1 件でも"
+                "メモリが足りなくなることがあるので、始めの所だけを使います。長い"
+                "音が要る課題なら、秒数を大きくしてください。"
             )
         texts.append(
             f"組にした{KIND_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"

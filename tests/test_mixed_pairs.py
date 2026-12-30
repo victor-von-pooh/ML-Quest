@@ -344,9 +344,30 @@ def test_unread_sounds_are_told(tmp_path: Path) -> None:
         image_module.fromarray(values).save(source / f"depth/{index:03}.png")
     problem = attach_data(started(), str(source))
     assert [*problem["data"]["shapes"]] == ["image", "depth"]
-    assert "組になる音声も 12 件ありますが、読んでいません。" in messages(problem)
+    text = messages(problem)
+    assert "同じ音声も 12 件ありますが、読んでいません。" in text
+    assert "画像どうしの組 (image、depth) と音声は、まだ一緒に使えません。" in text
     plain = attach_data(started(), str(write_pairs(tmp_path / "plain")))
     assert "読んでいません" not in messages(plain)
+
+
+def test_unread_pictures_are_told(tmp_path: Path) -> None:
+    """
+    写真が 1 種類と音声が 2 種類あるデータでは, 音声を 1 つずつ読んだときも, 音声ど
+    うしの組として読んだときも, 写真を読んでいないことを伝える
+    """
+    for index in range(ITEMS):
+        write_picture(tmp_path / f"data/cam/{index:03}.png", index)
+        for place, more in (("rain", 0), ("wind", 5)):
+            write_sound(tmp_path / f"data/{place}/{index:03}.wav",
+                        index + more)
+    problem = attach_data(started(), str(tmp_path / "data"))
+    named = reread_data(answer(problem, NAMES, "H: モデル wind -> 4"))
+    assert [*named["data"]["shapes"]] == ["audio", "wind"]
+    for item, shown in ((problem, ""), (named, " (audio、wind) ")):
+        text = messages(item)
+        assert "同じ画像も 12 件ありますが、読んでいません。" in text
+        assert f"音声どうしの組{shown}と画像は、まだ一緒に使えません。" in text
 
 
 @pytest.mark.parametrize(("sounds", "model", "steps"), [
@@ -413,11 +434,38 @@ def test_compared_sizes_are_fitted(
     """
     problem = attached(write_pairs(tmp_path / "data", sounds=sounds), texts)
     [item] = materials_of(problem)
+    assert not [note for note in check(problem) if ".compose." in note["id"]]
     kept = len(sounds) == 1 and "H(" in texts[1]
     assert item.get("item_steps") == (None if kept else [
         {"op": "mix_channels", "channels": 1},
         {"op": "fix_length", "seconds": seconds}
     ])
+
+
+@pytest.mark.parametrize("sounds", [
+    ({"count": 4000},), ({"count": 4000}, {"count": 4100}, {"count": 4000})
+])
+def test_computed_sizes_follow_the_draft(
+    tmp_path: Path, sounds: tuple
+) -> None:
+    """
+    音声から計算した値を受け取るモデルの大きさは, 長さのそろわない音声でも, 下書きで
+    そろえた後の長さから決まる. 違う大きさを数で書くと, 学習を始める前に伝える
+    """
+    problem = attach_data(started(), str(
+        write_pairs(tmp_path / "data", sounds=sounds)
+    ))
+    texts = []
+    for size in ("", " 1 x 129 x 32", " 129 x 32", " 1 x 129 x 63"):
+        found = check(written(problem, (
+            "S = abs(stft(sound, 256, 128))\nG: モデル image -> 16\n"
+            f"H: モデル S{size} -> 16", "組: nce(G(image), H(S))"
+        )))
+        texts.append("".join(item["message"] for item in found
+                             if ".compose." in item["id"]))
+    assert texts[:3] == ["", "", ""]
+    assert "渡している値 S の 1 件の大きさは 1 x 129 x 32 です。" in texts[3]
+    assert "「H: モデル S 1 x 129 x 32 -> 16」のように直して" in texts[3]
 
 
 @pytest.mark.parametrize(("sizes", "model", "expected"), [
@@ -523,19 +571,24 @@ def test_seconds_give_the_same_count() -> None:
 
 
 @pytest.mark.parametrize("texts", [
-    LINKED, ("S: モデル image -> {other} と同じ", "差: mse(S(image), {other})")
+    LINKED, ("S: モデル image -> {other} と同じ", "差: mse(S(image), {other})"),
+    ("T = abs(stft({other}[:, 0], 64, 32))[:, None]\nG: モデル image -> 16\n"
+     "H: モデル T -> 16", "組: nce(G(image), H(T))")
 ])
 def test_train_on_mixed_pairs(tmp_path: Path, texts: tuple) -> None:
     """
-    写真と音声の共通の潜在空間を学ぶ課題と, 写真から音を作る課題の学習が, 書き換えず
-    に終わりまで通る. 作った音は, 相手の音声の周波数で聞ける
+    写真と音声の共通の潜在空間を学ぶ課題 (波形のままと, 周波数の表に軸を足したもの)
+    と, 写真から音を作る課題の学習が, 書き換えずに終わりまで通る. 作った音は, 相手の
+    音声の周波数で聞ける
     """
     for module in TRAINING:
         pytest.importorskip(module)
     problem = attached(write_pairs(tmp_path / "data", sounds=(
         {"count": 500}, {"count": 512}
     )), texts)
-    used = "音: S(image)" if "S:" in texts[0] else "特徴: H(sound)"
+    used = "音: S(image)" if "S:" in texts[0] else (
+        f"特徴: H({'T' if 'T =' in texts[0] else 'sound'})"
+    )
     problem = answer(problem, f"{PART}.compose.uses", used)
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)

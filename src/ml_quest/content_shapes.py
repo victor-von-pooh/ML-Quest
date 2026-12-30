@@ -100,7 +100,9 @@ def content_shapes(
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
         kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
         さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
-        違う件があれば rates (その件の数). 一緒に置いた表の列で
+        違う件があれば rates (その件の数). 件と種類の違う相手は, 形が件ごとに違っ
+        ても, レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形
+        を shape に入れる. 一緒に置いた表の列で
         は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文
         字として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
         (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
@@ -153,8 +155,9 @@ def content_shapes(
             **({"lacking": True} if item["column"] in partial else {}),
             **({"few": few_items(item)} if few_items(item) else {}),
             **({"kind": item["kind"]} if item.get("kind") else {}),
-            **{key: item[key] for key in ("main_kind", "rate", "rates")
-               if item.get("main_kind") and item.get(key)},
+            **{key: copy.deepcopy(item[key]) for key in (
+                "shape", "main_kind", "rate", "rates"
+            ) if item.get("main_kind") and item.get(key)},
             **({"steps": copy.deepcopy(item["steps"])}
                if item.get("steps") else {})
         }

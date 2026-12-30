@@ -19,6 +19,9 @@ from ml_quest.questions import BY_ID, PART
 # フォルダの分け方の設定を持つ, ML-EDA の読み込みの名前から, データの種類
 FOLDER_KINDS = {"image_folder": "image", "audio_folder": "audio"}
 
+# 件の種類から, 種類の違う組の相手になる種類
+OTHER_KINDS = {"image": "audio", "audio": "image"}
+
 # フォルダの分け方の設定の名前と, 組として読む値 (ML-EDA の OPTION_NAMES と
 # FOLDER_WAYS の写し. 同じことをテストで確かめる)
 FOLDERS_OPTION = "folders"
@@ -144,9 +147,9 @@ def with_pairs(
         のフォルダ), names (相手を式で使う名前), count (組の数), alike (組どうし
         の中身が似ているか. 種類の違う組では, 組にしても件が変わらないか),
         paired (組として読んだか) と, 種類の違う組では kinds (相手の種類) と way
-        (名前の違う所. 正解の表の列なら table), 画像どうしの組と同じ名前の音声が
-        あれば unread (読まない音声の数). 組に見えないか, 分け方を設定で選んでい
-        れば None
+        (名前の違う所. 正解の表の列なら table), 画像どうしの組と同じ名前の音声か,
+        音声どうしの組と同じ名前の画像があれば unread (読まないものの数). 組に見え
+        ないか, 分け方を設定で選んでいれば None
     """
     if FOLDERS_OPTION in options or not location.is_dir():
         return options, None
@@ -165,10 +168,14 @@ def with_pairs(
               "alike": bool(guess["alike"]),
               **{key: guess[key] for key in ("kinds", "way")
                  if "kinds" in guess}}
-    if kind == "image" and "kinds" not in guess:
-        # 写真と深度と音声のように 3 種類あると, 音声は組に入らない
-        sounds = eda.guess_pairs(location, "audio", mixed=True) or {}
-        record |= {"unread": int(sounds["count"])} if "kinds" in sounds else {}
+    if kind in OTHER_KINDS and "kinds" not in guess:
+        # 写真と深度と音声や, 写真と 2 種類の音声のように 3 種類あると, 同じ種類ど
+        # うしの組になり, 残りの 1 種類は組に入らない
+        crossed = eda.guess_pairs(
+            location, OTHER_KINDS[kind], mixed=True
+        ) or {}
+        if "kinds" in crossed:
+            record["unread"] = int(crossed["count"])
     record["paired"] = wants_pairs(problem, record)
     if record["paired"]:
         options = {**options, FOLDERS_OPTION: PAIR_WAY}
@@ -381,8 +388,8 @@ def mixed_text(record: dict, kind: str) -> str:
 
 def unread_text(problem: dict) -> str:
     """
-    画像どうしの組として読んだデータで, 同じ名前の音声を読んでいないことを伝える文
-    を返す関数
+    同じ種類どうしの組に見えるデータで, 同じ名前の, もう片方の種類のファイルを読んで
+    いないことを伝える文を返す関数
 
     Parameters
     ----------
@@ -392,18 +399,19 @@ def unread_text(problem: dict) -> str:
     Returns
     ----------
     text: str
-        画面の文 (式で組み立てる課題でないか, 読んでいない音声が無ければ空)
+        画面の文 (式で組み立てる課題でないか, 読んでいないものが無ければ空)
     """
     record = pairs_record(problem) or {}
-    if not is_composed(problem) or not record.get("paired") or (
-        "unread" not in record
-    ):
+    if not is_composed(problem) or "unread" not in record:
         return ""
-    names = "、".join([CONTENT_NAMES["image"], *record["names"]])
+    kind = FOLDER_KINDS[get_value(problem, "data.loader")]
+    noun, other = KIND_WORDS[kind], KIND_WORDS[OTHER_KINDS[kind]]
+    names = "、".join([CONTENT_NAMES[kind], *record["names"]])
+    shown = f" ({names}) " if record["paired"] else ""
     text = (
-        f"組になる音声も {record['unread']:,} 件ありますが、読んでいません。画像ど"
-        f"うしの組 ({names}) と音声は、まだ一緒に使えません。音声を使うなら、画像"
-        "を 1 種類だけ残して、データを入れ直してください。"
+        f"名前か番号が同じ{other}も {record['unread']:,} 件ありますが、読んでいま"
+        f"せん。{noun}どうしの組{shown}と{other}は、まだ一緒に使えません。{other}"
+        f"を使うなら、{noun}を 1 種類だけ残して、データを入れ直してください。"
     )
 
     return text
