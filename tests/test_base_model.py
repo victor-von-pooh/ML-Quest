@@ -3,12 +3,13 @@ from pathlib import Path
 import sys
 from typing import Any, Optional
 
+import numpy as np
 import pytest
 import yaml
 
 from ml_quest import (
-    add_part, answer, answer_version, apply_recipe, apply_type, base_of,
-    check, column_model_applies, column_model_example,
+    add_part, answer, answer_version, apply_recipe, apply_type,
+    attach_data, base_of, check, column_model_applies, column_model_example,
     dataset_answer_version, example_params, example_problem, get_value,
     handoff, is_chained, make_project, merge_part, new_problem, part_problem,
     part_type, part_types, project_error, recipe_from,
@@ -850,6 +851,54 @@ def test_type_ignores_unfit_base(tmp_path: Path) -> None:
     empty = with_base(new_problem("空の問題"), BASES["audio"])
     typed = apply_type(empty, 0, "classification")
     assert get_value(typed, key) == "head"
+
+
+@pytest.mark.parametrize("kind, level, method", [
+    ("numbers", "warning", "scratch"), ("pointcloud", "warning", "scratch"),
+    ("image", "info", "scratch"), ("audio", None, "head")
+])
+def test_type_before_data(
+    tmp_path: Path, kind: str, level: Optional[str], method: str
+) -> None:
+    """
+    音声のモデルの記録がある問題で型を選んだ後に, 既製のモデルの例が無い種類
+    のデータを入れると, 作り方を直すよう警告し, 型を選び直すと一から学習にな
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        後から入れるデータの種類 (numbers は数だけを並べた .npy)
+    level: Optional[str]
+        使わないことを伝える確認の強さ. 記録を使うなら None
+    method: str
+        型を選び直した後の作り方
+
+    Returns
+    ----------
+    None
+    """
+    empty = answer(new_problem("空の問題"), "issue.kind", "build")
+    empty = with_base(answer(empty, "ml.use", True), BASES["audio"])
+    early = apply_type(empty, 0, "classification")
+    assert get_value(early, f"{PART}.method") == "head"
+    if kind == "numbers":
+        np.save(tmp_path / "numbers.npy", np.zeros((60, 5)))
+        problem = attach_data(early, str(tmp_path / "numbers.npy"))
+    else:
+        problem = {**early, "data": content_problem(kind, tmp_path)["data"]}
+    found = [item for item in check(problem)
+             if "入れたデータでは使いません" in item["message"]]
+    assert [item["level"] for item in found] == ([level] if level else [])
+    assert [("「一から学習」に直してください" in item["message"])
+            for item in found] == ([level == "warning"] if level else [])
+
+    # 型を選び直すか, データの後に選ぶ
+    typed = apply_type(problem, 0, "classification")
+    assert get_value(typed, f"{PART}.method") == method
+    assert part_type(typed, 0)["changed"] == []
 
 
 def test_type_returns_after_another(tmp_path: Path) -> None:

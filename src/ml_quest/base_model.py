@@ -15,9 +15,7 @@ from ml_quest.parts import is_chained, part_problem, parts_of
 from ml_quest.problem import (
     BY_ID, active_value, applies, content_kind_of, get_value
 )
-from ml_quest.questions import (
-    BASED_METHODS, BASED_TEXT, INPUT_LOADERS, PART
-)
+from ml_quest.questions import BASED_METHODS, BASED_TEXT, PART
 
 # 記録の場所
 BASE_KEY = "base"
@@ -404,8 +402,9 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     ):
         reason = (f"{BASE_KIND_NAMES[base['kind']]}のモデルなので、入れた"
                   "データでは使いません")
-        if is_table(parts[0], base) and method in BASED_METHODS:
-            # 表には, 代わりに使う既製のモデルの例が無く, 学習が始まらない
+        if kind not in BASE_KIND_NAMES and method in BASED_METHODS:
+            # 表, 点群, 数値の配列, グラフには, 代わりに使う既製のモデルの例
+            # が無く, 学習が始まらない
             level = "warning"
             reason += ("。このままでは学習が始まりません。使う既製のモデルを"
                        "自分で足すのでなければ、作り方を"
@@ -434,7 +433,8 @@ def is_table(problem: dict, base: dict) -> bool:
     入れたデータが, 選んだモデルに渡す中身の無い表かを返す関数
 
     表の列に書いた音声や画像の場所は, 足した材料になり, 記録を使うのは先頭の
-    材料だけ
+    材料だけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは, 全
+    て表とみなす
 
     Parameters
     ----------
@@ -450,9 +450,7 @@ def is_table(problem: dict, base: dict) -> bool:
         ければ, 文として読むことがあるので False
     """
     loader = get_value(problem, "data.loader")
-    if content_kind_of(problem) is not None or not (
-        isinstance(loader, str) and INPUT_LOADERS.get(loader) == "table"
-    ):
+    if content_kind_of(problem) is not None or not loader:
         return False
     waiting = (base["kind"] == "text"
                and bool(get_value(problem, "data.text_columns"))
