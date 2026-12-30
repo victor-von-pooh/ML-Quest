@@ -1,11 +1,12 @@
 # 役割「式で組み立てる」の答えの, 読み取りの入口. 4 つの欄に 1 行ずつ書いた
 # 文を読み, 直す所か, ML-Found の compose に渡す config を返す. 画面が書いた行
 # をその場で確かめるので, PyTorch を読まない
+import functools
 from typing import Any, Mapping, Optional, Union
 
-from ml_quest.compose_aligned import aligned_formulas
+from ml_quest.compose_aligned import aligned_formulas, uneven
 from ml_quest.compose_check import (
-    add_fault, check_reading, config_formula, used_names
+    Checker, add_fault, check_reading, config_formula, used_names
 )
 from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
@@ -96,7 +97,7 @@ def read_compose(
     check_uses(reading, data, traits, levels)
     check_draws(reading, data)
     note_crossed(reading, data)
-    mark_aligned(reading, data)
+    mark_aligned(reading, data, traits)
     if not reading.faults:
         reading.faults += letter_faults(reading, data) or kind_faults(reading)
         reading.notes = [] if reading.faults else [
@@ -108,7 +109,8 @@ def read_compose(
 
 
 def mark_aligned(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    traits: Mapping[str, Mapping]
 ) -> None:
     """
     軸の数だけが合わない行に, 軸の数をそろえた行を付ける関数
@@ -119,22 +121,25 @@ def mark_aligned(
         読んだ行 (直す所の, 直した行を足す)
     data: Mapping[str, Optional[list]]
         入れたデータの名前から, 1 件の形
+    traits: Mapping[str, Mapping]
+        入れたデータの名前から, 入れたときの記録
 
     Returns
     ----------
     None
     """
-    uneven = [fault for fault in reading.faults if UNEVEN in fault.message]
-    if not uneven:
+    found = [fault for fault in reading.faults if UNEVEN in fault.message]
+    if not found:
         return
+    checker = Checker(reading, data, traits)
     fixed = {
         reading.lines[place, name]: rewritten(reading, place, name, text,
                                               formula)
         for (place, name, text), formula in aligned_formulas(
-            Shapes(reading, data)
+            Shapes(reading, data), functools.partial(uneven, checker)
         ).items()
     }
-    for fault in uneven:
+    for fault in found:
         fault.sure = fixed.get((fault.line, fault.text), "")
 
 

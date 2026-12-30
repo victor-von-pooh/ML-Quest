@@ -3,9 +3,11 @@
 # の前にも軸を足す (NumPy と PyTorch の決まりと同じ計算). 表の列は件数 x 1 の表な
 # ので, 件ごとに 1 つの数と計算する所では, 列の軸を外す
 import ast
-from typing import Optional
+from typing import Callable, Optional
 
 from ml_quest.compose_axis_marks import numbered
+from ml_quest.compose_check import Checker
+from ml_quest.compose_columns import FIXED, LINE, ONE, value_view
 from ml_quest.compose_fit import PAIRED, is_mixed, written_trees
 from ml_quest.compose_kinds import spliced
 from ml_quest.compose_laws import followed_row
@@ -18,8 +20,13 @@ SPREADING = (*(name for name in SAME_SIZE if name != "cross"), "max", "min")
 # 1 つの式の中で軸を足す回数の上限 (1 つ足すたびに, 残りの所を探し直す)
 MOST_ADDED = 40
 
+# 式の部分から, 直す値と, {} に値を入れる書き方を返す関数
+Finder = Callable[[Shapes, ast.AST], Optional[tuple[ast.expr, str]]]
 
-def aligned_formulas(shapes: Shapes) -> dict[tuple[str, str, str], str]:
+
+def aligned_formulas(
+    shapes: Shapes, finder: Finder
+) -> dict[tuple[str, str, str], str]:
     """
     軸の数の違う値を計算する式を, 軸の数をそろえた式に直す関数
 
@@ -27,6 +34,8 @@ def aligned_formulas(shapes: Shapes) -> dict[tuple[str, str, str], str]:
     ----------
     shapes: Shapes
         名前ごとの大きさ (大きさのほかに直す所の無い行のもの)
+    finder: Finder
+        直す値を探す関数. 軸の数をそろえるなら uneven
 
     Returns
     ----------
@@ -44,14 +53,16 @@ def aligned_formulas(shapes: Shapes) -> dict[tuple[str, str, str], str]:
         ) else reading.values.get(name) if state is None else (
             state["start" if steps is None else "next"]
         )
-        fixed = aligned_text(sizes, text) if isinstance(text, str) else text
+        fixed = aligned_text(sizes, text, finder) if isinstance(
+            text, str
+        ) else text
         if fixed != text:
             found.setdefault((place, name, text), fixed)
 
     return found
 
 
-def aligned_text(shapes: Shapes, text: str) -> str:
+def aligned_text(shapes: Shapes, text: str, finder: Finder) -> str:
     """
     1 つの式の, 軸の数をそろえる関数
 
@@ -61,6 +72,8 @@ def aligned_text(shapes: Shapes, text: str) -> str:
         その場所での名前ごとの大きさ
     text: str
         式. 例: stack(k, dim=1)^2 + k^2
+    finder: Finder
+        直す値を探す関数
 
     Returns
     ----------
@@ -73,7 +86,7 @@ def aligned_text(shapes: Shapes, text: str) -> str:
     for _ in range(MOST_ADDED):
         tree = parse_formula(aligned, models, True)
         found = next(filter(None, (
-            uneven(shapes, item) for item in reversed(list(ast.walk(tree)))
+            finder(shapes, item) for item in reversed(list(ast.walk(tree)))
         )), None)
         if found is None:
             break
@@ -123,13 +136,15 @@ def written_span(
 
 
 def uneven(
-    shapes: Shapes, node: ast.AST
+    checker: Checker, shapes: Shapes, node: ast.AST
 ) -> Optional[tuple[ast.expr, str]]:
     """
     軸の数をそろえるために直す値と, 直し方を返す関数
 
     Parameters
     ----------
+    checker: Checker
+        名前の表を持つもの
     shapes: Shapes
         その場所での名前ごとの大きさ
     node: ast.AST
@@ -153,13 +168,37 @@ def uneven(
             if is_rows(count[0]) and sizes == [*count, 1] and not added_by(
                 shapes, wide, len(sizes)
             ):
-                return wide, "{}[:, 0]" if isinstance(wide, (
-                    ast.Name, ast.Call
-                )) else "({})[:, 0]"
+                return wide, lined_form(wide)
             if not strict and is_paired(shapes, wide, count, sizes):
-                return few, "stack({}, dim=0)"
+                # 表の列は, 1 次元の配列として, 最後の軸にそろえる
+                view = value_view(checker, few)
+                if view not in (LINE, FIXED, ONE):
+                    return None
+                return few, lined_form(few) if view == LINE else (
+                    "stack({}, dim=0)"
+                )
 
     return None
+
+
+def lined_form(node: ast.expr) -> str:
+    """
+    件数 x 1 の値から, 列の軸を外す書き方を返す関数
+
+    Parameters
+    ----------
+    node: ast.expr
+        値の構文木
+
+    Returns
+    ----------
+    form: str
+        {} に値を入れる書き方 (計算の途中の値なら, 括弧で囲む)
+    """
+    simple = isinstance(node, (ast.Name, ast.Call))
+    form = "{}[:, 0]" if simple else "({})[:, 0]"
+
+    return form
 
 
 def spread_nodes(node: ast.AST) -> list[ast.expr]:

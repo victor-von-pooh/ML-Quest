@@ -14,6 +14,7 @@ from ml_quest.compose_begin import (
 from ml_quest.compose_blurs import check_widths
 from ml_quest.compose_chosen import chosen_message
 from ml_quest.compose_clouds import note_clouds
+from ml_quest.compose_columns import is_unclear_axis, unclear_mark
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_counts import alike_message, counted_message
 from ml_quest.compose_fields import note_fields
@@ -266,6 +267,21 @@ class Checker:
         elif spelled_pointed(self, text) != text:
             hint = ("番号が指すものの名前は、結果の表に並べる言葉です。式では、0"
                     " から数えた番号で書いてください。")
+        elif unclear_mark(self, text):
+            value = unclear_mark(self, text)
+            name = value if value.isidentifier() else f"({value})"
+            hint = (
+                f"{value} を 1 次元の配列と見るか、件数 x 1 の表と見るかで、軸を"
+                "足した後の形が変わります。1 件に 1 つの数なら "
+                f"{name}[:, None, 0] のように列も選んで書き、いくつかの列を並べ"
+                "た表なら cat(x, y, dim=1) で作ってください。"
+            )
+        elif is_unclear_axis(self, text):
+            hint = (
+                "1 件に 1 つの数では、dim=-1 が、件の並ぶ軸か、1 件の中の軸かが"
+                "決まりません。全ての件に沿って計算するなら dim=0、1 件ごとに計算"
+                "するなら dim=1 と書いてください。"
+            )
         elif "という関数は使えません" in message and (
             word in self.reading.values and place is not None
         ):

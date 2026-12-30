@@ -1,11 +1,15 @@
 # 役割「式で組み立てる」の, 直した行の例. 意味が変わらないと言い切れる書き間違
 # いだけを直す. つづりの近い別の関数に替えるような例は, 学習が終わってから答え
 # の間違いに気付くことになるので作らない
+import functools
 import keyword
 import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
 from ml_quest.compose_axis_marks import MARKS, spelled_marks
+from ml_quest.compose_columns import (
+    is_unclear_axis, lined_part, lined_text
+)
 from ml_quest.compose_chosen import spelled_chosen
 from ml_quest.compose_counts import spelled_alike
 from ml_quest.compose_hints import USABLE
@@ -72,6 +76,26 @@ WITH_AXIS = re.compile(
     r"(?<![\w.])(?:" + "|".join(AXIS_SECOND) + r")(?=\()"
 )
 
+# PyTorch では, 軸を渡すと値と番号の組を返し, NumPy では値だけを返す関数. 後ろの
+# [0] が, 値の全てか, 1 つ目の行の値かを決められない
+PAIRED_CALLS = ("max", "min", "sort")
+NUMBERED = re.compile(r"\s*\[\s*-?\d+\s*\]")
+
+# 値の後に付けて書くと, このライブラリの同じ名前の関数と違う計算になることのある
+# 関数. std と var は, 個数で割るか, 個数から 1 を引いた数で割るかが NumPy と
+# PyTorch で違う. roll は全ての軸を 1 列に並べてからずらし, transpose は全ての軸を逆
+# に並べ, trace は前の 2 つの軸を使い, dist は差の長さ 1 つを返す
+UNLIKE = ("std", "var", "roll", "transpose", "trace", "dist", "count")
+
+# 軸を書かなければ, 全ての軸を 1 列に並べてから計算する関数
+FLATTENED = ("cumsum", "cumprod")
+
+# 並びを渡さない np.stack(A) と np.concatenate(A) は, A の行を 1 つずつ取り出してつ
+# なぐ. stack(A) は, A に軸を足す計算
+JOINING = re.compile(
+    r"(?<!\w)(?:np|numpy|jnp|torch)\.(?:stack|cat|concatenate)(?=\()"
+)
+
 # 軸を 1 つずつまとめても, 一度にまとめても, 同じ値になる関数. 例: mean(a,
 # dim=(1, 2)) は mean(mean(a, dim=2), dim=1). 分散や標準偏差は同じ値にならない
 FOLDING = re.compile(
@@ -112,7 +136,8 @@ def repaired(
     sure: bool = False
         ほかに読み方の無い書き方だけを直すか. 使わない直し方は, 長さのこともある
         縦線, 書き忘れた別の名前のこともある大文字と小文字の違い, 向きの成分のこ
-        ともある u_x, 計算の中身を替える正解の渡し方
+        ともある u_x, 同じ名前の関数と計算の違う a.std(1), 計算の中身を替える正解
+        の渡し方
 
     Returns
     ----------
@@ -138,7 +163,8 @@ def repaired(
     for step in steps:
         fixed = step(checker, fixed)
         if fixed and not checker.formula_message(fixed, looped, mixed):
-            return fixed
+            found = "" if is_unclear_axis(checker, fixed) else fixed
+            return found
 
     return ""
 
@@ -327,6 +353,27 @@ def sure_words(checker: "Checker", text: str) -> str:
     return spelled
 
 
+def sure_lists(checker: "Checker", text: str) -> str:
+    """
+    ほかに読み方の無い, 並びと軸の渡し方だけを直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式
+
+    Returns
+    ----------
+    spelled: str
+        直した式
+    """
+    spelled = spelled_lists(checker, text, sure=True)
+
+    return spelled
+
+
 def sure_slopes(checker: "Checker", text: str) -> str:
     """
     ほかに読み方の無い微分だけを直す関数
@@ -355,16 +402,17 @@ def spelled_axis_marks(checker: "Checker", text: str) -> str:
     Parameters
     ----------
     checker: Checker
-        名前の表を持つもの (使わない)
+        名前の表を持つもの
     text: str
         式
 
     Returns
     ----------
     spelled: str
-        直した式
+        直した式. 表の列には, 1 次元の配列に軸を足す書き方なので, 列の軸を外してから
+        足す
     """
-    spelled = spelled_marks(text)
+    spelled = spelled_marks(text, functools.partial(lined_part, checker))
 
     return spelled
 
@@ -616,13 +664,19 @@ def spelled_words(
     text: str
         式
     sure: bool = False
-        大文字と小文字だけが違う名前を, 関数のほかは直さないか
+        大文字と小文字だけが違う名前を, 関数のほかは直さないか. 並びを渡さない
+        np.stack(A) も直さない
 
     Returns
     ----------
     spelled: str
         直した式
     """
+    alone = [found for found in JOINING.finditer(text) if unwrapped(
+        split_outside(text[found.end() + 1:closing(text, found.end())], ",")[0]
+    ) is None]
+    if sure and alone:
+        return text
     spelled = LAST.sub("[-1]", PREFIX.sub("", text))
     spelled = re.sub(r"(?<!\w)axis\s*=", "dim=", spelled)
     spelled = re.sub(r"(?<!\w)keepdims\s*=", "keepdim=", spelled)
@@ -648,7 +702,9 @@ def spelled_words(
     return spelled
 
 
-def spelled_lists(checker: "Checker", text: str) -> str:
+def spelled_lists(
+    checker: "Checker", text: str, sure: bool = False
+) -> str:
     """
     cat([a, b], 1) と reshape(a, (2, 3)) の並びを囲む括弧と, np.array([a, b]) の
     [ ] の外を外し, a.sum(1) と sum(a, 1) を sum(a, dim=1) に直す関数
@@ -659,6 +715,8 @@ def spelled_lists(checker: "Checker", text: str) -> str:
         名前の表を持つもの
     text: str
         式
+    sure: bool = False
+        a.std(1) のように, 道具の計算が同じ名前の関数と違うものを, 直さないか
 
     Returns
     ----------
@@ -672,9 +730,13 @@ def spelled_lists(checker: "Checker", text: str) -> str:
         end = closing(spelled, found.end())
         if name not in FUNCTIONS or end is None or (
             value.split("[")[0] not in checker.names
-        ):
+        ) or sure and name in UNLIKE:
             continue
         rest = split_outside(spelled[found.end() + 1:end], ",")
+        if is_unclear_pair(name, spelled[end + 1:]) and (
+            any(rest) or name == "sort"
+        ) or sure and name in FLATTENED and not any(rest):
+            continue
         if name in (*AXIS_SECOND, "max", "min"):
             rest = [axis_named(rest[0]), *rest[1:]]
 
@@ -689,6 +751,8 @@ def spelled_lists(checker: "Checker", text: str) -> str:
         if end is None:
             continue
         value, *rest = split_outside(spelled[found.end() + 1:end], ",")
+        if rest and is_unclear_pair(found.group(), spelled[end + 1:]):
+            continue
         pieces = [value, *map(axis_named, rest[:1]), *rest[1:]]
         spelled = (f"{spelled[:found.end()]}({', '.join(pieces)})"
                    f"{spelled[end + 1:]}")
@@ -705,7 +769,8 @@ def spelled_lists(checker: "Checker", text: str) -> str:
         if inner is not None and all("=" in item for item in rest) and (
             listed.startswith("[") or len(split_outside(inner, ",")) > 1
         ):
-            spelled = f"{spelled[:found.start()]}[{inner}]{spelled[end + 1:]}"
+            listed = ", ".join(lined_text(checker, split_outside(inner, ",")))
+            spelled = f"{spelled[:found.start()]}[{listed}]{spelled[end + 1:]}"
     for found in reversed(list(LISTED.finditer(spelled))):
         start, end = found.end(), closing(spelled, found.end())
         if end is None:
@@ -724,10 +789,34 @@ def spelled_lists(checker: "Checker", text: str) -> str:
             "=" not in item for item in filter(None, rest)
         ):
             continue
+        if name == "stack":
+            inner = ", ".join(lined_text(checker, split_outside(inner, ",")))
         inside = filter(None, [*pieces[:place], inner, *rest])
         spelled = f"{spelled[:start]}({', '.join(inside)}){spelled[end + 1:]}"
 
     return spelled
+
+
+def is_unclear_pair(name: str, after: str) -> bool:
+    """
+    軸を渡した関数の後ろの番号が, 値と番号の組から選ぶ番号のこともあるかを返す関数
+
+    Parameters
+    ----------
+    name: str
+        関数の名前
+    after: str
+        呼び出しの後ろの文字. 例: [0] + 1
+
+    Returns
+    ----------
+    unclear: bool
+        a.max(1)[0] のように, PyTorch では値の全て, NumPy では 1 つ目の行の値にな
+        るなら True
+    """
+    unclear = name in PAIRED_CALLS and NUMBERED.match(after) is not None
+
+    return unclear
 
 
 def unwrapped(piece: str) -> Optional[str]:
@@ -1417,4 +1506,5 @@ def is_unclear(pieces: list[str], near: bool) -> bool:
 
 
 # ほかに読み方の無い書き方だけを直すときに, 代わりに使う手順
-SURE_STEPS = {spelled_words: sure_words, spelled_slopes: sure_slopes}
+SURE_STEPS = {spelled_words: sure_words, spelled_lists: sure_lists,
+              spelled_slopes: sure_slopes}

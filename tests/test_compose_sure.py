@@ -20,12 +20,12 @@ from ml_quest.compose_sure import read_written
 from test_compose_bundles import TRAINING, train
 from test_compose_training import export_dataset
 
-# 数の並びを, 山の形の和で表す課題. 山の中心ごとに計算するために軸を足し, 表の列
-# (件数 x 1) と, 件ごとに 1 つの数を引く
+# 数の並びを, 山の形の和で表す課題. 山の中心ごとに計算するために, 表の列を 1 次元
+# の配列として軸を足し, 件ごとに 1 つの数と, 表の列の差を取る
 HILLS = ("""
 中心 = linspace(-1, 1, 7)
 高さ: 求める 7
-山 = exp(-8 * (場所[:, None, 0] - 中心)^2)  # 件ごとに 7 つ
+山 = exp(-8 * (場所[:, None] - 中心)^2)  # 件ごとに 7 つ
 見込み = 山 @ 高さ
 """, "合わせる: mean((見込み - 値)^2)",
          "ずれ (小さいほど良い): sqrt(mean((見込み - 値)^2))",
@@ -173,6 +173,34 @@ def test_known_slips_are_read(terms: str, value: Optional[str]) -> None:
     assert value is None or reading.terms["式"]["formula"] == value
 
 
+@pytest.mark.parametrize("value, fixed", [
+    ("p.max(1)", "max(p, dim=1)"), ("p.sum(1)[0]", "sum(p, dim=1)[0]"),
+    ("p.max(1)[:, None]", "stack(max(p, dim=1), dim=1)"),
+    ("p.max(1)[1:3]", "max(p, dim=1)[1:3]"),
+    ("p.cumsum(0)", "cumsum(p, dim=0)"), ("p.sort()", "sort(p)"),
+    ("np.stack([p, p])[0]", "stack(p, p)[0]"),
+    # PyTorch の p.max(1)[0] は行ごとの最大の全て, NumPy では 1 つ目の行の最大
+    ("p.max(1)[0]", None), ("p.min(axis=1)[1]", None), ("p.sort()[0]", None),
+    ("p.sort(1)[0]", None), ("sort(p, 1)[0]", None),
+    # 割る数, 1 列に並べてから計算するか, 軸の順, 1 つの長さか組ごとの長さか
+    ("p.std(1)", None), ("p.roll(1)", None), ("p.cumsum()", None),
+    ("p.transpose()", None), ("p.trace()", None), ("p.dist(p)", None),
+    # 並びを渡さなければ, p の行を 1 つずつ取り出してつなぐ
+    ("np.stack(p, axis=1)", None), ("np.concatenate(p)", None)
+])
+def test_calls_with_other_answers_still_stop(
+    value: str, fixed: Optional[str]
+) -> None:
+    """
+    NumPy か PyTorch で, このライブラリの同じ名前の関数と違う値になる呼び出し
+    は, 黙って読まずに止める
+    """
+    reading = written_reading(f"p: 求める 6 x 4\n答え = {value}",
+                              "小さく: sum(答え^2) + sum(p)")
+    assert bool(reading.faults) == (fixed is None)
+    assert fixed is None or reading.values["答え"] == fixed
+
+
 def test_columns_meet_one_number_per_row() -> None:
     """
     件ごとに 1 つの数と計算する表の列は, 列の軸を外して読む. 件どうしの全ての組
@@ -252,7 +280,7 @@ def test_hills_are_learned_as_written(
     assert not compose_faults(problem)
     assert read_composed(problem).values["見込み"] == "山 @ 高さ"
     written = problem["ml"]["parts"][0]["compose"]
-    assert "場所[:, None, 0] - 中心" in written["names"]
+    assert "場所[:, None] - 中心" in written["names"]
     assert PART == "ml.parts.0"
 
     for module in TRAINING:

@@ -2,7 +2,7 @@
 # x[:, None], x[np.newaxis], unsqueeze(x, 1) は, どれも stack(x, dim=1) と同じ計算
 import ast
 import re
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 from ml_quest.formula_book import STEP
 from ml_quest.formula_syntax import clean_text
@@ -11,8 +11,11 @@ from ml_quest.formula_syntax import clean_text
 MARKS = re.compile(r"(?<!\w)(?:None|newaxis|unsqueeze|expand_dims)(?!\w)")
 ADDING = ("unsqueeze", "expand_dims")
 
+# 軸を足す所の全体, 軸を足す値, 足す軸の番号から, 値の後に付ける書き方を返す関数
+Lined = Callable[[ast.expr, ast.expr, int], Optional[str]]
 
-def spelled_marks(text: str) -> str:
+
+def spelled_marks(text: str, lined: Optional[Lined] = None) -> str:
     """
     軸を足す書き方を, stack に直す関数
 
@@ -20,6 +23,9 @@ def spelled_marks(text: str) -> str:
     ----------
     text: str
         式. 例: r[:, None] - r[None]
+    lined: Optional[Lined] = None
+        軸を足す所の全体, 軸を足す値, 足す軸の番号から, 値の後に付ける書き方を返す
+        関数 (足す場所が決まらなければ None を返す). 無ければ, 何も付けない
 
     Returns
     ----------
@@ -38,6 +44,9 @@ def spelled_marks(text: str) -> str:
         if found is None:
             return text
         node, value, place, kept = found
+        part = "" if lined is None else lined(node, value, place)
+        if part is None:
+            return text
 
         # 構文木の位置は, 文字でなく UTF-8 のバイトで数えた数
         whole = source.encode()
@@ -46,7 +55,15 @@ def spelled_marks(text: str) -> str:
         )] if isinstance(node, ast.Subscript) else (
             whole[value.col_offset:value.end_col_offset]
         )
-        fixed = f"stack({inner.decode()}{kept}, dim={place})"
+
+        # x[:, None] の値を囲む括弧は inner に入っているが, unsqueeze(x + y, 1) の値
+        # には付いていない
+        held = inner.decode()
+        if part and not isinstance(node, ast.Subscript) and isinstance(
+            value, (ast.BinOp, ast.UnaryOp, ast.Compare)
+        ):
+            held = f"({held})"
+        fixed = f"stack({held}{part}{kept}, dim={place})"
         spelled = (whole[:node.col_offset] + fixed.encode()
                    + whole[node.end_col_offset:]).decode().replace("**", "^")
 
