@@ -187,24 +187,35 @@ def start_text(same: list[Unmoved]) -> str:
     Returns
     ----------
     text: str
-        文. 動くことを確かめた値があれば, 書く行の例を出す
+        文. 動くことを確かめた値があれば, 書く行の例を出す. 値ごとに違えば, 掛け算の
+        片方は正の数, もう片方は負の数のように組で確かめた値なので, それぞれ書く
     """
     # 例にする値. 書いた始めの値を 1 つの数で読めたものを先に選ぶ
     lead = next((item for item in same if item.start is not None), same[0])
-    row = f"{lead.name}: 求める …, 始め "
     each = "それぞれ、" if len(same) > 1 else ""
     written = "書いた始めの値" if lead.start is None else (
-        f"「{row}{plain(lead.start, WRITTEN)}」の始めの値"
+        f"「{lead.name}: 求める …, 始め {plain(lead.start, WRITTEN)}」の始めの値"
     )
-    moved = "" if lead.works is None else plain(lead.works, SHOWN)
+    works = [] if lead.works is None else [
+        (item.name, plain(item.works, SHOWN)) for item in same
+        if item.works is not None
+    ][:MOST_NAMES]
+    if len({work for _, work in works}) == 1:
+        works = [(lead.name, plain(lead.works, SHOWN))]
+    moved = "、".join(
+        f"「始め {work}」" if len(works) == 1 else f"「{name}」は「始め {work}」"
+        for name, work in works
+    )
     if not lead.begun:
-        example = f"「{row}{moved}」のように、" if moved else ""
+        rows = "".join(f"「{name}: 求める …, 始め {work}」"
+                       for name, work in works)
+        example = f"{rows}のように、" if works else ""
         way = f"{example}動く所の始めの値を書き足すか、動く所だけに範囲を狭めて"
     elif lead.reason == POINT:
-        example = f"「始め {moved}」のように" if moved else ""
+        example = f"{moved}のように" if works else ""
         way = f"{written}を消すか、{example}少しずらして"
     else:
-        example = f"「始め {moved}」のような、" if moved else ""
+        example = f"{moved}のような、" if works else ""
         way = f"{written}を、{example}動く所の値に変えて"
     text = f"{each}{way}、学習し直してください。" + (
         "0 に切れない式にする方法もあります。" if lead.reason == CUT else ""
