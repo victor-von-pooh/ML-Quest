@@ -3,6 +3,7 @@
 # の数が変わるので, 数には直さず, 値から件数を借りる
 import ast
 import copy
+from dataclasses import replace
 import math
 import re
 from typing import TYPE_CHECKING, Iterator, Optional
@@ -18,7 +19,7 @@ from ml_quest.compose_same_calls import (
 )
 from ml_quest.compose_shapes import OUTSIDE, ROWS, Shapes, Sizes
 from ml_quest.formula_syntax import (
-    FormulaError, clean_text, parse_formula
+    FormulaError, clean_text, formula_names, parse_formula
 )
 
 if TYPE_CHECKING:
@@ -121,6 +122,32 @@ class CountedShapes(Shapes):
         return counted
 
 
+class PlacedShapes(CountedShapes):
+    # 範囲から引いた座標の数を, データの件の数とは別の素数とみなして, 大きさを求める部
+    # 分. 座標はデータの行とは別に引くので, 1 回に渡す数が違う
+    points = 1_000_033
+
+    def worked(self, name: str) -> Sizes:
+        """
+        名前の値の大きさを, 座標の数も件数も数に替えて返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+
+        Returns
+        ----------
+        sizes: Sizes
+            大きさ (分からなければ None)
+        """
+        sizes = super().worked(name)
+        if sizes and name in self.reading.places and name not in self.data:
+            sizes = [self.points, *sizes[1:]]
+
+        return sizes
+
+
 class SingleShapes(CountedShapes):
     # 件が 1 つのときの大きさを求める部分. P[1:] や P[:5] のように, 件を選んだ後の数
     # かを見分ける
@@ -152,9 +179,15 @@ def rewritten_counts(
         同じ値になる書き方
     """
     yield from amounts(checker, source, tree, looped)
+    yield from placed_calls(checker, source, tree, looped)
     for node in reversed(list(ast.walk(tree))):
         yield from numbered_cases(checker, source, node, looped)
         fixed = asked_text(checker, source, node, looped)
+        if fixed == COUNT and count_owner(
+            checker, source, node, looped
+        ) is None:
+            # 座標とデータを組にした値の数は, どちらの数かが決まらない
+            continue
         if not fixed and isinstance(node, ast.Call):
             fixed = sized_call(checker, source, node, looped) or (
                 lessened_text(checker, source, node, looped)
@@ -236,15 +269,15 @@ def amounts(
     fixed: str
         同じ値になる書き方. 例: sum(x[:, 0] * 0 + 1)
     """
-    like = like_text(checker, [])
-    waiting: list[ast.AST] = [tree] if like else []
+    waiting: list[ast.AST] = [tree]
     while waiting:
         node = waiting.pop()
-        fixed = "" if not isinstance(node, ast.expr) else (
-            AMOUNT.format(like=like)
-            if asked_text(checker, source, node, looped) == COUNT
-            else picked_text(checker, source, node, looped)
-        )
+        if asked_text(checker, source, node, looped) == COUNT:
+            owner = count_owner(checker, source, node, looped)
+            like = like_text(owner, []) if owner else ""
+            fixed = AMOUNT.format(like=like) if like else ""
+        else:
+            fixed = picked_text(checker, source, node, looped)
         if fixed:
             yield node, fixed
         elif isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare)):
@@ -256,6 +289,123 @@ def amounts(
                 item for item in given if isinstance(item, ast.Call)
                 and asked_text(checker, source, item, looped) != COUNT
             ]
+
+
+def count_owner(
+    checker: "Checker", source: str, node: ast.AST, looped: bool
+) -> Optional["Checker"]:
+    """
+    t.shape[0] と同じ数の件を, どの値から借りるかを決める関数
+
+    データもある課題で, 範囲から引いた座標の数をデータの件の数で数えると, 違う数にな
+    る
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    node: ast.AST
+        形を調べる所. 例: u(t).shape[0]
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Returns
+    ----------
+    owner: Optional[Checker]
+        件数を借りる表. 座標の数なら, 値の計算に使う座標だけの表にしたもの (どちら
+        の数かが決まらなければ None)
+    """
+    (value, axis), places = asked_axis(checker, node), checker.reading.places
+    if value is None or not places:
+        return checker
+    text = ast.get_source_segment(source, value) or ""
+    counts = {sizes[axis] for sizes in likely_sizes(
+        checker, text, looped, PlacedShapes
+    )}
+    if counts != {PlacedShapes.points}:
+        clear = counts == {CountedShapes.rows} or not checker.data
+        return checker if clear else None
+
+    # 図にするときに要る座標が増えないように, 値の計算に使う座標から借りる
+    reading = parsed_rows(checker)
+    book = Shapes(reading, checker.data).book
+    used = {name for word in formula_names(
+        parse_formula(text, checker.models, mixed=True)
+    ) for name in book.reach(word)}
+    name = next(name for name in places if name in used)
+    owner = copy.copy(checker)
+    owner.data = {}
+    owner.names = [item for item in checker.names if item != COUNT]
+    owner.reading = replace(checker.reading, places={name: places[name]})
+
+    return owner
+
+
+def placed_calls(
+    checker: "Checker", source: str, tree: ast.AST, looped: bool
+) -> Iterator[tuple[ast.expr, str]]:
+    """
+    zeros(t.shape[0], 1) のように, 範囲から引いた座標の数だけ値を作る呼び出しの書き
+    方を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    tree: ast.AST
+        その構文木
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Yields
+    ----------
+    node: ast.expr
+        呼び出し
+    fixed: str
+        同じ値になる書き方. 例: (t * 0)
+    """
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or node.keywords:
+            continue
+        name, _, given = called(checker, node)
+        first = MADE[name][0] if name in MADE else 0
+        sizes = opened_sizes(given[first:])
+        if name not in (*MADE, "eye") or not sizes or asked_text(
+            checker, source, sizes[0], looped
+        ) != COUNT:
+            continue
+        owner = count_owner(checker, source, sizes[0], looped)
+        if owner is None or owner is checker:
+            continue
+        texts = [ast.get_source_segment(source, item) or ""
+                 for item in (*given[:first], *sizes)]
+        yield node, pairs_text(owner) if name == "eye" else (
+            filled_text(owner, name, texts, first)
+        )
+
+
+def opened_sizes(sizes: list[ast.expr]) -> list[ast.expr]:
+    """
+    (3, 3) のように囲んで渡した大きさも, 1 つずつに分けて返す関数
+
+    Parameters
+    ----------
+    sizes: list[ast.expr]
+        大きさを書く所に渡した値
+
+    Returns
+    ----------
+    opened: list[ast.expr]
+        軸ごとの大きさ
+    """
+    whole = sizes[0] if len(sizes) == 1 else None
+    opened = whole.elts if isinstance(whole, (ast.Tuple, ast.List)) else sizes
+
+    return opened
 
 
 def counted_value(checker: "Checker", node: ast.expr) -> Optional[int]:
@@ -309,7 +459,10 @@ def is_count(checker: "Checker", node: object) -> bool:
     return counted
 
 
-def likely_sizes(checker: "Checker", text: str, looped: bool) -> list[list]:
+def likely_sizes(
+    checker: "Checker", text: str, looped: bool,
+    sizing: type[CountedShapes] = CountedShapes
+) -> list[list]:
     """
     値の大きさの候補を, 件数を数に替えて返す関数
 
@@ -321,6 +474,8 @@ def likely_sizes(checker: "Checker", text: str, looped: bool) -> list[list]:
         式の一部
     looped: bool
         繰り返しの中で計算することがある式か
+    sizing: type[CountedShapes] = CountedShapes
+        大きさを求めるもの
 
     Returns
     ----------
@@ -328,7 +483,7 @@ def likely_sizes(checker: "Checker", text: str, looped: bool) -> list[list]:
         大きさの候補. 繰り返しの状態は, 中では 1 回分, 外では全ての回の値なので, 2
         つになることがある (どちらかが分からなければ空)
     """
-    inner, outer = (known_sizes(checker, text, place, CountedShapes)
+    inner, outer = (known_sizes(checker, text, place, sizing)
                     for place in (None if looped else OUTSIDE, OUTSIDE))
     if inner is None or outer is None:
         return []
@@ -616,10 +771,7 @@ def sized_call(
     ) or name in SHAPING and not given:
         return ""
 
-    # 大きさは, (3, 3) のように囲んで渡すこともある
-    sizes = given[first:]
-    if len(sizes) == 1 and isinstance(sizes[0], (ast.Tuple, ast.List)):
-        sizes = sizes[0].elts
+    sizes = opened_sizes(given[first:])
     tooled = package in (*ARRAYS, *TENSORS)
     made = not package or tooled and name in FILLING
     texts = [ast.get_source_segment(source, item) or ""
@@ -857,12 +1009,16 @@ def amount_message(checker: "Checker", text: str) -> str:
     tree = parsed(text)[1]
     found = calculated_counts(checker, tree) if tree else []
     if not found:
-        return ""
+        return unowned_message(checker, text)
     name = found[0].id
     named = sorted((node for node in ast.walk(tree)
                     if isinstance(node, ast.Name)),
                    key=lambda node: node.col_offset)
-    used = [node.id for node in named if node.id in checker.data]
+    used = [node.id for node in named if node.id not in checker.models and (
+        [CountedShapes.rows] in [
+            sizes[:1] for sizes in likely_sizes(checker, node.id, False)
+        ]
+    )]
     like = [*used, lender(checker)[0]][0]
     # 例は, 書いた式の記号のままにするので, 構文木の位置でなく, 名前の順で替える
     same = iter([node in found for node in named if node.id == name])
@@ -876,6 +1032,42 @@ def amount_message(checker: "Checker", text: str) -> str:
                if like else "")
     message = (f"{name} という名前がありません。{counted}決まった数を使うなら、「"
                f"{name} = 64」のような行を足してください。")
+
+    return message
+
+
+def unowned_message(checker: "Checker", text: str) -> str:
+    """
+    座標の数かデータの件の数かが決まらない s.shape[0] を断り, 書き方を伝える文を返す
+    関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: sum(s^2) / s.shape[0]. s は, 座標とデータを組にした値
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (そういう所が無ければ空)
+    """
+    source, tree = parsed(text)
+    node = next((
+        node for node in ast.walk(tree or ast.Constant(0))
+        if asked_text(checker, source, node, False) == COUNT
+        and count_owner(checker, source, node, False) is None
+    ), None)
+    if node is None:
+        return ""
+    place, data = (next(iter(names)) for names in (
+        checker.reading.places, checker.data
+    ))
+    message = (f"「{ast.get_source_segment(source, node)}」が、範囲から引く座標の数"
+               "か、データの件の数かを決められません。座標の数なら「"
+               f"{place}.shape[0]」、データの件の数なら「{data}.shape[0]」と書いて"
+               "ください。")
 
     return message
 
