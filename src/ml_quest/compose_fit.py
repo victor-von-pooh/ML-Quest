@@ -1957,6 +1957,18 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
         message = f"{pair} は、行列の積 @ で計算できません。1 つの数は * で掛けま" \
                   "す。"
         return message
+    each = each_product(shapes, left, right)
+    if len(first) > len(second) and (each or (
+        len(second) == 2 and is_rows(second[0]) and first[0] == second[0]
+        and isinstance(first[-1], int)
+    )):
+        # 件の並ぶ軸が行列の行とみなされるので, 件数が行列の大きさと同じときしか計算
+        # できず, 計算できても別の値になる
+        message = f"{pair} は、行列の積 @ で計算できません。" + (
+            f"同じ件どうしで掛けるなら、「{each}」と書いてください。" if each
+            else ALIGN_HINT
+        )
+        return message
     ends = (first[-1], second[0] if len(second) == 1 else second[-2])
     if differ(*ends):
         message = (
@@ -1977,6 +1989,44 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
             return message
 
     return ""
+
+
+def each_product(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
+    """
+    件ごとの行列と, 件ごとの 1 つの並びを @ で掛けた式を, 同じ件どうしで掛ける式に
+    直す関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    left: ast.expr
+        左の値. 例: 回転 (件数 x 3 x 3)
+    right: ast.expr
+        右の値. 例: 点 (件数 x 3)
+
+    Returns
+    ----------
+    text: str
+        例: einsum('bij,bj->bi', 回転, 点) (ほかの組なら空)
+    """
+    first, second = shapes.tree(left) or [], shapes.tree(right) or []
+    turned = len(first) < len(second)
+    table, row = (second, first) if turned else (first, second)
+    side = -2 if turned else -1
+    if len(table) not in (3, 4) or None in table or not is_rows(table[0]) or (
+        [*table[:-2], table[side]] != row or row[-1] == 1
+    ):
+        return ""
+    front = "bk"[:len(row) - 1]
+    marks = f"{front}i,{front}ij->{front}j" if turned else (
+        f"{front}ij,{front}j->{front}i"
+    )
+    text = written(ast.Call(ast.Name("einsum"), [
+        ast.Constant(marks), left, right
+    ], []))
+
+    return text
 
 
 def stacked_hint(pair: list[tuple[ast.expr, list]]) -> str:

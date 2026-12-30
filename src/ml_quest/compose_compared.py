@@ -6,6 +6,7 @@ import ast
 import re
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
+from ml_quest.compose_fit import each_product
 from ml_quest.compose_intent import written
 from ml_quest.compose_pooled import ALONG, is_call, opened_row
 from ml_quest.compose_repair import like_written, titled
@@ -77,7 +78,13 @@ def compared_message(
             "けを渡す推論の段階では計算できません。")
     found = compared_sides(shapes, node)
     if found is None:
-        return f"{head}1 件ごとに値が決まる式にしてください。", ""
+        each = each_product(shapes, node.left, node.right) if isinstance(
+            getattr(node, "op", None), ast.MatMult
+        ) else ""
+        advice = f"同じ件どうしで掛けるなら、「{each}」と書いてください。" if (
+            each
+        ) else "1 件ごとに値が決まる式にしてください。"
+        return f"{head}{advice}", ""
 
     left, right = written(found.left), written(found.right)
     line = lined(shapes, tree, node, found.line)

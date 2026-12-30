@@ -139,6 +139,32 @@ def test_other_uses_are_not_told(use: str, model: str) -> None:
     assert [fault.sentence for fault in reading.faults] == []
 
 
+@pytest.mark.parametrize("turned", [
+    "差 + 2 * cross(軸, cross(軸, 差) - 実部 * 差)",
+    "差 - 2 * 実部 * cross(軸, 差) + 2 * einsum('bi,bj,bj->bi', 軸, 軸, 差) - "
+    "2 * einsum('bi,bi,bj->bj', 軸, 軸, 差)"
+])
+def test_answered_quaternion_is_settled(turned: str) -> None:
+    """
+    四元数の正負を逆にしても, 表す向きは同じなので, 向きの差は正負に依らない式で
+    書く. その向きで回した部品のどちら側が中かは, 寸法から決まるので, 伝えない
+
+    Parameters
+    ----------
+    turned: str
+        四元数で点を逆に回す式
+    """
+    reading = read_compose(
+        "x, y, z: -1..1\nh: モデル 目印 -> 4\n"
+        "四元数 = h(目印) / norm(h(目印), dim=1, keepdim=True)\n"
+        "実部 = 四元数[:, :1]\n軸 = 四元数[:, 1:]\n差 = cat(x, y, z, dim=1)",
+        "向きの差: 1 - mean(sum(四元数 * 正解, dim=1)^2)",
+        uses=f"部品 (立体): max(abs({turned}) - 寸法, dim=1) <= 0",
+        data={"目印": [9], "正解": [4], "寸法": [3]}
+    )
+    assert [fault.sentence for fault in reading.faults] == []
+
+
 def test_even_problem_is_asked() -> None:
     """
     データを使わない課題では, どちらの側になっても正しい答えのことがある (2 つの
