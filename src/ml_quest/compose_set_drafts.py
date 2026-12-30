@@ -68,6 +68,8 @@ class Sets(NamedTuple):
         使う)
     counters: tuple[str, ...]
         記録や行の番号なので, 入力から除いた値の, 式で使う名前
+    words: tuple[str, ...]
+        種類ごとの番号を付けた文字のうち, 入力から除いたものの, 式で使う名前
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -81,6 +83,7 @@ class Sets(NamedTuple):
     later: tuple[str, ...] = ()
     action: str = ""
     counters: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -112,7 +115,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
              f"{f' ({sets.target})' * whole} を求めるモデルです"]
     unused = [(names, reason) for names, reason in (
         (sets.later, f"{sets.action} の後で分かる値"),
-        (sets.counters, "記録や行に付けた通し番号")
+        (sets.counters, "記録や行に付けた通し番号"), (sets.words, "文字")
     ) if names]
     lines += [f"# {'、'.join(names)} は、{reason}なので、{model} に渡していません"
               for names, reason in unused]

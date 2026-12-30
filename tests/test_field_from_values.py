@@ -51,10 +51,12 @@ def conditions(*names: str) -> dict[str, np.ndarray]:
     Returns
     ----------
     held: dict[str, np.ndarray]
-        名前から値 (0 から 1)
+        名前から値 (0 から 1. material だけは材質の名前)
     """
     random = np.random.default_rng(0)
     held = {name: random.uniform(0, 1, ITEMS).round(4) for name in names}
+    if "material" in held:
+        held["material"] = np.where(held["material"] < 0.5, "cu", "fe")
 
     return held
 
@@ -71,15 +73,18 @@ def fields(held: dict[str, np.ndarray]) -> np.ndarray:
     Returns
     ----------
     heat: np.ndarray
-        件ごとの場 (山の位置と高さが, 条件で変わる)
+        件ごとの場 (山の位置と高さと, 材質が fe なら向きが, 条件で変わる)
     """
-    speed, angle = [held.get(name, np.full(len(held["speed"]), 0.5))
+    count = len(next(iter(held.values())))
+    speed, angle = [held.get(name, np.full(count, 0.5))
                     for name in ("speed", "angle")]
     across, along = np.meshgrid(*[np.linspace(0, 1, SIZE)] * 2)
     away = (across - speed[:, None, None]) ** 2 + (
         along - angle[:, None, None]
     ) ** 2
     heat = ((1 + speed[:, None, None]) * np.exp(-8 * away)).astype("float32")
+    if "material" in held:
+        heat[held["material"] == "fe"] *= -1
 
     return heat
 
@@ -251,7 +256,9 @@ def noted(problem: dict) -> list[str]:
 
 
 @pytest.mark.parametrize("way", WAYS)
-@pytest.mark.parametrize("names", [("speed",), ("speed", "tilt", "width")])
+@pytest.mark.parametrize("names", [
+    ("speed",), ("speed", "tilt", "width"), ("speed", "material")
+])
 def test_field_is_sought(
     tmp_path: Path, way: str, names: tuple[str, ...]
 ) -> None:
@@ -282,6 +289,39 @@ def test_field_is_sought(
     assert faults(problem) == [] == stale_reading(problem)
     assert not asked(problem, INTEGERS)["applies"]
     assert reread_data(problem) == problem
+
+
+@pytest.mark.parametrize("way", FILES)
+def test_words_left_out_are_told(tmp_path: Path, way: str) -> None:
+    """
+    計算の名前と, まとめて分ける列に選んだ文字は, 渡していないことを伝える. 場から値
+    を求めるときの文字も同じで, 伝えた渡し方で直すと, 直す所の無い式になる
+    """
+    held = {**conditions("speed", "material"),
+            "run_name": np.repeat([f"run{index}" for index in range(8)], 5)}
+    place = written(tmp_path / "data", way, held, fields(held))
+    told = ("は、文字なので、F に渡していません。渡すなら、モデルの行と F(…) の両方"
+            "に、同じ順で名前を足します")
+    problem = chosen(place, way)
+    assert get_value(problem, NAMES).splitlines()[1] == f"# run_name {told}"
+    assert sorted(lines(problem)[-1][7:-1].split(", ")) == [
+        "material", "speed"
+    ]
+    grouped = answer(problem, TOGETHER, "material")
+    assert lines(grouped)[-1] == "予測 = F(speed)"
+    assert get_value(grouped, NAMES).splitlines()[1] == (
+        f"# material、run_name {told}"
+    )
+
+    turned = reread_data(answer(problem, SOUGHT, "speed"))
+    text = get_value(turned, NAMES)
+    assert lines(turned) == ["F: モデル array -> speed と同じ",
+                             "予測 = F(array)"]
+    assert text.splitlines()[1] == f"# material、run_name {told}"
+    added = answer(turned, NAMES, text.replace(
+        "モデル array", "モデル array, material"
+    ).replace("F(array)", "F(array, material)"))
+    assert faults(added) == [] == faults(turned) == faults(grouped)
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -498,7 +538,7 @@ def test_answer_follows_data(tmp_path: Path, way: str) -> None:
 
 
 @pytest.mark.parametrize(("way", "names"), [
-    ("npz", ("speed",)), ("each", ("speed", "angle", "width")),
+    ("npz", ("speed", "material")), ("each", ("speed", "angle", "width")),
     (TABLE, ("speed", "angle"))
 ])
 def test_field_reaches_inference(
@@ -526,8 +566,9 @@ def test_field_reaches_inference(
         (package / "formulas.json").read_text("utf-8")
     )["formulas"]
 
-    fresh = {name: values[::-1] * 0.8 + 0.1
-             for name, values in conditions(*names).items()}
+    fresh = {name: values[::-1] if name == "material" else (
+        values[::-1] * 0.8 + 0.1
+    ) for name, values in conditions(*names).items()}
     with (tmp_path / "new.csv").open("w", newline="") as file:
         rows = csv.writer(file)
         rows.writerow([*fresh])

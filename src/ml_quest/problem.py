@@ -32,6 +32,7 @@ from ml_quest.compose_set_drafts import (
     SETS_KIND, WHOLE_LABEL, WHOLE_NAME, Sets, made_names
 )
 from ml_quest.compose_value_drafts import VALUES_KIND, Goal, Values
+from ml_quest.conditions import is_record
 from ml_quest.form import (
     AXES, COLUMN_MATERIALS, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES,
     GIVEN, GIVES, OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values,
@@ -1585,10 +1586,11 @@ def set_names(problem: dict) -> Optional[Sets]:
     ----------
     sets: Optional[Sets]
         配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
-        の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
-        大きさに意味が無いので除く. 動作か, 動作の結果を求めるなら, まだ分からない
-        次の状態や報酬も除く. 記録や行の番号も除く). 求めたい配列が決まっていないか,
-        形のそろわない配列があれば, 例のままでは学習できないので None
+        の件を学習に使えなくなるので除く. 件の番号も, 大きさに意味が無いので除く.
+        種類ごとの番号にした文字は, 条件の値から配列を求めるときだけ入れる. 動作か,
+        動作の結果を求めるなら, まだ分からない次の状態や報酬も除く. 記録や行の番号も
+        除く). 求めたい配列が決まっていないか, 形のそろわない配列があれば, 例のまま
+        では学習できないので None
     """
     # どの配列を求めるかを決めるモジュールは, この問題の設定を読む
     from ml_quest.array_sets import action_before, sets_record
@@ -1614,6 +1616,16 @@ def set_names(problem: dict) -> Optional[Sets]:
     others = {name: trait for name, trait in traits.items()
               if name in numbers or "material" in trait
               and not trait.get("few")}
+    words = [name for name, trait in traits.items() if trait.get("packed")
+             and "kinds" in trait and not trait.get("few")]
+    if whole:
+        # 材質のように, 場を決める条件. 記録の名前と, まとめて分ける列は, 新しい件で
+        # は初めて見る文字になるので渡さない
+        together = active_value(problem, TOGETHER)
+        others |= {name: traits[name] for name in words if not (
+            traits[name]["column"] == together or is_record(name)
+        )}
+        words = [name for name in words if name not in others]
     others.pop(goal, None)
     called = {name: str(trait.get("origin") or trait.get("column") or name)
               for name, trait in {main: traits.get(main) or {},
@@ -1640,7 +1652,7 @@ def set_names(problem: dict) -> Optional[Sets]:
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
         tuple(target["shape"]), integers_of(problem), tuple(later),
-        action or "", tuple(counters)
+        action or "", tuple(counters), tuple(words)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 

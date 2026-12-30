@@ -9,7 +9,7 @@ from typing import NamedTuple, Optional, Sequence
 
 import pandas as pd
 
-from ml_quest.array_actions import words_of
+from ml_quest.array_actions import NUMBER_WORDS, RUN_HEADS, words_of
 
 # まとめて分けるのに要る, 条件の種類の数の下限. これより少ないと, どれを検証用にするかで
 # 値が大きく変わる
@@ -19,6 +19,10 @@ LEAST_CONDITIONS = 4
 # けでは分からないので, 名前で決める
 TIME_WORDS = {"time", "times", "t", "step", "steps", "timestep", "timesteps"}
 TIME_LETTERS = ("時刻", "時間", "経過")
+
+# 1 回の計算や記録の名前を入れた, 文字の列の名前の語と, 後ろに続く語
+RECORD_WORDS = (*RUN_HEADS, "case", "sim", "simulation", "file", "filename")
+RECORD_ENDS = (*NUMBER_WORDS, "name")
 
 
 class Repeated(NamedTuple):
@@ -58,6 +62,27 @@ def is_time(name: str) -> bool:
     )
 
     return time
+
+
+def is_record(name: str) -> bool:
+    """
+    1 回の計算や記録の名前を入れた, 文字の列の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        列の名前
+
+    Returns
+    ----------
+    record: bool
+        run, case_name, sim_id などなら True. run_type のように, 計算の種類を表す語
+        が続けば False
+    """
+    first, *rest = words_of(name) or [""]
+    record = first in RECORD_WORDS and {*rest} <= {*RECORD_ENDS}
+
+    return record
 
 
 def repeated_conditions(
