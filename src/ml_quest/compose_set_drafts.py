@@ -57,7 +57,12 @@ class Sets(NamedTuple):
     integers: Optional[Integers]
         求めたい配列か値に入っている, 0 から始まる整数 (整数だけでなければ None)
     later: tuple[str, ...]
-        動作を求めるときに, 入力から除いた配列と値の, 式で使う名前
+        動作の後で分かるので, 入力から除いた配列と値の, 式で使う名前
+    action: str
+        動作の配列の, フォルダかファイルに書いてあった名前 (除いたものがあるときだけ
+        使う)
+    counters: tuple[str, ...]
+        記録や行の番号なので, 入力から除いた値の, 式で使う名前
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -69,6 +74,8 @@ class Sets(NamedTuple):
     shape: tuple[int, ...] = ()
     integers: Optional[Integers] = None
     later: tuple[str, ...] = ()
+    action: str = ""
+    counters: tuple[str, ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -96,12 +103,15 @@ def set_draft(sets: Sets) -> dict[str, str]:
     called = f"{model}({', '.join(given)})"
     lines = [f"# 入れた配列に合わせてあります。{model} は、"
              f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
-    if sets.later:
-        lines.append(
-            f"# {'、'.join(sets.later)} は、{sets.sought} の後で分かる値なので、"
-            f"{model} に渡していません。渡すなら、モデルの行と {model}(…) の両方に、"
-            "同じ順で名前を足します"
-        )
+    unused = [(names, reason) for names, reason in (
+        (sets.later, f"{sets.action} の後で分かる値"),
+        (sets.counters, "記録や行に付けた通し番号")
+    ) if names]
+    lines += [f"# {'、'.join(names)} は、{reason}なので、{model} に渡していません"
+              for names, reason in unused]
+    if unused:
+        lines[-1] += (f"。渡すなら、モデルの行と {model}(…) の両方に、同じ順で名前"
+                      "を足します")
     if sets.waves:
         lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
     if sets.integers is not None:

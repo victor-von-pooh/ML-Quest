@@ -3,7 +3,7 @@
 # の間の答えが 2 になり, 学べたように見えても意味が無い
 import importlib
 import re
-from typing import Any, Collection, Mapping, Optional, Sequence
+from typing import Any, Collection, Iterator, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -103,14 +103,10 @@ def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
     """
     if trait.get("complex") or trait.get("shape", [0])[1:] != [1]:
         return None
-    materials = importlib.import_module("ml_eda.materials")
-    root, most = materials.material_root(data.source), 0
+    most = 0
 
     # 少しの件にしか無い種類もあるので, 整数でない値が出るまで全て読む
-    for place in data.frame[trait["column"]].dropna():
-        values = materials.read_material(
-            {"kind": "array", "column": trait["column"]}, place, root
-        )
+    for values in read_items(data, trait["column"]):
         if (values % 1 != 0).any() or values.min() < 0 or (
             values.max() >= MOST_KINDS
         ):
@@ -122,6 +118,35 @@ def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
     record = {"count": most + 1, "guess": CLASSES if classes else AMOUNTS}
 
     return record
+
+
+def read_items(
+    data: Any, column: str, most: Optional[int] = None
+) -> Iterator[np.ndarray]:
+    """
+    組にした配列を, 件の順に 1 つずつ読む関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    column: str
+        配列の場所を書いた列の名前
+    most: Optional[int] = None
+        読む件の数の上限 (None なら全て)
+
+    Yields
+    ----------
+    values: np.ndarray
+        1 件の配列 (無い件は飛ばす)
+    """
+    materials = importlib.import_module("ml_eda.materials")
+    root = materials.material_root(data.source)
+    for place in data.frame[column].dropna()[:most]:
+        values = materials.read_material(
+            {"kind": "array", "column": column}, place, root
+        )
+        yield values
 
 
 def value_integers(name: str, values: pd.Series) -> Optional[dict]:

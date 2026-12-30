@@ -52,7 +52,7 @@ from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
 from ml_quest.content_shapes import (
     CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
-    mark_clocks, single_numbers
+    counter_columns, mark_clocks, single_numbers
 )
 from ml_quest.demonstrations import demonstration_record
 from ml_quest.folder_pairs import (
@@ -1730,6 +1730,41 @@ def goal_integers(
     return held
 
 
+def record_counters(
+    problem: dict, record: Optional[dict], data: Any, seen: bool
+) -> dict:
+    """
+    記録や行の番号の列があるときに, データの読み方の記録に足すものを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: Optional[dict]
+        told_sets の記録 (配列の種類の数を聞かないデータなら None)
+    data: Any
+        ML-EDA の Data
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    held: dict
+        counters (counter_columns の結果. 番号の列が無ければ空). 前に同じ配列を選ん
+        で読んだときに式の例に入れていた番号は, 例を変えないように除く
+    """
+    columns = counter_columns(data) if data.kind == "array" else []
+    old = get_value(problem, "data.reading") or {}
+    if seen and goal_name(old.get("sets")) == goal_name(record):
+        shapes = get_value(problem, "data.shapes") or {}
+        given = {trait.get("column") for trait in shapes.values()}
+        columns = [column for column in columns if column not in given
+                   or column in (old.get("counters") or [])]
+    held = {"counters": columns} if columns else {}
+
+    return held
+
+
 def read_values(
     problem: dict, location: Path, options: dict,
     origin: Optional[Path] = None
@@ -1822,6 +1857,9 @@ def read_values(
         reading[PACKS] = is_composed(problem)
     if stacked is not None:
         reading["stacked"] = stacked
+    reading |= record_counters(
+        problem, sets, data, is_seen(problem, location, origin)
+    )
     talks = talk_columns_of(eda, data)
     record = demonstration_record(eda, data)
     shapes = content_shapes(data, eda.recipe.GIVEN_SPLITS, record)

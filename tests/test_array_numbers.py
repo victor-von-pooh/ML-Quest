@@ -189,7 +189,10 @@ def test_other_values_can_be_sought(tmp_path: Path, way: str) -> None:
     assert stale_reading(problem) == [SOUGHT]
     problem = reread_data(problem)
     assert stale_reading(problem) == [] == told(problem, "仮に")
-    assert len(drafted(problem)) == 1
+    assert drafted(problem)[1:] == [
+        "# done は、action の後で分かる値なので、F に渡していません。渡すなら、モデルの"
+        "行と F(…) の両方に、同じ順で名前を足します"
+    ]
     assert get_value(problem, TERMS) == "差: mse(予測, reward)"
     assert "action" in lines_of(problem)[0]
     assert get_value(problem, INTEGERS) is None

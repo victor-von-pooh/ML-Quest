@@ -11,13 +11,16 @@ from typing import Any, Callable, Container, Iterable, Mapping, Optional
 
 import pandas as pd
 
+from ml_quest.array_actions import is_counter
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, EDGE_COUNT, FRAME_WORDS, LINK_NAMES, NODE_COUNT,
     OWNER, SOURCE_END, STACKED_PLACE, STATE, TARGET_END, TARGET_NAME,
     plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
-from ml_quest.place_kinds import point_integers, target_integers
+from ml_quest.place_kinds import (
+    point_integers, read_items, target_integers
+)
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
 SIZE_COLUMNS = {
@@ -36,6 +39,9 @@ PACKED = ".npz"
 
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
+
+# 時刻ごとの番号の並びが整数だけかを見るときに, 値を読む件の数
+CHECKED_ITEMS = 3
 
 # 複素数の配列の, ML-EDA の配列の説明の dtype の値 (実数の配列の説明には
 # dtype が無い)
@@ -359,6 +365,41 @@ def single_numbers(data: Any) -> dict[str, str]:
     }
 
     return numbers
+
+
+def counter_columns(data: Any) -> list[str]:
+    """
+    配列と一緒に入れた値と 1 列の並びのうち, 記録や行の番号の列を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (kind が array)
+
+    Returns
+    ----------
+    found: list[str]
+        episode や frame_index のような名前で, 整数だけの列の名前 (半分より少ない件
+        にしか無い値は除く. 回ごとの記録の, 時刻ごとの番号の並びは, 初めの数件の値
+        だけを見る)
+    """
+    columns, _ = value_columns(data)
+    found = [
+        column for column, origin in columns.items()
+        if is_counter(str(origin or column))
+        and pd.api.types.is_numeric_dtype(data.frame[column])
+        and few_values(data.frame[column]) is None
+        and (data.frame[column].dropna() % 1 == 0).all()
+    ]
+    found += [
+        item["column"] for item in data.source.get("paired_arrays") or []
+        if is_counter(str(item["name"]))
+        and sum(size != 1 for size in item.get("shape") or [0, 0]) <= 1
+        and all((values % 1 == 0).all() for values
+                in read_items(data, item["column"], CHECKED_ITEMS))
+    ]
+
+    return found
 
 
 def rare_marks(values: pd.Series) -> dict[str, Any]:

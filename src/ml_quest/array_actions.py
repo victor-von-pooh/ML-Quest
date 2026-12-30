@@ -13,6 +13,22 @@ OTHER_WORDS = ("prev", "previous", "last", "past", "old", "next")
 # 次の時刻の状態の名前に付く語
 NEXT_WORD = "next"
 
+# はっきり正解と書いた名前の語. depth や mask や right のように, 写真から求める課題では
+# 正解でも, 動作の記録では観測になる語は入れない
+ANSWER_WORDS = (
+    "target", "targets", "label", "labels", "y", "gt", "truth", "output",
+    "outputs"
+)
+ANSWER_LETTERS = ("正解", "出力")
+
+# 何回目の記録かを表す番号の名前の語 (それだけで番号と分かる語と, 番号の語が続くとき
+# だけ分かる語) と, 行の通し番号の名前と, 後ろに続く番号の語
+RUN_WORDS = ("episode", "ep", "traj", "trajectory", "rollout")
+RUN_HEADS = (*RUN_WORDS, "demo", "run", "sequence", "seq")
+ROW_NAMES = ("index", "idx")
+ROW_HEADS = ("frame", "row")
+NUMBER_WORDS = ("index", "idx", "id", "number")
+
 # 動作をした後で分かる値の名前の語
 LATER_WORDS = (
     NEXT_WORD, "reward", "rewards", "done", "dones", "terminal", "terminals",
@@ -59,6 +75,94 @@ def is_later(name: str) -> bool:
     later = not {*LATER_WORDS}.isdisjoint(words_of(name))
 
     return later
+
+
+def is_answer(name: str) -> bool:
+    """
+    はっきり正解と書いた名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        配列か値の名前
+
+    Returns
+    ----------
+    answer: bool
+        target, label, y, gt などの語があれば True (動作の後で分かる値の名前は除く)
+    """
+    told = not {*ANSWER_WORDS}.isdisjoint(words_of(name)) or any(
+        word in name for word in ANSWER_LETTERS
+    )
+    answer = told and not is_later(name)
+
+    return answer
+
+
+def is_counter(name: str) -> bool:
+    """
+    何回目の記録か, 何番目の行かを表す番号の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        配列か値の名前
+
+    Returns
+    ----------
+    counter: bool
+        episode, episode_index, traj_id, index, frame_index などなら True. 長さや
+        合計 (episode_length など), 課題の番号 (task_index), 時刻 (timestamp, step)
+        は, 求めたいものを決めるのに使えるので False
+    """
+    words = words_of(name)
+    counter = len(words) == 1 and words[0] in (*RUN_WORDS, *ROW_NAMES) or (
+        len(words) == 2 and words[0] in (*RUN_HEADS, *ROW_HEADS)
+        and words[1] in NUMBER_WORDS
+    )
+
+    return counter
+
+
+def lead_of(names: Iterable[str]) -> Optional[str]:
+    """
+    入力にする配列のうち, 先頭に並べるものの名前を返す関数
+
+    Parameters
+    ----------
+    names: Iterable[str]
+        入力にする配列の名前
+
+    Returns
+    ----------
+    lead: Optional[str]
+        1 つ目の名前. 記録の番号は, ほかに入力があれば飛ばす (無ければ None)
+    """
+    names = [*names]
+    lead = next((name for name in names if not is_counter(name)), None) or (
+        names[0] if names else None
+    )
+
+    return lead
+
+
+def follows_action(name: str) -> bool:
+    """
+    動作の結果として決まる値の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        配列か値の名前
+
+    Returns
+    ----------
+    follows: bool
+        is_later のうち, 次の時刻の動作でなければ True
+    """
+    follows = is_later(name) and {*ACTION_WORDS}.isdisjoint(words_of(name))
+
+    return follows
 
 
 def next_names(names: Iterable[str]) -> list[str]:
@@ -125,14 +229,15 @@ def action_choice(
     ----------
     choice: Optional[dict]
         target (動作の配列) と input (先に並べる入力の配列). 動作の配列が 1 つに決
-        まらないか, 正解が名前で分かるか (次の状態は, 動作と両方あれば動作を先にす
-        る), 動作を決めるのに使える配列が無ければ None
+        まらないか, はっきり正解と書いた名前の配列を ML-EDA が正解にしたか, 動作を
+        決めるのに使える配列が無ければ None. 次の状態や深度や, 相手が写真というだ
+        けで正解にした配列より, 動作を先にする
     """
     target = action_of(dict.fromkeys([*reading["names"], *columns]))
-    named = reading["named"] and not next_names([str(reading["target"])])
+    named = reading["named"] and is_answer(str(reading["target"]))
     given = [name for name in (reading["main"], *reading["names"])
              if name != target and not is_later(name)]
-    choice = {"target": target, "input": given[0]} if (
+    choice = {"target": target, "input": lead_of(given)} if (
         target is not None and given and not named
     ) else None
 
