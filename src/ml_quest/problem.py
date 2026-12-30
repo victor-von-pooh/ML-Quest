@@ -1640,7 +1640,7 @@ def set_names(problem: dict) -> Optional[Sets]:
     return sets
 
 
-def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any]:
+def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any, Any]:
     """
     正解の配列か, 求めたい 1 件に 1 つの値に入っている, 整数の記録を返す関数
 
@@ -1651,10 +1651,10 @@ def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any]:
 
     Returns
     ----------
-    seen: tuple[Any, Any, Any, Any, Any]
+    seen: tuple[Any, Any, Any, Any, Any, Any]
         正解の元の名前, 値の数, 種類の番号に見えるかの guess, 0 から始まらなければ一
-        番小さい値の first, 数えない所の番号の blank (整数だけの正解でなければ, 名前
-        のほかは None)
+        番小さい値の first, 数えない所の番号の blank, 1 件ごとに 1 が 1 つだけの並び
+        かの marks (整数だけの正解でなければ, 名前のほかは None)
     """
     target = "data.shapes.target"
     name = get_value(problem, f"{target}.origin")
@@ -1664,7 +1664,8 @@ def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any]:
         name = get_value(problem, "data.reading.sets.integers.name") or name
     record = record if isinstance(record, dict) else {}
     seen = name, *(
-        record.get(key) for key in ("count", "guess", "first", "blank")
+        record.get(key)
+        for key in ("count", "guess", "first", "blank", "marks")
     )
 
     return seen
@@ -1685,11 +1686,12 @@ def integers_of(problem: dict) -> Optional[Integers]:
         値の数と, 種類の番号とみなすか (答えていなければ, データを入れたときに見分
         けた結果. 整数だけの正解でなければ None)
     """
-    _, count, guess, first, blank = seen_integers(problem)
+    _, count, guess, first, blank, marks = seen_integers(problem)
     if count is None:
         return None
     chosen = get_value(problem, INTEGERS) or guess
-    integers = Integers(int(count), chosen == CLASSES, int(first or 0), blank)
+    integers = Integers(int(count), chosen == CLASSES, int(first or 0), blank,
+                        bool(marks))
 
     return integers
 

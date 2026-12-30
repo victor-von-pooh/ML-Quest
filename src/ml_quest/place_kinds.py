@@ -63,8 +63,8 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     record: Optional[dict]
         count (値の数. 0 から count - 1 まで) と guess (CLASSES か AMOUNTS) と, 残り
         の値から離れた BLANK があれば blank (BLANK. 数えない所とみなし, count に入れ
-        ない). 値が 0 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ
-        None
+        ない). 選んだ種類の所だけを 1 にした並びなら, marks (True) と, count に種類の
+        数. 値が 0 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
     """
     frame = data.frame
     ends = frame.reindex(columns=["target_min", "target_max"]).dropna()
@@ -85,6 +85,9 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
         most = most_beside_blank(data, items, trait.get("padded"))
         if most is None:
             return None
+    kinds = marked_kinds(frame, trait, items)
+    if kinds is not None:
+        return {"count": kinds, "guess": CLASSES, "marks": True}
     count = most + 1
     classes = count == 2 or names_kinds(str(trait.get("origin") or "")) or (
         is_scattered(items, count, BLANK if marked else None)
@@ -93,6 +96,46 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
               **({"blank": BLANK} if marked else {})}
 
     return record
+
+
+def marked_kinds(
+    frame: pd.DataFrame, trait: Mapping, items: Sequence[np.ndarray]
+) -> Optional[int]:
+    """
+    正解の配列が, 選んだ種類の所だけを 1 にした並び (one-hot) なら, 種類の数を返す関
+    数
+
+    Parameters
+    ----------
+    frame: pd.DataFrame
+        ML-EDA の表 (target_max と target_mean は, 件ごとの最大と平均)
+    trait: Mapping
+        正解の配列の記録 (値は 0 以上の整数だけ)
+    items: Sequence[np.ndarray]
+        picked_items で選んで読んだ配列
+
+    Returns
+    ----------
+    count: Optional[int]
+        1 列の並びならその長さ, ほかはチャンネルの数. どの件も, 場所ごとに 1 が 1 つ
+        だけでなければ None (長さをそろえた 1 列は, 時刻の順のことが多いので None)
+    """
+    channels, *places = trait["shape"]
+    single = channels == 1
+    if single and (len(places) != 1 or trait.get("padded")):
+        return None
+    count = places[0] if single else channels
+    means = frame.reindex(columns=["target_mean"]).dropna()["target_mean"]
+    if not 2 <= count <= MOST_KINDS or means.empty or (
+        frame["target_max"].max() != 1
+        or ((means * count - 1).abs() >= 1e-3).any()
+    ):
+        return None
+
+    # 平均だけでは, 1 の付いた軸が分からないので, 選んだ件の中身を見る
+    once = all((item.sum(axis=int(single)) == 1).all() for item in items)
+
+    return count if once else None
 
 
 def most_beside_blank(

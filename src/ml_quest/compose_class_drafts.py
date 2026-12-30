@@ -32,11 +32,14 @@ class Integers(NamedTuple):
         一番小さい値 (1 から始まる番号なら, 0 の点数は使わない)
     blank: Optional[int]
         数えない所に付けた番号 (count に入れない. 無ければ None)
+    marks: bool
+        番号でなく, 選んだ種類の所だけを 1 にした並び (one-hot) か
     """
     count: int
     classes: bool
     first: int = 0
     blank: Optional[int] = None
+    marks: bool = False
 
 
 def integers_note(
@@ -63,9 +66,20 @@ def integers_note(
         「式で使うもの」の欄に書く, 覚え書きの行
     """
     count, first = integers.count, integers.first
+    each = f"{unit}ごとに" if unit else ""
+    if integers.marks:
+        read = (
+            f"なので、{count} 種類から 1 つを選んだ印とみなしました。モデルは{each} "
+            f"{count} 個の点数を出し、一番大きい種類の所だけを 1 にして答えます。大き"
+            "さに意味のある数"
+        ) if integers.classes else (
+            "ですが、大きさに意味のある数とみなしました。種類を 1 つ選んだ印"
+        )
+        note = (f"# {name} は{each or ' 1 件ごとに'} 1 が 1 つだけで残りが 0 {read}"
+                f"なら、{again}")
+        return note
     held = "0 と 1 だけ" if count == 2 else f"{first} から {count - 1} の整数"
     made = f"0 から {count - 1} の " if first else ""
-    each = f"{unit}ごとに" if unit else ""
     blank = "" if integers.blank is None else f"{integers.blank} を除くと "
     read, other = (
         f"なので、{count - first} 種類の番号とみなしました。モデルは{each} {made}"
@@ -120,6 +134,9 @@ def class_lines(
         for name in (SCORES, TRUTH, TRUTHS, GUESSES, SHARED, COUNTED_NAME,
                      CLEARED_NAME)
     ]
+    # 選んだ種類だけを 1 にした並びは, 種類の軸を番号に直して選ぶ
+    marks = integers.marks
+    shape = (1, *shape[1:] * (shape[0] > 1)) if marks else shape
     count, (channels, *places) = integers.count, shape
     single, letters = channels == 1, PLACE_LETTERS[:len(places)]
 
@@ -158,8 +175,10 @@ def class_lines(
         counted = f" * {kept}[{spread}, None]"
         right = f"where({kept}{picked}, {truth}, -100)"
         here = cleared if target == cleared else f"where({kept}, {target}, 0)"
+    known = f"{here}{picked if not (marks and places) else ''}"
+    known = f"argmax({known}, dim=1)" if marks else known
     lines += [
-        f"{truth} = {here}{picked}", f"{value} = argmax({scores}, dim=1)",
+        f"{truth} = {known}", f"{value} = argmax({scores}, dim=1)",
         *(f"{name} = sum({made}{counted}, dim={dims})" for name, made in (
             (truths, f"one_hot({truth}, {count})"),
             *([(guesses, f"one_hot({value}, {count})")] if places else []),
@@ -168,7 +187,10 @@ def class_lines(
     ]
 
     # 答えを正解と同じ形にすると, 推論で, 長さの違う件の答えが元の長さに戻る
-    shown = f"{value}[:, None]" if single else value
+    shown = f"one_hot({value}, {count})" if marks else value
+    shown = f"einsum('b{letters}c->bc{letters}', {shown})" if (
+        marks and places
+    ) else f"{shown}[:, None]" if single else shown
 
     # 場所の無い課題では, 普通は accuracy だけを見るので, 初めの mIoU を外す
     measures = class_measures(truths, guesses, shared)[0 if places else 1:]
