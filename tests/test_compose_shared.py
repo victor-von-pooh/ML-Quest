@@ -122,6 +122,20 @@ def test_changed_argument_is_told(after: str, name: str) -> None:
     assert fault.example == "u = u + 1"
 
 
+@pytest.mark.parametrize("first", [True, False])
+def test_order_of_the_rules_does_not_matter(first: bool) -> None:
+    """
+    呼ぶ側の def を先に書いても後に書いても, 呼ばれる側の同じ行を伝える
+    """
+    caller = "def f(u):\n    return g(2 * u) + 1"
+    called = "def g(u):\n    w = u * 2\n    q = w\n    q += 1\n    return w"
+    rows = [caller, called] if first else [called, caller]
+    fault, = read("\n".join([*rows, "答え = f(x)"])).faults
+    assert (fault.line, fault.text) == (7 if first else 5, "q += 1")
+    assert fault.example == "q = q + 1"
+    assert "この行で w の値も変わります。" in fault.message
+
+
 @pytest.mark.parametrize("rows, after, name, example", [
     (("v /= 2", "return u / torch.abs(x)"), "答え = f(y, x)", "x",
      "v = v / 2"),
@@ -139,6 +153,45 @@ def test_outer_name_of_the_argument_is_told(
     assert (fault.line, fault.text) == (4, rows[0])
     assert f"渡した {name} の値も変えます" in fault.message
     assert fault.example == example
+
+
+@pytest.mark.parametrize("rows, call, words", [
+    # 変えた後に, 渡した値を外の名前か, その一部に付けた名前で読む
+    (("u += 1", "return u * h"), "f(h)", "渡した h の値も変えます"),
+    (("r = h[:, :]", "u += 1", "return u * r"), "f(h)",
+     "渡した h の値も変えます"),
+    (("a = g(u)", "return a * h"), "f(h)", "渡した h の値も変えます"),
+    # 外の名前の値を変え, 渡した値として読む
+    (("r = h[:, :]", "r += 1", "return u"), "f(h)",
+     "def の外の h の値も変えます"),
+    (("r = h", "r += 1", "return r"), "f(2) * h",
+     "def の外の h の値も変えます"),
+    # 名前を付けて渡した値を, そのまま返す def
+    (("a = same(v=u, w=2)", "a += 1", "return u"), "f(2 * x)",
+     "この行で u の値も変わります。")
+])
+def test_names_outside_are_followed(
+    rows: tuple[str, ...], call: str, words: str
+) -> None:
+    """
+    def の外の名前を, 中で読む形と変える形も, 同じ値を指すかを調べる
+    """
+    others = ("h = x + 0\ndef g(k):\n    k += 1\n    return k\n"
+              "def same(w, v):\n    return v\n")
+    fault, = read(others + written(*rows, after=f"答え = {call}")).faults
+    assert words in fault.message
+    assert fault.example.endswith(" + 1")
+
+
+def test_names_read_before_the_change_are_kept() -> None:
+    """
+    値を変える前にだけ読む外の名前は, 渡した値と同じでも止めない
+    """
+    reading = read("h = x + 0\n" + written(
+        "w = u * h", "u += 1", "return w + u", after="答え = f(h)"
+    ))
+    assert not reading.faults
+    assert reading.values["答え"] == "(h * h) + (h + (1))"
 
 
 @pytest.mark.parametrize("rows, after, formula", [

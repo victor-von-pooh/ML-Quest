@@ -6,7 +6,7 @@ import copy
 from dataclasses import dataclass, field, replace
 import itertools
 import re
-from typing import Iterator, Mapping, NamedTuple, Optional
+from typing import Collection, Iterator, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_defs import Rule
 from ml_quest.compose_lines import FIELDS, Fault, numbered_lines
@@ -46,30 +46,38 @@ class Source(NamedTuple):
 
 
 class Change(NamedTuple):
-    # 値をその場で変える所. 変える値と, 別の名前を後で使うときに直す所
+    # 値をその場で変える所. 変える値と, 別の名前を後で使うときに直す所と, 変えた後に
+    # 同じ行で読む名前と, 変える値をその行で渡しているか
     source: Source
     fault: Fault
+    later: Collection[str] = ()
+    passed: bool = True
 
 
 @dataclass
 class Scope:
     # 名前から, 指している値の番号, 一部だけを指すときの選んだ所, 名前を付けた回ごと
     # の番号と, ただの数の名前. stale は, 一緒に変わった名前から, 直す所. taken は,
-    # 値の番号から, その値を受け取った名前
+    # 値の番号から, その値を受け取った名前か, def の外の名前. inner は, def の中の名前
     values: dict[str, int] = field(default_factory=dict)
     pieces: dict[str, Optional[Piece]] = field(default_factory=dict)
     turns: dict[str, int] = field(default_factory=dict)
     counts: set[str] = field(default_factory=set)
     stale: dict[str, Fault] = field(default_factory=dict)
     taken: dict[int, str] = field(default_factory=dict)
+    inner: Collection[str] = ()
 
 
 @dataclass
 class Effect:
-    # 1 つの決まりを呼ぶと起きること. changed は, 受け取る値の名前から, その値を変え
-    # る行. shown は, 終わりの式がそのまま指す受け取る値の名前
+    # 1 つの決まりを呼ぶと起きること. changed は, 受け取る値か外の名前から, その値を
+    # 変える行. later は, 同じ名前から, 変えた後に読む外の名前. reads は, 読む外の名前
+    # の全て. shown は, 終わりの式がそのまま指す名前. faults は, 決まりの中の直す所
     changed: dict[str, Fault] = field(default_factory=dict)
+    later: dict[str, set[str]] = field(default_factory=dict)
+    reads: set[str] = field(default_factory=set)
     shown: Optional[str] = None
+    faults: list[Fault] = field(default_factory=list)
 
 
 def shared_faults(
@@ -151,13 +159,16 @@ class Follower:
             直す所
         """
         faults = [fault for name in self.rules
-                  for fault in self.studied(name)[1]]
+                  for fault in self.studied(name).faults]
 
         return faults
 
-    def studied(self, name: str) -> tuple[Effect, list[Fault]]:
+    def studied(self, name: str) -> Effect:
         """
         1 つの決まりの中をたどる関数
+
+        先に書いた決まりが後の決まりを呼ぶこともあるので, たどった結果は, 直す所も
+        含めて覚えておく
 
         Parameters
         ----------
@@ -167,16 +178,15 @@ class Follower:
         Returns
         ----------
         effect: Effect
-            呼ぶと起きること
-        faults: list[Fault]
-            決まりの中の直す所
+            呼ぶと起きることと, 決まりの中の直す所
         """
         if name in self.effects:
-            return self.effects[name], []
+            return self.effects[name]
 
         # 自分を呼ぶ決まりで, 終わりなくたどらないようにする
         effect = self.effects[name] = Effect()
-        rule, scope = self.rules[name], Scope()
+        rule = self.rules[name]
+        scope = Scope(inner=rule.inner())
         for taken in rule.taken:
             scope.values[taken] = next(self.fresh)
             scope.taken[scope.values[taken]] = taken
@@ -184,9 +194,9 @@ class Follower:
                 for number in rule.rest if number in self.lines]
         if not rows:
             rows = [("names", rule.line, "", f"return {rule.body}")]
-        faults = self.followed(rows, scope, effect)
+        effect.faults = self.followed(rows, scope, effect)
 
-        return effect, faults
+        return effect
 
     def followed(
         self, rows: list[tuple[str, int, str, str]], scope: Scope,
@@ -216,6 +226,8 @@ class Follower:
                        if word in scope.stale]
             if tree is None:
                 continue
+            if effect is not None:
+                self.outer_reads(tree, scope, effect)
             value = getattr(tree, "value", None)
             targets = [tree.target] if isinstance(tree, ast.AnnAssign) else (
                 getattr(tree, "targets", [])
@@ -236,7 +248,7 @@ class Follower:
             elif effect is not None and isinstance(tree, ast.Return):
                 source = self.source(value, scope)
                 effect.shown = scope.taken.get(
-                    scope.values.get(source.name, -1)
+                    self.number(source.name, scope)
                 ) if source else None
 
         return faults
@@ -281,13 +293,12 @@ class Follower:
             ) or node.func.id not in self.rules:
                 continue
             rule = self.rules[node.func.id]
-            given = {**dict(zip(rule.taken, node.args)), **{
-                item.arg: item.value for item in node.keywords if item.arg
-            }}
-            for taken, fault in self.studied(rule.name)[0].changed.items():
-                source = self.source(given.get(taken), scope)
+            effect = self.studied(rule.name)
+            for taken, fault in effect.changed.items():
+                source = self.source(given_to(rule, node, taken), scope)
                 if source:
-                    yield Change(source, fault)
+                    yield Change(source, fault, effect.later[taken],
+                                 taken in rule.taken)
 
     def changed(
         self, change: Change, scope: Scope, made: list[str], tree: ast.stmt,
@@ -314,8 +325,8 @@ class Follower:
         faults: list[Fault]
             決まりを呼んだ行の中で, 変わる値をほかの所にも使っている場合の直す所
         """
-        (name, piece), fault = change
-        number = scope.values.setdefault(name, next(self.fresh))
+        (name, piece), fault, later, passed = change
+        number = self.number(name, scope)
         kept = isinstance(tree, ast.AugAssign) and tree.target.id == name
         others = [other for other, value in scope.values.items()
                   if value == number and not (kept and other == name)
@@ -327,18 +338,23 @@ class Follower:
                 )
         taken = scope.taken.get(number)
         if effect is not None and taken is not None:
+            way = "呼ぶときに渡した" if taken in scope.inner else "def の外の"
+            effect.later.setdefault(taken, set()).update(
+                later, () if kept else {*names_in(tree, "")} - {*scope.inner}
+            )
             effect.changed.setdefault(taken, replace(fault, message=(
-                "この行は、呼ぶときに渡した {} の値も変えます (PyTorch と NumPy の動"
-                "き)。{} をほかの所でも使っているので、「"
-                f"{fault.example}」と書いてください。"
+                f"この行は、{way} {{}} の値も変えます (PyTorch と NumPy の動き)。"
+                f"{{}} をほかの所でも使っているので、「{fault.example}」と書いてくだ"
+                "さい。"
             )))
 
-        # f(h) * h のように, 同じ行のほかの所でも使う値
-        used = [node.id for node in ast.walk(tree)
-                if isinstance(node, ast.Name)
-                and isinstance(node.ctx, ast.Load)]
+        # f(h) * h のように, 同じ行のほかの所でも使う値と, h を渡した def の中で, h の
+        # まま読む値
+        used = [*later, *(node.id for node in ast.walk(tree)
+                          if isinstance(node, ast.Name)
+                          and isinstance(node.ctx, ast.Load))]
         again = [other for other in others
-                 if used.count(other) > (other == name)]
+                 if used.count(other) > (passed and other == name)]
         faults = [] if kept or not again else [replace(
             fault, message=fault.message.replace("{}", again[0])
         )]
@@ -380,7 +396,7 @@ class Follower:
         fresh, parted = next(self.fresh), len(pairs) > len(targets) and (
             len({id(part) for _, part in pairs}) == 1
         )
-        numbers = [scope.values.setdefault(source.name, next(self.fresh))
+        numbers = [self.number(source.name, scope)
                    if source else fresh if len(targets) > 1
                    else next(self.fresh) for _, source, _ in found]
         for place, ((name, source, counted), number) in enumerate(
@@ -395,6 +411,61 @@ class Follower:
             scope.counts.discard(name)
             if counted:
                 scope.counts.add(name)
+
+    def number(self, name: str, scope: Scope) -> int:
+        """
+        名前の指す値の番号を返す関数
+
+        Parameters
+        ----------
+        name: str
+            名前
+        scope: Scope
+            名前の指す値 (初めて見る名前は, def の外の名前として書き込む)
+
+        Returns
+        ----------
+        number: int
+            番号
+        """
+        if name not in scope.values:
+            scope.values[name] = next(self.fresh)
+            scope.taken[scope.values[name]] = name
+
+        return scope.values[name]
+
+    def outer_reads(
+        self, tree: ast.stmt, scope: Scope, effect: Effect
+    ) -> None:
+        """
+        def の中の 1 行が読む, 外の名前を書き込む関数
+
+        Parameters
+        ----------
+        tree: ast.stmt
+            行の構文木
+        scope: Scope
+            名前の指す値
+        effect: Effect
+            呼ぶと起きること
+
+        Returns
+        ----------
+        None
+        """
+        names = {*names_in(tree, "")}
+
+        # r = h[:, :] の後の r は, 外の h を読む
+        names |= {scope.taken[number] for name, number in scope.values.items()
+                  if name in names and number in scope.taken}
+        names -= {*scope.inner}
+        for name in names & {*self.rules}:
+            names |= self.studied(name).reads
+        effect.reads |= names - {*self.rules}
+
+        # 値を変えた行より後の行で読む名前だけを, 変えた後に読む名前とみなす
+        for later in effect.later.values():
+            later |= names
 
     def source(
         self, node: Optional[ast.expr], scope: Scope
@@ -425,11 +496,11 @@ class Follower:
             inner = node.value if node.attr in VIEW_PARTS else None
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             rule = self.rules.get(node.func.id)
-            shown = self.studied(rule.name)[0].shown if rule else None
-            place = list(rule.taken).index(shown) if rule and shown else 0
-            inner = node.args[place] if len(node.args) > place and (
-                shown or rule is None and node.func.id in VIEWS
-            ) else None
+            shown = self.studied(rule.name).shown if rule else None
+            inner = given_to(rule, node, shown) if rule and shown else (
+                node.args[0] if rule is None and node.args
+                and node.func.id in VIEWS else None
+            )
         elif isinstance(node, ast.Call) and isinstance(
             node.func, ast.Attribute
         ) and node.func.attr in VIEWS:
@@ -475,6 +546,34 @@ class Follower:
                 node.id = f"{node.id} {turn}"
 
         return marked
+
+
+def given_to(rule: Rule, call: ast.Call, name: str) -> Optional[ast.expr]:
+    """
+    決まりの中の名前が指す, 呼んだ所の式を返す関数
+
+    Parameters
+    ----------
+    rule: Rule
+        呼ぶ決まり
+    call: ast.Call
+        呼び出し
+    name: str
+        決まりの受け取る値の名前か, 決まりの外の名前
+
+    Returns
+    ----------
+    given: Optional[ast.expr]
+        渡した式 (渡していなければ None). 外の名前なら, 同じ名前
+    """
+    values = {**dict(zip(rule.taken, call.args)), **{
+        item.arg: item.value for item in call.keywords if item.arg
+    }}
+    given = values.get(name) if name in rule.taken else (
+        ast.Name(name, ast.Load())
+    )
+
+    return given
 
 
 def are_apart(first: Optional[Piece], second: Optional[Piece]) -> bool:
