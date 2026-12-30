@@ -110,3 +110,52 @@ def test_answers_are_kept_while_loss_is_uneven(
                for item in questions(problem))
     assert any("軸の数が違うので" in item["message"]
                for item in check(problem))
+
+
+@pytest.mark.parametrize("user", [
+    "ずれ = u(array)[:, 0] - gap", "g: u(array)",
+    "s: 4 回, 始め array[:, 0], 次 s + u(s)"
+])
+@pytest.mark.parametrize("line", [
+    "u", "u:", "u: モデル", "u: モデル ->", "u: モデル 3 ->"
+])
+def test_unfinished_model_is_told(line: str, user: str) -> None:
+    """
+    モデルの行を書いている途中で, 途中の量, 決まっている値, 繰り返しがそのモデルを
+    使い, NumPy の書き方で軸を並べ替える行もあるときに, 止まらず, モデルの行を直す所
+    として伝える
+    """
+    turned = "並び = np.swapaxes(center, 1, 2)"
+    reading = read_written({
+        "names": f"{line}\n{user}\n{turned}", "terms": "差: mean(gap ** 2)",
+        "measures": "", "uses": "見込み: u(array)"
+    }, data=DATA)
+    assert ("names", 1) in {
+        (fault.field, fault.line) for fault in reading.faults
+    }
+    assert reading.values["並び"] == "transpose(center)"
+
+
+def test_answers_are_kept_while_model_is_unfinished(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    モデルの行を終わりから 1 文字ずつ消していく間も, 答えを受け取り, 問いと直す所を
+    画面に出せる
+    """
+    model = "u: モデル 1 -> 1"
+    names = (
+        "x: 0..1\n{model}\n答え = u(x)\n格子 = np.ones((2, 3))\n"
+        "向き = np.swapaxes(格子, 0, 1)"
+    )
+    monkeypatch.setitem(FORMULAS, "turned", (
+        names.format(model=model), "差: mse(答え, sin(x))"
+    ))
+    problem = composed("turned")
+    for length in range(len("u: モデル 1 -> "), -1, -1):
+        problem = answer(problem, f"{PART}.compose.names",
+                         names.format(model=model[:length]))
+        shown = {item["id"]: item for item in questions(problem)}
+        assert shown[f"{PART}.compose.names"]["answered"]
+        assert any(item["id"].startswith(f"{PART}.compose")
+                   for item in check(problem))
