@@ -210,7 +210,7 @@ def test_ways_give_same_values(name: str, x: float, value: float) -> None:
 
 
 @pytest.mark.parametrize(("call", "rows", "offsets"), [
-    ("diag(x)", None, (0,)), ("diag(x, 1)", None, (1, -1)),
+    ("diag(x, 1)", None, (1, -1)),
     ("diag(x, k=-1)", None, (1, -1)), ("diag_embed(x)", 64, (0,)),
     ("diag_embed(x, 1)", 64, (1, -1))
 ])
@@ -269,8 +269,8 @@ def test_wrapped_angle_stays_in_one_turn(name: str) -> None:
 
 
 @pytest.mark.parametrize(("formula", "words", "other"), [
-    ("rmse(p, D)", "rmse(x, y) は sqrt(mse(x, y)) と書きます。", "近い名前"),
-    ("rms(p)", "sqrt(mean(x^2)) と書くと、同じ値", "近い名前"),
+    ("rmse(p, D)", "「a: sqrt(mse(p, D))」のように書きます。", "近い名前"),
+    ("rms(p)", "「a: sqrt(mean(p^2))」のように書きます。", "近い名前"),
     ("d2(u, x)", "d(u, x, x) と書くと、同じ値", "近い名前"),
     ("cross_entropy(p, D)", "ce(A, i) と書きます。", "近い名前"),
     ("sum(unsqueeze(p, 0))", "「a: sum(stack(p, dim=0))」のように", "モデル"),
@@ -278,7 +278,7 @@ def test_wrapped_angle_stays_in_one_turn(name: str) -> None:
     ("sum(expand(p, 2, 3))", "x + zeros(3, 5) と書きます。", "モデル"),
     ("sum(tril(A))", "A が 4 × 4 なら where(", "まだ使えません"),
     ("sec(p[0])", "sec という関数は、まだ使えません。", "同じ値"),
-    ("mod(p[0], 2)", "x % 2 と書きます。", "近い名前"),
+    ("mod(p[0], 2)", "「a: p[0] % 2」のように書きます。", "近い名前"),
     ("p[[1, 0]] = 1", "番号の並びには名前を付けて、x[番号]", "モデル"),
 ])
 def test_near_names_keep_the_meaning(

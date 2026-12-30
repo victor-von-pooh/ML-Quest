@@ -616,7 +616,7 @@ def written_views(checker: "Checker", texts: Iterable[str]) -> set[str]:
                 isinstance(given[0], (ast.List, ast.Tuple))
             )
             inner = given[0].elts if listed else (
-                given[:1] if name in ADDING else []
+                given[:1] if name in (*ADDING, "outer") else []
             )
             views |= {LINE} if inner and all(
                 value_view(checker, item) == LINE for item in inner

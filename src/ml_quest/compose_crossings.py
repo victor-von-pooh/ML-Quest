@@ -8,7 +8,7 @@ import itertools
 from typing import Collection, Iterator, Mapping, Optional
 
 from ml_quest.compose_aligned import aligned_formulas, lined_form
-from ml_quest.compose_axis_marks import MARKS
+from ml_quest.compose_axis_marks import PAIRING
 from ml_quest.compose_axis_sources import (
     added_by, is_doubtful, is_stacked, marked_hint, spread_nodes
 )
@@ -48,8 +48,10 @@ def settle_crossed(
         欄の名前と行の番号から, 直した行 (直す行が無ければ空)
     """
     checker, texts = Checker(reading, data, traits), written_formulas(first)
-    marked = {name for name, text in texts if MARKS.search(text)}
-    if not marked and not any("@" in text for _, text in texts):
+    marked = {name for name, text in texts if PAIRING.search(text)}
+    if not marked and not any(
+        "@" in text for _, text in written_formulas(reading)
+    ):
         return {}
     views = written_views(checker, [text for _, text in texts])
     shapes = Shapes(reading, data)
@@ -81,26 +83,26 @@ def settle_crossed(
     return rows
 
 
-def written_formulas(first: Reading) -> list[tuple[str, str]]:
+def written_formulas(reading: Reading) -> list[tuple[str, str]]:
     """
-    書いたままの式を, 式の名前と一緒に並べる関数
+    全ての式を, 式の名前と一緒に並べる関数
 
     Parameters
     ----------
-    first: Reading
-        書いたままの式を読んだもの
+    reading: Reading
+        読んだ行 (書いたままの式を読んだものなら, 書いたままの式が並ぶ)
 
     Returns
     ----------
     texts: list[tuple[str, str]]
-        式の名前と, 書いたままの式
+        式の名前と式
     """
     texts = [
-        *first.values.items(),
-        *((name, text) for name, state in first.states.items()
+        *reading.values.items(),
+        *((name, text) for name, state in reading.states.items()
           for text in state.values()),
         *((name, item["formula"]) for part in ("terms", "measures", "uses")
-          for name, item in getattr(first, part).items())
+          for name, item in getattr(reading, part).items())
     ]
     texts = [(name, text) for name, text in texts if isinstance(text, str)]
 

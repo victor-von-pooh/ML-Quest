@@ -18,6 +18,7 @@ from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
 from ml_quest.compose_logic import UNEQUAL, spelled_logic
+from ml_quest.compose_same_calls import spelled_calls, spelled_picks
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, SPREAD, FormulaError, clean_text, formula_names,
     parse_formula, relation_of
@@ -144,16 +145,21 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
+    # 掛け算の記号を省いた式は, 記号を足した後でないと呼び出しを読めないので, 終わり
+    # にもう 1 度試す
+    calls = functools.partial(spelled_calls, looped=looped)
     steps = [spelled_axis_marks, spelled_sides, spelled_pointed, spelled_bars,
-             spelled_logic, spelled_words, spelled_lists, spelled_axes,
-             spelled_slopes, spelled_places, spelled_products, spelled_labels]
+             spelled_logic, spelled_words, calls, spelled_lists,
+             spelled_axes, spelled_slopes, spelled_places, spelled_products,
+             spelled_labels, calls]
     if sure:
         steps = [SURE_STEPS.get(step, step) for step in steps
                  if step not in (spelled_bars, spelled_labels)]
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
+    plain = spelled_picks(checker, plain_line(text).replace("**", "^"))
     fixed = spelled_logic(checker, spelled_alike(checker, spelled_chosen(
-        checker, plain_line(text).replace("**", "^"), looped
+        checker, plain, looped
     )))
     # keepdim= に書く True と False と, 軸を足す None は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names

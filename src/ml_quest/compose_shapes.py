@@ -383,8 +383,11 @@ class Shapes:
             first[:len(first) - width] or [ROWS]
         )
         # 画像や波形のモデルは, 書いた大きさ (データをそのまま受け取るなら, 今
-        # のデータの形) と違う大きさでも使える
-        wanted = received.get("shape", self.data.get(received.get("data")))
+        # のデータの形) と違う大きさでも使える. data は, 行を読み終えるまでは
+        # source に入っている
+        wanted = received.get("shape", self.data.get(
+            received.get("data", received.get("source"))
+        ))
         if self.place is not None and width and width > 1 and first and (
             first[-width:] != wanted
         ):
