@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from ml_quest import attach_data
+from ml_quest.compose_length import BATCH_SIZE
 from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK, VOLUME_SIDE
-from ml_quest.compose_skeleton import BATCH_SIZE
 from test_compose_photos import exported, refitted
 from test_folder_pairs import started, write_arrays, written
 

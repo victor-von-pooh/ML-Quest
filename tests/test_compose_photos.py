@@ -10,8 +10,8 @@ import pytest
 import yaml
 
 from ml_quest import attach_data, make_project, next_steps, recipe_from
+from ml_quest.compose_length import BATCH_SIZE, EPOCH_LIMITS
 from ml_quest.compose_photos import AMOUNTS, LONG_SIDE
-from ml_quest.compose_skeleton import BATCH_SIZE, EPOCH_LIMITS
 from test_folder_pairs import started, write_arrays, write_pictures, written
 
 # 写真から同じ大きさの画像を出す課題と, 2 枚をつないで渡す課題

@@ -200,7 +200,7 @@ READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
                 "missing_depth", "shapes", "levels", "split",
                 "unused_split", "scenes", "interval_seconds", "reading",
-                "demonstrations")
+                "demonstrations", "rows")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1933,6 +1933,7 @@ def read_values(
         **given_split(data, eda.recipe.GIVEN_SPLITS),
         "scenes": scenes_of(data),
         "demonstrations": record,
+        "rows": len(data.frame),
     }
     columns = [str(name) for name in data.frame.columns]
     result = (values, columns)

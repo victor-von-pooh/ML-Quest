@@ -6,7 +6,9 @@ import math
 from typing import NamedTuple, Optional, Union
 
 from ml_quest.compose_draws import Draws
+from ml_quest.compose_length import learning_length
 from ml_quest.compose_lines import Reading
+from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_photos import (
     AMOUNTS, KEPT_ITEMS, QUICK, STEADY, has_sides, is_tied, learned_ports,
@@ -14,14 +16,14 @@ from ml_quest.compose_photos import (
 )
 from ml_quest.compose_role import (
     data_traits, is_target_array, paired_names, read_composed, read_shapes,
-    used_data
+    takes_all_rows, used_data, written_split
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes
 from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.item_fit import fitted_items
 from ml_quest.mixed_pairs import fitted_partners
-from ml_quest.problem import content_kind_of
+from ml_quest.problem import content_kind_of, get_value
 
 # 1 件の中身が数値の配列の種類
 ARRAY = "array"
@@ -59,17 +61,33 @@ COARSE_NOTE = (
     "を小さくするか、手順を外してください。格子の大きさを変えると、1 回に渡す件数も、"
     "学習の始めに自動で変わります。"
 )
-# 粗くせずに学べるが, 粗くするより時間とメモリを使う立体の文. 時間は, 立体から同じ大き
-# さの立体を求める初めの形のモデルの, 更新 1 回の時間と回数から出した. メモリは, 学習
-# の前の確認から推論パッケージの書き出しまでで一番多い量
+# 粗くせずに学べるが, 粗くするより時間とメモリを使う立体の文
 SLOW_NOTE = (
     "格子が {before} と細かいままでも学習できますが、時間とメモリを多く使います。"
 )
 TIME_NOTE = (
-    "64 x 64 x 64 の立体から同じ大きさの立体を求める課題では、8 GB の Mac で更新 1 回"
-    "に約 0.9 秒、更新が 3,000 回の学習に 45 分ほどかかり、メモリを約 3.6 GB 使います"
-    "。"
+    "この課題の更新は約 {updates} 回なので、8 GB の Mac では学習に {time}ほどかかりま"
+    "す。"
 )
+# 件数が分からないときの文と, その中で時間を伝える件数
+TIMES_NOTE = (
+    "更新の回数はデータの件数で変わります。8 GB の Mac では学習に、{times}ほどかかりま"
+    "す。"
+)
+TIMES_ROWS = (200, 1000, 5000)
+# 学習の前の確認から, 推論パッケージの書き出しまでで一番多い量
+MEMORY_NOTE = "メモリは 64 x 64 x 64 の立体で約 3.6 GB 使います。"
+# 乱数から立体を作る課題では, 学習の後に作る計算をして書き出すときに一番多い
+MAKING_NOTE = (
+    "メモリは 64 x 64 x 64 の立体で、学習の後に推論パッケージを書き出すときに 4 GB を"
+    "超えます。"
+)
+
+# 一辺が 64 の立体を 2 件渡したときの, 更新 1 回あたりの秒. 8 GB の Mac で, 立体から同
+# じ大きさの立体を求める初めの形のモデルを学習し, エポックごとの検証も入れて測った.
+# ほかの大きさでは, 点の数と件数に比例させる
+SECONDS = 0.87
+
 QUICK_NOTE = (
     "ほかのアプリも開いていてメモリが足りないときと、学習を短くしたいときは、1 件ごと"
     "の前処理に「格子を粗くする」の手順を足して、「1 つにまとめる点の数」に {written} "
@@ -549,7 +567,9 @@ def grids_text(problem: dict) -> str:
     before = grid_text((plan or quick).sides)
     if plan is not None and plan.reason:
         return FINE_NOTE.format(before=before) + plan.reason
-    slow = SLOW_NOTE.format(before=before) + TIME_NOTE
+    slow = SLOW_NOTE.format(before=before) + time_text(
+        problem, quick.sides
+    ) if plan is None else ""
     if plan is None and quick.reason:
         return slow + quick.reason
 
@@ -576,10 +596,94 @@ def grids_text(problem: dict) -> str:
         COARSE_NOTE.format(**words)
     )
     if plan is not None and quick.cells not in ([], plan.cells):
-        text += TIME_NOTE + QUICKER_NOTE.format(
+        text += time_text(
+            problem, coarse_sides(plan.sides, plan.cells)
+        ) + QUICKER_NOTE.format(
             written=written_cells(quick.cells),
             after=grid_text(coarse_sides(quick.sides, quick.cells))
         )
+
+    return text
+
+
+def time_text(problem: dict, sides: list[int]) -> str:
+    """
+    立体を丸ごと計算する課題の, 学習にかかる時間と使うメモリを伝える文を作る関数
+
+    更新の回数は, 学習の設定 (train.yaml) に書く数と同じ決め方で出す
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (式に直す所の無いもの)
+    sides: list[int]
+        学習に渡す格子の, 軸ごとの点の数
+
+    Returns
+    ----------
+    text: str
+        画面の文 (全ての件を 1 度に使う課題では, 件数で大きく変わるので空)
+    """
+    fitted = fitted_problem(problem)
+    reading, rows = read_composed(fitted), get_value(problem, "data.rows")
+    if takes_all_rows(problem, reading):
+        return ""
+    share = math.prod(sides) / AMOUNTS[len(sides), True]
+    known = rows is not None or written_split(problem) is not None
+    lengths = [learning_length(fitted, reading, count)
+               for count in ([rows] if known else TIMES_ROWS)]
+    updates = [rounded(length.updates) for length in lengths]
+    times = [hours_text(count * length.batch * share * SECONDS)
+             for count, length in zip(updates, lengths)]
+    text = TIME_NOTE.format(
+        updates=f"{updates[0]:,}", time=times[0]
+    ) if known else TIMES_NOTE.format(times="、".join(
+        f"{count:,} 件なら {time}" for count, time in zip(TIMES_ROWS, times)
+    ))
+
+    return text + (MAKING_NOTE if makes_new(reading) else MEMORY_NOTE)
+
+
+def rounded(value: int) -> int:
+    """
+    大体の数を伝えるために, 上の 2 桁だけを残す関数
+
+    Parameters
+    ----------
+    value: int
+        0 より大きい数
+
+    Returns
+    ----------
+    rough: int
+        例: 3,010 なら 3,000
+    """
+    rough = round(value, 2 - len(str(value)))
+
+    return rough
+
+
+def hours_text(seconds: float) -> str:
+    """
+    かかる時間を, 画面に出す文字にする関数
+
+    Parameters
+    ----------
+    seconds: float
+        秒
+
+    Returns
+    ----------
+    text: str
+        1 時間までは 5 分, その後は 10 分の区切りで丸めたもの. 例: 45 分, 1 時間 40 分
+    """
+    minutes = max(round(seconds / 60 / 5) * 5, 5)
+    if minutes >= 60:
+        minutes = round(seconds / 60 / 10) * 10
+    hours, rest = divmod(minutes, 60)
+    text = " ".join(part for part, found in (
+        (f"{hours:,} 時間", hours), (f"{rest} 分", rest)
+    ) if found)
 
     return text
 

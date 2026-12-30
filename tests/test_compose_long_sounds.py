@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from ml_quest import attach_data, recipe_from
+from ml_quest.compose_length import BATCH_SIZE
 from ml_quest.compose_photos import AMOUNTS, LONG_WAVE
-from ml_quest.compose_skeleton import BATCH_SIZE
 from test_compose_photos import exported, refitted
 from test_folder_pairs import started, write_sounds, written
 

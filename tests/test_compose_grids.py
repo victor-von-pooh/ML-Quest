@@ -3,6 +3,7 @@
 を粗くする手順を入れることと, 粗くすると値の意味が変わる課題では入れずに直し方を伝え
 ることを確認するテスト
 """
+import math
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,7 +11,8 @@ import numpy as np
 import pytest
 
 from ml_quest import attach_data, next_steps, recipe_from
-from ml_quest.compose_grids import LEAST_POINTS, coarse_cells
+from ml_quest.compose_grids import LEAST_POINTS, coarse_cells, rounded
+from ml_quest.compose_length import TRAIN_RATIO
 from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK
 from test_compose_photos import exported, refitted
 from test_folder_pairs import (
@@ -21,6 +23,16 @@ from test_folder_pairs import (
 SAME = "F: モデル array -> array と同じ"
 PLAIN = (SAME, "差: mse(F(array), array)")
 PAIRED = ("F: モデル array -> target と同じ", "差: mse(F(array), target)")
+
+# 乱数から新しい立体を作る課題
+MAKING = (
+    "n = noise(array)\nt = uniform(件数, 1)\n"
+    "混ぜ = (1 - t[:, :, None, None, None]) * array"
+    " + t[:, :, None, None, None] * n\nF: モデル 混ぜ, t -> array と同じ\n"
+    "作る: 20 回, 始め noise(array), "
+    "次 作る - F(作る, (1 - step / 20) * ones(件数, 1)) / 20",
+    "差: mse(F(混ぜ, t), n - array)", None, "新しい立体: 作る"
+)
 
 # 細かい立体
 FINE = (128, 128, 128)
@@ -170,7 +182,8 @@ def test_long_training_tells_how_to_shorten_it(
     らす方法を伝える
     """
     told = drafted(grid_problem(tmp_path, texts, size, target))[1]
-    assert "学習に 45 分ほどかかり、メモリを約 3.6 GB 使います" in told
+    assert "8 GB の Mac では学習に " in told
+    assert "メモリは 64 x 64 x 64 の立体で約 3.6 GB 使います。" in told
     for text in written:
         assert text in told
 
@@ -187,9 +200,56 @@ def test_short_training_is_not_told(
     """
     学習が長くならない格子では, 時間の案内を出さない
     """
-    assert "学習に 45 分ほど" not in drafted(
+    assert "8 GB の Mac" not in drafted(
         grid_problem(tmp_path, texts, size)
     )[1]
+
+
+@pytest.mark.parametrize("texts, size, rows, written", [
+    (PLAIN, (64, 64, 64), 200, "更新は約 3,000 回なので、{}に 45 分"),
+    (PLAIN, (64, 64, 64), 1000, "更新は約 7,000 回なので、{}に 1 時間 40 分"),
+    (PLAIN, (64, 64, 64), 5000, "更新は約 35,000 回なので、{}に 8 時間 30 分"),
+    # 点の少ない立体は短く, 粗くする立体では粗くした後の大きさで決める
+    (PLAIN, (48, 48, 48), 200, "更新は約 3,000 回なので、{}に 20 分"),
+    (PLAIN, FINE, 200, "更新は約 3,000 回なので、{}に 45 分"),
+    # 乱数から作る課題は長い
+    (MAKING, (64, 64, 64), 200, "更新は約 10,000 回なので、{}に 2 時間 20 分"),
+    # 件数を残していない, 前に作った問題
+    (PLAIN, (64, 64, 64), None, "更新の回数はデータの件数で変わります。{}に、"
+     "200 件なら 45 分、1,000 件なら 1 時間 40 分、5,000 件なら 8 時間 30 分")
+])
+def test_time_follows_rows(
+    texts: tuple, size: tuple, rows: Optional[int], written: str,
+    tmp_path: Path
+) -> None:
+    """
+    学習にかかる時間は, データの件数と, 作るものと, 格子の大きさで変わる. 乱数から作る
+    課題では, メモリが多く要ることも伝える
+    """
+    problem = grid_problem(tmp_path, texts, size)
+    problem["data"]["rows"] = rows
+    told = drafted(problem)[1]
+    assert written.format("8 GB の Mac では学習") + "ほどかかります。" in told
+    memory = "4 GB を超えます。" if texts == MAKING else "約 3.6 GB 使います。"
+    assert memory in told
+
+
+@pytest.mark.parametrize("texts", [PLAIN, MAKING])
+def test_told_updates_match_the_settings(
+    texts: tuple, tmp_path: Path
+) -> None:
+    """
+    画面で伝える更新の回数は, 学習の設定のエポック数と 1 回に渡す件数から出る数と同じ
+    """
+    problem = grid_problem(tmp_path, texts, (64, 64, 64))
+    rows = problem["data"]["rows"]
+    assert rows == len([*(tmp_path / "data").rglob("*.npy")])
+    config, _ = exported(problem, tmp_path)
+    batches = math.ceil(
+        math.ceil(rows * TRAIN_RATIO) / config["data"]["batch_size"]
+    )
+    updates = rounded(config["trainer"]["epochs"] * batches)
+    assert f"この課題の更新は約 {updates:,} 回" in drafted(problem)[1]
 
 
 def test_note_tells_spacing_and_answer(tmp_path: Path) -> None:
