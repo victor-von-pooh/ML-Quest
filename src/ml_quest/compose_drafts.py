@@ -2,9 +2,9 @@
 # (compose_language_drafts), 動き方を決める課題の例 (compose_motion_drafts), 次の時
 # 刻の場を予測する課題の例 (compose_field_drafts), 1 件に 2 種類以上の配列を使う課題
 # の例 (compose_set_drafts), 画像などと一緒に置いた表の列を求める課題の例
-# (compose_beside_drafts), 写真から 3D の形を作る課題の例 (compose_cloud_drafts) を
-# 同じ形で扱う. 問いの答えから決めるので, 問題の設定のモ
-# ジュールを読まない
+# (compose_beside_drafts), 写真から 3D の形を作る課題の例 (compose_cloud_drafts), 点
+# ごとの値を求める課題の例 (compose_value_drafts) を同じ形で扱う. 問いの答えから決める
+# ので, 問題の設定のモジュールを読まない
 from typing import Mapping, Optional, Union
 
 from ml_quest.compose_beside_drafts import (
@@ -17,13 +17,17 @@ from ml_quest.compose_motion_drafts import (
     Columns, Pictures, motion_drafts
 )
 from ml_quest.compose_set_drafts import SETS_KIND, Sets, set_draft
+from ml_quest.compose_value_drafts import (
+    VALUES_KIND, Values, values_draft
+)
 
 
 def example_of(
     kind: Optional[str], talks: Optional[Mapping[str, bool]] = None,
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
-    beside: Optional[Beside] = None, clouds: Optional[Clouds] = None
+    beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
+    values: Optional[Values] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -46,6 +50,8 @@ def example_of(
         使う)
     clouds: Optional[Clouds] = None
         写真と, 組にした点群の名前 (写真から 3D の形を作る課題の例だけが使う)
+    values: Optional[Values] = None
+        点群と, 点ごとの値の名前と形 (点ごとの値を求める課題の例だけが使う)
 
     Returns
     ----------
@@ -62,6 +68,8 @@ def example_of(
         return beside_draft(beside)
     if kind == CLOUD_KIND and clouds is not None:
         return cloud_draft(clouds)
+    if kind == VALUES_KIND and values is not None:
+        return values_draft(values)
     drafts = motion_drafts(columns)
     example = dict(drafts[kind]) if kind in drafts else draft_of(kind, talks)
 
@@ -73,7 +81,8 @@ def placed_kind(
     talks: Optional[Mapping[str, bool]] = None,
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
-    beside: Optional[Beside] = None, clouds: Optional[Clouds] = None
+    beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
+    values: Optional[Values] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -95,6 +104,8 @@ def placed_kind(
         1 件の中身と一緒に置いた表の列の名前
     clouds: Optional[Clouds] = None
         写真と, 組にした点群の名前
+    values: Optional[Values] = None
+        点群と, 点ごとの値の名前と形
 
     Returns
     ----------
@@ -110,6 +121,8 @@ def placed_kind(
         return BESIDE_KIND
     if clouds is not None and written == cloud_draft(clouds):
         return CLOUD_KIND
+    if values is not None and written == values_draft(values):
+        return VALUES_KIND
     kind = next((kind for kind, draft in motion_drafts(columns).items()
                  if written == draft), None)
     if kind is None:

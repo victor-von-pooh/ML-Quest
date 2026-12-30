@@ -34,7 +34,7 @@ from ml_quest.problem import (
     active_value, applies, choice_fits, closed, columns_fault,
     content_kind_of,
     demonstrations_of, follows_demonstrations, form_answers, form_values,
-    frames_fault, get_value, goal_fault, holds_graphs, input_fits,
+    frames_fault, get_value, goal_fault, goals_fault, holds_graphs, input_fits,
     input_kind_of, is_answered, is_part_item, lacking_needs, left_actions,
     metric_range, metric_recorded, past_fault, placed_columns, role_name,
     steps_fault,
@@ -50,7 +50,7 @@ from ml_quest.questions import (
     INPUT_NAMES, ISSUE_KINDS, JOINED_COLUMNS,
     KINDS_WITHOUT_DECISION, METHODS, METRICS,
     NOT_COUNTED, OUTPUTS, PART, PART_LINKS_QUESTION, PART_USES_QUESTION,
-    PAST, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS, SOUGHT,
+    PAST, POINT_GOALS, PRICE_ASSIGNED, QUESTIONS, ROLES, SIMULATORS, SOUGHT,
     SOUGHT_COLUMN, SOUGHT_COLUMN_TITLE,
     TARGET_KINDS, TARGET_SOURCES, TASKS,
     TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
@@ -2169,7 +2169,8 @@ def check_compose(problem: dict) -> list[dict]:
             (FRAMES, frames_fault(problem)), (GOAL, goal_fault(problem)),
             (PAST, past_fault(problem)), (SOUGHT, sought_fault(problem)),
             *((key, columns_fault(problem, key))
-              for key in (SOUGHT_COLUMN, JOINED_COLUMNS))
+              for key in (SOUGHT_COLUMN, JOINED_COLUMNS)),
+            (POINT_GOALS, goals_fault(problem))
         ) if fault and applies(problem, BY_ID[key])
     ]
 
@@ -2412,7 +2413,8 @@ def unknown_choices(problem: dict) -> list[dict]:
     found: list[dict] = []
     count = len(parts_of(problem))
     for question in QUESTIONS:
-        if question["kind"] == "choices":
+        # 選択肢をデータから作る問いの答えは, goals_fault で確かめる
+        if question["kind"] == "choices" and question["choices"]:
             found += misspelled_choices(problem, question, count)
         # 選択肢をデータから作る問いは, その問いの確認が見る
         if question["kind"] != "choice" or not question["choices"]:

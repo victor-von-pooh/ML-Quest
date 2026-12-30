@@ -314,12 +314,17 @@ def compared_shape(
         形 (下書きの形のままで合うか, どの形にしても合わなければ None)
     """
     traits, (name, *others) = data_traits(problem), drafts
-    found = [port["shape"] for network in reading.networks.values()
-             for part in parts for port in network.get(part, {}).values()
-             if is_whole(port, kind)]
+    ports = [port for network in reading.networks.values()
+             for part in parts for port in network.get(part, {}).values()]
+    found, own = [port["shape"] for port in ports if is_whole(port, kind)], (
+        drafts[name]
+    )
+    if kind == "pointcloud" and others:
+        # 点ごとの値を受け取るか出す所に書いた数も, 点の数かもしれない
+        found += [[port["shape"][0], *own[1:]] for port in ports
+                  if len(port.get("shape") or []) == AXES[kind]]
 
     # チャンネルの数は, 式に合うなら変えない
-    own, sides = drafts[name], len(drafts[name]) - 1
     shapes = [own, traits[name]["shape"]]
     for shape in found:
         shapes += [[own[0], *shape[1:]] if kind != "pointcloud" else shape,
@@ -329,7 +334,7 @@ def compared_shape(
     counts = []
     for shape in shapes if len(shapes) > 1 else []:
         changed = read_composed(shaped_problem(problem, {
-            name: shape, **{other: [*drafts[other][:-sides], *shape[-sides:]]
+            name: shape, **{other: shape_alike(kind, drafts[other], shape)
                             for other in others}
         }))
         counts.append(len(changed.faults) + len(changed.unfit))
@@ -337,6 +342,34 @@ def compared_shape(
     shape = shapes[best] if best else None
 
     return shape
+
+
+def shape_alike(
+    kind: str, draft: list[int], shape: Sequence[int]
+) -> list[int]:
+    """
+    件の側を決めた形にしたときの, 一緒に形を変えるデータの形を返す関数
+
+    Parameters
+    ----------
+    kind: str
+        件の種類
+    draft: list[int]
+        一緒に形を変えるデータの, 今の形
+    shape: Sequence[int]
+        件の側の, 決めた形
+
+    Returns
+    ----------
+    alike: list[int]
+        画像と音声ではチャンネルの数, 点群では 1 点の値の数だけを残し, ほかを決めた形
+        にそろえたもの
+    """
+    alike = [shape[0], *draft[1:]] if kind == "pointcloud" else [
+        *draft[:1 - len(shape)], *shape[1:]
+    ]
+
+    return alike
 
 
 def shaped_problem(problem: dict, shapes: dict[str, list[int]]) -> dict:

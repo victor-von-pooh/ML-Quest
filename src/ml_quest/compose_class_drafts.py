@@ -139,16 +139,40 @@ def class_lines(
 
     # 答えを正解と同じ形にすると, 推論で, 長さの違う件の答えが元の長さに戻る
     shown = f"{value}[:, None]" if single else value
-    either = f"{truths} + {guesses}"
     draft = {
         "names": "\n".join(lines), "terms": f"差: ce({last}, {right})",
-        "measures": "\n".join([
-            f"mIoU (大きいほど良い、最良 1): sum({shared} / max({either} - "
-            f"{shared}, 1)) / count({either} > 0)",
-            f"accuracy (大きいほど良い、最良 1): sum({shared}) / sum({truths})",
-            f"いつも最も多い種類を答えたときの accuracy: max({truths}) / "
-            f"sum({truths})"
-        ]), "uses": f"{title}: {shown}"
+        "measures": "\n".join(class_measures(truths, guesses, shared)),
+        "uses": f"{title}: {shown}"
     }
 
     return draft
+
+
+def class_measures(truths: str, guesses: str, shared: str) -> list[str]:
+    """
+    場所ごとに選んだ種類が, どれだけ当たったかを測る行を作る関数
+
+    Parameters
+    ----------
+    truths: str
+        種類ごとの, 正解の数の名前
+    guesses: str
+        種類ごとの, 答えた数の名前
+    shared: str
+        種類ごとの, 当たった数の名前
+
+    Returns
+    ----------
+    lines: list[str]
+        確認に使う値の欄に書く行
+    """
+    either = f"{truths} + {guesses}"
+    lines = [
+        f"mIoU (大きいほど良い、最良 1): sum({shared} / max({either} - "
+        f"{shared}, 1)) / count({either} > 0)",
+        f"accuracy (大きいほど良い、最良 1): sum({shared}) / sum({truths})",
+        f"いつも最も多い種類を答えたときの accuracy: max({truths}) / "
+        f"sum({truths})"
+    ]
+
+    return lines

@@ -331,6 +331,27 @@ def length_text(names: list[str]) -> str:
     return text
 
 
+def point_text(trait: Mapping) -> str:
+    """
+    点群の 1 点ずつの値の, 1 点の値の数の文を作る関数
+
+    Parameters
+    ----------
+    trait: Mapping
+        data.shapes の 1 つ (along のあるもの)
+
+    Returns
+    ----------
+    text: str
+        例: 点ごとに 1 個の値, 点ごとに 9 個の値。3 x 3 を行ごとに並べた順
+    """
+    text = f"点ごとに {trait['shape'][1]} 個の値"
+    if trait.get("value_shape"):
+        text += f"。{size_text(trait['value_shape'])} を行ごとに並べた順"
+
+    return text
+
+
 def trait_text(
     trait: Mapping, origin: Optional[str] = None, noun: str = ""
 ) -> str:
@@ -366,7 +387,8 @@ def trait_text(
     elif trait.get("shape") and "names" not in trait and (
         "uneven" not in trait
     ):
-        words.append(size_text(trait["shape"]))
+        words.append(point_text(trait) if "along" in trait
+                     else size_text(trait["shape"]))
         if trait.get("stored"):
             words.append(f"ファイルの {size_text(trait['stored'])} の最後の軸を"
                          "先頭に移した順")

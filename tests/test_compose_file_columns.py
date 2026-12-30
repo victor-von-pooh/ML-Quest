@@ -177,7 +177,7 @@ def notes_of(problem: dict, texts: tuple, name: str) -> list[str]:
     (".png", ".npz", "配列", "のは、画像と音声と点群と、.npy の配列です。"),
     (".wav", ".npz", "配列", "のは、画像と音声と、.npy の配列です。"),
     (".xyz", ".png", "画像", "表の列 file_name には画像の場所を書きます。点群は、"),
-    (".xyz", ".npy", "配列", "点群と配列は、どちらも、1 件ずつ、"),
+    (".xyz", ".npz", "配列", "点群と組にして読み込めるのは、.npy の配列です。"),
     (".xyz", ".xyz", "点群", "点群は、どちらも、1 件ずつ、")
 ])
 @pytest.mark.parametrize("texts", [PLAIN, GIVEN])

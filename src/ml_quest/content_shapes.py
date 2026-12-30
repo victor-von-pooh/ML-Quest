@@ -17,7 +17,7 @@ from ml_quest.compose_names import (
     plain_name, usable_name
 )
 from ml_quest.given_split import column_split, part_sizes
-from ml_quest.place_kinds import target_integers
+from ml_quest.place_kinds import point_integers, target_integers
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
 SIZE_COLUMNS = {
@@ -97,7 +97,9 @@ def content_shapes(
         順に 2 つまでの形), complex (複素数なら True), padded (長さの違う件の後ろ
         を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
         きさが件ごとに大きく違えば True), integers (正解の配列が 0 から始まる整数だ
-        けなら target_integers の結果), whole (組にした配列が全て
+        けなら target_integers の結果. 点ごとの値では point_integers の結果), along
+        (点群の 1 点ずつの値なら points. 点の数は, そろえる前の, 最も多い件のもの),
+        value_shape (1 点の値が行列なら, 並べる前の形), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
         んだ画像か音声なら, そのフォルダの名前), origin (入力と正解の組として読ん
         だ配列の, side_names の名前). 画像や音声や配列と組にしたものでは,
@@ -174,6 +176,12 @@ def content_shapes(
         # 灰色とカラーの混ざる相手には, 3 つの色にそろえる手順がもう付いている
         if item.get("main_kind") and {"op": "rgb"} in item.get("steps", []):
             shapes[next(reversed(shapes))]["shape"][0] = 3
+
+    # 点ごとの値が整数だけなら, 点ごとの種類の番号かもしれない
+    for held in shapes.values():
+        integers = point_integers(data, held) if "along" in held else None
+        if integers:
+            held["integers"] = integers
 
     # 撮影のフォルダには, 小さくした写真など, カメラの位置の無い画像も並ぶ. 組の
     # 相手の無い件を除くと形がそろうなら, その形を残す. 式で使わない相手の無い件ま
@@ -762,19 +770,25 @@ def array_trait(side: dict) -> dict:
     ----------
     side: dict
         入力か正解の配列か, 組にした配列の説明 (shape と, あれば dtype,
-        チャンネルの軸の元の場所 channel_axis, 形の違う件の数 odd)
+        チャンネルの軸の元の場所 channel_axis, 形の違う件の数 odd, 点ごとの値の印
+        along と, 1 点の値が行列なら, 並べる前の形 value_shape)
 
     Returns
     ----------
     trait: dict
         shape か uneven と, 複素数なら complex と, 最後の軸を先頭に移して読んだな
         ら stored (ファイルの軸の順の形) と, 短い件の後ろを埋めてあれば padded
-        (padded_side の結果)
+        (padded_side の結果) と, 点ごとの値なら along と value_shape (渡したもののま
+        ま)
     """
     shape = [int(size) for size in side["shape"]]
     trait: dict = {"uneven": [shape]} if side.get("odd") else {"shape": shape}
     if side.get("dtype") == COMPLEX_DTYPE:
         trait["complex"] = True
+    if side.get("along"):
+        trait["along"] = side["along"]
+        if side.get("value_shape"):
+            trait["value_shape"] = [int(n) for n in side["value_shape"]]
     if side.get("channel_axis") == -1 and "shape" in trait:
         trait["stored"] = [*shape[1:], shape[0]]
     padded = padded_side(side)

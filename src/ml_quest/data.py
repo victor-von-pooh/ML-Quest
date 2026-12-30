@@ -71,7 +71,7 @@ from ml_quest.parts import require_single
 from ml_quest.problem import (
     DECISION_NAMES, GATHERED, active_value, answer, applies, chosen_steps,
     content_kind_of, data_location,
-    fill_demonstrations, fill_integers, fill_scenes, fill_sought,
+    fill_demonstrations, fill_goals, fill_integers, fill_scenes, fill_sought,
     forget_columns, forget_demonstrations, get_value, holds_graphs,
     is_chained, live_cameras, place_draft, placed_columns, read_goal,
     reading_options, scene_column, set_value, settle_form, skips_payoff,
@@ -2106,6 +2106,7 @@ def put_reading(
         settle_form(updated, chosen=False)
     fill_sought(updated, problem)
     fill_integers(updated, problem)
+    fill_goals(updated, problem)
 
     # 前のデータに合わせて入れた式の例を, 今のデータの列に合わせる. 例を入れる
     # かは役割で決まるので, 役割を決め直した後に行う

@@ -1,8 +1,9 @@
-# 正解の配列に入った整数が, 場所ごとの種類の番号か, 大きさに意味のある数 (個数や明る
-# さなど) かを見分ける部分. 種類の番号を数として差の 2 乗で比べると, 1 と 3 の間の答え
-# が 2 になり, 学べたように見えても意味が無い
+# 正解の配列と点ごとの値に入った整数が, 場所ごとの種類の番号か, 大きさに意味のある数
+# (個数や明るさなど) かを見分ける部分. 種類の番号を数として差の 2 乗で比べると, 1 と 3
+# の間の答えが 2 になり, 学べたように見えても意味が無い
+import importlib
 import re
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Collection, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,9 @@ CLASS_ENDS = ("マスク", "ラベル", "種類", "クラス", "区分")
 TAIL_WORDS = {"map", "maps", "id", "ids", "index", "image", "images", "img",
               "array", "arrays", "true", "gt", "d"}
 COUNT_WORDS = {"n", "num", "number", "count", "counts", "per"}
+
+# 点群の点ごとの番号だけで, 種類とみなす語 (形の部位の番号に付ける名前)
+PART_WORDS = {"part", "parts", "region", "regions", "segment", "segments"}
 
 
 def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
@@ -72,6 +76,49 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
         is_scattered(items, count)
     )
     record = {"count": count, "guess": CLASSES if classes else AMOUNTS}
+
+    return record
+
+
+def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
+    """
+    点群の点ごとの値が, 0 以上の整数だけのときに, 番号の数と, 種類の番号に見えるかを
+    返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data (点群)
+    trait: Mapping
+        点ごとの値の記録 (shape と column と, あれば complex)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        count (最大の値に 1 を足した数. 1 から始まる番号でも, そのまま使えるように)
+        と guess (CLASSES か AMOUNTS. 点の並びの順には意味が無いので, 隣と同じかでな
+        く名前で決める). 1 点に 1 つの整数でないか, 全て 0 か, MOST_KINDS より多ければ
+        None
+    """
+    if trait.get("complex") or trait.get("shape", [0])[1:] != [1]:
+        return None
+    materials = importlib.import_module("ml_eda.materials")
+    root, most = materials.material_root(data.source), 0
+
+    # 少しの件にしか無い種類もあるので, 整数でない値が出るまで全て読む
+    for place in data.frame[trait["column"]].dropna():
+        values = materials.read_material(
+            {"kind": "array", "column": trait["column"]}, place, root
+        )
+        if (values % 1 != 0).any() or values.min() < 0 or (
+            values.max() >= MOST_KINDS
+        ):
+            return None
+        most = max(most, int(values.max()))
+    if not most:
+        return None
+    classes = most == 1 or is_class_name(str(trait["column"]), PART_WORDS)
+    record = {"count": most + 1, "guess": CLASSES if classes else AMOUNTS}
 
     return record
 
@@ -153,7 +200,7 @@ def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
     return scattered
 
 
-def is_class_name(name: str) -> bool:
+def is_class_name(name: str, words: Collection[str] = ()) -> bool:
     """
     フォルダか配列の名前が, 種類の番号に付ける名前かを返す関数
 
@@ -161,6 +208,8 @@ def is_class_name(name: str) -> bool:
     ----------
     name: str
         名前. 例: masks, gt_labels, class_ids, 正解ラベル
+    words: Collection[str] = ()
+        CLASS_WORDS のほかに, 種類の番号を表すとみなす語
 
     Returns
     ----------
@@ -171,11 +220,11 @@ def is_class_name(name: str) -> bool:
     if name.endswith(CLASS_ENDS):
         return True
     split = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).lower()
-    words = re.findall(r"[^\W\d_]+", split)
-    while words and words[-1] in TAIL_WORDS:
-        words.pop()
-    named = bool(words) and words[-1] in CLASS_WORDS and (
-        COUNT_WORDS.isdisjoint(words)
+    found = re.findall(r"[^\W\d_]+", split)
+    while found and found[-1] in TAIL_WORDS:
+        found.pop()
+    named = bool(found) and found[-1] in {*CLASS_WORDS, *words} and (
+        COUNT_WORDS.isdisjoint(found)
     )
 
     return named
