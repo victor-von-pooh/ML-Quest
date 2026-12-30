@@ -40,6 +40,7 @@ from ml_quest.compose_lines import (
 from ml_quest.compose_moments import (
     choice_note, growing_limits, moment_faults, moment_note, steady_limits
 )
+from ml_quest.compose_moved import tell_moved
 from ml_quest.compose_names import (
     CONTENT_NAMES, LINK_NAMES, NODE_COUNT, is_one_network, plain_name,
     renamed_data, size_text
@@ -616,6 +617,7 @@ def check_reading(
         note_squares(reading, Shapes(reading, data).book)
     name_kinds(checker)
     reading.faults.sort(key=fault_place)
+    tell_moved(reading, traits)
 
 
 def check_moments(shapes: Shapes) -> None:

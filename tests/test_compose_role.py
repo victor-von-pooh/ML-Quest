@@ -25,6 +25,7 @@ from ml_quest import (
 from ml_quest import compose_role
 from ml_quest.compose import can_stop_early
 from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_names import trait_text
 from ml_quest.compose_role import compose_faults, compose_notes, read_composed
 from ml_quest.compose_skeleton import (
     EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
@@ -461,6 +462,40 @@ def test_changed_shape_is_read_again(tmp_path: Path) -> None:
     assert "行列の積 @ で計算できません" in str(
         compose_faults(problem) + compose_notes(problem)
     )
+
+
+def test_moved_axes_are_told(tmp_path: Path) -> None:
+    """
+    時刻 x 関節 x 座標の配列は, 座標を先頭に移して読む. ファイルの軸の順で書いた式
+    の大きさが合わなければ, 今の軸の順も伝える
+    """
+    pytest.importorskip("ml_eda")
+    path = tmp_path / "motion.npy"
+    np.save(path, np.random.default_rng(0).random((12, 24, 15, 3), "float32"))
+    problem = composed("hologram", path, tmp_path / "copies")
+    for key, text in zip(KEYS, (
+        "E: モデル array -> 8\nD: モデル 8 -> 24 x 15 x 3\n作った = D(E(array))\n"
+        "骨 = 作った[:, :, 1:] - array[:, :, 1:]",
+        "差: mse(作った, array)\n骨の差: mean(骨^2)", None, None
+    )):
+        problem = answer(problem, key, text)
+    sentences = [text for _, text in compose_faults(problem)]
+    told = ("array は、ファイルの 24 x 15 x 3 の最後の軸を先頭に移して、3 x 24 x "
+            "15 の順で読んでいます。")
+    assert len(sentences) == 2 and all(
+        "大きさが違うので計算できません。" in text for text in sentences
+    )
+
+    # 同じ配列の文は, 初めの行だけに足す. 式を書く欄の説明にも出す
+    assert [told in text for text in sentences] == [True, False]
+    assert trait_text(problem["data"]["shapes"]["array"]) == (
+        " (3 x 24 x 15、ファイルの 24 x 15 x 3 の最後の軸を先頭に移した順)"
+    )
+
+    # 今の軸の順で書くと, 直す所が無くなる
+    names = ("E: モデル array -> 8\nD: モデル 8 -> 3 x 24 x 15\n"
+             "作った = D(E(array))\n骨 = 作った[:, :, :, 1:] - array[:, :, :, 1:]")
+    assert compose_faults(answer(problem, KEYS[0], names)) == []
 
 
 def test_rewritten_formulas_keep_the_reading(tmp_path: Path) -> None:
