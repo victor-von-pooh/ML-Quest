@@ -8,13 +8,15 @@ import math
 import re
 from typing import Iterable, Mapping, NamedTuple, Optional
 
-from ml_quest.compose_check import used_names
+from ml_quest.compose_check import Checker, used_names
 from ml_quest.compose_chosen import parsed, wrapped
 from ml_quest.compose_counts import MADE, picked
 from ml_quest.compose_fit import changed_states, misfit, written_trees
 from ml_quest.compose_lines import Fault, Reading
-from ml_quest.compose_shapes import OUTSIDE, Shapes, Sizes
-from ml_quest.compose_takes import SHAPED, cut_book, shared_message
+from ml_quest.compose_shapes import OUTSIDE, Shapes, Size, Sizes, is_rows
+from ml_quest.compose_takes import (
+    SHAPED, cut_book, reached, shared_message, taken_message, taken_title
+)
 from ml_quest.formula_book import draws_any
 from ml_quest.formula_syntax import parse_formula
 
@@ -41,6 +43,149 @@ class Change(NamedTuple):
     old: str
     new: str
     told: str
+
+
+def check_evens(checker: Checker) -> None:
+    """
+    測った値を渡す全ての行で, 一緒に渡す値の件の数が同じかを確かめ, 直す所を足す関
+    数
+
+    渡す値は, 学習の後に 1 件ずつ組にして読むので, 件の数が違うと組にできない. 1 件
+    だけ作る値は, 学習のコードが, ほかの値の件の数に合わせて広げる
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの (直す所の無い行. 直す所を faults に足す)
+
+    Returns
+    ----------
+    None
+    """
+    reading = checker.reading
+    shapes = Shapes(drawn_reading(reading), checker.data, OUTSIDE)
+    for name, item in reading.uses.items():
+        sizes = {key: shapes.tree(ast.Name(id=key))
+                 for key in item.get("takes") or ()}
+        counts = {key: size[0] for key, size in sizes.items()
+                  if size and size[0] not in (None, 1)}
+        if len({*counts.values()}) < 2:
+            continue
+
+        # 答えと件の数が違う値は, どの件にも同じ値として, 渡さずに使える. 答えの件
+        # の数がどの値とも違う式では, どれを渡すのかが分からない
+        made = shapes.tree(parse_formula(item["formula"], reading.models,
+                                         mixed=True))
+        others = [key for key, count in counts.items() if count != made[0]
+                  ] if made and made[0] in counts.values() else []
+        reading.faults.append(Fault(
+            "uses", *reading.lines[("uses", name)],
+            *uneven_message(checker, name, item, counts, others)
+        ))
+
+
+def uneven_message(
+    checker: Checker, name: str, item: Mapping, counts: Mapping[str, Size],
+    others: list[str]
+) -> tuple[str, str]:
+    """
+    件の数が違う値を一緒に渡す行の, 直し方を伝える文を作る関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+    counts: Mapping[str, Size]
+        渡す名前から件の数
+    others: list[str]
+        答えと件の数が違う名前 (答えの件の数がどの値とも違えば空)
+
+    Returns
+    ----------
+    message: str
+        直す所の文
+    example: str
+        直した行 (決まった値にする値が分からないか, できなければ空)
+    """
+    told = "、".join(
+        f"{key} は " + ("1 回の学習で使う件数" if is_rows(count) else
+                       f"{count} 件") for key, count in counts.items()
+    )
+    head = (f"一緒に渡す値は、件数をそろえてください。{told}なので、推論の段階で "
+            "1 件ずつ組にして渡せません。")
+    kept = [key for key in item["takes"] if key not in others]
+    rows = fixed_values(checker, name, item, kept)
+    if not rows:
+        return f"{head}1 件に 1 つずつ並ぶ値だけを渡す式にしてください。", ""
+    places = "、".join(
+        f"「{checker.reading.lines[('names', key)][1]}」を「{row}」に"
+        for key, row in rows.items()
+    )
+    apart, whole = "、".join(others), "、".join(
+        key for key in counts if key not in others
+    )
+    message = (
+        f"{head}1 件ごとに違う {apart} を渡すなら、{whole} と同じ件数だけ作ってくだ"
+        f"さい。どの件にも同じ {apart} を使うなら、「式で使うもの」の{places}替えて"
+        f"決まった値にし、{apart} を渡す名前から外してください。"
+    )
+
+    return message, taken_title(name, item, kept)
+
+
+def fixed_values(
+    checker: Checker, name: str, item: Mapping, kept: list[str]
+) -> dict[str, str]:
+    """
+    件の数が違う値を, 初めに 1 度だけ作る決まった値にする行を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+    kept: list[str]
+        渡すままにする名前 (答えと件の数が同じ値と, 1 件だけ作る値)
+
+    Returns
+    ----------
+    rows: dict[str, str]
+        「式で使うもの」の行の名前から, 直した行 (決まった値から作れない値があるか,
+        直しても渡せなければ空)
+    """
+    reading, data = checker.reading, checker.data
+    book = Shapes(reading, data, OUTSIDE).book
+    others = [key for key in item["takes"] if key not in kept]
+    moved = [row for row in reading.values
+             if any(row in reached(key, book) for key in others)]
+    if not others or not {*others} <= {*moved} or any(
+        {*moved} & reached(key, book) for key in kept
+    ):
+        return {}
+    fixed = copy.copy(reading)
+    fixed.values = {row: text for row, text in reading.values.items()
+                    if row not in moved}
+    fixed.constants = {**reading.constants,
+                       **{row: reading.values[row] for row in moved}}
+    settled = Checker(fixed, data, checker.traits)
+    if any(settled.settled_message(reading.values[row]) for row in moved) or (
+        taken_message(fixed, data, name,
+                      {**item, "takes": dict.fromkeys(kept)})[0]
+    ):
+        return {}
+    rows = {
+        row: re.sub(r"\s*[=＝]", ":", reading.lines[("names", row)][1], count=1)
+        for row in moved
+    }
+
+    return rows
 
 
 def check_counts(
