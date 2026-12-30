@@ -15,6 +15,7 @@ from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_fixed_rows import fixed_rows, row_trees
+from ml_quest.compose_handed import check_counts
 from ml_quest.compose_heights import (
     height_message, height_samples, place_message
 )
@@ -103,6 +104,8 @@ def check_uses(
 
     # 直した行の例が書いた行と同じ形になるように, 横に並べる音を足す前に確かめる
     check_takes(reading, data, traits)
+    if not reading.faults:
+        check_counts(reading, data)
     if reading.faults:
         return
     for item in reading.uses.values():
