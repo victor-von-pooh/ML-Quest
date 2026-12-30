@@ -432,7 +432,8 @@ def written_trees(reading: Reading) -> Iterator[tuple[str, str, ast.expr]]:
     found: tuple[str, str, ast.expr]
         欄の名前, 行の名前, 式の構文木
     """
-    rows = [("names", name, text) for name, text in reading.values.items()]
+    rows = [(*reading.row_place(name), text)
+            for name, text in reading.values.items()]
     rows += [("names", name, text) for name, item in reading.states.items()
              for text in item.values()]
     rows += [(place, name, text) for place in ("terms", "measures", "uses")

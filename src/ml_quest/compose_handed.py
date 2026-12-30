@@ -276,14 +276,15 @@ def count_faults(
         [change[:2] for change in changes] or found
     ):
         own = [change for change in changes if change[:2] == (place, row)]
-        number, shown = reading.lines[
-            (place, row) if place == "names" else ("uses", name)
-        ]
+        field, line = reading.row_place(row) if place == "names" else (
+            "uses", name
+        )
+        number, shown = reading.lines[field, line]
         way = "、".join(change.told for change in own) or (
             f"{written_count(passed, (place, row))}どの件数を渡しても計算できる式に"
         )
         faults.append(Fault(
-            place, number, shown, f"{head}{way}替えてください。",
+            field, number, shown, f"{head}{way}替えてください。",
             changed_line(shown, own)
         ))
 

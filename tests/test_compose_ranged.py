@@ -120,11 +120,14 @@ def test_values_without_places_are_computed_once() -> None:
     for text, part in [("U", "形"), (
         "u(cat(E(写真), 始め, x, t, dim=1))", "E(写真)"
     )]:
-        formula = used(f"図: {text}").uses["図"]["formula"]
-        size = 8 if part == "形" else 4
-        assert formula.count(part) == 1
-        assert (f"reshape({part}, -1, 1, {size}) * "
-                f"ones(1, {POINTS[2] ** 2}, 1)") in formula
+        reading, size = used(f"図: {text}"), 8 if part == "形" else 4
+        made = f"reshape({part}, -1, 1, {size}) * ones(1, {POINTS[2] ** 2}, 1)"
+        lines = [*(reading.values[name] for name in reading.spread),
+                 reading.uses["図"]["formula"]]
+        assert [made in line for line in lines].count(True) == 1
+        assert not any(part in formula_names(parse_formula(
+            line, reading.models, mixed=True
+        )) for line in lines if made not in line)
 
 
 @pytest.mark.parametrize(("line", "spot"), [

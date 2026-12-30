@@ -432,7 +432,8 @@ def depth_sentences(problem: dict) -> list[str]:
             traits[name]["camera"] for name in names
         ))
         made = [value for value in reading.values for name in names
-                if value.endswith(f"{name}{NEARNESS}")]
+                if value.endswith(f"{name}{NEARNESS}")
+                and value not in reading.spread]
         if filled and made:
             text += NEARNESS_NOTE.format(names="、".join(made))
         same = {name: Marks(reading, name).found() for name in names} if (

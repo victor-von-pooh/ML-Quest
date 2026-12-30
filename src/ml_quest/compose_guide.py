@@ -78,7 +78,8 @@ def known_names(problem: dict) -> list[dict]:
     recorded = bool(demonstrations_of(problem))
     joined = applies(problem, BY_ID[SOUGHT_COLUMN])
     known = [{"name": name, "text": reading.lines["names", name][1]}
-             for name in (*reading.defined, *reading.rows)]
+             for name in (*reading.defined, *reading.rows)
+             if name not in reading.spread]
     if kind == "graph":
         # 1 つずつ, 頂点と辺とグラフのどれごとの値かが違う
         texts = graph_names(traits) if given and traits else {}

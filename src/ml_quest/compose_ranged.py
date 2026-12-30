@@ -20,14 +20,25 @@ from ml_quest.compose_range_shapes import (
     item_cells, item_form, item_form_message
 )
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
+from ml_quest.compose_spread_names import SpreadNames
 from ml_quest.compose_takes import cut_book, is_wave, taken_title
-from ml_quest.formula_syntax import DRAWS, formula_names, parse_formula
+from ml_quest.formula_syntax import (
+    DRAWS, MAX_NODES, FormulaError, formula_names, parse_formula
+)
 
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
 
 # 動かす座標の数から, 座標 1 つの点の数
 POINTS = {1: 200, 2: 128, 3: 32}
+
+# 並べた値に名前を付けても, 1 つの式に書ける長さを超えるときの文
+CROWDED_TEXT = (
+    "1 つの関数に並べた値が多く、範囲の全ての点で計算する式に直すと長すぎます。並"
+    "べた値を 2 つ以上に分け、「前半 = min(…)」「後半 = min(…)」のように名前を付け"
+    "て「式で使うもの」に書き、この行は「min(前半, 後半)」のように名前で書いてくだ"
+    "さい。"
+)
 
 # 点ごとに計算できない関数. 微分は, 並べた点の座標をたどれない
 UNSPREAD = ("d", "at", *DRAWS)
@@ -79,6 +90,10 @@ class Ranged(NamedTuple):
         決めた場所の値だけを計算する行で, 座標の代わりに使う値の名前
     line: str
         その行 (書き方が決まらなければ空)
+    rows: dict[str, str]
+        式が使う, 並べた値に付けた名前から, その式 (途中の量に足すもの)
+    crowded: bool
+        名前を付けても, 1 つの式に書ける長さを超えるか
     """
 
     formula: str
@@ -87,6 +102,8 @@ class Ranged(NamedTuple):
     width: int
     spots: list[str]
     line: str
+    rows: dict[str, str]
+    crowded: bool
 
     @property
     def counts(self) -> list[int]:
@@ -144,6 +161,8 @@ def spread_use(
     )
     if ranged is None:
         return mixed_places_text(places), ""
+    if ranged.crowded:
+        return CROWDED_TEXT, ""
     if form is not None:
         message, example = item_form_message(
             checker, name, item, form, places, ranged.width
@@ -151,9 +170,32 @@ def spread_use(
         if message:
             return message, example
         item[form.key] = True
+    keep_ranged(checker.reading, name, ranged)
     item["formula"] = ranged.formula
 
     return "", ""
+
+
+def keep_ranged(reading: Reading, name: str, ranged: Ranged) -> None:
+    """
+    書き換えた式の図の軸と, 並べた値の式を, 読んだ行に残す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (ranged, values, spread に足す)
+    name: str
+        使う値の名前
+    ranged: Ranged
+        書き換えた使う値
+
+    Returns
+    ----------
+    None
+    """
+    reading.ranged[ranged.formula] = ranged
+    reading.values.update(ranged.rows)
+    reading.spread.update(dict.fromkeys(ranged.rows, name))
 
 
 def mixed_places_text(places: list[str]) -> str:
@@ -189,7 +231,7 @@ def ranged_use(
     Parameters
     ----------
     checker: Checker
-        名前の表を持つもの. 書き換えられれば, 読んだ行の ranged に図の軸を残す
+        名前の表を持つもの
     text: str
         使う値の式
     places: list[str]
@@ -216,14 +258,15 @@ def ranged_use(
     ])
     if reading.graph or not row or COUNT in used:
         return None
-    opener, unfolder = Opener(shapes, axes, row), Unfolder(shapes, places)
+    names = SpreadNames(reading, checker.names)
+    opener = Opener(shapes, axes, row, names)
     try:
-        tree = unfolder.visit(copy.deepcopy(tree))
         # 条件を満たす所の図は, 比べる前の値を並べてから比べる
-        if isinstance(tree, ast.Compare):
+        shown = opener.followed(tree)
+        if isinstance(shown, ast.Compare):
             sides = [opener.gridded(side)
-                     for side in (tree.left, *tree.comparators)]
-            made = ast.Compare(sides[0], tree.ops, sides[1:])
+                     for side in (shown.left, *shown.comparators)]
+            made = ast.Compare(sides[0], shown.ops, sides[1:])
         else:
             made = opener.gridded(tree)
     except Unspread:
@@ -231,8 +274,8 @@ def ranged_use(
     sizes = shapes.tree(tree) or [None]
     ranged = Ranged(written(made), plain_text(reading, text.strip()), axes,
                     sizes[-1] if len(sizes) > 1 else 1,
-                    *spot_line(shapes, tree, places, takes))
-    reading.ranged[ranged.formula] = ranged
+                    *spot_line(shapes, tree, places, takes), names.rows,
+                    names.is_crowded(made))
 
     return ranged
 
@@ -503,10 +546,15 @@ def row_text(checker: "Checker", shapes: Shapes, names: list[str]) -> str:
 class Opener:
     # 式の中の座標を並べた点に, データだけから決まる値を点の数だけ並べた値に替える
     # 部分. 先頭の軸は, 件の数 x 点の数になる
-    def __init__(self, shapes: Shapes, axes: list[Axis], row: str):
-        # 名前ごとの大きさと, 件の数だけ値の並ぶ式を保存
+    def __init__(self, shapes: Shapes, axes: list[Axis], row: str,
+                 names: SpreadNames):
+        # 名前ごとの大きさと, 件の数だけ値の並ぶ式と, 並べた値に付ける名前を保存
         self.shapes = shapes
         self.row = row
+        self.names = names
+
+        # 途中の量の名前から, 点を並べて計算した値の名前
+        self.known: dict[str, ast.expr] = {}
 
         # 座標の名前から軸と, 1 件の点の数を保存
         self.axes = axes
@@ -548,6 +596,28 @@ class Opener:
         made = parsed(f"reshape({text}, {shape})")
 
         return made
+
+    def followed(self, tree: ast.expr) -> ast.expr:
+        """
+        座標から計算する途中の量の名前だけの式を, その途中の量の式に替える関数
+
+        Parameters
+        ----------
+        tree: ast.expr
+            式の構文木
+
+        Returns
+        ----------
+        tree: ast.expr
+            名前だけではない式 (座標とモデルの名前なら同じもの)
+        """
+        rows = self.shapes.book.rows
+        while isinstance(tree, ast.Name) and tree.id in rows and (
+            self.moves(tree)
+        ):
+            tree = rows[tree.id]
+
+        return tree
 
     def moves(self, tree: ast.AST) -> bool:
         """
@@ -594,7 +664,7 @@ class Opener:
         ):
             raise Unspread
         if isinstance(node, ast.Name):
-            made = self.placed(node.id)
+            made = self.renamed(node.id)
         elif isinstance(node, ast.UnaryOp):
             made = ast.UnaryOp(node.op, self.opened(node.operand))
         elif isinstance(node, ast.BinOp):
@@ -616,6 +686,40 @@ class Opener:
         else:
             raise Unspread
 
+        return self.names.fitted(made)
+
+    def renamed(self, name: str) -> ast.expr:
+        """
+        座標から計算する値の名前を, 点を並べて計算した値の名前に替える関数
+
+        Parameters
+        ----------
+        name: str
+            座標か, 途中の量か, 名前だけで書いたモデルの名前
+
+        Returns
+        ----------
+        made: ast.expr
+            名前 (モデルなら, 並べた値を渡す式)
+
+        Raises
+        ----------
+        Unspread
+            繰り返しで進める値と, 値を 2 つ以上出すモデルの場合
+        """
+        book = self.shapes.book
+        if name in self.known:
+            return self.known[name]
+        if name in self.places:
+            made = self.placed(name)
+        elif name in book.rows:
+            made = self.names.named(self.opened(book.rows[name]), name)
+        elif name in book.models:
+            made = self.opened(given_call(self.shapes.reading, name))
+        else:
+            raise Unspread
+        self.known[name] = made
+
         return made
 
     def repeated(self, node: ast.expr, sizes: Optional[list]) -> ast.expr:
@@ -632,7 +736,7 @@ class Opener:
         Returns
         ----------
         made: ast.expr
-            並べる式 (件ごとに変わらない値なら, 元の式)
+            並べた値の名前 (件ごとに変わらない値なら, 元の式)
 
         Raises
         ----------
@@ -654,11 +758,13 @@ class Opener:
             f"ones(1, {self.total}{ones}), -1{width})"
         )
 
-        return made
+        return self.names.named(
+            made, node.id if isinstance(node, ast.Name) else ""
+        )
 
     def placed(self, name: str) -> ast.expr:
         """
-        座標の名前を, 並べた点の値の式に替える関数
+        座標の名前を, 並べた点の値の名前に替える関数
 
         Parameters
         ----------
@@ -668,15 +774,17 @@ class Opener:
         Returns
         ----------
         made: ast.expr
-            式
+            名前
         """
-        columns = [self.column(index) for index, axis in enumerate(self.axes)
-                   if axis.name == name]
-        text = columns[0] if len(columns) == 1 else (
-            f"cat({', '.join(columns)}, dim=1)"
-        )
+        columns = [parsed(self.column(index)) for index, axis
+                   in enumerate(self.axes) if axis.name == name]
+        if len(columns) == 1:
+            return self.names.named(columns[0], name)
+        parts = [written(self.names.named(column, f"{name}_{index + 1}"))
+                 for index, column in enumerate(columns)]
+        made = parsed(f"cat({', '.join(parts)}, dim=1)")
 
-        return parsed(text)
+        return self.names.named(made, name)
 
     def column(self, index: int) -> str:
         """
@@ -741,7 +849,7 @@ def spot_line(
     shapes: Shapes
         名前ごとの大きさ
     tree: ast.expr
-        使う値の構文木 (座標を使う途中の量は, その式に替えたもの)
+        使う値の構文木
     places: list[str]
         式が使う座標の名前
     takes: list[str]
@@ -753,9 +861,14 @@ def spot_line(
         座標の代わりに使う値の名前
     line: str
         例: 好きな場所の値: u(cat(始め, 場所, 時刻, dim=1)). 行ごとに引いた座標に
-        替えるなら, 測った値を渡す書き方も付ける. 替える値が見付からなければ空
+        替えるなら, 測った値を渡す書き方も付ける. 替える値が見付からないか, 1 行で
+        書くと長すぎれば空
     """
     reading, rows = shapes.reading, shapes.book.rows
+    try:
+        tree = Unfolder(shapes, places).visit(copy.deepcopy(tree))
+    except Unspread:
+        return [], ""
     trees = [parse_formula(item["formula"], reading.models, mixed=True)
              for item in reading.terms.values()]
     calls = [call for item in (*trees, *rows.values())
@@ -778,6 +891,10 @@ def spot_line(
         *takes, *(spots if takes else drawn),
         *(name for name in shapes.data if name in used)
     ]) if drawn or takes else {}
+    try:
+        parse_formula(written(tree), reading.models, mixed=True)
+    except FormulaError:
+        return [], ""
     line = taken_title("好きな場所の値", {"formula": written(tree)}, given)
 
     return spots, line
@@ -844,6 +961,34 @@ class Unfolder(ast.NodeTransformer):
         # 名前ごとの大きさと, 座標の名前を保存
         self.shapes = shapes
         self.places = {*places}
+
+        # 式に替えた数. 前の行を 2 回使う行が続くと, 式は 1 行ごとに 2 倍に長くなる
+        self.count = 0
+
+    def visit(self, node: ast.AST) -> ast.AST:
+        """
+        式の部分を 1 つ替える関数
+
+        Parameters
+        ----------
+        node: ast.AST
+            式の部分
+
+        Returns
+        ----------
+        made: ast.AST
+            替えたもの
+
+        Raises
+        ----------
+        Unspread
+            1 行の式には長すぎる場合
+        """
+        self.count += 1
+        if self.count > MAX_NODES:
+            raise Unspread
+
+        return super(Unfolder, self).visit(node)
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         """

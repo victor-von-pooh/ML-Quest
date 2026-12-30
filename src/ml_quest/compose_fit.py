@@ -176,7 +176,7 @@ def written_trees(
     trees += [
         *(("names", name, loop.starts[name], outer, None)
           for name, loop in book.owners.items()),
-        *(("names", name, book.rows[name], outer, None)
+        *((*reading.row_place(name), book.rows[name], outer, None)
           for name in outer_rows(book, [tree for _, _, tree in written])),
         *((*item, outer, None) for item in written)
     ]

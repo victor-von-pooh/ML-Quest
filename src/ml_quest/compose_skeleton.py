@@ -83,6 +83,7 @@ from ml_quest.compose_shapes import Shapes, formula_texts
 from ml_quest.compose_sounds import (
     PARTNER_RATES_PART, RATES_PART, sound_text
 )
+from ml_quest.compose_spread_names import SPREAD
 from ml_quest.compose_starts import (
     USUAL_STARTS, is_settled, more_starts, starts_count, starts_example,
     starts_fault
@@ -1372,6 +1373,13 @@ EACH_RATE = (
     "動で上がる\n"
 )
 
+# 範囲全体の図にする使う値のある課題の config に足す, 並べた値の説明
+SPREAD_NOTE = (
+    f"# values の「{SPREAD}_」で始まる値は, uses の値を範囲の全ての点で計算する"
+    "ために足\n# したもので, 1 件ごとに, 座標やデータの値を点の数だけ並べてある."
+    " 学習では計算\n# しない\n"
+)
+
 # 始めの値を何通りも試せる課題の config に足す, 試す数の説明の始め
 STARTS_LINE = "# starts は, 始めの値を試す数. "
 
@@ -2619,7 +2627,7 @@ def compose_text(
             rate_text(reading) if has_own_rate(reading)
             else STARTS_LINE + f"{starts_time(reading)}\n"
             if can_restart(reading) else ""
-        ),
+        ) + (SPREAD_NOTE if reading.spread else ""),
         compose=compose_yaml("compose", compose_config(
             reading, can_restart(reading)
         )),
