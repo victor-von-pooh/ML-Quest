@@ -1526,18 +1526,32 @@ def set_names(problem: dict) -> Optional[Sets]:
     Returns
     ----------
     sets: Optional[Sets]
-        配列の名前と形 (少しの件にしか無い配列は, 入れると残りの件を学習に使えな
-        くなるので除く). 求めたい配列を選んでいないか, 形のそろわない配列があれ
-        ば, 例のままでは学習できないので None
+        配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
+        の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
+        大きさに意味が無いので除く). 求めたい配列を選んでいないか, 形のそろわない
+        配列があれば, 例のままでは学習できないので None
     """
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
         return None
-    target = traits.get(TARGET_NAME) or {}
+    numbers = {name: trait for name, trait in traits.items()
+               if trait.get("packed") and trait.get("shape")
+               and not {"cast", "kinds", "few", "serial"} & {*trait}}
+
+    # 1 件に 1 つの値を求めるときは, 表の列が正解
+    sought = get_value(problem, "data.reading.sets.sought")
+    goal = next((
+        name for name, trait in numbers.items()
+        if sought and sought in (trait.get("origin"), trait["column"])
+    ), TARGET_NAME)
+    target = traits.get(goal) or {}
+    origin = target.get("origin") or (sought if goal in numbers else None)
     others = {name: trait for name, trait in traits.items()
-              if "material" in trait and not trait.get("few")}
+              if name in numbers or "material" in trait
+              and not trait.get("few")}
+    others.pop(goal, None)
     held = {main: traits.get(main) or {}, **others}
-    if not target.get("origin") or not all(
+    if not origin or not all(
         trait.get("shape") for trait in (*held.values(), target)
     ):
         return None
@@ -1545,8 +1559,8 @@ def set_names(problem: dict) -> Optional[Sets]:
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
         tuple(str(trait.get("origin") or trait.get("column") or name)
               for name, trait in held.items()),
-        TARGET_NAME, str(target["origin"]), tuple(traits),
-        tuple(name for name, trait in {**held, TARGET_NAME: target}.items()
+        goal, str(origin), tuple(traits),
+        tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex"))
     )
     sets = None if {*traits} & {*made_names(sets)} else sets

@@ -99,16 +99,18 @@ def content_shapes(
         (相手の無い件があれば True), few (2 種類以上の配列を集めた 1 件の, 半分よ
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
         kind (種類) と, 件の側とそろえる手順があれば steps. 一緒に置いた表の列で
-        は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字として読
-        んだ列なら cast (数の型の名前), 数でない文字の列なら text (True. 種類ご
-        との番号を付けるなら, column_kinds が kinds と names に替える), 表でなく
-        .npz に配列として入っていたなら packed (True. まとめた配列のフォルダにあ
-        ったなら STACKED_PLACE), 1 つの .npy に並べた時刻
-        ごとに分けて付けた列なら framed (True), 値が同じ件の中でファイルの
-        名前の順が時刻の順に見えなければ jumps (mark_jumps の記録). カメラ
-        のあるロボットの実演の記録では recorded_traits の記録. 形の分からないもの
-        は空の辞書. グラフでは graph_traits の記録. 表と文では None (表の列はどれ
-        も 1 つの値, 文の長さは語彙の手順で決まる)
+        は, beside (True), column (列の名前), 値の無い件があれば lacking, 数を文
+        字として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
+        (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
+        る), 1 つの .npy に並べた時刻ごとに分けて付けた列なら framed (True). 表で
+        なく配列のファイルに入っていた 1 件に 1 つの値なら, さらに packed (.npz な
+        ら True, フォルダなら STACKED_PLACE), 種類の名前が列の名前と違えば
+        origin, 半分より少ない件にしか無ければ few (few_values の結果), 件の番号
+        に見えれば serial (True). 値が同じ件の中でファイルの名前の順が時刻の順に
+        見えなければ jumps (mark_jumps の記録). カメラのあるロボットの実演の記録
+        では recorded_traits の記録. 形の分からないものは空の辞書. グラフでは
+        graph_traits の記録. 表と文では None (表の列はどれも 1 つの値, 文の長さは
+        語彙の手順で決まる)
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -184,21 +186,102 @@ def content_shapes(
         shapes |= {name: {**trait, "framed": True} for name, trait
                    in beside_traits(data.frame, shapes, FRAME_WORDS).items()}
 
-    # .npz か, 全ての件をまとめた配列のフォルダに一緒に入れた, 1 件に 1 つの値.
-    # ML-EDA は表の列にする
-    packed = choice.get("form") == PACKED or (
-        STACKED_PLACE if choice.get("stacked") else None
-    )
-    if packed:
-        made = [column for column in ARRAY_COLUMNS
-                if TARGET_NAME in shapes or not column.startswith(TARGET_NAME)]
-        made += [item["column"] for item in paired]
-        shapes |= {name: {**trait, "packed": packed} for name, trait
-                   in beside_traits(data.frame, shapes, [
-                       column for column in data.frame if column not in made
-                   ]).items()}
+    # 配列と一緒に入れた, 1 件に 1 つの値. ML-EDA は表の列にする
+    columns, place = value_columns(data)
+    for name, trait in beside_traits(data.frame, shapes, columns).items():
+        origin, values = columns[trait["column"]], data.frame[trait["column"]]
+        few = few_values(values)
+        shapes[name] = {
+            **trait, "packed": place,
+            **({"origin": origin} if origin else {}),
+            **({"few": few} if few else {}),
+            **({"serial": True} if is_serial(values) else {})
+        }
 
     return shapes or None
+
+
+def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
+    """
+    配列と一緒に入れた, 1 件に 1 つの値の列と, 置き場所を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    values: tuple[dict[str, Optional[str]], Any]
+        列の名前から種類の名前 (1 件ずつの .npy に分けて置いたとき. 列の名前と同じ
+        なら None) と, 記録 packed の値 (.npz なら True, フォルダなら
+        STACKED_PLACE). 値を 1 件ずつの .npy に分けて置いたフォルダは, 列にする
+        ML-EDA でだけ読める
+    """
+    source = data.source or {}
+    choice = source.get("array_choice") or {}
+    packed = choice.get("form") == PACKED or choice.get("stacked") is not None
+    if packed:
+        paired = source.get("paired_arrays") or []
+        answered = (source.get("arrays") or {}).get("target") is not None
+        made = [column for column in ARRAY_COLUMNS
+                if answered or not column.startswith(TARGET_NAME)]
+        made += [item["column"] for item in paired]
+        columns = {column: None for column in data.frame if column not in made}
+    else:
+        listed = (source.get("array_kinds") or {}).get("values") or []
+        columns = {
+            item["column"]: None if item["place"] == item["column"]
+            else item["place"] for item in listed
+        }
+    values = columns, True if choice.get("form") == PACKED else STACKED_PLACE
+
+    return values
+
+
+def few_values(values: pd.Series) -> Optional[list[int]]:
+    """
+    1 件に 1 つの値が, 半分より少ない件にしか無いときに, 件の数を返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        件ごとの値
+
+    Returns
+    ----------
+    counts: Optional[list[int]]
+        ある件の数と全ての件の数 (半分以上にあれば None)
+    """
+    held, total = int(values.notna().sum()), len(values)
+    counts = [held, total] if held < total - held else None
+
+    return counts
+
+
+def is_serial(values: pd.Series) -> bool:
+    """
+    1 件に 1 つの値が, 件の番号に見えるかを返す関数
+
+    Parameters
+    ----------
+    values: pd.Series
+        件ごとの値
+
+    Returns
+    ----------
+    serial: bool
+        3 件以上に, 0 か 1 から 1 つずつ増える整数が 1 回ずつ入っていれば True (並
+        びの順は問わない)
+    """
+    if len(values) < 3 or not pd.api.types.is_integer_dtype(values):
+        return False
+    ordered = values.sort_values().tolist()
+    serial = ordered[0] in (0, 1) and ordered == list(
+        range(ordered[0], ordered[0] + len(ordered))
+    )
+
+    return serial
 
 
 def few_items(item: dict) -> Optional[list[int]]:

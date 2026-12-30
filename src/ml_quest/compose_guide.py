@@ -29,6 +29,29 @@ ARGUMENTS = {1: "x", 2: "a, b", 3: "a, b, c"}
 ALONG = (*SAME_SIZE, "diff", "roll")
 
 
+def few_text(trait: dict) -> str:
+    """
+    少しの件にしか無い配列や値を, 式で使うとどうなるかの文を返す関数
+
+    Parameters
+    ----------
+    trait: dict
+        content_shapes の記録
+
+    Returns
+    ----------
+    text: str
+        前の文に続ける文 (半分以上の件にあれば空)
+    """
+    if not trait.get("few"):
+        return ""
+    count, total = trait["few"]
+    text = (f"。{total:,} 件のうち {count:,} 件にしか無いので、式で使うと、残りの"
+            "件は学習に使いません")
+
+    return text
+
+
 def known_names(problem: dict) -> list[dict]:
     """
     小さくするもの, 守る条件, 確認に使う値, 学習の後に使う値の式に書ける名前を
@@ -78,11 +101,8 @@ def known_names(problem: dict) -> list[dict]:
             origin = trait["column"] if "kind" in trait else renamed.get(name)
             text = (f"{CONTENT_TEXTS[kind]}と組にした"
                     f"{KIND_WORDS.get(trait.get('kind'), '配列')}"
-                    + (f"「{origin}」" if origin else ""))
-            if trait.get("few"):
-                count, total = trait["few"]
-                text += (f"。{total:,} 件のうち {count:,} 件にしか無いので、式で"
-                         "使うと、残りの件は学習に使いません")
+                    + (f"「{origin}」" if origin else "")
+                    + few_text(trait))
         elif traits.get(name, {}).get("classes"):
             written = traits[name].get("written")
             text = CONTENT_TEXTS[kind] + (
@@ -103,6 +123,10 @@ def known_names(problem: dict) -> list[dict]:
             # ML-EDA は, 写真の幅などと同じ名前の列の後ろに _ を付けて読む
             text = f"{CONTENT_TEXTS[kind]}と{place}" + (
                 f"「{origin}」" if origin.rstrip("_") != name else ""
+            )
+            text += few_text(traits[name]) + (
+                "。件の番号に見えるので、式の例には入れません"
+                if traits[name].get("serial") else ""
             )
         elif kind in CONTENT_TEXTS:
             # 1 件に集めた画像や配列では, どれを先頭にしたかが分かるように
