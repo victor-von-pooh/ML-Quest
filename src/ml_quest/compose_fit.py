@@ -743,6 +743,45 @@ def misfit(shapes: Shapes, tree: ast.AST, steps: Optional[int]) -> str:
     return ""
 
 
+def parts_source(
+    shapes: Shapes, node: ast.AST
+) -> tuple[Optional[ast.Call], Optional[ast.Subscript]]:
+    """
+    いくつかの値を返す関数の呼び出しを, 名前と範囲をたどって探す関数
+
+    範囲で選んでも値の組のままなので, 1 つの値にはならない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        式の部分
+
+    Returns
+    ----------
+    call: Optional[ast.Call]
+        関数の呼び出し (1 つの値なら None)
+    ranged: Optional[ast.Subscript]
+        範囲で選んだ所 (無ければ None)
+    """
+    source, ranged = node, None
+    while True:
+        if isinstance(source, ast.Name) and source.id in shapes.book.rows:
+            source = shapes.book.rows[source.id]
+        elif isinstance(source, ast.Subscript) and isinstance(
+            source.slice, ast.Slice
+        ):
+            source, ranged = source.value, source
+        else:
+            break
+    call = source if isinstance(source, ast.Call) and (
+        source.func.id in PARTS
+    ) else None
+
+    return call, ranged
+
+
 def parts_message(shapes: Shapes, node: ast.AST) -> str:
     """
     いくつかの値を返す関数を, 番号で選ばずに使っていることを伝える関数
@@ -759,18 +798,114 @@ def parts_message(shapes: Shapes, node: ast.AST) -> str:
     message: str
         直す所の文 (1 つの値なら空)
     """
-    source = node
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
-    if not isinstance(source, ast.Call) or source.func.id not in PARTS:
+    call, ranged = parts_source(shapes, node)
+    if call is None:
         return ""
-    (place, parts), text = PART_TEXTS[source.func.id], ast.unparse(node)
+    text = written(node)
+    if ranged is not None:
+        message = f"{text} は、いくつかの値の組です。" + first_text(
+            shapes, call, ranged
+        )
+        return message
+    place, parts = PART_TEXTS[call.func.id]
     message = (
         f"{text} は、いくつかの値の組です。{text}[{place}] のように、番号で選"
         f"んでください。{parts}"
     )
 
     return message
+
+
+def first_text(shapes: Shapes, call: ast.Call, node: ast.Subscript) -> str:
+    """
+    範囲や並びで選ぶ前に, 値の組から 1 つを選ぶ書き方の文を作る関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    call: ast.Call
+        いくつかの値を返す関数の呼び出し
+    node: ast.Subscript
+        範囲や並びで選んだ所
+
+    Returns
+    ----------
+    text: str
+        書き方の文
+    """
+    place, parts = PART_TEXTS[call.func.id]
+    count = len(node.slice.elts) if isinstance(node.slice, ast.Tuple) else 1
+    given = PARTS[call.func.id](*map(shapes.drawn, call.args))
+    # 書いた番号の数と軸の数が同じ値を, 例に出す
+    place = next((number for number, sizes in enumerate(given)
+                  if sizes and len(sizes) == count), place)
+    first = ast.Name(id=f"{ast.unparse(node.value)}[{place}]")
+    shown = written(ast.Subscript(value=first, slice=node.slice))
+    text = (
+        f"{shown} のように、先に番号で 1 つを選んでください。{parts}"
+    )
+
+    return text
+
+
+def part_number_message(
+    shapes: Shapes, call: ast.Call, node: ast.Subscript
+) -> str:
+    """
+    値の組から 1 つを選ぶ番号が, 1 つの整数でないか, 無い番号なことを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    call: ast.Call
+        いくつかの値を返す関数の呼び出し
+    node: ast.Subscript
+        添字の構文木
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (合っているか, 番号が分からなければ空)
+    """
+    index, text = node.slice, written(node)
+    number = shapes.count(index, signed=True)
+    if number is not None:
+        total = len(PARTS[call.func.id](*map(shapes.drawn, call.args)))
+        message = "" if -total <= number < total else (
+            f"{text} に当たる値がありません。{PART_TEXTS[call.func.id][1]}"
+        )
+    elif isinstance(index, ast.Tuple) or several(shapes.drawn(index)):
+        message = (
+            f"{text} では、値を選べません。{written(node.value)} は、いくつかの"
+            "値の組です。" + first_text(shapes, call, node)
+        )
+    else:
+        message = ""
+
+    return message
+
+
+def several(sizes: Sizes) -> bool:
+    """
+    番号が 2 つ以上並ぶと分かっているかを返す関数
+
+    件数は 1 件のこともあるので, 数の分かる軸だけを見る
+
+    Parameters
+    ----------
+    sizes: Sizes
+        番号の大きさ
+
+    Returns
+    ----------
+    found: bool
+        2 つ以上なら True (1 つか, 分からなければ False)
+    """
+    found = any(isinstance(size, int) and size > 1 for size in sizes or [])
+
+    return found
 
 
 def value_text(node: ast.AST, sizes: Sizes) -> str:
@@ -1851,6 +1986,9 @@ def index_message(
     message: str
         直す所の文 (合っていれば空)
     """
+    call = parts_source(shapes, node.value)[0]
+    if call is not None and not isinstance(node.slice, ast.Slice):
+        return part_number_message(shapes, call, node)
     # 2 つ以上を出すモデルの, 何番目かは対象外
     source = node.value
     while isinstance(source, ast.Name) and source.id in shapes.book.rows:
@@ -2205,6 +2343,91 @@ def places_message(shapes: Shapes, node: ast.Call) -> str:
     )
 
     return message
+
+
+def put_message(shapes: Shapes, node: ast.Call) -> str:
+    """
+    1 か所を替える put に, いくつもの番号を渡していることを伝える関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        put の呼び出し
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (番号が 1 つか, 大きさが分からなければ空)
+    """
+    places = shapes.drawn(node.args[1])
+    if not several(places):
+        return ""
+    message = (
+        "put で替えられるのは 1 か所だけです。"
+        f"{value_text(node.args[1], places)} には、番号がいくつも並んでいます。"
+        + scattered_text(shapes, node, places)
+    )
+
+    return message
+
+
+def scattered_text(shapes: Shapes, node: ast.Call, places: list) -> str:
+    """
+    いくつもの番号の所を, まとめて替える書き方の文を作る関数
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.Call
+        put の呼び出し
+    places: list
+        番号の大きさ
+
+    Returns
+    ----------
+    text: str
+        書き方の文 (同じ値になる書き方が決まらなければ空)
+    """
+    base, value = shapes.tree(node.args[0]), shapes.tree(node.args[2])
+    if not base or value is None or not all(
+        isinstance(size, int) for size in (*base, *places)
+    ):
+        return ""
+    source = node.args[0]
+    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
+        source = shapes.book.rows[source.id]
+    blank = isinstance(source, ast.Call) and source.func.id == "zeros"
+    whole, spots, given = map(written, node.args)
+    if not value and len(places) == 1:
+        # 番号に当たる所だけを, 同じ値に替える
+        marks = f"sum(one_hot({spots}, {base[0]}), dim=0)"
+        if len(base) > 1:
+            ones = ", ".join(["1"] * (len(base) - 1))
+            marks = f"reshape({marks}, -1, {ones})"
+        text = (
+            f"where({marks} > 0, {given}, {whole}) と書くと、番号の所をまとめて替"
+            "えられます。"
+        )
+    elif blank and len(places) == 1 and value == [*places, *base[1:]]:
+        text = (
+            f"sum_at({given}, {spots}, {base[0]}) と書くと、番号の所に値が入りま"
+            "す (同じ番号の値は足します)。"
+        )
+    elif blank and len(base) == 2 and value == places and (
+        len(places) == 2 and base[0] == places[0]
+    ):
+        text = (
+            f"sum(one_hot({spots}, {base[1]}) * reshape({given}, {places[0]}, "
+            f"{places[1]}, 1), dim=1) と書くと、行ごとに、番号の所に値が入ります"
+            " (同じ番号の値は足します)。"
+        )
+    else:
+        text = ""
+
+    return text
 
 
 def blur_message(shapes: Shapes, node: ast.Call) -> str:
@@ -3079,6 +3302,7 @@ CHECKS: dict[str, Callable[[Shapes, ast.Call], str]] = {
     "stack": joined_message, "reshape": reshape_message,
     "einsum": contracted_message, "conv": filter_message, "eye": eye_message,
     "blur": blur_message, "resample": places_message,
+    "put": put_message,
     **dict.fromkeys(GROUPED, grouped_message),
     **dict.fromkeys(SOLVERS, solved_message)
 }
