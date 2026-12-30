@@ -169,17 +169,6 @@ def test_rows_that_draw_places_are_handed() -> None:
     assert not again.faults
 
 
-def test_shape_of_each_item_is_told() -> None:
-    """
-    1 件ごとの輪郭は, まだファイルにできない. 印を消した行を出し, その行なら, 条件を
-    満たす所の図になる
-    """
-    fault, = used("所 (輪郭): U[:, :1] <= 0.5").faults
-    assert "1 件ごとの輪郭は、まだ受け取れません。" in fault.message
-    assert fault.example == "所: U[:, :1] <= 0.5"
-    assert not used(fault.example).faults
-
-
 @pytest.mark.parametrize("given", ["始め", "始め, x, t", "x, t"])
 def test_rows_that_hand_data_are_written_plainly(given: str) -> None:
     """

@@ -84,16 +84,16 @@ def test_message_names_the_values() -> None:
     )
 
 
-def test_outline_is_drawn_for_one_row() -> None:
+def test_outline_is_drawn_for_each_item() -> None:
     """
-    1 件ごとの輪郭はまだファイルにできないので, 輪郭の行には 1 行目だけの行を出す
+    輪郭の行にも, 1 件に 1 行を選ぶ行を出す. 1 行目だけを使う行も, そのまま書ける
     """
     fault, = used("形 (輪郭): F(cat(z, x, t, dim=1)) <= 0").faults
-    assert "z[0:1] * (x * 0 + 1) と書くと、1 行目を" in fault.message
-    assert fault.example == (
-        "形 (輪郭): F(cat(z[0:1] * (x * 0 + 1), x, t, dim=1)) <= 0"
-    )
-    assert not used(fault.example).faults
+    assert "z[品] と書くと、1 件に 1 行を選べます。" in fault.message
+    assert fault.example == "形 (輪郭): F(cat(z[品], x, t, dim=1)) <= 0"
+    for line in (fault.example,
+                 "形 (輪郭): F(cat(z[0:1] * (x * 0 + 1), x, t, dim=1)) <= 0"):
+        assert not used(line).faults
 
 
 def test_row_in_the_names_is_pointed_at() -> None:

@@ -12,9 +12,12 @@ from ml_quest.compose_check import used_names
 from ml_quest.compose_counts import COUNT
 from ml_quest.compose_intent import written
 from ml_quest.compose_kinds import plain_text
-from ml_quest.compose_lines import Reading, form_of
+from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import size_text
 from ml_quest.compose_pooled import mixes
+from ml_quest.compose_range_shapes import (
+    item_cells, item_form, item_form_message
+)
 from ml_quest.compose_shapes import OUTSIDE, Shapes, is_rows
 from ml_quest.compose_takes import cut_book, is_wave, taken_title
 from ml_quest.formula_syntax import DRAWS, formula_names, parse_formula
@@ -132,20 +135,20 @@ def spread_use(
     example: str
         直した行 (決まらなければ空)
     """
-    takes = [*item.get("takes", ())]
+    takes, form = [*item.get("takes", ())], item_form(checker, item, places)
     ranged = None if {"rate", "path"} & {*item} else ranged_use(
-        checker, item["formula"], places, takes
+        checker, item["formula"], places, takes,
+        None if form is None else item_cells(item, form) + 1
     )
-    form = form_of(item)
     if ranged is None:
         return mixed_places_text(places), ""
     if form is not None:
-        size = size_text(ranged.counts)
-        return (
-            f"1 件ごとの{form.mark}は、まだ受け取れません。名前の後の「({form.mark}"
-            f")」を消すと、1 件につき {size} の、条件を満たす所が 1、ほかが 0 の値に"
-            "なります。"
-        ), taken_title(name, {"formula": item["formula"]}, takes)
+        message, example = item_form_message(
+            checker, name, item, form, places, ranged.width
+        )
+        if message:
+            return message, example
+        item[form.key] = True
     item["formula"] = ranged.formula
 
     return "", ""
@@ -176,7 +179,7 @@ def mixed_places_text(places: list[str]) -> str:
 
 def ranged_use(
     checker: "Checker", text: str, places: list[str],
-    takes: Iterable[str] = ()
+    takes: Iterable[str] = (), count: Optional[int] = None
 ) -> Optional[Ranged]:
     """
     データと範囲の座標の両方を使う式を, 点を並べる式に書き換える関数
@@ -191,6 +194,8 @@ def ranged_use(
         式が使う座標の名前
     takes: Iterable[str] = ()
         測った値を渡す名前 (その値を計算する式の中はたどらない)
+    count: Optional[int] = None
+        座標 1 つの点の数 (無ければ, 動かす座標の数から決める)
 
     Returns
     ----------
@@ -203,7 +208,7 @@ def ranged_use(
     shapes = taken_shapes(checker, takes)
     tree = parse_formula(text, reading.models, mixed=True)
     used = used_names(tree, shapes.book)
-    axes = axes_of(reading, places)
+    axes = axes_of(reading, places, count)
     row = row_text(checker, shapes, takes or [
         name for name in checker.data if name in used
     ])
@@ -415,7 +420,9 @@ def plain(reading: Reading, text: str) -> str:
     return plain
 
 
-def axes_of(reading: Reading, places: list[str]) -> list[Axis]:
+def axes_of(
+    reading: Reading, places: list[str], count: Optional[int] = None
+) -> list[Axis]:
     """
     座標を, 図の軸にするものと, 範囲の真ん中に置くものに分けて並べる関数
 
@@ -425,6 +432,8 @@ def axes_of(reading: Reading, places: list[str]) -> list[Axis]:
         読んだ行
     places: list[str]
         式が使う座標の名前
+    count: Optional[int] = None
+        図の軸にする座標 1 つの点の数 (無ければ, 軸の数から決める)
 
     Returns
     ----------
@@ -443,7 +452,8 @@ def axes_of(reading: Reading, places: list[str]) -> list[Axis]:
                  low, high, 1) for column in range(size)
         ]
     moving = min(len(axes), max(POINTS))
-    axes = [axis._replace(count=POINTS[moving]) if index < moving else axis
+    count = count or POINTS[moving]
+    axes = [axis._replace(count=count) if index < moving else axis
             for index, axis in enumerate(axes)]
 
     return axes

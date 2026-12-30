@@ -28,6 +28,7 @@ from ml_quest.compose_laws import law_samples, splits_rows
 from ml_quest.compose_lines import Fault, Reading, form_of
 from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_pooled import is_call, opened_row, pooled_message
+from ml_quest.compose_range_shapes import item_form_note, range_form_way
 from ml_quest.compose_ranged import (
     mixed_places_text, ranged_note, ranged_use, spread_places, spread_use
 )
@@ -162,10 +163,15 @@ def check_uses(
         if silent:
             reading.faults.append(Fault("uses", number, shown, silent))
             continue
-        if item["formula"] in reading.ranged:
-            message = ranged_note(reading, item["formula"])
+        ranged = reading.ranged.get(item["formula"])
+        if ranged is not None:
+            message = item_form_note(form_of(item), ranged) if formed else (
+                ranged_note(reading, item["formula"])
+                + range_form_way(reading, item, ranged)
+            )
             reading.notes.append(Fault("uses", number, shown, message))
-            continue
+            if not formed:
+                continue
         message = side_message(reading, item, measured) if formed else (
             slice_note(reading, data, item) or array_note(
                 reading, data, name, item, kind
@@ -412,7 +418,8 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             return Fault("uses", number, shown, told, plain)
     if form_of(item) and form and is_array(reading, checker.data, item):
         message = array_message(reading, checker.data, name, item, kind)
-        item.setdefault("cell", 1)
+        if formula not in reading.ranged:
+            item.setdefault("cell", 1)
     elif form:
         message = form_message(reading, checker.data, item, form)
         item.setdefault(form.key, True)
@@ -539,10 +546,11 @@ def untaken_message(
     if message:
         return message, example
     given = "、".join(key for key in names if key not in places)
-    size = size_text(checker.reading.ranged[plain["formula"]].counts)
-    message = (
-        f"「を渡す」を消すと、1 件につき {size} の、範囲全体の値になります。"
-    ) + (
+    form, ranged = form_of(plain), checker.reading.ranged[plain["formula"]]
+    made = f"1 件につき {size_text(ranged.counts)} の、範囲全体の値" if (
+        form is None
+    ) else f"1 件につき 1 つずつ、{form.file}"
+    message = f"「を渡す」を消すと、{made}になります。" + (
         f"{given} は、書かなくても、学習の後に新しい値を渡せます。" if given else ""
     )
     line = taken_title(name, item, [])

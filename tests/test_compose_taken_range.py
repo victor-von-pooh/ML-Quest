@@ -109,8 +109,8 @@ def test_places_are_not_handed_with_values_from_data(placed: str) -> None:
     # 渡した値のほかに計算に要るデータも渡す
     (f"図 (波 を渡す): {SPREAD}", "条件 も測った値として一緒に渡すか",
      f"図 (波, 条件 を渡す): {SPREAD}"),
-    # 1 件ごとの輪郭は, まだファイルにできない
-    (f"図 (形 を渡す)(輪郭): {SPREAD} <= 0", "1 件ごとの輪郭は、まだ",
+    # 測った値を渡す行では, 輪郭のファイルを受け取れない
+    (f"図 (形 を渡す)(輪郭): {SPREAD} <= 0", "「形 を渡す」と「輪郭」は、一緒に",
      f"図 (形 を渡す): {SPREAD} <= 0")
 ])
 def test_other_handed_rows_are_told(
