@@ -11,9 +11,9 @@ import yaml
 
 from ml_quest import make_project, next_steps
 from ml_quest.compose_batch import FEW, SECONDS, batch_limit, item_size
+from ml_quest.compose_length import BATCH_SIZE, TUNED_BATCH
 from ml_quest.compose_public import SOUND, SOUND_RATE
 from ml_quest.compose_role import read_composed
-from ml_quest.compose_skeleton import BATCH_SIZE, TUNED_BATCH
 from test_compose_latents import (
     FLOW, MADE, NEAR, REPAIRED, SEEN, flowing, latent_problem
 )

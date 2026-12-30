@@ -24,12 +24,12 @@ from ml_quest import (
 )
 from ml_quest import compose_role
 from ml_quest.compose import can_stop_early
+from ml_quest.compose_length import EPOCH_LIMITS, epoch_count
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_names import trait_text
 from ml_quest.compose_role import compose_faults, compose_notes, read_composed
 from ml_quest.compose_skeleton import (
-    EPOCH_LIMITS, START_RIVAL, TRIAL_RIVAL, compose_readme, epoch_count,
-    file_name
+    START_RIVAL, TRIAL_RIVAL, compose_readme, file_name
 )
 
 # 式を書く問い

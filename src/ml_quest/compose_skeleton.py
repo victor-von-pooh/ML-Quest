@@ -4,7 +4,6 @@
 import ast
 from functools import partial
 import json
-import math
 from pathlib import Path
 import re
 from string import Template
@@ -17,7 +16,7 @@ from ml_quest.compose import (
     FOUND_RATE, balanced_names, can_stop_early, compose_config, has_learner,
     has_own_rate, is_held
 )
-from ml_quest.compose_batch import FEW, Limit, batch_limit
+from ml_quest.compose_batch import FEW
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import cloud_names, mark_clouds
 from ml_quest.compose_file_axes import written_order
@@ -30,24 +29,26 @@ from ml_quest.compose_language import (
     asked_name, learned_names, ready_names, writing_names
 )
 from ml_quest.compose_language_skeleton import (
-    AFTER_LINES, BEFORE_LINES, FIXED_LINES, GATHERED, GIVEN_LINES,
-    LANGUAGE_BATCH, LANGUAGE_EPOCHS, LANGUAGE_LIBRARY, LANGUAGE_UPDATES,
-    LORA_LIBRARY, NUMBER_LINES, READY_PART, TRAINER_LINES, WHOLE_LINES,
-    fixed_names, language_changes, language_config, language_rate,
+    AFTER_LINES, BEFORE_LINES, FIXED_LINES, GIVEN_LINES, LANGUAGE_BATCH,
+    LANGUAGE_LIBRARY, LORA_LIBRARY, NUMBER_LINES, READY_PART, TRAINER_LINES,
+    WHOLE_LINES, fixed_names, language_changes, language_config, language_rate,
     language_results, language_split, merge_lines, number_part, ready_spec,
     rename_ready, text_values, writer_line, writer_part
 )
 from ml_quest.compose_laws import LAW_STEP, law_changes, law_results
+from ml_quest.compose_length import (
+    EPOCH_LIMITS, MAKING_UPDATES, SEARCH_UPDATES, STEPS, UPDATES, is_long,
+    learning_length, limited_batch, train_count, usual_batch
+)
 from ml_quest.compose_letters import tokens_text
 from ml_quest.compose_lines import FIELDS, Reading, form_of
-from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import (
     CONTENT_NAMES, OWNER, TARGET_NAME, is_one_network, kinds_text, mark_groups,
     size_text
 )
 from ml_quest.compose_photos import (
-    POINTS, ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text,
-    point_counts
+    KEPT_ITEMS, LIGHT_LINE, POINTS, QUICK, ROOM_LINE, ROOM_PART, amount_room,
+    photos_text, point_counts
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
@@ -55,9 +56,8 @@ from ml_quest.compose_public import (
 )
 from ml_quest.compose_public_skeleton import (
     FED_NOTE, LAYER_PART, OWN_STEPS, PARTNER_STEPS, PUBLIC_NOTE, SOUND_PART,
-    TERMS_LINES, TERMS_PART, TUNED_BATCH, TUNED_EPOCHS, TUNED_LINES,
-    TUNED_UPDATES, fed_lines, fed_part, feeding_first, public_changes,
-    public_results, tunes_public
+    TERMS_LINES, TERMS_PART, TUNED_LINES, fed_lines, fed_part, feeding_first,
+    public_changes, public_results, tunes_public
 )
 from ml_quest.compose_rates import (
     MODEL_RATE, RATE_CHANGE, RATE_NOTE, RATE_PART, RATE_STEP, learns_numbers,
@@ -122,24 +122,8 @@ PERIODIC_KINDS = {2: "wave", 3: "image"}
 # から)
 COMPOSE_DATASET = "outputs/dataset"
 
-# 更新の回数の目安 (求める値だけの課題と, モデルのある課題と, その中で乱数から
-# 新しいものを作る課題) と, データが無いときの 1 エポックの更新の回数. データが
-# あるときは, 件数から同じくらいの回数になるエポック数にする. 求める値だけの課題
-# は 1 回の更新が軽いので, 守る条件があっても届くように長くする. 乱数から作る課題
-# は, 3,000 回では形になる前に終わる
-SEARCH_UPDATES = 6000
-UPDATES = 3000
-MAKING_UPDATES = 10000
-STEPS = 20
-
-# データを 1 回に渡す件数 (1 枚に何十もの頂点があるグラフは少なく), 無作為に分け
-# るときの学習用の割合, 元の分け方に検証用が無いときに学習用から分ける割合, エポ
-# ック数の下と上 (件数が多くても何度かは見せ, 少なくても終わらなくならないように)
-BATCH_SIZE = 64
-GRAPH_BATCH_SIZE = 16
-TRAIN_RATIO = 0.7
+# 元の分け方に検証用が無いときに, 学習用から分ける割合
 HELD_RATIO = 0.15
-EPOCH_LIMITS = (20, 1000)
 
 # 値を求める課題の README に書く, 比べる相手 (ML-Found が選ぶものに合わせる)
 TRIAL_RIVAL = "無作為に何度も試した中で最も良い解"
@@ -1802,6 +1786,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
         limit = limited_batch(problem, reading, True)
         parts.append(ROOM_PART.substitute(
             most=limit.count if limit else usual_batch(problem, reading),
+            kept=KEPT_ITEMS,
             least=EPOCH_LIMITS[0], longest=EPOCH_LIMITS[1]
         ))
     parts.append(names_part(reading))
@@ -2274,59 +2259,6 @@ def dividing_text(problem: dict) -> str:
     return text
 
 
-def train_count(problem: dict, rows: Optional[int]) -> int:
-    """
-    学習用のデータの件数の目安を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    rows: Optional[int]
-        入れたデータの件数 (分からなければ None)
-
-    Returns
-    ----------
-    count: int
-        件数 (データに分け方が書いてあれば, その学習用の件数)
-    """
-    given = written_split(problem)
-    count = (given["counts"]["train"] if given
-             else math.ceil((rows or 1000) * TRAIN_RATIO))
-
-    return count
-
-
-def epoch_count(
-    count: int, updates: int = UPDATES, batch: int = BATCH_SIZE,
-    limits: tuple[int, int] = EPOCH_LIMITS
-) -> int:
-    """
-    データを使う学習の, エポック数を件数から決める関数
-
-    Parameters
-    ----------
-    count: int
-        学習用のデータの件数
-    updates: int = UPDATES
-        更新の回数の目安
-    batch: int = BATCH_SIZE
-        1 回の更新に使う件数
-    limits: tuple[int, int] = EPOCH_LIMITS
-        エポック数の下と上
-
-    Returns
-    ----------
-    epochs: int
-        更新の回数が updates ほどになるエポック数
-    """
-    batches = math.ceil(count / batch)
-    least, most = limits
-    epochs = min(max(math.ceil(updates / batches), least), most)
-
-    return epochs
-
-
 def forgets_fast(reading: Reading) -> bool:
     """
     Adam が勾配の大きさを覚える長さを, 短くする課題かを返す関数
@@ -2389,86 +2321,6 @@ def has_numbers_rate(problem: dict, reading: Reading) -> bool:
     )
 
     return numbers
-
-
-def is_long(reading: Reading) -> bool:
-    """
-    乱数から新しいものを作るので, 長く学習する課題かを返す関数
-
-    Parameters
-    ----------
-    reading: Reading
-        読んだ行
-
-    Returns
-    ----------
-    long: bool
-        更新の回数を MAKING_UPDATES にするなら True. 公開のモデルを調整する課題は,
-        初めから形になるので含めない
-    """
-    long = makes_new(reading) and not (
-        ready_names(reading) or tunes_public(reading)
-    )
-
-    return long
-
-
-def usual_batch(problem: dict, reading: Reading) -> int:
-    """
-    モデルの計算が軽いときの, 1 回に渡す件数を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    reading: Reading
-        読んだ行
-
-    Returns
-    ----------
-    count: int
-        件数
-    """
-    count = TUNED_BATCH if tunes_public(reading) else (
-        GRAPH_BATCH_SIZE if content_kind_of(problem) == "graph"
-        else BATCH_SIZE
-    )
-
-    return count
-
-
-def limited_batch(
-    problem: dict, reading: Reading, fixed: bool = False
-) -> Optional[Limit]:
-    """
-    モデルの計算がメモリを多く使うので, 少なくした 1 回の件数を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    reading: Reading
-        読んだ行
-    fixed: bool = False
-        公開のモデルの計算と, 大きさを数で書いたモデルの計算だけを見るか (1 件のデー
-        タがどんなに小さくても超えない件数になる)
-
-    Returns
-    ----------
-    limit: Optional[Limit]
-        件数と, そう決めたモデル. ほかの課題と同じでよいか, 1 件ずつ渡さない課題
-        なら None
-    """
-    if not data_traits(problem) or takes_all_rows(problem, reading) or (
-        ready_names(reading)
-    ):
-        return None
-    usual = usual_batch(problem, reading)
-    limits = [batch_limit(reading, data_traits(problem), usual),
-              amount_limit(problem, reading, usual, fixed)]
-    limit = min((item for item in limits if item is not None), default=None)
-
-    return limit
 
 
 def batch_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
@@ -2618,21 +2470,21 @@ def compose_text(
                 compose_yaml("batch_room", rooms), "  "
             ).rstrip("\n")
         ) + "  names:", 1)
+        light = amount_room(problem, reading, QUICK)
+        if light:
+            data = data.replace("  names:", LIGHT_LINE.substitute(
+                kept=KEPT_ITEMS, light=textwrap.indent(
+                    compose_yaml("batch_light", light), "  "
+                ).rstrip("\n")
+            ) + "  names:", 1)
     updates = MAKING_UPDATES if making else (
         UPDATES if rows else SEARCH_UPDATES
     )
     given = count is not None or written_split(problem)
-    count = train_count(problem, count)
-    known = count if names and given else None
+    known = train_count(problem, count) if names and given else None
     epochs = SEARCH_EPOCHS if searched else updates // STEPS
     if batched and not law:
-        epochs = epoch_count(
-            count, LANGUAGE_UPDATES, LANGUAGE_BATCH * GATHERED, LANGUAGE_EPOCHS
-        ) if ready else epoch_count(
-            count, TUNED_UPDATES, size, TUNED_EPOCHS
-        ) if tuned else epoch_count(
-            count, MAKING_UPDATES if making else UPDATES, size
-        )
+        epochs = learning_length(problem, reading, count).epochs
     guided = has_numbers_rate(problem, reading)
     note, guide = rate_lines(known, bool(names)) if guided else ("", "")
     text = CONFIG.substitute(

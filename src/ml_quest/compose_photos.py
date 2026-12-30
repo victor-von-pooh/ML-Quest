@@ -4,7 +4,7 @@
 import ast
 import math
 from string import Template
-from typing import Iterable, NamedTuple, Optional
+from typing import Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
@@ -32,24 +32,31 @@ LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 # デルは, 途中で小さくなるので軽く, 256 x 192 の 64 件と 1,024 x 768 の 4 件の計算が
 # 0.6 GB だった. 音から同じ長さの音を出すモデルの計算は, 44,100 サンプルの 10 件で
 # 1.4 GB, 16 件で 2.0 GB, 32 件では 3 GB を超えた. 音から数だけを出すモデルは, 441,000
-# サンプルの 16 件で 1.3 GB だった. 立体を出すモデルは, 一辺が 16 の 32 件と 32 の 4 件が
-# 1.9 GB から 2.8 GB で, 16 の 64 件と 32 の 8 件と 48 の 1 件では 3 GB を超えることがあ
-# った. 立体から数だけを出すモデルは, 64 の 16 件が 2.1 GB, 128 の 1 件が 2.8 GB で, 128
-# の 2 件では 3 GB を超えた. 測っていない軸の数では, 件数を減らさない
+# サンプルの 16 件で 1.3 GB だった. 立体を出すモデルは, 細かいまま学べるように, 4 GB
+# までにする. 一辺が 64 の 2 件が 3.6 GB, 48 の 2 件が 2.2 GB, 32 の 4 件と 16 の 32 件
+# が 2.0 GB で, 96 の立体を 2 つ受け取ると 1 件でも 4 GB を超えた. 立体から数だけを出
+# すモデルは, 64 の 16 件が 2.1 GB, 128 の 1 件が 2.8 GB で, 128 の 2 件では 3 GB を超
+# えた. 測っていない軸の数では, 件数を減らさない
 AMOUNTS = {
     (1, True): 10 * 44_100, (1, False): 16 * 441_000,
     (2, True): 768 * 512, (2, False): 8 * 1024 * 768,
-    (3, True): 4 * 32 ** 3, (3, False): 8 * 64 ** 3
+    (3, True): 2 * 64 ** 3, (3, False): 8 * 64 ** 3
 }
+
+# メモリに収まっても, 計算に時間がかかるので, 1 回に渡す量をここまでにするもの. 更新
+# の回数は件数を増やしても減らないので, 件数を増やした分だけ学習が長くなる. 立体を出
+# すモデルの更新 1 回は, 一辺が 32 の 4 件で 0.12 秒, 16 件で 0.44 秒だった. 大きい立
+# 体でも, KEPT_ITEMS 件は渡す
+QUICK = {(3, True): 4 * 32 ** 3}
+KEPT_ITEMS = 2
 
 # 範囲から 1 回に引く点の数の, 学習での値と, 検証とテストでの値 (書かないときに
 # ML-Found が使う値)
 POINTS, CHECK_POINTS = 512, 2000
 
 # 点ごとに画像などを作るモデルに, 検証とテストで 1 回に通す量の上限が, 学習での上限の
-# 何倍か. 検証とテストでは, 途中の値を残さない. 立体の畳み込みは, 途中の値よりも計算に
-# 使う場所の方が大きく, 学習と同じ数しか通せない (24 x 24 x 24 では, 9 点で 2.4 GB,
-# 18 点で 3 GB を超えた)
+# 何倍か. 検証とテストでは, 途中の値を残さない. 立体では, 計算に使う場所が途中の値よ
+# り大きくなる PC があるので, 学習と同じ数にする (24 x 24 x 24 の 9 点で 1.7 GB だった)
 CHECK_TIMES = {1: 4, 2: 4, 3: 1}
 
 # 書き出しの手順で大きさが変わったときに, 1 回に渡す件数を決め直す, 音の長さと立体の一
@@ -103,6 +110,11 @@ ROOM_LINE = Template(
     "けた\n  # 数の, データごとの上限. データの分析で 1 件の大きさを変えると, この数"
     "に収まる\n  # ように, 学習の始めに batch_size を決め直す\n$room\n"
 )
+LIGHT_LINE = Template(
+    "  # メモリに収まっても, 立体の計算には時間がかかるので, 1 回に渡すのはこの数まで"
+    "に\n  # する (大きい立体でも $kept 件は渡す). 更新の回数は, 件数を増やしても減ら"
+    "ない\n$light\n"
+)
 
 # データセットを読んだ後で, 1 回に渡す件数を決め直す関数. 前処理は config を書き出し
 # た後に変えられるので, 学習のコードが実際の大きさを見る. エポック数は, 更新の回数が
@@ -132,12 +144,17 @@ def fit_batch(cfg: Any, diff: dict, tensors: dict) -> None:
     # 渡せる件数が一番少ないデータに合わせる. 数で書いた大きさの値を計算するモデルは,
     # データを小さくしても軽くならないので, そのモデルに渡せる件数も超えない
     usual, epochs = int(cfg.data.batch_size), int(cfg.trainer.epochs)
-    rooms, train = cfg.data.batch_room, tensors["train"]
-    room, shape = min(
-        (int(rooms[name]) // train[name].shape[2:].numel(),
-         tuple(train[name].shape)) for name in rooms
-    )
-    count = min(max(room, 1), $most)
+    rooms, light = cfg.data.batch_room, cfg.data.get("batch_light") or {}
+    counts = []
+    for name in rooms:
+        shape = tensors["train"][name].shape
+        size = shape[2:].numel()
+        count = int(rooms[name]) // size
+        if name in light:
+            count = min(count, max(int(light[name]) // size, $kept))
+        counts.append((count, tuple(shape)))
+    count, shape = min(counts)
+    count = min(max(count, 1), $most)
     if count == usual or "data.batch_size" in diff:
         return
     changed = {"data.batch_size": (usual, count)}
@@ -210,7 +227,9 @@ def learned_ports(reading: Reading, shapes: Shapes) -> list[Port]:
     return ports
 
 
-def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
+def model_amounts(
+    ports: list[Port], table: Mapping[tuple[int, bool], int] = AMOUNTS
+) -> dict[str, dict[int, int]]:
     """
     学習するモデルごとに, 1 回に通す量の上限を返す関数
 
@@ -218,11 +237,13 @@ def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
     ----------
     ports: list[Port]
         learned_ports の結果
+    table: Mapping[tuple[int, bool], int] = AMOUNTS
+        空間の軸の数と, 位置の軸のある値も出すモデルかから, 量の上限
 
     Returns
     ----------
     amounts: dict[str, dict[int, int]]
-        モデルの名前から, 空間の軸の数ごとの AMOUNTS の値
+        モデルの名前から, 空間の軸の数ごとの table の値
     """
     # 2 つの軸の形は, 後ろが長いときだけ, 音のように位置の軸のある値とみなす (16 個
     # の時刻の 2 つの数などは, 途中で小さくなるモデルが出す)
@@ -236,7 +257,7 @@ def model_amounts(ports: list[Port]) -> dict[str, dict[int, int]]:
     }
     made[3] = made[2]
     amounts = {
-        port.model: {axes: amount for (axes, gives), amount in AMOUNTS.items()
+        port.model: {axes: amount for (axes, gives), amount in table.items()
                      if gives == (port.model in made[axes])}
         for port in ports
     }
@@ -318,19 +339,19 @@ def amount_limit(
     ports = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     ))
-    amounts = model_amounts(ports)
+    amounts, quick = model_amounts(ports), model_amounts(ports, QUICK)
     if fixed:
         ports = [port for port, names in zip(
             ports, sizing_data(problem, reading, ports)
         ) if not names]
-    limit = smallest_limit(ports, amounts, usual, ways)
+    limit = smallest_limit(ports, amounts, quick, usual, ways)
 
     return limit
 
 
 def smallest_limit(
-    ports: list[Port], amounts: dict[str, dict[int, int]], usual: int,
-    ways: Optional[str] = None
+    ports: list[Port], amounts: dict[str, dict[int, int]],
+    quick: dict[str, dict[int, int]], usual: int, ways: Optional[str] = None
 ) -> Optional[Limit]:
     """
     モデルが受け取るものと出すものの大きさから, 1 回に計算する数を決める関数
@@ -341,6 +362,8 @@ def smallest_limit(
         大きさを見る, 受け取るものと出すもの
     amounts: dict[str, dict[int, int]]
         model_amounts の結果
+    quick: dict[str, dict[int, int]]
+        QUICK を渡した model_amounts の結果
     usual: int
         モデルの計算が軽いときの数
     ways: Optional[str] = None
@@ -354,10 +377,12 @@ def smallest_limit(
     limits = []
     for port in ports:
         axes = (port.shape or [])[1:]
-        amount = amounts[port.model].get(len(axes))
+        amount, size = amounts[port.model].get(len(axes)), math.prod(axes)
         if amount is not None:
+            light = quick[port.model].get(len(axes), amount)
+            count = min(amount // size, max(light // size, KEPT_ITEMS))
             limits.append(Limit(
-                max(amount // math.prod(axes), 1), port.model,
+                max(count, 1), port.model,
                 ways or f"モデル {port.model} を小さくする", True
             ))
     limit = min(limits, default=None)
@@ -398,14 +423,14 @@ def point_counts(problem: dict, reading: Reading) -> Optional[PointCounts]:
         call.model for call in calls_in(draws, trees)
         if any(draws.used(value) & places for value in call.inputs)
     }
-    amounts = model_amounts(ports)
+    amounts, quick = model_amounts(ports), model_amounts(ports, QUICK)
     ports = [port for port in ports if port.model in called]
-    learned = smallest_limit(ports, amounts, POINTS)
+    learned = smallest_limit(ports, amounts, quick, POINTS)
     checked = smallest_limit(ports, {
         model: {axes: amount * CHECK_TIMES[axes]
                 for axes, amount in rooms.items()}
         for model, rooms in amounts.items()
-    }, CHECK_POINTS)
+    }, quick, CHECK_POINTS)
     counts = None if learned is None and checked is None else PointCounts(
         POINTS if learned is None else learned.count,
         CHECK_POINTS if checked is None else checked.count,
@@ -415,7 +440,10 @@ def point_counts(problem: dict, reading: Reading) -> Optional[PointCounts]:
     return counts
 
 
-def amount_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
+def amount_room(
+    problem: dict, reading: Reading,
+    table: Mapping[tuple[int, bool], int] = AMOUNTS
+) -> Optional[dict[str, int]]:
     """
     データの大きさが変わっても 1 回に渡す件数を決め直せるように, 学習のコードに渡す
     量の上限を返す関数
@@ -426,6 +454,8 @@ def amount_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
         問題の設定 (下書きで写真を縮める課題では, shrunk_problem の結果)
     reading: Reading
         読んだ行 (直す所の無いもの)
+    table: Mapping[tuple[int, bool], int] = AMOUNTS
+        空間の軸の数と, 位置の軸のある値も出すモデルかから, 量の上限
 
     Returns
     ----------
@@ -441,7 +471,7 @@ def amount_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
     ports, varied = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     )), False
-    amounts, rooms = model_amounts(ports), {}
+    amounts, rooms = model_amounts(ports, table), {}
     least = {1: LONG_WAVE, 2: LONG_SIDE, 3: VOLUME_SIDE}
     for port, name in [
         (port, name) for port, names in zip(

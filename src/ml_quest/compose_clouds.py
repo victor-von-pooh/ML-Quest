@@ -17,7 +17,7 @@ from ml_quest.formula_syntax import parse_formula
 # 点群の, 種類の名前 (content_kind_of の値)
 CLOUD = "pointcloud"
 
-# 学習の設定の data.batch_size の既定 (compose_skeleton の BATCH_SIZE と同じ数.
+# 学習の設定の data.batch_size の既定 (compose_length の BATCH_SIZE と同じ数.
 # あちらはこのファイルを使う側なので読めない)
 ITEMS = 64
 
