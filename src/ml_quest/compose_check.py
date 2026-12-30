@@ -1467,10 +1467,8 @@ def counted_mismatch(
             ):
                 continue
 
-            # 1 だけの軸は, 書かなくても合う
-            if [size for size in shape if size > 1] != (
-                [size for size in written if size > 1]
-            ):
+            # 長さ 1 の軸も, 書いていなければ学習の始めに止まる
+            if shape != written:
                 message = (
                     f"モデル {name} が受け取る大きさは {size_text(written)} と"
                     f"書いてありますが、渡している値 {value} の 1 件の大きさは "

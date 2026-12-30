@@ -28,6 +28,7 @@ from ml_quest.compose_rows import next_hint, row_shapes
 from ml_quest.compose_search import is_searched, skipped_message
 from ml_quest.compose_shapes import OUTSIDE, Shapes, read_data
 from ml_quest.compose_sure import read_written
+from ml_quest.compose_uneven_rows import uneven_rows
 from ml_quest.compose_uses import use_kinds
 from ml_quest.compose_voxels import FIXED
 from ml_quest.demonstrations import unstopped_rows
@@ -1197,7 +1198,7 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
 
 def row_count_message(problem: dict, rows: int) -> str:
     """
-    求める順番や選択の数が, 入れたデータの件数と合わないことを伝える関数
+    求める値や, 順番と選択の数が, 入れたデータの件数と合わないことを伝える関数
 
     式を書く画面では件数が分からないので, データを読む確認で, 件数を入れて確
     かめる
@@ -1214,10 +1215,17 @@ def row_count_message(problem: dict, rows: int) -> str:
     message: str
         画面の文 (合っているか, データの件を番号で選ばなければ空)
     """
-    reading = read_composed(problem)
-    if reading.faults or not is_searched(reading):
+    reading, data = read_composed(problem), data_shapes(problem)
+    if reading.faults:
         return ""
-    data = data_shapes(problem)
+
+    # 求める 1 件の値とは, データが 1 件のときだけ比べられる. データの形だけが合わない
+    # 式は, 別に伝えている
+    lone = uneven_rows(Shapes(reading, data), False) if (
+        rows > 1 and not reading.unfit
+    ) else []
+    if lone or not is_searched(reading):
+        return lone[0].message if lone else ""
     shapes = Shapes(reading, data, OUTSIDE, {
         name: None if shape is None else [rows, *shape]
         for name, shape in data.items()

@@ -487,7 +487,8 @@ def test_computed_sizes_follow_the_draft(
 ) -> None:
     """
     音声から計算した値を受け取るモデルの大きさは, 長さのそろわない音声でも, 下書きで
-    そろえた後の長さから決まる. 違う大きさを数で書くと, 学習を始める前に伝える
+    そろえた後の長さから決まる. 違う大きさを数で書くと, 学習を始める前に伝える. 長
+    さ 1 の軸を書かないモデルも, 学習の始めに止まるので伝える
     """
     problem = attach_data(started(), str(
         write_pairs(tmp_path / "data", sounds=sounds)
@@ -500,9 +501,10 @@ def test_computed_sizes_follow_the_draft(
         )))
         texts.append("".join(item["message"] for item in found
                              if ".compose." in item["id"]))
-    assert texts[:3] == ["", "", ""]
-    assert "渡している値 S の 1 件の大きさは 1 x 129 x 32 です。" in texts[3]
-    assert "「H: モデル S 1 x 129 x 32 -> 16」のように直して" in texts[3]
+    assert texts[:2] == ["", ""]
+    for text in texts[2:]:
+        assert "渡している値 S の 1 件の大きさは 1 x 129 x 32 です。" in text
+        assert "「H: モデル S 1 x 129 x 32 -> 16」のように直して" in text
 
 
 @pytest.mark.parametrize(("sizes", "model", "expected"), [
