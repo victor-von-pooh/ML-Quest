@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Iterable, Mapping, NamedTuple, Optional
 
 from ml_quest.compose_check import used_names
 from ml_quest.compose_counts import COUNT
+from ml_quest.compose_file_axes import file_order
 from ml_quest.compose_intent import written
 from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_lines import Reading
@@ -136,6 +137,7 @@ def spread_use(
         直した行 (決まらなければ空)
     """
     takes, form = [*item.get("takes", ())], item_form(checker, item, places)
+    places = places if form is None else file_order(places)
     ranged = None if {"rate", "path"} & {*item} else ranged_use(
         checker, item["formula"], places, takes,
         None if form is None else item_cells(item, form) + 1

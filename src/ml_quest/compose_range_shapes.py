@@ -2,8 +2,10 @@
 # う式 (寸法と点の座標から, 点が部品の中かを答えるモデルなど) から, 1 件ごとの立体か
 # 輪郭を受け取る行. 書き方を確かめ, 座標 1 つを分ける数を決め, 受け取るものを伝える.
 # 計算はしないので PyTorch を読まない
+from collections import Counter
 from typing import TYPE_CHECKING, Mapping, Optional
 
+from ml_quest.compose_file_axes import order_note
 from ml_quest.compose_kinds import plain_text
 from ml_quest.compose_lines import (
     FLAT, FORMED, SOLID, Form, Reading, form_words
@@ -192,7 +194,7 @@ def item_form_note(form: Form, ranged: "Ranged") -> str:
         f"新しい件を渡すと、1 件につき 1 つずつ、{form.file}になります。{ends} の範"
         f"囲を、座標ごとに {cells} に分けて調べます。ファイルでは、座標の 1 を 1 mm "
         "とみなします。"
-    )
+    ) + order_note(form, Counter(axis.name for axis in ranged.axes))
     if cells < most:
         note += (
             "細かい所が消えるときは、名前の後に「("
