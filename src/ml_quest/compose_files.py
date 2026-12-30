@@ -40,7 +40,7 @@ def file_kind(
     found: Optional[str]
         種類 (endings の鍵. 値が無いか, 1 つでも違えば None)
     """
-    held = list(values.dropna().unique())
+    held = list(values.dropna())
     found = next((
         kind for kind, ending in endings.items() if held and all(
             isinstance(value, str) and value.lower().endswith(ending)
