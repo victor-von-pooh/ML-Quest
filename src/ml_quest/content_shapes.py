@@ -97,8 +97,8 @@ def content_shapes(
         を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
         きさが件ごとに大きく違えば True), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
-        んだ画像か音声なら, そのフォルダの名前), origin (2 種類以上の配列を集めた
-        1 件の, 入力と正解の種類の名前). 画像や音声や配列と組にしたものでは,
+        んだ画像か音声なら, そのフォルダの名前), origin (入力と正解の組として読ん
+        だ配列の, side_names の名前). 画像や音声や配列と組にしたものでは,
         さらに material (データセットの中の名前), column (場所を持つ列), lacking
         (相手の無い件があれば True), few (2 種類以上の配列を集めた 1 件の, 半分よ
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
@@ -135,10 +135,8 @@ def content_shapes(
                             (TARGET_NAME, sides.get("target"))):
             if side:
                 shapes[label] = array_trait(side)
-        # 1 件に 2 種類以上の配列を集めたときは, 種類の名前も残す
-        kinds = source.get("array_kinds") or {}
-        for label, origin in ((name, kinds.get("main")),
-                              (TARGET_NAME, kinds.get("target"))):
+        # 入力と正解の, フォルダかファイルに書いてあった名前も残す
+        for label, origin in zip((name, TARGET_NAME), side_names(source)):
             if origin and label in shapes:
                 shapes[label]["origin"] = origin
         if TARGET_NAME in shapes and is_varied(data.frame):
@@ -213,6 +211,40 @@ def content_shapes(
         shapes[name] = {**trait, "lengths": lengths[trait["column"]]}
 
     return shapes or None
+
+
+def side_names(
+    source: Mapping[str, Any]
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    入力と正解の配列の, フォルダかファイルに書いてあった名前を返す関数
+
+    Parameters
+    ----------
+    source: Mapping[str, Any]
+        ML-EDA の読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    names: tuple[Optional[str], Optional[str]]
+        入力と正解の名前 (2 種類以上の配列を集めた 1 件では, 選んでいない正解は
+        None. ほかは, 正解の配列が無ければどちらも None)
+    """
+    kinds, sides = source.get("array_kinds"), source.get("arrays") or {}
+    if kinds:
+        names = kinds.get("main"), kinds.get("target")
+        return names
+    if not (sides.get("input") and sides.get("target")):
+        return None, None
+
+    # noisy と clean などのフォルダは, ML-EDA が inputs と targets の名前で読む
+    folders = (source.get("array_choice") or {}).get("folders")
+    first, second = folders or [
+        sides[side]["name"] for side in ("input", "target")
+    ]
+    names = str(first), str(second)
+
+    return names
 
 
 def length_columns(source: Mapping[str, Any]) -> dict[str, list[str]]:
