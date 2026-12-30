@@ -360,6 +360,36 @@ def test_whole_files_can_be_chosen(tmp_path: Path) -> None:
     assert "役割を「式で組み立てる」にしてから" in text
 
 
+def test_folders_of_uneven_items_are_not_refused(tmp_path: Path) -> None:
+    """
+    長さの違う配列の 2 つのフォルダを, 役割を選んだ後に入れても止まらず, 1 つのファ
+    イルを 1 件とする読み方も, 2 つを 1 件に集める読み方も選べる. クラスを当てる課題
+    では, フォルダの名前をクラスとして読む
+    """
+    place = waves(tmp_path / "data")
+    problem = attach_data(answer(formed(), f"{PART}.role", "compose"),
+                          str(place))
+    assert SETS in {item["id"] for item in questions(problem)
+                    if item["applies"]}
+    for way, name in (("single", "label"), ("kinds", "target")):
+        problem = reread_data(answer(problem, SETS, way))
+        assert get_value(problem, "data.reading.sets.way") == way
+        shapes = get_value(problem, "data.shapes")
+        assert {*shapes} == {"array", name, "length"}
+        assert shapes["array"]["shape"] == [ROWS, max(TIMES)]
+
+    problem = answer(answer(formed(), f"{PART}.shapes", ["class"]),
+                     f"{PART}.role", "predict")
+    problem = attach_data(problem, str(place))
+    assert get_value(problem, "data.options") == {"folders": "class"}
+    assert get_value(problem, "data.shapes.array.shape") == [ROWS, max(TIMES)]
+
+    # 後で役割を替えても, まとめ方を選べる
+    problem = reread_data(answer(problem, f"{PART}.role", "compose"))
+    problem = reread_data(answer(problem, SETS, "kinds"))
+    assert "target" in get_value(problem, "data.shapes")
+
+
 def test_old_draft_is_replaced_when_read_again(tmp_path: Path) -> None:
     """
     元の長さを残していなかったときの下書きは, 手を入れていなければ, データを読み直
