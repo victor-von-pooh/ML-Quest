@@ -130,6 +130,9 @@ SEVERAL = [
         ).squeeze(-1) * scale"""),
     ("feed(model.eval(), x_train[:2])",
      "feed(model.eval(), [value[:2] for value in x_train])"),
+    # 学習する所を, 計算に使う所だけにするための件
+    ("feed(model, x_train[:2])",
+     "feed(model, [value[:2] for value in x_train])"),
     ("model(dataset.tensors(split)[0][keep])", """feed(
                 model, [value[keep] for value in dataset.tensors(split)[0]]
             )"""),

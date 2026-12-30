@@ -99,6 +99,10 @@ OPTIONAL_PORTS = ("count_target", "bundle_decision", "column_names",
 #   の値 kind) の並び. ModelCaller は分割ごとの予測を控えるので持ち越さない
 METHOD_PORTS = ("check_method", "apply_method")
 
+# 作り方の部品が呼んでよい出力の部品の口. 学習する所が出力の計算に使われるか
+# を, 学習と同じ呼び方で確かめるため
+METHOD_CALLS = ("train_target", "forward")
+
 # 出力の部品: クラス. 出力はクラスごとの logits, 正解はクラスの番号
 CLASS_CODE = '''
 
@@ -5080,12 +5084,20 @@ def apply_method(
     # 作り方に合わせて学習するパラメータを決める (当たらない名前があるか,
     # 学習するものが無ければ, 数える前に止まる)
     based = based_nodes(spec)
-    result = set_trainable(model, based,
-                           list(cfg.model.get("trainable") or []))
+    x, y = (values[:2] for values in dataset.tensors("train"))
+    result = set_trainable(
+        model, based, list(cfg.model.get("trainable") or []),
+        run=lambda: forward(model, x, train_target(y, state), state)
+    )
     if result["unmatched"]:
         print("config の model.trainable の名前に当たるパラメータがありま"
               "せん: " + ", ".join(result["unmatched"]))
         raise SystemExit(1)
+    if result["idle"]:
+        print(IDLE.format(names=", ".join(result["opened"] or based)))
+        raise SystemExit(1)
+    for note in result["notes"]:
+        experiment.logger.warning(note)
     if not result["trainable"]:
         print("学習するパラメータがありません. 頭だけ学習するなら, 既製の重み"
               "を読むノードの後ろに頭 (nn.Linear など) を置いてください")
@@ -6682,7 +6694,8 @@ ASSEMBLY_METHODS: dict[str, dict[str, Any]] = {
         "imports": {"copy": ("deepcopy",), "importlib": ("metadata",),
                     "json": ("loads",),
                     "ml_eda": ("model_inputs",),
-                    "ml_modelcontrol": ("load_spec", "pretrained_info")},
+                    "ml_modelcontrol": ("load_spec", "pretrained_info"),
+                    "typing": ("Callable",)},
         "code": based_code,
     },
 }
