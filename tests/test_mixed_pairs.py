@@ -21,6 +21,7 @@ from ml_quest import (
 from ml_quest.compose import read_compose
 from ml_quest.compose_grids import fitted_problem
 from ml_quest.compose_guide import known_names
+from ml_quest.content_shapes import sound_marks
 from ml_quest.long_sounds import WHOLE_SAMPLES
 from ml_quest.mixed_pairs import even_seconds
 from test_compose_images import TRAINING
@@ -417,6 +418,42 @@ def test_uneven_sounds_are_evened(
     assert arrays["sound"].shape[1:] == (1, count)
     assert not [issue for issue in check(problem)
                 if issue["level"] == "error" and ".compose." in issue["id"]]
+
+
+def test_lonely_sounds_follow_the_record(tmp_path: Path) -> None:
+    """
+    長さの全て違う音声の相手は, ML-EDA の記録に決めた形があれば, その形にそろえ, 真ん
+    中の長さに合わせたことを伝える. 記録に無ければ, 今までと同じ形にする
+    """
+    source = write_pairs(tmp_path / "data", sounds=[
+        {"count": 400 + 16 * index} for index in range(ITEMS)
+    ])
+    problem = attached(source, ("S: モデル image -> {other} と同じ",
+                                "差: mse(S(image), {other})"))
+    shapes = problem["data"]["shapes"]
+    item = {"kind": "audio", "fit": {"shape": [1, 496], "middle": True}}
+    assert sound_marks(item) == {"shape": [1, 496], "scattered": True}
+    assert sound_marks({**item, "kind": "image"}) == {}
+    assert sound_marks({"kind": "audio", "fit": {"steps": []}}) == {}
+    marked = {**problem, "data": {**problem["data"], "shapes": {
+        **shapes, "sound": {**shapes["sound"], **sound_marks(item)}
+    }}}
+    assert materials_of(marked)[0]["item_steps"] == [
+        {"op": "mix_channels", "channels": 1},
+        {"op": "fix_length", "seconds": 0.062}
+    ]
+    assert fitted_problem(marked)["data"]["shapes"]["sound"]["shape"] == (
+        [1, 496]
+    )
+    notes = "".join(recipe_from(marked)["notes"])
+    assert "同じ長さの件が無いので、真ん中の長さに合わせてあります。" in notes
+    assert exported(marked, tmp_path / "out")["sound"].shape[1:] == (1, 496)
+
+    # 記録を読んだだけのときも, 書き出しの下書きと, 式で使う形が同じ
+    seconds = materials_of(problem)[0]["item_steps"][-1]["seconds"]
+    assert fitted_problem(problem)["data"]["shapes"]["sound"]["shape"] == (
+        [1, round(seconds * 8000)]
+    )
 
 
 @pytest.mark.parametrize(("texts", "seconds"), [

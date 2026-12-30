@@ -41,11 +41,12 @@ def with_forms(data: Any, shapes: Optional[dict]) -> Optional[dict]:
     ----------
     traits: Optional[dict]
         形か周波数のそろわない画像, 音声, 点群に, shape (一番多い形. 数が同じなら先の
-        件の形), forms (形ごとの件の数. 種類が多ければ, 代わりに下書きのそろえ方で変
-        わる件の数 changes), 同じ形の件が 1 組も無ければ scattered (True) を足した記
-        録. 音声には rate (一番多い周波数) と, 周波数の違う件があれば rates (その件の
-        数) も足す. 件と同じ種類の相手には shape と, 件とは大きさ (音声では周波数かチ
-        ャンネルの数) が別なら apart (True) を足す. 全てそろっていれば, 渡したもの
+        件の形. 同じ長さの音声が無ければ, 真ん中の長さ), forms (形ごとの件の数. 種類
+        が多ければ, 代わりに下書きのそろえ方で変わる件の数 changes), 同じ形 (音声では
+        長さ) の件が 1 組も無ければ scattered (True) を足した記録. 音声には rate (一
+        番多い周波数) と, 周波数の違う件があれば rates (その件の数) も足す. 件と同じ
+        種類の相手には shape と, 件とは大きさ (音声では周波数かチャンネルの数) が別な
+        ら apart (True) を足す. 全てそろっていれば, 渡したもの
     """
     name, source = CONTENT_NAMES.get(data.kind), data.source or {}
     trait = (shapes or {}).get(name, {})
@@ -70,7 +71,7 @@ def with_forms(data: Any, shapes: Optional[dict]) -> Optional[dict]:
         traits[name] = {**trait, **own, "uneven": trait.get("uneven", [
             own["shape"]
         ])}
-        if len(forms) > 1 and forms[0][1] == 1:
+        if data.kind != SOUND and len(forms) > 1 and forms[0][1] == 1:
             traits[name]["scattered"] = True
         if len(forms) <= MOST_FORMS:
             traits[name]["forms"] = [[*form, count] for form, count in forms]
@@ -148,7 +149,8 @@ def common_form(kind: str, forms: list[tuple[tuple[int, ...], int]]) -> dict:
     ----------
     form: dict
         shape. 音声では rate と, 周波数の違う件があれば rates も (形は, 一番多い周波数
-        にそろえた後の長さで比べる)
+        にそろえた後の長さで比べる). 同じ長さの音声が無ければ, 真ん中の長さにして
+        scattered (True) も
     """
     form: dict[str, Any] = {}
     if kind == SOUND:
@@ -160,11 +162,15 @@ def common_form(kind: str, forms: list[tuple[tuple[int, ...], int]]) -> dict:
         for (channels, frames, rate), count in forms:
             lengths[channels, resampled(frames, rate, common)] += count
         lost, shape = rates.total() - held, [*lengths.most_common(1)[0][0]]
+        scattered = False
+        if len(lengths) == lengths.total() > 1:
+            shape, scattered = middle_form([*lengths])
         if {channels for channels, _ in lengths} - {1, shape[0]}:
             # 4 チャンネルから 2 チャンネルのように, 混ぜ方の決まらない数がある
             shape[0] = 1
         form = {"shape": shape, "rate": common,
-                **({"rates": lost} if lost else {})}
+                **({"rates": lost} if lost else {}),
+                **({"scattered": True} if scattered else {})}
     else:
         sizes = [size for size, _ in forms]
         channels = {size[0] for size in sizes}
@@ -175,6 +181,35 @@ def common_form(kind: str, forms: list[tuple[tuple[int, ...], int]]) -> dict:
         form = {"shape": shape}
 
     return form
+
+
+def middle_form(
+    forms: Sequence[tuple[int, int]]
+) -> tuple[list[int], bool]:
+    """
+    形が 1 件ごとに全て違う音声を, どの形にそろえるかを決める関数
+
+    録音の長さはほとんどそろわないので, 先頭の件に合わせると, たまたま短い 1 件のため
+    に全ての件の終わりを切ることがある. ML-EDA の, 組にした音声の下書きと同じ決め方
+
+    Parameters
+    ----------
+    forms: Sequence[tuple[int, int]]
+        件ごとのチャンネルの数と, 周波数をそろえた後のサンプルの数
+
+    Returns
+    ----------
+    middle: tuple[list[int], bool]
+        一番多いチャンネルの数と長さの形と, 真ん中の長さにしたか (同じ長さの件が無い
+        ときだけ True. 件の数が偶数なら, 真ん中の 2 つの長い方)
+    """
+    channels, lengths = (Counter(side) for side in zip(*forms))
+    length, count = lengths.most_common(1)[0]
+    if count == 1:
+        length = sorted(lengths)[len(lengths) // 2]
+    middle = [channels.most_common(1)[0][0], length], count == 1
+
+    return middle
 
 
 def resampled(frames: int, rate: int, target: int) -> int:

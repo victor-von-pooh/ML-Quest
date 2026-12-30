@@ -28,6 +28,9 @@ STEP_TEXTS = {
     "sample_points": "「点の数の統一」で {points:,} 点に"
 }
 
+# 同じ長さの音声が 1 組も無いときの, どの長さに合わせたかの文
+MIDDLE_TEXT = "同じ長さの件が無いので、真ん中の長さに合わせてあります。"
+
 # 画像と音声と点群の, 1 件の形の軸の数と, チャンネルか座標の軸の場所と, 書ける数
 AXES = {IMAGE: 3, SOUND: 2, CLOUD: 2}
 CHANNELS = {IMAGE: (0, (1, 3)), SOUND: (0, (1, 2)), CLOUD: (1, (3,))}
@@ -517,6 +520,8 @@ def partners_text(
                            "を変えるときは、その行も合わせてください。")
         elif kind == CLOUD:
             reasons.append(points_reason(trait))
+        elif "scattered" in trait:
+            reasons.append(MIDDLE_TEXT)
         elif "uneven" in trait or trait.get("rates"):
             reasons.append("件ごとに違うので、一番多い形に合わせてあります。")
         if kind == SOUND and not written and long_seconds(trait):

@@ -34,6 +34,10 @@ CLOUDED = ("E: モデル points -> 8\nD: モデル 8 -> {size}",
 SIDES = ((24, 24), (24, 24), (28, 20))
 SOUNDS = ({}, {}, {"count": 700})
 
+# 長さが 1 件ごとに全て違い, 先頭の件が一番短い音声
+LONELY = tuple({"count": 400 + 16 * (5 * index % ITEMS)}
+               for index in range(ITEMS))
+
 
 def write_pictures(
     root: Path, sizes: Sequence, colors: Sequence[str] = ("RGB",),
@@ -279,7 +283,15 @@ def test_uneven_pictures_are_evened(
     (({}, {}, {"channels": 2}), "", sounded(0.064),
      ["音声のチャンネルの数が件ごとに違うので"]),
     (({"channels": 2}, {"channels": 2}, {"channels": 4}), "",
-     sounded(0.064), ["「チャンネル数の統一」で 1 チャンネルに"])
+     sounded(0.064), ["「チャンネル数の統一」で 1 チャンネルに"]),
+    (LONELY, "", sounded(0.062),
+     ["同じ長さの件が無いので、真ん中の長さに合わせてあります。",
+      "長い 5 件は、終わりを切ります。",
+      "短い 6 件は、足りない所を無音にします。"]),
+    (({"channels": 2, "count": 400}, *LONELY[1:]), "", sounded(0.062),
+     ["真ん中の長さに合わせてあります。"]),
+    (({"count": 800, "rate": 16000}, *LONELY[1:11], {"count": 400}), "",
+     sounded(0.05), ["一番多い形に合わせてあります。"])
 ])
 def test_uneven_sounds_are_evened(
     tmp_path: Path, sounds: tuple, size: str, steps: list, words: list
