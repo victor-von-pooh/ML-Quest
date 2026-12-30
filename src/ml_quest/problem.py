@@ -19,7 +19,7 @@ from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
     column_names, kind_columns, names_text
 )
-from ml_quest.compose_set_drafts import SETS_KIND, Sets, field_names
+from ml_quest.compose_set_drafts import SETS_KIND, Sets, made_names
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES, GIVEN, GIVES,
     OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values, distance,
@@ -1527,8 +1527,8 @@ def set_names(problem: dict) -> Optional[Sets]:
     ----------
     sets: Optional[Sets]
         配列の名前と形 (少しの件にしか無い配列は, 入れると残りの件を学習に使えな
-        くなるので除く). 求めたい配列を選んでいないか, 形のそろわない配列や複素数
-        の配列があれば, 例のままでは学習できないので None
+        くなるので除く). 求めたい配列を選んでいないか, 形のそろわない配列があれ
+        ば, 例のままでは学習できないので None
     """
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
@@ -1537,17 +1537,19 @@ def set_names(problem: dict) -> Optional[Sets]:
     others = {name: trait for name, trait in traits.items()
               if "material" in trait and not trait.get("few")}
     held = {main: traits.get(main) or {}, **others}
-    if not target.get("origin") or any(
-        not trait.get("shape") or trait.get("complex")
-        for trait in (*held.values(), target)
-    ) or {*traits} & {*field_names([*others])}:
+    if not target.get("origin") or not all(
+        trait.get("shape") for trait in (*held.values(), target)
+    ):
         return None
     sets = Sets(
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
         tuple(str(trait.get("origin") or trait.get("column") or name)
               for name, trait in held.items()),
-        TARGET_NAME, str(target["origin"]), tuple(traits)
+        TARGET_NAME, str(target["origin"]), tuple(traits),
+        tuple(name for name, trait in {**held, TARGET_NAME: target}.items()
+              if trait.get("complex"))
     )
+    sets = None if {*traits} & {*made_names(sets)} else sets
 
     return sets
 
