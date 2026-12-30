@@ -15,10 +15,14 @@ from ml_quest import (
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_names import trait_text
-from ml_quest.compose_padded import COUNTED_TEXT, LENGTH_PLACE
+from ml_quest.compose_padded import (
+    CHANGED_TEXT, COUNTED_TEXT, LENGTH_PLACE, ROLE_TEXT
+)
 from ml_quest.content_shapes import array_trait
 from ml_quest.problem import get_value
-from ml_quest.questions import JOINED_COLUMNS, SOUGHT, SOUGHT_COLUMN
+from ml_quest.questions import (
+    BY_ID, JOINED_COLUMNS, SETS, SOUGHT, SOUGHT_COLUMN
+)
 from test_array_sets import NAMES, PART, answered, formed, notes, started
 from test_compose_training import TRAINING, export_dataset
 
@@ -272,7 +276,7 @@ def test_finding_tells_how_to_leave_it_out(tmp_path: Path) -> None:
     text = findings(problem)
     assert COUNTED_TEXT not in text and "件ごとに" in text
     assert f"データの分析の段階の、{LENGTH_PLACE}" in text
-    assert text.endswith("式に書いた長さの数も同じ数に直してください。")
+    assert text.endswith(CHANGED_TEXT)
 
     *plain, _, line = written(problem, NAMES)
     problem = answer(problem, NAMES, "\n".join([*plain, "# length は使わない"]))
@@ -281,10 +285,79 @@ def test_finding_tells_how_to_leave_it_out(tmp_path: Path) -> None:
     assert COUNTED_TEXT in text and f"「{line}」の行を足し" in text
     assert f"「{KEPT_TERM.removeprefix('差: ')}」と書いてください" in text
 
-    # 「予測する」の役割では, 式を書かないので出さない
+    # 「予測する」の役割では, 式を書かないので, 数えない役割を伝える
     problem = answered(attach_data(formed(), str(place)), SOUGHT, "tone")
     assert get_value(problem, f"{PART}.role") == "predict"
-    assert "にそろえました" not in "\n".join(notes(problem, "data.source"))
+    text = findings(problem)
+    assert ROLE_TEXT in text and CHANGED_TEXT not in text
+    assert f"データの分析の段階の、{LENGTH_PLACE}" in text
+
+
+def test_other_lengths_are_told(tmp_path: Path) -> None:
+    """
+    組になる配列と長さの違う件と, 配列ごとに違う長さで切ったことを, どちらの役割で
+    も伝える. 長さを変える所は, データの分析の段階だと分かる
+    """
+    place = waves(tmp_path / "apart")
+    file = place / "tone" / "w003.npy"
+    np.save(file, np.load(file)[:, :-1])
+    cut = waves(tmp_path / "cut", answer_form="wave")
+    lengths = {"item_length": "mel=10, tone=14"}
+    for role in ("predict", "compose"):
+        for source, options, told in (
+            (place, {"item_length": 14}, "組になる配列と元の長さが違います"),
+            (cut, lengths, "それぞれの長さで切りました")
+        ):
+            problem = attach_data(formed(), str(source), options=options)
+            problem = answered(problem, SOUGHT, "tone")
+            problem = answer(problem, f"{PART}.role", role)
+            problem = reread_data(problem) if stale_reading(problem) else (
+                problem
+            )
+            [text] = [text for text in notes(problem, "data.source")
+                      if told in text]
+            assert LENGTH_PLACE not in text.replace(
+                f"データの分析の段階の、{LENGTH_PLACE}", ""
+            )
+            assert (LENGTH_PLACE in text) == (source == cut)
+
+
+def test_whole_files_can_be_chosen(tmp_path: Path) -> None:
+    """
+    まとめた配列にも, 長さの違う 1 件ずつのファイルにも見えるフォルダでは, どちらで
+    読んだかを伝え, 選んだとおりに読み直せる
+    """
+    place, names = tmp_path / "data", ("bird", "engine", "rain", "song")
+    place.mkdir()
+    for index, name in enumerate(names):
+        np.save(place / f"{name}.npy", np.ones((20, 30 + 7 * index)))
+    problem = answer(formed(), f"{PART}.role", "compose")
+    problem = attach_data(problem, str(place))
+    [text] = notes(problem, SETS)
+    assert "20 件として読みました" in text and "(全部で 4 件)" in text
+    [choices] = [item["choices"] for item in questions(problem)
+                 if item["id"] == SETS]
+    (_, kinds), (name, single) = [item["label"].split(" (")
+                                  for item in choices]
+    assert [kinds, single] == ["20 件として読みます)", "4 件として読みます)"]
+    assert f"「{BY_ID[SETS]['title']}」で「{name}」を選んでください" in text
+
+    # 1 つのファイルを 1 件とすると, 長さをそろえて読む. 選び直せば元に戻る
+    problem = answered(problem, SETS, "single")
+    assert problem["data"]["shapes"]["array"]["shape"] == [1, 20, 51]
+    assert notes(problem, SETS) == []
+    problem = answered(problem, SETS, "kinds")
+    assert {*problem["data"]["shapes"]} == {"array", *names[1:]}
+    assert notes(problem, SETS) == []
+
+    # 「予測する」では問いが出ないので, 選べる役割も伝える
+    problem = attach_data(answer(formed(), f"{PART}.role", "predict"),
+                          str(place))
+    assert SETS not in {item["id"] for item in questions(problem)
+                        if item["applies"]}
+    [text] = [text for text in notes(problem, "data.source")
+              if "全部で 4 件" in text]
+    assert "役割を「式で組み立てる」にしてから" in text
 
 
 def test_old_draft_is_replaced_when_read_again(tmp_path: Path) -> None:

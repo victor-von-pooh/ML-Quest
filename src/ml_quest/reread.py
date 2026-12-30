@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.array_sets import (
-    SET_OPTIONS, STACKED_WAY, sets_changed, sets_record
+    CLASS_WAY, SET_OPTIONS, STACKED_WAY, sets_changed, sets_record
 )
 from ml_quest.array_times import TIMES_OPTION, times_changed, times_record
 from ml_quest.data import (
@@ -74,7 +74,7 @@ OPTION_VALUES = {
     "cameras": {"none": "使わない"},
     "goal": {"none": "付けない"},
     FOLDERS_OPTION: {
-        "class": "クラス", PAIR_WAY: "組",
+        CLASS_WAY: "クラス", PAIR_WAY: "組",
         "pair_folder": "組 (フォルダごとに種類が違う)",
         "pair_file": "組 (ファイル名ごとに種類が違う)",
         STACKED_WAY: "まとめた配列"

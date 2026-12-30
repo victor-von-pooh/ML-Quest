@@ -1,5 +1,5 @@
 # 長さの違う配列の, 短い件の後ろを埋めて長さをそろえたデータで, 正解の埋めた所を誤差に
-# 数えない式を作る部分. 埋めた所も数えると, 埋めた 0 を当てるだけで差が小さくなり, 学
+# 数えない式を作る部分. 埋めた所も数えると, 埋めた値を当てるだけで差が小さくなり, 学
 # べたように見える
 import re
 from typing import Container, Iterable, Mapping, NamedTuple, Optional
@@ -9,11 +9,10 @@ from ml_quest.compose_names import TARGET_NAME
 # 埋めていない所を 1, 埋めた所を 0 にする値と, モデルの答えの, 例での名前
 KEPT_NAME, ANSWER_NAME = "埋めていない所", "予測"
 
-# 長さをそろえたことの, ML-EDA の気付き. 式で元の長さを使えるので, 式で組み立てる課
-# 題で伝える
+# 長さをそろえたことの, ML-EDA の気付き
 LENGTH_FINDINGS = {"fitted_lengths", "apart_lengths", "cut_times"}
 
-# そろえ方の気付きのうち, 式の書き方に合わせて替える文と, 長さを変える設定の名前
+# そろえ方の気付きのうち, 役割と式の書き方に合わせて替える文と, 長さを変える設定の名前
 # (ML-EDA の文と同じ. 食い違いはテストで確かめる)
 COUNTED_TEXT = "正解の埋めた所も、学習の誤差に数えます。"
 LENGTH_PLACE = "読み込みの設定「そろえる長さ」"
@@ -24,6 +23,9 @@ KEPT_TEXT = COUNTED_TEXT + (
     " {answer} とすると、差を「{term}」と書いてください。"
 )
 CHANGED_TEXT = "長さを変えたら、式に書いた長さの数も同じ数に直してください。"
+ROLE_TEXT = COUNTED_TEXT + (
+    "数えないようにするには、役割を「式で組み立てる」にしてください。"
+)
 
 
 class Padded(NamedTuple):
@@ -144,28 +146,35 @@ def kept_term(padded: Padded, name: str, gap: str) -> str:
     return term
 
 
-def fitted_text(
+def length_text(
     message: str, traits: Mapping[str, Mapping],
-    written: Iterable[Optional[str]]
+    written: Optional[Iterable[Optional[str]]]
 ) -> str:
     """
-    長さをそろえたことの気付きを, 式の書き方に合わせた文にする関数
+    長さをそろえたことの気付きを, 役割と式の書き方に合わせた文にする関数
 
     Parameters
     ----------
     message: str
-        ML-EDA の気付きの文
+        ML-EDA の気付き (LENGTH_FINDINGS) の文
     traits: Mapping[str, Mapping]
         データを入れたときに残した記録 (data.shapes)
-    written: Iterable[Optional[str]]
-        「式で使うもの」と「小さくするもの」に書いた式
+    written: Optional[Iterable[Optional[str]]]
+        「式で使うもの」と「小さくするもの」に書いた式 (式で組み立てない課題では
+        None)
 
     Returns
     ----------
     text: str
-        正解に埋めた所があれば, 除き方を足した文 (元の長さを使う式をもう書いていれ
-        ば, 誤差に数えると伝える文を外す)
+        長さを変える所を足した文. 正解に埋めた所があれば, 誤差に数えない方法も足す
+        (元の長さを使う式をもう書いていれば, 誤差に数えると伝える文を外す)
     """
+    message = message.replace(
+        LENGTH_PLACE, f"データの分析の段階の、{LENGTH_PLACE}"
+    )
+    if written is None:
+        text = message.replace(COUNTED_TEXT, ROLE_TEXT)
+        return text
     padded, advice = padded_target(traits), COUNTED_TEXT
     if padded is not None:
         lines = [line for text in written for line in (text or "").splitlines()
@@ -176,8 +185,8 @@ def fitted_text(
             kept=kept_line(padded, KEPT_NAME), answer=ANSWER_NAME,
             term=kept_term(padded, KEPT_NAME, f"{ANSWER_NAME} - {TARGET_NAME}")
         )
-    text = message.replace(COUNTED_TEXT, advice).replace(
-        LENGTH_PLACE, f"データの分析の段階の、{LENGTH_PLACE}"
-    ) + CHANGED_TEXT
+    text = message.replace(COUNTED_TEXT, advice) + (
+        CHANGED_TEXT if LENGTH_PLACE in message else ""
+    )
 
     return text

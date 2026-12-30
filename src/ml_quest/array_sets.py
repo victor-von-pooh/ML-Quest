@@ -33,6 +33,10 @@ EXTRA_OPTION = "extra_arrays"
 # 値 (ML-EDA の写し. 同じことをテストで確かめる)
 STACKED_WAY = "stacked"
 
+# まとめた配列に見えるフォルダも, 1 つのファイルを 1 件として読む, 同じ設定の値
+# (ML-EDA の写し. 同じことをテストで確かめる)
+CLASS_WAY = "class"
+
 # 組の読み方で決まる, 読み込みの設定
 SET_OPTIONS = (FOLDERS_OPTION, EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION)
 
@@ -78,7 +82,8 @@ def with_sets(
         と, 答えなくても入力と正解の組として読むフォルダでは, 使う種類の names と
         件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
         (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
-        settled (True. まとめ方を聞かない) と, 種類の数を役割を自動で決めるのに
+        settled (True. まとめ方を聞かない. 1 つのファイルが 1 件のことも考えられる
+        unsure のデータでは聞く) と, 種類の数を役割を自動で決めるのに
         使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くなら
         asks (True. 前に入れたデータを読み直すときは, 前の記録にあれば). readings
         の項目には, 正解を名前で決めたかの named を足す. 組に見えないか, 読み方を設
@@ -99,7 +104,7 @@ def with_sets(
     record = {**guess, "way": SINGLE_WAY, "sought": None, "readings": [
         {**item, "named": is_named(item, eda)} for item in guess["readings"]
     ]}
-    if is_settled(guess):
+    if is_settled(guess) and not guess.get("unsure"):
         record["settled"] = True
     old = sets_record(problem)
     if "asks" in (old or {}) or not is_same_place(problem, location):
@@ -111,6 +116,8 @@ def with_sets(
     if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
         record |= {"sought": chosen_sought(problem, record)}
+        if record.get("unsure") and record["way"] == SINGLE_WAY:
+            options = {**options, FOLDERS_OPTION: CLASS_WAY}
     elif predicts_arrays(problem, record):
         record |= {"way": predicted_way(problem, record)}
         record |= {"sought": predicted_sought(problem, record)}
@@ -263,7 +270,9 @@ def predicts_arrays(problem: dict, record: dict) -> bool:
         選ぶなら True. 残りの配列を使わず, 名前で分かる入力と正解だけを読むデータ
         と, asks の無い, 前に入れたデータの記録なら, 前の読み方を変えない
     """
-    paired = record.get("plain") is not None and not record.get("settled")
+    paired = record.get("plain") is not None and not (
+        record.get("settled") or record.get("unsure")
+    )
     predicts = record.get("asks") is True and not paired and (
         not is_composed(problem)
         and active_value(problem, TARGET_KIND) == ARRAY_TARGET
@@ -698,7 +707,8 @@ def sets_choices(problem: dict, choices: list[dict]) -> list[dict]:
     for choice in choices:
         reading = reading_of({**record, "way": choice["value"]})
         plain = reading is None
-        reading = reading or record.get("plain")
+        if not record.get("unsure"):
+            reading = reading or record.get("plain")
         label = (
             f"1 つのファイルが 1 件 ({record['files']:,} 件として読みます)"
         ) if reading is None else (
@@ -884,6 +894,43 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
         "んが、新しいデータで計算するときにも、この配列のファイルが要ります。求め"
         f"たい配列なら、「{SOUGHT_TITLE}」で選んでください。選ぶと、その配列の無"
         "い新しいデータでも計算できます。"
+    )
+
+    return note
+
+
+def unsure_note(problem: dict) -> Optional[tuple[str, str, str]]:
+    """
+    まとめた配列とみなして読んだファイルが, 1 件ずつのこともあるのを伝える, 気付き
+    の中身を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    note: Optional[tuple[str, str, str]]
+        重大度, 問いの識別子, 画面の文. ファイルごとの長さがそろっているか, まとめ
+        方を選んであれば None
+    """
+    record = sets_record(problem)
+    if record is None or record.get("unsure") is not True:
+        return None
+    composed = is_composed(problem)
+    if composed and is_answered(get_value(problem, SETS)):
+        return None
+    first = record["readings"][0]
+    way = "" if composed else "役割を「式で組み立てる」にしてから、"
+    # 件が 2 つか 3 つだけのデータは学習に使えないので, 強くは疑わない
+    level = "warning" if record["files"] > 3 else "info"
+    note = level, SETS if composed else "data.source", (
+        f"{named(first['names'])} は先頭の軸の長さがそろっているので、全ての件をま"
+        f"とめた配列とみなし、{first['items']:,} 件として読みました。残りの軸の長さ"
+        "はファイルごとに違うので、長さの違うスペクトログラムのように、1 つのファイ"
+        f"ルが 1 件 (全部で {record['files']:,} 件) のことも考えられます。その場合"
+        f"は、{way}「{SETS_TITLE}」で「1 つのファイルが 1 件」を選んでください。"
     )
 
     return note
