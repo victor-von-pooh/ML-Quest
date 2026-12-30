@@ -330,6 +330,8 @@ def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
                 if answered or not column.startswith(TARGET_NAME)]
         made += [item["column"] for item in paired]
         made += length_columns(source)
+        # 学習用とテスト用に分けて置いたデータの, 分け方の名前の列
+        made += [str((source.get("folder_split") or {}).get("column"))]
         columns = {column: None for column in data.frame if column not in made}
     else:
         listed = (source.get("array_kinds") or {}).get("values") or []

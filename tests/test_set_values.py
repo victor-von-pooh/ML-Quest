@@ -2,6 +2,7 @@
 1 件に 2 種類以上の配列を使う課題で, 計算ごとの速さのような 1 件に 1 つの値が, どの
 置き方でも同じ名前で式に使え, 式の例に入ることを確認するテスト
 """
+import importlib
 from importlib.util import find_spec
 from pathlib import Path
 import shutil
@@ -215,6 +216,30 @@ def test_values_left_out_of_example(tmp_path: Path, way: str) -> None:
     assert "件の番号に見えるので、式の例には入れません" in texts["case"]
     assert "種類ごとの番号" in texts["kind"]
     assert "件の番号" not in texts["layers"]
+
+
+def test_split_names_are_not_values(tmp_path: Path) -> None:
+    """
+    学習用とテスト用に分けて置いた配列の, 分け方の名前の列だけを, 式で使う値に並べな
+    い. 同じ名前の数や種類の値と, 値が train と test でも読み込みの記録に無い列は残す.
+    列を付けない ML-EDA でも確かめられるように, 読んだ後の表に足す
+    """
+    source = written(tmp_path / "data", "stacked", speed=SPEED,
+                     folder_split=SPEED * 2)
+    data = importlib.import_module("ml_eda").load_data(source)
+    names = ["train"] * (ITEMS - 4) + ["test"] * 4
+    # 同じ名前の値があるときに ML-EDA が付ける名前
+    made = "folder_split_array"
+    data.frame = data.frame.assign(**{made: names, "phase": names})
+    shown = content_shapes(data, {})
+    assert shown is not None
+    assert {"speed", "folder_split", made, "phase"} <= {*shown}
+    data.source["folder_split"] = {
+        "column": made, "counts": {"train": ITEMS - 4, "test": 4}
+    }
+    assert content_shapes(data, {}) == {
+        name: trait for name, trait in shown.items() if name != made
+    }
 
 
 @pytest.mark.parametrize("way", WAYS)
