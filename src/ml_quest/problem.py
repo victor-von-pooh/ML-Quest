@@ -17,6 +17,7 @@ from ml_quest.compose_beside_drafts import (
 from ml_quest.compose_class_drafts import Integers
 from ml_quest.compose_cloud_drafts import CLOUD_KIND, Clouds
 from ml_quest.compose_clouds import CLOUD
+from ml_quest.compose_defs import kept_indents
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs
 from ml_quest.compose_lines import FIELDS
@@ -3446,7 +3447,9 @@ def chained_questions(problem: dict) -> list[dict]:
     return items
 
 
-def clean_text(value: Any, key: str) -> Optional[str]:
+def clean_text(
+    value: Any, key: str, coded: bool = False
+) -> Optional[str]:
     """
     文の答えを確かめ, 前後の空白を除いて返す関数
 
@@ -3456,6 +3459,8 @@ def clean_text(value: Any, key: str) -> Optional[str]:
         答え
     key: str
         エラーの文で項目を指す名前 (「」で囲んだ問いの題など)
+    coded: bool = False
+        def の関数を書ける答えか (def の中の行の字下げを残す)
 
     Returns
     ----------
@@ -3469,6 +3474,9 @@ def clean_text(value: Any, key: str) -> Optional[str]:
         raise ValueError(f"{key}は文で答えてください。")
     # 行ごとの前後の空白と, 続く空の行を除く (改行は残す)
     lines = [" ".join(line.split()) for line in str(value).splitlines()]
+    if coded:
+        lines = [f"{indent}{line}" for indent, line
+                 in zip(kept_indents(str(value)), lines)]
     text = "\n".join(line for index, line in enumerate(lines)
                      if line or (index and lines[index - 1]))
     cleaned = text.strip() or None
@@ -3952,7 +3960,8 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         value = None
     cleaned: Any
     if kind == "text":
-        cleaned = clean_text(value, key)
+        coded = question["id"].endswith(".compose.names")
+        cleaned = clean_text(value, key, coded)
         if cleaned is not None and not question.get("multiline", True):
             cleaned = " ".join(cleaned.split())
         return cleaned

@@ -10,7 +10,7 @@ from ml_quest.compose_lines import (
     split_outside, split_title, without_note
 )
 from ml_quest.compose_search import is_searched
-from ml_quest.compose_shapes import Shapes
+from ml_quest.compose_shapes import Shapes, named_row
 from ml_quest.compose_starts import starts_count
 from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import DRAWS, parse_formula, relation_of
@@ -490,8 +490,7 @@ def only_selects(
         モデルが出した値に掛けるか割っていれば True
     """
     for _ in range(2):
-        while isinstance(part, ast.Name) and part.id in book.rows:
-            part = book.rows[part.id]
+        part = named_row(book.rows, part)
         if isinstance(part, ast.Call) and part.func.id in ("sum", "mean",
                                                            "count"):
             part = part.args[0]

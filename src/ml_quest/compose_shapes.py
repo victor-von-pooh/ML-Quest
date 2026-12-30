@@ -718,9 +718,7 @@ class Shapes:
         sizes: Sizes
             大きさ (分からなければ None)
         """
-        source = node
-        while isinstance(source, ast.Name) and source.id in self.book.rows:
-            source = self.book.rows[source.id]
+        source = named_row(self.book.rows, node)
         random = isinstance(source, ast.Call) and source.func.id == "randint"
         sizes = as_written([
             self.count(item) for item in source.args[1:]
@@ -746,9 +744,7 @@ class Shapes:
         parts = index.elts if isinstance(index, ast.Tuple) else [index]
 
         # 2 つ以上を出すモデルの, 何番目か (途中の量に名前を付けた出力も)
-        source = node.value
-        while isinstance(source, ast.Name) and source.id in self.book.rows:
-            source = self.book.rows[source.id]
+        source = named_row(self.book.rows, node.value)
         if isinstance(source, ast.Call) and source.func.id in PARTS:
             place = self.count(index)
             parts = PARTS[source.func.id](*map(self.drawn, source.args))
@@ -921,6 +917,35 @@ def stepped_names(book: Book) -> frozenset:
             waiting += formula_names(book.rows[name])
 
     return frozenset(seen)
+
+
+def named_row(rows: Mapping[str, ast.expr], tree: ast.AST) -> ast.AST:
+    """
+    名前だけの式を, その名前の行に書いた式までたどる関数
+
+    r = r や, w = r と r = w のように自分に戻る名前は, 1 度たどった名前で止め
+    る (直す所を探す段では, まだ直していない式のまま呼ばれるため)
+
+    Parameters
+    ----------
+    rows: Mapping[str, ast.expr]
+        途中の量の名前から式
+    tree: ast.AST
+        式の構文木
+
+    Returns
+    ----------
+    source: ast.AST
+        たどった先の式 (データやモデルの名前なら, そのまま)
+    """
+    source, seen = tree, set()
+    while isinstance(source, ast.Name) and source.id in rows and (
+        source.id not in seen
+    ):
+        seen.add(source.id)
+        source = rows[source.id]
+
+    return source
 
 
 def item_shape(sizes: Sizes) -> Sizes:

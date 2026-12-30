@@ -11,7 +11,7 @@ from ml_quest.compose_lines import (
 )
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import titled
-from ml_quest.compose_shapes import REDUCED, ROWS, Shapes
+from ml_quest.compose_shapes import REDUCED, ROWS, Shapes, named_row
 from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import (
     constant_number, parse_formula, relation_of
@@ -416,9 +416,7 @@ def followed_row(book: Book, tree: ast.AST) -> ast.AST:
     inner: ast.AST
         名前の付いていない式 (たどる先が無ければ, 受け取ったもの)
     """
-    inner = tree
-    while isinstance(inner, ast.Name) and inner.id in book.rows:
-        inner = book.rows[inner.id]
+    inner = named_row(book.rows, tree)
 
     return inner
 

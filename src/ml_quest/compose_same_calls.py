@@ -999,7 +999,7 @@ def parsed_rows(checker: "Checker") -> "Reading":
     kept: Reading
         読んだ行 (直す所のある式と, その式を使う繰り返しは除いたもの)
     """
-    reading, models = checker.reading, checker.models
+    reading, models = checker.reading, list(checker.reading.models)
     kept = replace(reading, values={
         name: row for name, row in reading.values.items()
         if is_parsed(row, models)

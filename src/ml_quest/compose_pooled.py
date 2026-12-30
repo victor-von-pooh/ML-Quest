@@ -14,7 +14,9 @@ from ml_quest.compose_intent import written
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import size_text
 from ml_quest.compose_repair import like_written, titled
-from ml_quest.compose_shapes import OUTSIDE, REDUCED, Shapes, is_rows
+from ml_quest.compose_shapes import (
+    OUTSIDE, REDUCED, Shapes, is_rows, named_row
+)
 from ml_quest.formula_syntax import (
     constant_number, formula_names, parse_formula
 )
@@ -698,8 +700,7 @@ def opened_row(shapes: Shapes, node: ast.expr) -> ast.expr:
     node: ast.expr
         名前をたどった先の構文木
     """
-    while isinstance(node, ast.Name) and node.id in shapes.book.rows:
-        node = shapes.book.rows[node.id]
+    node = named_row(shapes.book.rows, node)
 
     return node
 

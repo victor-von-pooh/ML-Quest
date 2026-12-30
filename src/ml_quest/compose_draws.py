@@ -10,7 +10,7 @@ from typing import Iterable, Mapping, NamedTuple, Optional
 from ml_quest.compose_check import called_names
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_search import is_searched
-from ml_quest.compose_shapes import OUTSIDE, Shapes
+from ml_quest.compose_shapes import OUTSIDE, Shapes, named_row
 from ml_quest.formula_book import PROGRESS, STEP
 from ml_quest.formula_syntax import (
     DRAWS, constant_number, formula_names, parse_formula
@@ -467,8 +467,7 @@ class Draws:
         noise: bool
             例: 0.1 * normal(32) なら True
         """
-        while isinstance(tree, ast.Name) and tree.id in self.reading.values:
-            tree = self.book.rows[tree.id]
+        tree = named_row(self.book.rows, tree)
         noise = isinstance(tree, ast.BinOp) and isinstance(
             tree.op, (ast.Mult, ast.Div)
         ) and any(isinstance(side, ast.Call) and side.func.id in DRAWS
