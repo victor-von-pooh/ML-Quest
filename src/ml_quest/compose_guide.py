@@ -157,7 +157,10 @@ def recorded_text(problem: dict, trait: dict) -> str:
     action = demonstrations_of(problem)["action"]
     names, steps = action["names"], action["steps"]
     if "camera" in trait:
-        text = f"記録のカメラ「{trait['camera']}」の画像"
+        text = f"記録のカメラ「{trait['camera']}」の" + (
+            "深度 (測った距離。単位はメートル)" if trait.get("depth")
+            else "画像"
+        )
     elif trait.get("group") == STATE:
         text = f"記録の状態 ({listed_names(trait['columns'])} の順)"
     elif trait.get("group") == ACTION and steps > 1:

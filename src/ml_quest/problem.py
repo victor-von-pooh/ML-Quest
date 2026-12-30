@@ -1477,7 +1477,8 @@ def recorded_pictures(problem: dict) -> Optional[Pictures]:
             record.get("still")
         ) else None,
         tuple(name for name, trait in traits.items() if "goal" in trait),
-        chosen_count(problem, PAST, 0) or 0
+        chosen_count(problem, PAST, 0) or 0,
+        tuple(name for name, trait in traits.items() if trait.get("depth"))
     )
 
     return pictures
