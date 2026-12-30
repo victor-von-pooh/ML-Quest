@@ -115,9 +115,14 @@ def set_draft(sets: Sets) -> dict[str, str]:
                       "を足します")
     if sets.waves:
         lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
+    # 選んだ種類だけを 1 にした 1 列の並びは, 1 件に 1 つの種類で, 場所が無い
+    placed = len(sets.shape) > 1 and not (
+        sets.integers is not None and sets.integers.marks
+        and sets.shape[0] == 1
+    )
     if sets.integers is not None:
         lines.append(integers_note(
-            sets.sought, sets.integers, "場所" if len(sets.shape) > 1 else ""
+            sets.sought, sets.integers, "場所" if placed else ""
         ))
     if sets.integers is not None and sets.integers.classes:
         # 場所ごとの種類の番号は, それだけを見ても当たっているかが分からないので,
@@ -125,7 +130,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
         draft = class_lines(
             f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
             sets.shape, sets.integers, sets.padded, label,
-            [sets.inputs[0][0]] * (len(sets.shape) > 1), used
+            [sets.inputs[0][0]] * placed, used
         )
         draft["names"] = "\n".join([*lines, *made, draft["names"]])
         return draft

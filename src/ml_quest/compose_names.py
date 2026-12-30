@@ -398,7 +398,10 @@ def trait_text(
         words.append("複素数")
     if trait.get("integers"):
         blank = trait["integers"].get("blank")
-        words.append(f"0 から {trait['integers']['count'] - 1} の整数" + (
+        unit = "1 件" if trait["shape"][0] == 1 else "場所"
+        words.append(f"{unit}ごとに 1 が 1 つだけで、残りは 0" if (
+            trait["integers"].get("marks")
+        ) else f"0 から {trait['integers']['count'] - 1} の整数" + (
             "" if blank is None else f"と、数えない所の {blank}"
         ))
 
