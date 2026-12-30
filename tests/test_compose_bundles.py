@@ -498,7 +498,9 @@ def test_measured_table_is_usable(tmp_path: Path) -> None:
     run = next((tmp_path / "project/outputs").glob("*/*/*"))
     solution = json.loads((run / "solution.json").read_text("utf-8"))
     rate, = np.ravel(solution["伝わりやすさ"])
-    row, other = json.loads(
+
+    # 後ろに, 値を求め直す推論パッケージの行が続くことがある
+    row, other, *_ = json.loads(
         (run / "inference/formulas.json").read_text("utf-8")
     )["formulas"]
     assert other["bundle"] is None
@@ -604,7 +606,7 @@ def test_looped_values_are_usable(tmp_path: Path) -> None:
     rate, = np.ravel(json.loads(
         (run / "solution.json").read_text("utf-8")
     )["冷めやすさ"])
-    last, path, mean = json.loads(
+    last, path, mean, *_ = json.loads(
         (run / "inference/formulas.json").read_text("utf-8")
     )["formulas"]
     assert mean["bundle"] is None
