@@ -1917,14 +1917,16 @@ def point_values(problem: dict) -> dict[str, str]:
     Returns
     ----------
     values: dict[str, str]
-        列の名前から, 式で使う名前 (複素数と, 1 点の値の数が件ごとに違うものは入れな
-        い. 点群のデータでなければ空)
+        列の名前から, 式で使う名前 (複素数と, 1 点の値の数が件ごとに違うものと, ほか
+        のソフトが足す印の列のように全ての点で同じ値は入れない. 点群のデータでなけれ
+        ば空)
     """
     traits = get_value(problem, "data.shapes")
     held = content_kind_of(problem) == CLOUD and isinstance(traits, dict)
     values = {
         str(trait["column"]): name for name, trait in traits.items()
-        if "along" in trait and trait.get("shape") and not trait.get("complex")
+        if "along" in trait and trait.get("shape")
+        and not {"complex", "constant"} & {*trait}
     } if held else {}
 
     return values

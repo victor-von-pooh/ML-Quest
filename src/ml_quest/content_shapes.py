@@ -914,7 +914,8 @@ def array_trait(side: dict) -> dict:
     side: dict
         入力か正解の配列か, 組にした配列の説明 (shape と, あれば dtype,
         チャンネルの軸の元の場所 channel_axis, 形の違う件の数 odd, 点ごとの値の印
-        along と, 1 点の値が行列なら, 並べる前の形 value_shape)
+        along と, 1 点の値が行列なら, 並べる前の形 value_shape と, 下書きに入れない
+        理由 aside)
 
     Returns
     ----------
@@ -922,7 +923,7 @@ def array_trait(side: dict) -> dict:
         shape か uneven と, 複素数なら complex と, 最後の軸を先頭に移して読んだな
         ら stored (ファイルの軸の順の形) と, 短い件の後ろを埋めてあれば padded
         (padded_side の結果) と, 点ごとの値なら along と value_shape (渡したもののま
-        ま)
+        ま) と, 全ての点で同じ値なら constant (True)
     """
     shape = [int(size) for size in side["shape"]]
     trait: dict = {"uneven": [shape]} if side.get("odd") else {"shape": shape}
@@ -932,6 +933,8 @@ def array_trait(side: dict) -> dict:
         trait["along"] = side["along"]
         if side.get("value_shape"):
             trait["value_shape"] = [int(n) for n in side["value_shape"]]
+        if side.get("aside") == "constant":
+            trait["constant"] = True
     if side.get("channel_axis") == -1 and "shape" in trait:
         trait["stored"] = [*shape[1:], shape[0]]
     padded = padded_side(side)
