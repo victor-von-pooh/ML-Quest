@@ -8,7 +8,7 @@ from typing import NamedTuple, Optional
 
 from ml_quest.compose_begin import written
 from ml_quest.compose_fit import value_text
-from ml_quest.compose_shapes import Shapes
+from ml_quest.compose_shapes import Shapes, named_row
 from ml_quest.formula_syntax import constant_number
 
 # 座標とみなす値の範囲と, これより多い値のある軸だけを確かめる数 (少なければ, 端の
@@ -178,8 +178,7 @@ def spans_of(
     spans: list[Optional[Span]]
         軸ごとの範囲 (分からなければ None)
     """
-    while isinstance(node, ast.Name) and node.id in shapes.book.rows:
-        node = shapes.book.rows[node.id]
+    node = named_row(shapes.book.rows, node)
     name = node.func.id if isinstance(node, ast.Call) else ""
     inner = node.value if isinstance(node, ast.Subscript) else (
         node.args[0] if name in KEPT else node.args[1]

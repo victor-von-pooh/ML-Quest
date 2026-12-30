@@ -144,6 +144,17 @@ def test_unread_lines_inside_are_told(
     assert words in fault.message
 
 
+def test_names_inside_are_not_names_outside() -> None:
+    """
+    def の中で付けた名前は, 外の式で使える名前とみなさない
+    """
+    reading = opened_reading("def g(k):\n    u = 2 * k\n    return u\n"
+                             "def f(u):\n    return u + 1\n答え = f")
+    fault, = reading.faults
+    assert fault.line == 5
+    assert "f は、u を渡して使う式です。" in fault.message
+
+
 @pytest.mark.parametrize("uses, formula, beside", [
     ("推定 (f(y) と並べる): f(E(x))", "2 * E(x)", ["(2 * y)"]),
     ("推定 (y と並べる): f(E(x))", "2 * E(x)", ["y"]),

@@ -10,7 +10,7 @@ from ml_quest.compose_fit import NARROW, written_trees
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_ranges import flat_numbers
 from ml_quest.compose_search import is_searched
-from ml_quest.compose_shapes import Shapes
+from ml_quest.compose_shapes import Shapes, named_row
 from ml_quest.formula_book import PROGRESS, Book
 from ml_quest.formula_syntax import (
     List, constant_number, formula_names, parse_formula
@@ -185,8 +185,7 @@ def start_spans(
     spans: list[Optional[Span]]
         1 つずつの広がりの下限と上限 (分からなければ None)
     """
-    while isinstance(node, ast.Name) and node.id in book.rows:
-        node = book.rows[node.id]
+    node = named_row(book.rows, node)
     start = reading.unknowns.get(node.id, {}).get("start") if isinstance(
         node, ast.Name
     ) else None

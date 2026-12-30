@@ -78,7 +78,7 @@ def opened_texts(
     texts: Texts
         欄の名前から, 答えの文
     reading: Reading
-        展開する前の文を読んだもの (ほかの名前を知るために使う)
+        展開する前の文から def の行を除いて読んだもの (ほかの名前を知るために使う)
     data: Collection[str]
         入れたデータの名前
 
@@ -138,16 +138,12 @@ def made_rules(
                 word.partition(":")[0].strip(): given.strip()
                 for word, _, given in pieces
             }, body))
-    inner = {number for rule in written for number in rule.rest}
     rules: dict[str, Rule] = {}
     for rule in sorted(written, key=lambda rule: rule.line):
         name, number = rule.name, rule.line
         before = rules[name].line if name in rules else (
             reading.lines.get(("names", name), (number,))[0]
         )
-
-        # def の中の名前は, ほかの行の名前と同じでもよい
-        before = number if before in inner else before
         message = (
             f"{name} は、入れたデータの名前です。別の名前にしてください。"
             if name in data else

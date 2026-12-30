@@ -10,7 +10,8 @@ from ml_quest.compose_numbers import arithmetic
 from ml_quest.compose_repair import like_written, titled
 from ml_quest.compose_search import skipped_message
 from ml_quest.compose_shapes import (
-    OUTSIDE, REDUCED, ROWS, ROW_WORDS, SINGLE, Shapes, Sizes, is_rows
+    OUTSIDE, REDUCED, ROWS, ROW_WORDS, SINGLE, Shapes, Sizes, is_rows,
+    named_row
 )
 from ml_quest.formula_book import STEP, Loop
 from ml_quest.formula_syntax import Lister, formula_names, parse_formula
@@ -450,9 +451,7 @@ def is_usual(
         )
         return usual
     # 引き算は, 合計をそのまま引くときだけを見る
-    source = side
-    while isinstance(source, ast.Name) and source.id in shapes.book.rows:
-        source = shapes.book.rows[source.id]
+    source = named_row(shapes.book.rows, side)
     usual = not whole or source is not pooled
 
     return usual

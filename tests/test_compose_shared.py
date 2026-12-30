@@ -80,7 +80,12 @@ def written(*rows: str, after: str = "答え = f(x + 0)") -> str:
     (("a, b = u[:, :5], u[:, 4:]", "b *= 2", "return a * b[0, 0]"), 4, "a",
      "b = b * 2"),
     (("a = u[:, :4]", "b = u.T[4:, :]", "b *= 2", "return a"), 5, "a",
-     "b = b * 2")
+     "b = b * 2"),
+    # 同じ書き方の範囲でも, 間で数を変えていれば重なる
+    (("d = 4", "a = u[:, :d]", "d -= 2", "b = u[:, d:]", "b *= 2",
+      "return a"), 7, "a", "b = b * 2"),
+    (("d = 4", "a = u[:, :d]", "d = 2", "b = u[:, d:]", "b *= 2",
+      "return a"), 7, "a", "b = b * 2")
 ])
 def test_shared_value_is_told(
     rows: tuple[str, ...], line: int, name: str, example: str

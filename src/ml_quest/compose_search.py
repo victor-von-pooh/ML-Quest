@@ -14,7 +14,7 @@ from ml_quest.compose_lines import (
     split_outside
 )
 from ml_quest.compose_ranges import flat_numbers
-from ml_quest.compose_shapes import Shapes
+from ml_quest.compose_shapes import Shapes, named_row
 from ml_quest.compose_steps import stepped_terms
 
 # 試しながら探す求める値の種類と, 画面での呼び名
@@ -615,11 +615,7 @@ def skipped_message(shapes: Shapes, tree: ast.AST) -> str:
         index = node.slice
         parts = index.elts if isinstance(index, ast.Tuple) else [index]
         for size, part in zip(shapes.tree(node.value) or [], parts):
-            source = part
-            while isinstance(source, ast.Name) and (
-                source.id in shapes.book.rows
-            ):
-                source = shapes.book.rows[source.id]
+            source = named_row(shapes.book.rows, part)
             item = shapes.reading.unknowns.get(
                 source.id if isinstance(source, ast.Name) else None, {}
             )

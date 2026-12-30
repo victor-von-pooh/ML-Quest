@@ -2,6 +2,7 @@
 # で変える行が, 同じ値を指す別の名前の値も変える所を見つける部分. PyTorch と NumPy で
 # は w = u の後に u += 1 と書くと w も変わるが, 式としては w は元の値のままになる
 import ast
+import copy
 from dataclasses import dataclass, field, replace
 import itertools
 import re
@@ -260,10 +261,12 @@ class Follower:
         change: Change
             変える名前と, 直す所. 文の {} には, 一緒に変わる名前が入る
         """
-        if isinstance(tree, ast.AugAssign) and isinstance(
-            tree.target, ast.Name
-        ) and tree.target.id not in scope.counts:
-            name = tree.target.id
+        name = tree.target.id if isinstance(tree, ast.AugAssign) and (
+            isinstance(tree.target, ast.Name)
+        ) else ""
+        if name in scope.counts:
+            scope.turns[name] = next(self.fresh)
+        elif name:
             example = kept_form(tree)
             message = (
                 f"{name} と {{}} は同じ値を指しているので、PyTorch と NumPy では、こ"
@@ -443,10 +446,35 @@ class Follower:
                 node.slice, ast.Tuple
             ) else [node.slice]
             source = Source(source.name, Piece(
-                scope.turns.setdefault(source.name, next(self.fresh)), items
+                scope.turns.setdefault(source.name, next(self.fresh)),
+                [self.marked(item, scope) for item in items]
             ))
 
         return source
+
+    def marked(self, item: ast.expr, scope: Scope) -> ast.expr:
+        """
+        選んだ所の中の名前に, 名前を付けた回の番号を足す関数
+
+        Parameters
+        ----------
+        item: ast.expr
+            1 つの軸の選び方. 例: :d
+        scope: Scope
+            名前の指す値
+
+        Returns
+        ----------
+        marked: ast.expr
+            番号を足した構文木 (d -= 1 の前と後の d を, 別の数として比べる)
+        """
+        marked = copy.deepcopy(item)
+        for node in ast.walk(marked):
+            if isinstance(node, ast.Name):
+                turn = scope.turns.setdefault(node.id, next(self.fresh))
+                node.id = f"{node.id} {turn}"
+
+        return marked
 
 
 def are_apart(first: Optional[Piece], second: Optional[Piece]) -> bool:
