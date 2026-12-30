@@ -1340,8 +1340,7 @@ SMALL_LINE = (
 )
 
 # config に書く, 式の重みの説明. 順に, = の条件どうしの重みを学習の前に決める課
-# 題, 条件の強さを学習しながら決める課題 (次は, 始めの値を何通りも試せるときに足す
-# 行), ほかの課題
+# 題, 条件の強さを学習しながら決める課題, ほかの課題
 BALANCED_WEIGHING = (
     "# = の条件には weight を書いていないので, 条件どうしの重みは, 学習の前に"
     "自動で\n# 決まる. 自分で決めるときは, その条件に weight: 10 のように書く"
@@ -1351,10 +1350,6 @@ HELD_WEIGHING = (
     "# 守る条件の強さは, weight を書かなければ, 学習しながら, 守れていない分だ"
     "け自動で\n# 上がる. 自分で決めるときは, その条件に weight: 10 のように書"
     "く\n"
-)
-SINGLE_WEIGHING = (
-    "# starts を 2 以上にすると, 座標を使う条件は自動では上がらず, 1 のままにな"
-    "る\n"
 )
 PLAIN_WEIGHING = (
     "# 式の重みを変えるときは, その式に weight: 10 のように書く (書いていない"
@@ -3440,9 +3435,7 @@ def weighing_text(reading: Reading, names: list[str]) -> str:
         コメントの行
     """
     if is_held(reading) and not is_direct(reading):
-        text = HELD_WEIGHING + (
-            SINGLE_WEIGHING if can_restart(reading) else ""
-        )
+        text = HELD_WEIGHING
     elif balanced_names(reading):
         text = BALANCED_WEIGHING
     else:
@@ -3753,10 +3746,6 @@ def restart_lines(reading: Reading) -> list[str]:
             )
         ]
     lines.append(f"  - {starts_time(reading)}")
-    if is_held(reading) and reading.places:
-        lines.append("  - 2 通り以上にすると, 座標を使う条件の強さは自動では上が"
-                     "らない. 守れなくなったら, その条件に `weight: 10` のように"
-                     "書き, 守れるまで 10 倍ずつ大きくする")
 
     return lines
 

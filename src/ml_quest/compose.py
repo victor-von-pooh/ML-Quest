@@ -237,17 +237,13 @@ def is_held(reading: Reading) -> bool:
     ----------
     held: bool
         小さくする式と守る条件を一緒に書いた課題なら True. 値だけを求める課題は,
-        呼ぶ側が先に除く (強さを学習の前に決める). 始めの値を何通りも試す課題で
-        は, 書いていない重みは 1 のままになる. 条件によっては, 強さを変えずに学
-        習する (1 件ごとにデータと等しくする条件など)
+        呼ぶ側が先に除く (強さを学習の前に決める). 条件によっては, 強さを変えず
+        に学習する (1 件ごとにデータと等しくする条件など)
     """
     trees = [parse_formula(item["formula"], reading.models)
              for item in reading.terms.values()]
     mixed = len({relation_of(tree) is None for tree in trees}) == 2
-    special = (
-        is_searched(reading) or reading.sequences or starts_count(reading) > 1
-    )
-    if not mixed or special:
+    if not mixed or is_searched(reading) or reading.sequences:
         return False
 
     # stop を使う課題では, 式の合計が良さを表さない
