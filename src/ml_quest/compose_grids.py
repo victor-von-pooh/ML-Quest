@@ -255,12 +255,15 @@ def tied_rows(
         行の名前 (どの行も同じ意味のままなら None. 合わないことだけが分かり, 行が分
         からなければ空)
     """
-    formulas = {name: [text] for name, text in reading.values.items()}
+    formulas = {name: [text] for name, text in reading.values.items()
+                if name not in reading.spread}
     formulas |= {name: [*item.values()]
                  for name, item in reading.states.items()}
     for group in (reading.terms, reading.measures, reading.uses):
         formulas |= {name: [item["formula"], *item.get("beside", [])]
                      for name, item in group.items()}
+    for name, use in reading.spread.items():
+        formulas[use].append(reading.values[name])
     rows = [name for name, texts in formulas.items()
             if any(is_tied(text, shapes, [sides], STEADY_HERE)
                    or is_summed(text, shapes, sides) for text in texts)]

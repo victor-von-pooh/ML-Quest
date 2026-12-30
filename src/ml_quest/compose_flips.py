@@ -47,18 +47,22 @@ def loose_models(reading: Reading, tree: ast.expr) -> list[str]:
     """
     rows = [parse_formula(item["formula"], reading.models)
             for item in reading.terms.values()]
-    names = [
-        name for name, item in reading.models.items()
-        if item.keys() <= {"inputs"}
-        and not {"weights", "pretrained"} & reading.networks[name].keys()
-        and change_of(reading, tree, name) != SAME
-        and all(change_of(reading, row, name) == SAME for row in rows)
-    ]
+    names = []
+    for name, item in reading.models.items():
+        known: dict[str, int] = {}
+        if item.keys() <= {"inputs"} and not (
+            {"weights", "pretrained"} & reading.networks[name].keys()
+        ) and change_of(reading, tree, name, known) != SAME and all(
+            change_of(reading, row, name, known) == SAME for row in rows
+        ):
+            names.append(name)
 
     return names
 
 
-def change_of(reading: Reading, tree: ast.AST, model: str) -> int:
+def change_of(
+    reading: Reading, tree: ast.AST, model: str, known: dict[str, int]
+) -> int:
     """
     モデルの値の正負を逆にしたときの, 式の値の変わり方を返す関数
 
@@ -70,18 +74,23 @@ def change_of(reading: Reading, tree: ast.AST, model: str) -> int:
         式の構文木
     model: str
         正負を逆にするモデルの名前
+    known: dict[str, int]
+        名前から, 分かった変わり方 (足す. 同じ名前を何度も使う式でも, 1 度だけた
+        どる)
 
     Returns
     ----------
     change: int
         SAME か FLIPPED (確かに言えるときだけ) か UNKNOWN
     """
-    parts = [change_of(reading, part, model)
+    parts = [change_of(reading, part, model, known)
              for part in ast.iter_child_nodes(tree)
              if isinstance(part, (ast.expr, ast.keyword))]
     change = SAME if all(part == SAME for part in parts) else UNKNOWN
     if isinstance(tree, ast.Name):
-        change = name_change(reading, tree, model)
+        if tree.id not in known:
+            known[tree.id] = name_change(reading, tree, model, known)
+        change = known[tree.id]
     elif isinstance(tree, ast.Call):
         change = call_change(tree, parts[1:], model)
     elif isinstance(tree, ast.Compare):
@@ -106,7 +115,9 @@ def change_of(reading: Reading, tree: ast.AST, model: str) -> int:
     return change
 
 
-def name_change(reading: Reading, tree: ast.Name, model: str) -> int:
+def name_change(
+    reading: Reading, tree: ast.Name, model: str, known: dict[str, int]
+) -> int:
     """
     名前の値の変わり方を返す関数
 
@@ -118,6 +129,8 @@ def name_change(reading: Reading, tree: ast.Name, model: str) -> int:
         名前
     model: str
         正負を逆にするモデルの名前
+    known: dict[str, int]
+        名前から, 分かった変わり方 (足す)
 
     Returns
     ----------
@@ -129,8 +142,8 @@ def name_change(reading: Reading, tree: ast.Name, model: str) -> int:
         return FLIPPED
     if tree.id in reading.values:
         change = change_of(reading, parse_formula(
-            reading.values[tree.id], reading.models
-        ), model)
+            reading.values[tree.id], reading.models, mixed=True
+        ), model, known)
         return change
     used = used_names(tree, Shapes(reading, {}).book)
     change = UNKNOWN if model in used else SAME

@@ -31,7 +31,8 @@ from ml_quest.compose_names import PER_NAMES, is_one_network, size_text
 from ml_quest.compose_pooled import is_call, opened_row, pooled_message
 from ml_quest.compose_range_shapes import item_form_note, range_form_way
 from ml_quest.compose_ranged import (
-    mixed_places_text, ranged_note, ranged_use, spread_places, spread_use
+    keep_ranged, mixed_places_text, ranged_note, ranged_use, spread_places,
+    spread_use
 )
 from ml_quest.compose_repair import (
     like_written, repaired, short_message, sure_line, titled
@@ -436,7 +437,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
     elif not message:
         message = line_message(reading, checker.data, item)
     others = [(text, *use_kind(checker, text))
-              for text in spread_beside(checker, item)]
+              for text in spread_beside(checker, name, item)]
 
     # 1 件ごとに求める値のある課題では, 求めた値とデータの行がそろえば並べられる
     joined = each_names(reading) and {DATA, FIXED} <= {
@@ -652,7 +653,7 @@ def dropped_message(
     return message, taken_title(name, item, [])
 
 
-def spread_beside(checker: Checker, item: dict) -> list[str]:
+def spread_beside(checker: Checker, name: str, item: dict) -> list[str]:
     """
     使う値の横に並べる値も, データと座標の両方を使うなら範囲全体の図にする関数
 
@@ -660,6 +661,8 @@ def spread_beside(checker: Checker, item: dict) -> list[str]:
     ----------
     checker: Checker
         名前の表を持つもの
+    name: str
+        使う値の名前
     item: dict
         使う値の設定 (beside の式を, 書き換えたものに替える)
 
@@ -679,6 +682,9 @@ def spread_beside(checker: Checker, item: dict) -> list[str]:
         ranged = ranged_use(checker, text, places, takes or ()) if (
             places and (kind == DATA or takes)
         ) else None
+        ranged = None if ranged is None or ranged.crowded else ranged
+        if ranged is not None:
+            keep_ranged(checker.reading, name, ranged)
         texts.append(text if ranged is None else ranged.formula)
     if texts:
         item["beside"] = texts

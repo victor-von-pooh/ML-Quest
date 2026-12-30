@@ -2,8 +2,10 @@
 import pytest
 
 from ml_quest.compose import Reading, compose_config, read_compose
+from ml_quest.compose_check import used_names
 from ml_quest.compose_shapes import OUTSIDE, Shapes
-from ml_quest.formula_syntax import formula_names, parse_formula
+from ml_quest.compose_takes import cut_book
+from ml_quest.formula_syntax import parse_formula
 
 # 雑音を足した始めの値と条件から, 棒の場所と時刻での温度を当てる課題
 NAMES = """
@@ -65,10 +67,12 @@ def test_handed_rows_spread_over_the_range(given: str, formula: str) -> None:
     assert made["written"] == formula
     assert [axis["count"] for axis in made["axes"]] == [128, 128]
     tree = parse_formula(made["formula"], reading.models, mixed=True)
-    assert {*formula_names(tree)} & {"x", "t", "始め", *DATA} <= {
+    shapes = Shapes(reading, DATA, OUTSIDE)
+    book = cut_book(shapes.book, given.split(", "))
+    assert used_names(tree, book) & {"x", "t", "始め", *DATA} <= {
         *given.split(", ")
     }
-    assert Shapes(reading, DATA, OUTSIDE).tree(tree) == [None, 1, 128, 128]
+    assert shapes.tree(tree) == [None, 1, 128, 128]
     note, = reading.notes
     assert "1 件につき 128 x 128 の値になります。" in note.message
 
@@ -134,7 +138,7 @@ def test_complex_values_give_real_places() -> None:
              "b(cat(x, t, x * t, dim=1))"
     )
     assert not reading.faults
-    assert "real(波の形[:, 0])" in reading.uses["図"]["formula"]
+    assert "real(波の形[:, 0])" in reading.values["並べた_x"]
 
 
 def test_observations_made_by_formulas_are_handed() -> None:
@@ -183,8 +187,10 @@ def test_answers_beside_follow_the_picture() -> None:
     assert not reading.faults
     text, = reading.uses["図"]["beside"]
     tree = parse_formula(text, reading.models, mixed=True)
-    assert {"a"} <= {*formula_names(tree)} and "x" not in formula_names(tree)
-    assert Shapes(reading, {}, OUTSIDE).tree(tree) == [None, 200]
+    shapes = Shapes(reading, {}, OUTSIDE)
+    names = used_names(tree, shapes.book)
+    assert "a" in names and "x" not in names
+    assert shapes.tree(tree) == [None, 200]
     reading = read_compose(
         f"{MADE}G: モデル 4 -> 1", f"{MADE_TERMS}\n値の差: mse(G(観測), a)", "",
         uses="推定 (観測 を渡す、a と並べる): G(観測)", data={}

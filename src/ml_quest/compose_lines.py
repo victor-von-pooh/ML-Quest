@@ -549,6 +549,10 @@ class Reading:
     # uses の式は, 書き換えた後のもの
     ranged: dict[str, Any] = field(default_factory=dict)
 
+    # その式のために values に足した, 点の数だけ並べた値の名前から, 使う値の名前
+    # (compose_spread_names). 使う人の書いた行ではないので, 文に出す行には数えない
+    spread: dict[str, str] = field(default_factory=dict)
+
     # 前後の行の値に付けた名前から, 元の列と行のずれと回の分け方 (compose_rows).
     # 書き出した後は入れたデータと同じ扱いなので, defined には入れない
     rows: dict[str, dict] = field(default_factory=dict)
@@ -739,6 +743,27 @@ class Reading:
         ))
 
         return columns
+
+    def row_place(self, name: str) -> tuple[str, str]:
+        """
+        途中の量の式が, どの行から来たかを返す関数
+
+        Parameters
+        ----------
+        name: str
+            途中の量か, 繰り返しの値の名前
+
+        Returns
+        ----------
+        place: tuple[str, str]
+            欄の名前と, 行の名前 (範囲の点を並べるために足した途中の量では, その式を
+            書いた使う値の行)
+        """
+        place = ("uses", self.spread[name]) if name in self.spread else (
+            "names", name
+        )
+
+        return place
 
     @property
     def defined(self) -> list[str]:

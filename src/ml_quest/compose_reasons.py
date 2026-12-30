@@ -194,7 +194,7 @@ def more_text(reading: Reading, data: Mapping[str, Optional[list]]) -> str:
         *reading.models, *(name for name in reading.unknowns
                            if name not in each_names(reading))
     }
-    for name in reading.values:
+    for name in (row for row in reading.values if row not in reading.spread):
         sizes = shapes.named(name)
         used = used_names(ast.Name(id=name), shapes.book)
         if sizes and is_rows(sizes[0]) and used & {*data} and used & learned:

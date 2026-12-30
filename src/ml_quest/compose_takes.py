@@ -1029,7 +1029,9 @@ def written_rows(
                 name in book.models
             ) else trees_of(name, book)
             waiting += trees
-            if any(key in formula_names(part) for part in trees):
+            if name not in reading.spread and any(
+                key in formula_names(part) for part in trees
+            ):
                 rows[name] = trees
     found = {name: rows[name] for name in sorted(
         rows, key=lambda name: (reading.lines[("names", name)][0], name)
@@ -1125,7 +1127,8 @@ def taken_message(
     shapes = Shapes(reading, data, OUTSIDE)
     book, moving = shapes.book, moving_names(reading, data)
     usable = [*reading.places, *sorted(moving - {*reading.places}),
-              *reading.values, *reading.states]
+              *(row for row in reading.values if row not in reading.spread),
+              *reading.states]
     wrong = [key for key in names if key not in usable]
     if wrong:
         return (
