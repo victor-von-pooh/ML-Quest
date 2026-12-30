@@ -199,11 +199,12 @@ def is_condition(
             is_condition(checker, node.operand, seen)
         )
     elif isinstance(node, ast.BinOp):
-        # 条件どうしの掛け算 (両方) と, 1 から引いた条件 (でない) も, 0 か 1 の値
+        # 条件どうしの掛け算 (両方) と, 1 から引いた条件 (でない) も, 0 か 1 の値. まだ
+        # 直していない行の a ^ b (どちらか片方) は, 累乗として読まれている
         first, second = (is_condition(checker, item, seen)
                          for item in (node.left, node.right))
         asked = second and (first and isinstance(
-            node.op, (ast.BitAnd, ast.BitOr, ast.BitXor, ast.Mult)
+            node.op, (ast.BitAnd, ast.BitOr, ast.BitXor, ast.Pow, ast.Mult)
         ) or isinstance(node.op, ast.Sub) and constant(node.left) == 1)
     elif isinstance(node, ast.Subscript):
         asked = is_condition(checker, node.value, seen)

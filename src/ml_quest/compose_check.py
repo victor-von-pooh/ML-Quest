@@ -73,7 +73,7 @@ from ml_quest.compose_shapes import (
     item_shape, model_example, opened, passed_places, passed_trees,
     read_data, resized_port, size_mismatch
 )
-from ml_quest.compose_sized import count_message
+from ml_quest.compose_sized import amount_message, count_message
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_spread import spread_note
 from ml_quest.compose_squares import note_squares
@@ -264,7 +264,7 @@ class Checker:
         explained: str
             画面に出す文 (言い換えられなければ, 元の文)
         """
-        repeated = repeated_message(self, text)
+        repeated = repeated_message(self, text) or amount_message(self, text)
         if repeated:
             return repeated
         word = message.split(" ")[0]

@@ -20,6 +20,7 @@ from ml_quest.compose_lines import (
 from ml_quest.compose_logic import UNEQUAL, spelled_logic
 from ml_quest.compose_masks import spelled_masks
 from ml_quest.compose_same_calls import spelled_picks
+from ml_quest.compose_tool_types import spelled_types
 from ml_quest.compose_widened import spelled_calls
 from ml_quest.formula_syntax import (
     CONSTANTS, FUNCTIONS, SPREAD, FormulaError, clean_text, formula_names,
@@ -160,7 +161,9 @@ def repaired(
                  if step not in (spelled_bars, spelled_labels)]
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
-    plain = spelled_picks(checker, plain_line(text).replace("**", "^"))
+    plain = spelled_types(checker, spelled_picks(
+        checker, plain_line(text).replace("**", "^")
+    ))
     fixed = spelled_logic(checker, spelled_alike(
         checker, spelled_masked(checker, plain, looped)
     ))

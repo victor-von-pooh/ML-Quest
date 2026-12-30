@@ -95,7 +95,9 @@ def test_conditions_passed_to_rules_choose_rows(call: str) -> None:
 @pytest.mark.parametrize("text", [
     # 選んだ所の数が, 計算するまで決まらない値
     "P[正]", "P.sum() / P[正].shape[0]", "P.sum() / len(P[正])",
-    "P[:, 各[0]].sum()"
+    "P.sum() / P[片方].shape[0]", "P[片方].sum() / len(P[片方])",
+    "torch.zeros(len(P[片方]), 6) + P", "P.sum() * P[片方][:, 1].size(0)",
+    "torch.ones(P[片方, 0].shape[0])", "P[:, 各[0]].sum()"
 ])
 def test_chosen_rows_alone_stop(text: str) -> None:
     """
@@ -146,13 +148,13 @@ def test_values_chosen_one_by_one_are_not_folded_by_rows(text: str) -> None:
 
 
 @pytest.mark.parametrize("text", [
-    "P.sum() / P[1:].shape[0]", "P[:5].sum() / len(P[:5])",
-    "P[::2].sum() / P[::2].size(0)", "torch.zeros(P[1:].shape[0], 6) + P[1:]",
-    "P[1:].view(P[1:].shape[0], 2, 3)", "P * P[-3:].shape[0]"
+    "torch.zeros(P[1:].shape[0], 6) + P[1:]",
+    "P[1:].view(P[1:].shape[0], 2, 3)"
 ])
 def test_counts_of_chosen_rows_are_not_fixed(text: str) -> None:
     """
-    件を選んだ後の件の数は, 渡した件の数で変わるので, 決まった数とみなさずに止める
+    件を選んだ後の件の数は, 渡した件の数で変わるので, 大きさには書けない. 書くと止めて, 平
+    均の書き方を伝える
     """
     message = sized_reading(f"答え = {text}").faults[0].message
     assert "は、件を選んだ後の数です。" in message

@@ -8,9 +8,9 @@ import re
 from typing import TYPE_CHECKING, Iterator, Optional
 
 from ml_quest.compose_axis_marks import numbered
-from ml_quest.compose_chosen import bracketed, spliced
+from ml_quest.compose_chosen import bracketed, parsed, spliced
 from ml_quest.compose_counts import (
-    COUNT, COUNTED_NAMES, MADE, lent_text, like_text
+    COUNT, COUNTED_NAMES, MADE, lender, lent_text, like_text
 )
 from ml_quest.compose_masks import is_masked
 from ml_quest.compose_same_calls import (
@@ -43,6 +43,16 @@ LESSENING = {"flatten": ("start_dim",), "squeeze": ("dim", "axis")}
 NUMBERS = "(cumsum({like} * 0 + 1, dim=0) - 1)"
 PAIRS = "where(dist({count}, {count}) < 0.5, 1, 0)"
 COUNTED = "cumsum({like} * 0 + 1, dim=0)"
+
+# 渡した件の数. x.shape[0] は, 小分けにした 1 回の件の数なので, 計算にも使える.
+# 「件数」は全ての件の数のつもりのことが, batch_size は設定に書いた数のつもりのこ
+# とがあるので, どちらも計算には使わない
+AMOUNT = "sum({like} * 0 + 1)"
+WHOLE_COUNTS = ("件数", "枚数")
+
+# 計算の中に数として書ける関数. ほかの関数に渡した数は, 大きさか番号のことがある
+SCALED = ("sqrt", "log", "exp", "abs", "max", "min", "sum", "mean", "real",
+          "where", "clip")
 
 # 件数を, 大きさを書く所のほかに書いた式の文
 UNSIZED = ("件数は、学習では 1 回に渡す件の数なので、回によって変わります。式で使える"
@@ -141,6 +151,7 @@ def rewritten_counts(
     fixed: str
         同じ値になる書き方
     """
+    yield from amounts(checker, source, tree, looped)
     for node in reversed(list(ast.walk(tree))):
         yield from numbered_cases(checker, source, node, looped)
         fixed = asked_text(checker, source, node, looped)
@@ -199,6 +210,52 @@ def dotted_text(
     fixed = f"{bracketed(source, node.value)}[{', '.join(parts)}]"
 
     return fixed
+
+
+def amounts(
+    checker: "Checker", source: str, tree: ast.AST, looped: bool
+) -> Iterator[tuple[ast.expr, str]]:
+    """
+    計算の中に数として書いた, 1 回に渡した件の数の書き方を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式. 例: sum(x^2) / x.shape[0]
+    tree: ast.AST
+        その構文木
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Yields
+    ----------
+    node: ast.expr
+        件の数を書いた所
+    fixed: str
+        同じ値になる書き方. 例: sum(x[:, 0] * 0 + 1)
+    """
+    like = like_text(checker, [])
+    waiting: list[ast.AST] = [tree] if like else []
+    while waiting:
+        node = waiting.pop()
+        fixed = "" if not isinstance(node, ast.expr) else (
+            AMOUNT.format(like=like)
+            if asked_text(checker, source, node, looped) == COUNT
+            else picked_text(checker, source, node, looped)
+        )
+        if fixed:
+            yield node, fixed
+        elif isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare)):
+            waiting += ast.iter_child_nodes(node)
+        elif isinstance(node, ast.Call):
+            name, _, given = called(checker, node)
+            # 大きさを書く所の len(x) は, 件数の文字に直す方に任せる
+            waiting += given if name in SCALED else [
+                item for item in given if isinstance(item, ast.Call)
+                and asked_text(checker, source, item, looped) != COUNT
+            ]
 
 
 def counted_value(checker: "Checker", node: ast.expr) -> Optional[int]:
@@ -400,6 +457,47 @@ def is_picked(checker: "Checker", text: str, axis: int, size: int) -> bool:
     )
 
     return picked
+
+
+def picked_text(
+    checker: "Checker", source: str, node: ast.expr, looped: bool
+) -> str:
+    """
+    P[1:].shape[0] のような, 選んだ後の件の数の書き方を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    source: str
+        式
+    node: ast.expr
+        計算の中の部分
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Returns
+    ----------
+    fixed: str
+        書き方. 例: sum(P[1:][:, 0] * 0 + 1) (件を選んだ値の先頭の軸でないか, 関数
+        で計算した値なら空)
+    """
+    value, axis = asked_axis(checker, node)
+    if value is None or axis != 0 or is_masked(checker, value) or any(
+        isinstance(part, ast.Call) for part in ast.walk(value)
+    ):
+        return ""
+    text = ast.get_source_segment(source, value) or ""
+    found = likely_sizes(checker, text, looped)
+    if len(found) != 1 or not isinstance(found[0][0], int) or not is_picked(
+        checker, text, axis, found[0][0]
+    ):
+        return ""
+    fixed = AMOUNT.format(
+        like=f"{bracketed(source, value)}[:{', 0' * (len(found[0]) - 1)}]"
+    )
+
+    return fixed
 
 
 def numbered_cases(
@@ -736,6 +834,90 @@ def left_size(
     return rest
 
 
+def amount_message(checker: "Checker", text: str) -> str:
+    """
+    行の無い batch_size を計算に使った式を断り, 2 つの直し方を伝える文を返す関数
+
+    決まった数で割るか, その回の件の数で割るかで, 端数の残る最後の回の値が変わるの
+    で, どちらかに決めては読まない. 大きさを書く所は, 件の数でないと最後の回で大
+    きさが合わなくなるので, 件の数として読む
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: sum((y - x)^2) / batch_size
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (計算に使っていなければ空)
+    """
+    tree = parsed(text)[1]
+    found = calculated_counts(checker, tree) if tree else []
+    if not found:
+        return ""
+    name = found[0].id
+    named = sorted((node for node in ast.walk(tree)
+                    if isinstance(node, ast.Name)),
+                   key=lambda node: node.col_offset)
+    used = [node.id for node in named if node.id in checker.data]
+    like = [*used, lender(checker)[0]][0]
+    # 例は, 書いた式の記号のままにするので, 構文木の位置でなく, 名前の順で替える
+    same = iter([node in found for node in named if node.id == name])
+    fixed = re.sub(
+        rf"(?<![\w.]){name}(?!\w)",
+        lambda match: f"{like}.shape[0]" if next(same, False) else (
+            match.group()
+        ), text
+    )
+    counted = (f"1 回の計算に渡した件の数を使うなら「{fixed}」と書いてください。"
+               if like else "")
+    message = (f"{name} という名前がありません。{counted}決まった数を使うなら、「"
+               f"{name} = 64」のような行を足してください。")
+
+    return message
+
+
+def calculated_counts(checker: "Checker", tree: ast.expr) -> list[ast.Name]:
+    """
+    計算の中に数として書いた, 行の無い batch_size などの名前を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    tree: ast.expr
+        式の構文木 (値の後に付けた関数も含む)
+
+    Returns
+    ----------
+    found: list[ast.Name]
+        名前の所 (大きさを書く所と, 「件数」「枚数」は除く)
+    """
+    found: list[ast.Name] = []
+    waiting: list[ast.AST] = [tree]
+    while waiting:
+        node = waiting.pop()
+        if is_count(checker, node) and node.id not in WHOLE_COUNTS:
+            found.append(node)
+        elif isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare)):
+            waiting += ast.iter_child_nodes(node)
+        elif isinstance(node, (ast.Attribute, ast.Subscript)):
+            waiting.append(node.value)
+        elif isinstance(node, ast.Call):
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            waiting += [node.func] * isinstance(node.func, ast.Attribute)
+            # x.view(batch_size * 2, 3) のように, 値の名前の無い所は大きさ
+            waiting += [item for item in node.args if name in SCALED or any(
+                isinstance(part, ast.Name) and part.id in checker.names
+                for part in ast.walk(item)
+            )]
+
+    return found
+
+
 def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
     """
     件数を書いた式を読めなかった理由と, 書き方の文を返す関数
@@ -788,7 +970,18 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
         each = found[0][1:] if len(found) == 1 and (
             found[0][:1] == [CountedShapes.rows]
         ) else [None]
-        if counted.count(True) > 1:
+        added = next((
+            ast.get_source_segment(source, size)
+            for size, number, count in zip(sizes, numbers, counted)
+            if count and (number is None or number % CountedShapes.rows)
+        ), None)
+        if added is not None:
+            message = (
+                f"{ast.get_source_segment(source, node)} の「{added}」は、大きさに"
+                "書けません。件数は、学習では回によって変わるので、書けるのは、件数"
+                "そのものか、「件数 * 2」のように整数を掛けた数だけです。"
+            )
+        elif counted.count(True) > 1:
             message = ("reshape で件数を書ける所は 1 つです。件どうしの表に軸を足すな"
                        "ら、M[:, :, None] のように書きます。")
         elif None not in (*each, *numbers) and -1 not in numbers:
