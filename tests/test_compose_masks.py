@@ -50,6 +50,10 @@ def masked_rows(text: str) -> str:
     "P[どれか].mean()", "P[全て].sum()", "P[離した].mean()", "P[選んだ].sum()",
     # 成り立つ件が無いときの平均は, PyTorch と同じ NaN
     "P[無い].mean()", "P[無い].sum()", "(正 ^ (x[:, 0] > 0)) * x[:, 0]",
+    # 件の並ぶ軸に沿って計算した条件
+    "P[torch.cumsum(P[:, 0], dim=-1) > 0].mean()",
+    "P[torch.softmax(P[:, 0], dim=-1) > 0.2].sum()",
+    "P[P[:, 0] > P[:, 0].mean()].mean()",
     # 番号で選ぶ式は, 今までどおり読む
     "P[P[:, 0].argmax()]", "P[正.sum() * 0]"
 ])

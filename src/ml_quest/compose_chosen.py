@@ -28,6 +28,9 @@ ONE_BY_ONE = (
     "relu", "softplus", "sign", "floor", "ceil", "round", "clip", "stop"
 )
 
+# 軸を書かなければ, 値の全てを 1 つにまとめる関数
+WHOLE_FOLDS = ("mean", "sum", "max", "min", "std", "var")
+
 
 def spelled_equals(text: str) -> str:
     """
@@ -301,7 +304,7 @@ def fitted(
         condition = asked
     elif len(given) == 1 and after == 1 and kept != asked and (
         sizes_of(checker, shapes, kept) or []
-    )[1:] == [1]:
+    )[1:] == [1] and is_widened(asked):
         condition = kept
     elif len(given) == 1 or axis == 0 and after and all(
         size == 1 for size in given[1:]
@@ -313,6 +316,39 @@ def fitted(
         condition = ""
 
     return condition
+
+
+def is_widened(asked: str) -> bool:
+    """
+    選んだ列の軸を残しても, 条件の値が変わらない式かを返す関数
+
+    sort(z[:, 0]) や cumsum(z[:, 0], dim=-1) は, 列の軸を残すと, 件の並ぶ軸でなく長
+    さ 1 の軸に沿った計算になる
+
+    Parameters
+    ----------
+    asked: str
+        条件の式. 例: z[:, 0] > mean(z[:, 0])
+
+    Returns
+    ----------
+    widened: bool
+        値を 1 つずつ変える関数か, 値の全てを 1 つにまとめる関数だけなら True
+    """
+    tree = ast.parse(asked, mode="eval")
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    picks = [ast.unparse(node)[len(ast.unparse(node.value)):]
+             for node in ast.walk(tree) if isinstance(node, ast.Subscript)]
+    widened = all(
+        isinstance(call.func, ast.Name) and not call.keywords and (
+            call.func.id in ONE_BY_ONE
+            or call.func.id in WHOLE_FOLDS and len(call.args) == 1
+        ) for call in calls
+    ) and all(COLUMN.fullmatch(pick) for pick in picks) and not any(
+        isinstance(node, ast.MatMult) for node in ast.walk(tree)
+    )
+
+    return widened
 
 
 def is_scattered(
