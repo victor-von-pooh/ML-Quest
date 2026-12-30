@@ -237,7 +237,7 @@ def test_length_is_told_but_not_given(tmp_path: Path) -> None:
     assert trait_text(problem["data"]["shapes"]["length"]) == f" ({told})"
     [choices] = [item["choices"] for item in questions(problem)
                  if item["id"] == SOUGHT_COLUMN]
-    assert [item["value"] for item in choices] == ["score", "power"]
+    assert [item["value"] for item in choices] == ["score", "power", "array"]
     problem = answer(problem, SOUGHT_COLUMN, "score")
     offered = {item["id"]: item["values"]
                for item in inspect_data(problem)["suggestions"]}

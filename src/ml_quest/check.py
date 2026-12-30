@@ -36,7 +36,7 @@ from ml_quest.problem import (
     demonstrations_of, follows_demonstrations, form_answers, form_values,
     frames_fault, get_value, goal_fault, goals_fault, holds_graphs, input_fits,
     input_kind_of, is_answered, is_part_item, lacking_needs, left_actions,
-    metric_range, metric_recorded, past_fault, placed_columns, role_name,
+    metric_range, metric_recorded, past_fault, role_name, sought_columns,
     steps_fault,
     unused_answers, upgrade_problem, used_value, version_message,
     waiting_text, worded
@@ -769,10 +769,10 @@ def joins_by_formula(problem: dict, waiting: list[str]) -> bool:
     ----------
     joined: bool
         足していないのが表の列だけで, 画像などと一緒に置いた表に, 式で使える列が
-        2 つ以上あるか
+        2 つ以上 (配列の課題では, 配列そのものを求められるので 1 つ以上) あるか
     """
     joined = {*waiting} <= {*COLUMN_MATERIALS} and (
-        len(placed_columns(problem)) > 1
+        len(sought_columns(problem)) > 1
     )
 
     return joined

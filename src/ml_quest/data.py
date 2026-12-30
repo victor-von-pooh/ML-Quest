@@ -50,6 +50,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_rows import run_column, source_names
 from ml_quest.compose_talks import counted_text, joined_talk, read_talks
+from ml_quest.conditions import repeated_conditions
 from ml_quest.content_shapes import (
     CLASS_COLUMN, CLASSED_KINDS, COMPLEX_DTYPE, class_traits, content_shapes,
     counter_columns, mark_clocks, run_record, single_numbers
@@ -75,8 +76,8 @@ from ml_quest.problem import (
     fill_demonstrations, fill_goals, fill_integers, fill_scenes, fill_sought,
     forget_columns, forget_demonstrations, get_value, holds_graphs,
     is_chained, live_cameras, place_draft, placed_columns, read_goal,
-    reading_options, scene_column, set_value, settle_form, skips_payoff,
-    upgrade_problem
+    reading_options, scene_column, seeks_whole, set_value, sets_drafted,
+    settle_form, skips_payoff, upgrade_problem
 )
 from ml_quest.questions import (
     AHEAD, AHEAD_TITLE, BY_ID, CONTENT_LOADERS, DEMONSTRATION_LOADER,
@@ -3785,6 +3786,9 @@ def data_findings(
                 told = frames_text(problem)
             elif scene_column(problem):
                 told = folders_text(problem)
+            elif seeks_whole(problem):
+                told = conditions_text(problem, data.frame)
+                severity = "warning" if told else severity
             else:
                 told = runs_text(problem)
                 severity = "warning" if told and (
@@ -3993,6 +3997,45 @@ def runs_text(problem: dict) -> Optional[str]:
         f"列 {column} の値が同じ件を 1 回の記録とみて、回ごとにまとめて分けます。"
         f"1 件ずつ無作為に分けると、{same}この列が回を表さないなら、{how}。"
     ) if grouped else None
+
+    return message
+
+
+def conditions_text(problem: dict, frame: pd.DataFrame) -> Optional[str]:
+    """
+    条件の値から場を求める課題で, 時刻だけが違う件などをまとめて分けるように伝える文
+    を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (求めたい配列に, 1 件の中身の配列を選んだもの)
+    frame: pd.DataFrame
+        データの表
+
+    Returns
+    ----------
+    message: Optional[str]
+        画面の文 (1 つを除いて同じ条件の件が並ばなければ None. まとめて分ける列を選ん
+        であるか, 分け方がデータに書いてあれば空)
+    """
+    if active_value(problem, TOGETHER) or written_split(problem):
+        return ""
+    sets, traits = sets_drafted(problem), get_value(problem, "data.shapes")
+    found = None if sets is None else repeated_conditions(frame, [
+        traits[name]["column"] for name, _ in sets.inputs
+    ])
+    if found is None:
+        return None
+    even = found.count % 1 == 0
+    message = (
+        f"{found.column} などの条件が同じで、{found.moving} だけが違う件が、"
+        f"{'' if even else '平均で '}{found.count:.{0 if even else 1}f} 件ずつあり"
+        f"ます。1 件ずつ無作為に分けると、同じ条件の別の {found.moving} の件が学習"
+        "用と検証用に分かれ、値が実際より良く出ます。初めての条件でも当たるかを確か"
+        f"めるなら、「{BY_ID[TOGETHER]['title']}」で {found.column} を選んでくださ"
+        "い。"
+    )
 
     return message
 

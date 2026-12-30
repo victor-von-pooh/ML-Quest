@@ -7,7 +7,7 @@ from typing import Container, NamedTuple, Optional, Sequence
 from ml_quest.compose_class_drafts import (
     Integers, class_lines, integers_note
 )
-from ml_quest.compose_names import TARGET_NAME, free_name
+from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME, free_name
 from ml_quest.compose_padded import (
     CLEARED_NAME, COUNTED_NAME, Padded, blank_lines, kept_line, kept_name,
     kept_term
@@ -27,6 +27,10 @@ VALUE_NAMES = ("予測", "予測した値")
 # 複素数の値を, 実部と虚部に分けて出すモデルの, 出すものの名前の候補 (レイノルズ数を re
 # と書いた計算の結果もある)
 PART_NAMES = (("re", "im"), ("real_part", "imag_part"))
+
+# 条件の列から求める, 名前の無い 1 件の配列の呼び名と, 求めたい列の問いの選択肢の言葉
+WHOLE_NAME = "1 件ごとの配列"
+WHOLE_LABEL = "表の列でなく、1 件ごとの配列そのもの (array)"
 
 # 縦と横の場とみる, 縦と横の長さの下限 (3 x 4 や 4 x 4 は, 回転や移動の行列が多い)
 FIELD_LEAST = 5
@@ -64,6 +68,8 @@ class Sets(NamedTuple):
         使う)
     counters: tuple[str, ...]
         記録や行の番号なので, 入力から除いた値の, 式で使う名前
+    words: tuple[str, ...]
+        種類ごとの番号を付けた文字のうち, 入力から除いたものの, 式で使う名前
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -77,6 +83,7 @@ class Sets(NamedTuple):
     later: tuple[str, ...] = ()
     action: str = ""
     counters: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -97,16 +104,18 @@ def set_draft(sets: Sets) -> dict[str, str]:
                     for names in (MODEL_NAMES, VALUE_NAMES)]
     ports, given, made = given_ports(sets.inputs, sets.waves)
     used = {*sets.names, *made_names(sets), model, value}
-    plain = "求めた配列" if sets.target == TARGET_NAME else "求めた値"
+    whole = sets.target == CONTENT_NAMES["array"]
+    plain = "求めた配列" if whole or sets.target == TARGET_NAME else "求めた値"
     label = plain if MARKS.search(sets.sought) or (
-        sets.sought in used
+        sets.sought in {*used, WHOLE_NAME}
     ) else sets.sought
     called = f"{model}({', '.join(given)})"
     lines = [f"# 入れた配列に合わせてあります。{model} は、"
-             f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
+             f"{'、'.join(sets.origins)} から {sets.sought}"
+             f"{f' ({sets.target})' * whole} を求めるモデルです"]
     unused = [(names, reason) for names, reason in (
         (sets.later, f"{sets.action} の後で分かる値"),
-        (sets.counters, "記録や行に付けた通し番号")
+        (sets.counters, "記録や行に付けた通し番号"), (sets.words, "文字")
     ) if names]
     lines += [f"# {'、'.join(names)} は、{reason}なので、{model} に渡していません"
               for names, reason in unused]
@@ -130,7 +139,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
         draft = class_lines(
             f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
             sets.shape, sets.integers, sets.padded, label,
-            [sets.inputs[0][0]] * placed, used
+            [sets.inputs[0][0]] * (placed and not whole), used
         )
         draft["names"] = "\n".join([*lines, *made, draft["names"]])
         return draft
@@ -171,9 +180,17 @@ def set_draft(sets: Sets) -> dict[str, str]:
         term = f"mean({marked} * ({value} - {beside})^2)"
     elif kept is not None:
         gap, right = f"{kept} * ({gap})", f"{kept} * {right}"
+    measures = [f"相対誤差 (小さいほど良い): norm({gap}) / norm({right})"]
+    if whole and right == sets.target and right not in sets.waves:
+        # 場は, 条件が違っても似ていることが多いので, いつも同じ場の答えと比べる
+        measures.append(
+            "いつも平均の配列を答えたときの相対誤差: "
+            f"norm(mean({right}, dim=0, keepdim=True) - {right}) / "
+            f"norm({right})"
+        )
     draft = {
         "names": "\n".join(lines), "terms": f"差: {term}",
-        "measures": f"相対誤差 (小さいほど良い): norm({gap}) / norm({right})",
+        "measures": "\n".join(measures),
         "uses": f"{label} ({beside} と並べる): {value}"
     }
 

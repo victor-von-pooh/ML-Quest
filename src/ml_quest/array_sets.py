@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.array_actions import (
-    action_choice, follows_action, is_counter, lead_of, next_names
+    action_choice, follows_action, is_counter, is_later, lead_of, next_names
 )
 from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_flat import direct_names, reached
@@ -225,20 +225,27 @@ def with_goal(problem: dict, record: dict, seen: bool) -> dict:
     ----------
     record: dict
         sought (選んだ配列) と, 動作の配列があれば acts (seeks_action の結果) と, 先
-        頭の入力を替えるなら leads (goal_lead の結果) を足した記録. この決まりの前
-        に同じ配列を選んで読んだデータなら, 書いた式の名前が変わらないように, leads
-        は足さない
+        頭の入力を替えるなら leads (goal_lead の結果) と, 1 種類だけの配列を条件の
+        値から求めるなら alone (True) を足した記録. この決まりの前に同じ配列を選んで
+        読んだデータなら, 書いた式の名前が変わらないように, leads と alone は足さない
     """
-    record = {key: value for key, value in record.items() if key != "leads"}
+    record = {key: value for key, value in record.items()
+              if key not in ("leads", "alone")}
     record["sought"] = chosen_sought(problem, record)
     if "acts" in record:
         record["acts"] = seeks_action(problem, record)
     old, lead = sets_record(problem), goal_lead(record)
-    if lead is not None and not (
-        seen and old is not None and "leads" not in old
-        and goal_name(old) == goal_name(record)
-    ):
+    same = seen and old is not None and goal_name(old) == goal_name(record)
+    if same:
+        lead = old.get("leads")
+        names = (reading_of(record) or {"names": []})["names"]
+        lead = lead if lead in names else None
+    if lead is not None:
         record["leads"] = lead
+    if record["sought"] is not None and (
+        record["sought"] == lone_field(record)
+    ) and not (same and "alone" not in old):
+        record["alone"] = True
 
     return record
 
@@ -260,10 +267,12 @@ def goal_lead(record: dict) -> Optional[str]:
     lead: Optional[str]
         動作の結果を求めるなら, 動作を求めるときの先頭の入力. ほかでは, 1 つ目が記
         録の番号か, .npz で 1 つ目を求めるときの, 番号でない初めの配列 (替えなくて
-        よければ None)
+        よければ None. 1 種類だけの配列は, 残りが値だけなので替えない)
     """
     reading = reading_of(record)
-    if reading is None or record.get("acts"):
+    if reading is None or record.get("acts") or (
+        reading["main"] == lone_field(record)
+    ):
         return None
     if action_before(record) is not None:
         lead = reading["action"]["input"]
@@ -342,6 +351,8 @@ def set_options(options: dict, record: dict) -> dict:
     if record.get("acts"):
         options |= {INPUT_OPTION: reading["action"]["input"],
                     TARGET_OPTION: reading["action"]["target"]}
+        return options
+    if record.get("alone"):
         return options
     if record["sought"] is not None:
         options[TARGET_OPTION] = record["sought"]
@@ -681,20 +692,50 @@ def goal_names(record: dict) -> list[str]:
     ----------
     names: list[str]
         今の読み方の, 種類と 1 件に 1 つの数の名前 (組として読んでいなければ空. 配
-        列が 1 種類だけなら, それは入力に要るので除く)
+        列が 1 種類だけなら, それを求めるのに使える数があるときだけ入れる. 記録の番
+        号と, 報酬のように後で分かる値は数えない. 1 件に 1 つの動作の記録では, 動作
+        から観測を求めることは無いので入れない)
     """
     reading = reading_of(record)
     if reading is None:
         return []
-    names, numbers = reading["names"], record.get("numbers")
-    fields = [name for name in names
-              if name not in (record.get("values") or [])]
-    only = fields if numbers is not None and len(fields) == 1 else []
-    names = [name for name in (*names, *(
-        item for item in numbers or [] if item not in names
-    )) if name not in only]
+    numbers = record.get("numbers")
+    names = [*reading["names"], *(
+        name for name in numbers or [] if name not in reading["names"]
+    )]
+    lone, action = lone_field(record), reading.get("action")
+    given = numbers is None or any(
+        not is_counter(name) and not is_later(name) for name in numbers
+    ) and (action is None or action["target"] == lone)
+    names = names if given else [name for name in names if name != lone]
 
     return names
+
+
+def lone_field(record: dict) -> Optional[str]:
+    """
+    1 件に 1 種類だけの配列の名前を返す関数
+
+    条件の値からこの配列を求めるときは, ML-EDA に正解の配列として渡さない. 渡すと,
+    入力にする配列が無いので, 値の 1 つを配列として読む
+
+    Parameters
+    ----------
+    record: dict
+        with_sets の記録
+
+    Returns
+    ----------
+    name: Optional[str]
+        配列の名前 (組として読んでいないか, 1 件に 1 つの値のほかに 2 種類以上の配列
+        があれば None)
+    """
+    reading = reading_of(record) or {"names": []}
+    values = {*(record.get("values") or reading.get("values") or [])}
+    fields = [name for name in reading["names"] if name not in values]
+    name = fields[0] if len(fields) == 1 else None
+
+    return name
 
 
 def goal_name(record: Optional[dict]) -> Optional[str]:

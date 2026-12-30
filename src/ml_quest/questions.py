@@ -1729,7 +1729,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "学習で正解にする配列を選びます。学習した後は、選んだ配列の無い新し"
              "いデータでも予測できます。画面では、選ぶとデータを読み直します。",
      "own_texts": {
-         "help": "ほかの配列から計算したい配列 (正解) を選びます。1 件に 1 つの値"
+         "help": "ほかの配列や、風の速さのような条件の値から計算したい配列 (正解"
+                 ") を選びます。1 件に 1 つの値"
                  "も選べます。学習した後は、選んだ配列の無い新しいデータでも計算"
                  "できます。画面では、選ぶとデータを読み直して、式の例を入れます ("
                  "自分で書いた式は変わりません)。1 つの配列を求める課題でなけれ"
@@ -1740,7 +1741,9 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "写真と広さと駅からの距離から値段を求めるなら、値段の列です。選ぶと、"
              "画像などとほかの列から、その列を計算する式の例を入れます (自分で書"
              "いた式は変わりません)。選べるのは、数の列と、同じ値が何度も出てくる"
-             "文字の列です。1 つの列を求める課題でなければ、空のままにします。"},
+             "文字の列です。風の速さや部品の寸法のような条件の列から、計算した場の"
+             "配列を求めるなら、配列そのものを選びます。1 つの列か配列を求める課題"
+             "でなければ、空のままにします。"},
     {"id": JOINED_COLUMNS, "section": 5, "kind": "columns",
      "required": False,
      "when": [{"any": [
@@ -1750,7 +1753,8 @@ QUESTIONS: list[dict[str, Any]] = [
          }]}
      ]}],
      "title": "一緒に使う列はどれですか",
-     "help": "画像などと一緒にモデルに渡す列です。使うときにまだ分からない列 (売れ"
+     "help": "画像などと一緒に (配列そのものを求めるなら、条件として) モデルに渡"
+             "す列です。使うときにまだ分からない列 (売れ"
              "るまでの日数など) を渡すと、使えないモデルになるので、分かっている列"
              "だけを選びます。空なら、求めたい列のほかの、数の列と、同じ値が何度"
              "も出てくる文字の列を全て使います。"},
@@ -1763,10 +1767,16 @@ QUESTIONS: list[dict[str, Any]] = [
              "する式の例を入れます (自分で書いた式は変わりません)。使うときにま"
              "だ分からない値が残っていれば、それも選ぶか、式から外してください。"},
     {"id": INTEGERS, "section": 5, "kind": "choice", "required": False,
-     "when": [*COMPOSED,
-              {"any": [{"id": f"data.{place}.integers.guess", "filled": True}
-                       for place in ("shapes.target", "reading.sets")]},
-              {"none": [{"id": SOUGHT_COLUMN, "filled": True}]}],
+     "when": [*COMPOSED, {"any": [
+         {"all": [
+             {"any": [{"id": f"data.{place}.integers.guess", "filled": True}
+                      for place in ("shapes.target", "reading.sets")]},
+             {"none": [{"id": SOUGHT_COLUMN, "filled": True}]}
+         ]},
+         {"all": [{"whole": True}, {
+             "id": "data.shapes.array.integers.guess", "filled": True
+         }]}
+     ]}],
      "choices": [{"value": "classes", "label": "種類の番号"},
                  {"value": "amounts", "label": "大きさに意味のある数"}],
      "title": INTEGERS_TITLE,

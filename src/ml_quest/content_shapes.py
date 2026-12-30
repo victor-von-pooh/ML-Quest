@@ -21,7 +21,7 @@ from ml_quest.compose_names import (
 )
 from ml_quest.given_split import column_split, part_sizes
 from ml_quest.place_kinds import (
-    point_integers, read_items, target_integers
+    main_integers, point_integers, read_items, target_integers
 )
 
 # 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
@@ -237,6 +237,14 @@ def content_shapes(
     lengths = length_columns(source)
     for name, trait in beside_traits(data.frame, shapes, lengths).items():
         shapes[name] = {**trait, "lengths": lengths[trait["column"]]}
+
+    # 条件の値から求めることのある, 1 種類だけの配列に入った整数
+    if data.kind == "array" and TARGET_NAME not in shapes and not paired and (
+        any("beside" in trait for trait in shapes.values())
+    ):
+        main = shapes[CONTENT_NAMES[data.kind]]
+        integers = main_integers(data, main)
+        main |= {"integers": integers} if integers else {}
 
     return shapes or None
 

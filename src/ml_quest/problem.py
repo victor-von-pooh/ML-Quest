@@ -11,7 +11,7 @@ import uuid
 import pandas as pd
 import yaml
 
-from ml_quest.array_actions import is_later
+from ml_quest.array_actions import is_counter, is_later
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
@@ -28,8 +28,11 @@ from ml_quest.compose_names import (
     column_names, kind_columns, names_text
 )
 from ml_quest.compose_padded import padded_target
-from ml_quest.compose_set_drafts import SETS_KIND, Sets, made_names
+from ml_quest.compose_set_drafts import (
+    SETS_KIND, WHOLE_LABEL, WHOLE_NAME, Sets, made_names
+)
 from ml_quest.compose_value_drafts import VALUES_KIND, Goal, Values
+from ml_quest.conditions import is_record
 from ml_quest.form import (
     AXES, COLUMN_MATERIALS, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES,
     GIVEN, GIVES, OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values,
@@ -469,9 +472,10 @@ def applies(problem: dict, question: dict) -> bool:
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
     # その中の全てを満たすか. content は入力の種類が決まるか. has は複数
     # 選ぶ問いの答えに, どれかの値が入るか. beside は, 画像などと一緒に置
-    # いた表の, 求めるか渡す列にできる列が, その数だけあるか. along は,
-    # 点群と組にした点ごとの値が, goals は, そのうち求めたい値が, その数
-    # だけあるか
+    # いた表の, 求めるか渡す列にできる列が, その数だけあるか (配列の課題で
+    # は, 求められる配列そのものも数える). along は, 点群と組にした点ごと
+    # の値が, goals は, そのうち求めたい値が, その数だけあるか. whole は,
+    # 1 件の中身の配列そのものを求めるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -482,8 +486,11 @@ def applies(problem: dict, question: dict) -> bool:
             continue
         if "beside" in condition:
             needed = needed and (
-                len(placed_columns(problem)) >= condition["beside"]
+                len(sought_columns(problem)) >= condition["beside"]
             )
+            continue
+        if "whole" in condition:
+            needed = needed and seeks_whole(problem) == condition["whole"]
             continue
         if "along" in condition:
             needed = needed and (
@@ -671,8 +678,8 @@ def worded(problem: dict, question: dict) -> dict:
                 "help": sought_help(problem, item["help"])}
     elif question.get("id") == SOUGHT_COLUMN:
         item = {**item, "choices": [
-            {"value": column, "label": column}
-            for column in placed_columns(problem)
+            {"value": column, "label": label}
+            for column, label in sought_columns(problem).items()
         ]}
     elif question.get("id") == POINT_GOALS:
         item = {**item, "choices": [{"value": column, "label": column}
@@ -1579,10 +1586,11 @@ def set_names(problem: dict) -> Optional[Sets]:
     ----------
     sets: Optional[Sets]
         配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
-        の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
-        大きさに意味が無いので除く. 動作か, 動作の結果を求めるなら, まだ分からない
-        次の状態や報酬も除く. 記録や行の番号も除く). 求めたい配列が決まっていないか,
-        形のそろわない配列があれば, 例のままでは学習できないので None
+        の件を学習に使えなくなるので除く. 件の番号も, 大きさに意味が無いので除く.
+        種類ごとの番号にした文字は, 条件の値から配列を求めるときだけ入れる. 動作か,
+        動作の結果を求めるなら, まだ分からない次の状態や報酬も除く. 記録や行の番号も
+        除く). 求めたい配列が決まっていないか, 形のそろわない配列があれば, 例のまま
+        では学習できないので None
     """
     # どの配列を求めるかを決めるモジュールは, この問題の設定を読む
     from ml_quest.array_sets import action_before, sets_record
@@ -1598,7 +1606,8 @@ def set_names(problem: dict) -> Optional[Sets]:
     acts = get_value(problem, "data.reading.sets.acts") is True
     sought = get_value(problem, "data.options.target" if acts
                        else "data.reading.sets.sought")
-    goal = next((
+    whole = seeks_whole(problem)
+    goal = main if whole else next((
         name for name, trait in numbers.items()
         if sought and sought in (trait.get("origin"), trait["column"])
     ), TARGET_NAME)
@@ -1607,6 +1616,16 @@ def set_names(problem: dict) -> Optional[Sets]:
     others = {name: trait for name, trait in traits.items()
               if name in numbers or "material" in trait
               and not trait.get("few")}
+    words = [name for name, trait in traits.items() if trait.get("packed")
+             and "kinds" in trait and not trait.get("few")]
+    if whole:
+        # 材質のように, 場を決める条件. 記録の名前と, まとめて分ける列は, 新しい件で
+        # は初めて見る文字になるので渡さない
+        together = active_value(problem, TOGETHER)
+        others |= {name: traits[name] for name in words if not (
+            traits[name]["column"] == together or is_record(name)
+        )}
+        words = [name for name in words if name not in others]
     others.pop(goal, None)
     called = {name: str(trait.get("origin") or trait.get("column") or name)
               for name, trait in {main: traits.get(main) or {},
@@ -1618,11 +1637,11 @@ def set_names(problem: dict) -> Optional[Sets]:
     columns = get_value(problem, "data.reading.counters") or []
     counters = [name for name, trait in traits.items()
                 if name != goal and trait.get("column") in columns]
-    held = {main: traits.get(main) or {}, **{
+    held = {**({} if whole else {main: traits.get(main) or {}}), **{
         name: trait for name, trait in others.items()
         if name not in (*later, *counters)
     }}
-    if not origin or not all(
+    if not origin or not held or not all(
         trait.get("shape") for trait in (*held.values(), target)
     ):
         return None
@@ -1633,9 +1652,128 @@ def set_names(problem: dict) -> Optional[Sets]:
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
         tuple(target["shape"]), integers_of(problem), tuple(later),
-        action or "", tuple(counters)
+        action or "", tuple(counters), tuple(words)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
+
+    return sets
+
+
+def sought_columns(problem: dict) -> dict[str, str]:
+    """
+    求めたい列の問いの選択肢を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: dict[str, str]
+        問いの値から, 選択肢の言葉 (placed_columns の列と, 1 件が 1 つの配列なら, 条
+        件の列から場を求める課題で選ぶ, 配列そのもの. 正解の配列もあるか, 同じ名前の
+        列があれば入れない)
+    """
+    main, traits = CONTENT_NAMES["array"], get_value(problem, "data.shapes")
+    columns = {column: column for column in placed_columns(problem)}
+    if columns and content_kind_of(problem) == "array" and (
+        "shape" in traits.get(main, {}) and TARGET_NAME not in traits
+        and main not in columns
+    ):
+        columns[main] = WHOLE_LABEL
+
+    return columns
+
+
+def seeks_whole(problem: dict) -> bool:
+    """
+    1 件の中身の配列そのものを, 条件の値から求めるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    whole: bool
+        1 種類だけの配列を求めたい配列に選んだか, 求めたい列の問いで配列そのものを
+        選んでいれば True
+    """
+    # 式で組み立てる課題かを決めるモジュールは, この問題の設定を読む
+    from ml_quest.compose_role import is_composed
+
+    if content_kind_of(problem) != "array" or not is_composed(problem):
+        return False
+    main = CONTENT_NAMES["array"]
+    chosen = get_value(problem, SOUGHT_COLUMN) == main and (
+        main in sought_columns(problem)
+        and applies(problem, BY_ID[SOUGHT_COLUMN])
+    )
+    whole = chosen or (
+        get_value(problem, "data.reading.sets.alone") is True
+        and get_value(problem, "data.reading.sets.acts") is not True
+        and get_value(problem, f"data.shapes.{TARGET_NAME}") is None
+    )
+
+    return whole
+
+
+def whole_names(problem: dict) -> Optional[Sets]:
+    """
+    表の列に書いた条件から, 1 件の中身の配列を求める課題の, 式の例に入れる名前と形を
+    返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sets: Optional[Sets]
+        条件の列と, 求めたい配列の名前と形 (求めたい列の問いで配列を選んでいないか,
+        渡せる列が無ければ None). 同じ条件の件をまとめて分ける列も, 番号でなければ,
+        場を決める条件なので渡す
+    """
+    columns, main = placed_columns(problem), CONTENT_NAMES["array"]
+    if not columns or not seeks_whole(problem):
+        return None
+    traits = get_value(problem, "data.shapes")
+    chosen = get_value(problem, JOINED_COLUMNS) or [*columns]
+    together, trait = active_value(problem, TOGETHER), traits[main]
+    given = {name: column for column, name in columns.items()
+             if column in chosen and not (column == together and (
+                 "kinds" in traits[name] or is_counter(column)
+             ))}
+    sets = Sets(
+        tuple((name, tuple(traits[name].get("shape") or (1,)))
+              for name in given), tuple(given.values()), main, WHOLE_NAME,
+        tuple(traits), (main,) if trait.get("complex") else (),
+        padded_target(traits, main), tuple(trait["shape"]),
+        integers_of(problem)
+    )
+    sets = sets if given and {*traits}.isdisjoint(made_names(sets)) else None
+
+    return sets
+
+
+def sets_drafted(problem: dict) -> Optional[Sets]:
+    """
+    配列の全てから 1 つを求める式の例に入れる, 名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sets: Optional[Sets]
+        表の列から求めるなら whole_names, ほかは set_names の結果
+    """
+    sets = whole_names(problem) or set_names(problem)
 
     return sets
 
@@ -1656,7 +1794,8 @@ def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any, Any]:
         番小さい値の first, 数えない所の番号の blank, 1 件ごとに 1 が 1 つだけの並び
         かの marks (整数だけの正解でなければ, 名前のほかは None)
     """
-    target = "data.shapes.target"
+    whole = seeks_whole(problem)
+    target = f"data.shapes.{CONTENT_NAMES['array'] if whole else TARGET_NAME}"
     name = get_value(problem, f"{target}.origin")
     record = get_value(problem, f"{target}.integers")
     if record is None:
@@ -1799,7 +1938,9 @@ def forget_columns(problem: dict) -> None:
     """
     columns = get_value(problem, "information.columns") or []
     sought = get_value(problem, SOUGHT_COLUMN)
-    if is_answered(sought) and sought not in columns:
+    if is_answered(sought) and sought not in (
+        *columns, *sought_columns(problem)
+    ):
         set_value(problem, SOUGHT_COLUMN, None)
     chosen = get_value(problem, JOINED_COLUMNS)
     if isinstance(chosen, list):
@@ -1827,7 +1968,9 @@ def columns_fault(problem: dict, key: str) -> Optional[str]:
     reason: Optional[str]
         選べない列を選んでいることを伝える画面の文 (直す所が無ければ None)
     """
-    held, columns = get_value(problem, key), placed_columns(problem)
+    held, columns = get_value(problem, key), sought_columns(problem) if (
+        key == SOUGHT_COLUMN
+    ) else placed_columns(problem)
     chosen = held if isinstance(held, list) else [held] * is_answered(held)
     lost = [str(column) for column in chosen if column not in columns]
     reason = (
@@ -2087,7 +2230,7 @@ def draft_kind(problem: dict) -> Optional[str]:
         # 求めたい列に答えた課題では, 入力と正解の組の配列でも, その列を求める
         BESIDE_KIND if beside_names(problem) else None
     ) or (
-        SETS_KIND if set_names(problem) else None
+        SETS_KIND if sets_drafted(problem) else None
     ) or (
         CLOUD_KIND if makes_solid(answers) and cloud_names(problem) else None
     ) or (
@@ -2112,7 +2255,7 @@ def draft_names(problem: dict) -> tuple:
         compose_drafts の example_of と placed_kind に, 例の名前か欄の次に渡すもの
     """
     names = (talk_names(problem), recorded_columns(problem),
-             run_names(problem), set_names(problem), beside_names(problem),
+             run_names(problem), sets_drafted(problem), beside_names(problem),
              cloud_names(problem), value_names(problem))
 
     return names
@@ -4380,6 +4523,8 @@ def answer(problem: dict, key: str, value: Any) -> dict:
             # 点ごとの値の例は, 出すものの形と材料の答えで中身が変わる. 前の答えに合
             # わせた例のままなら, 今の答えに合わせて入れ直す
             place_draft(updated, problem)
+    if key == SOUGHT_COLUMN and seeks_whole(updated) != seeks_whole(problem):
+        fill_integers(updated, problem)
     if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
                INTEGERS, POINT_GOALS):
         place_draft(updated, problem)
