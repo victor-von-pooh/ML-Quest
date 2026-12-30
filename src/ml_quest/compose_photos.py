@@ -9,6 +9,7 @@ from typing import Iterable, NamedTuple, Optional
 from ml_quest.compose_batch import LATENT_PART, SMALLER, Limit
 from ml_quest.compose_draws import Draws
 from ml_quest.compose_lines import Reading
+from ml_quest.compose_making import calls_in
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_public import IMAGE, SOUND, public_names
 from ml_quest.compose_role import (
@@ -40,6 +41,16 @@ AMOUNTS = {
     (2, True): 768 * 512, (2, False): 8 * 1024 * 768,
     (3, True): 4 * 32 ** 3, (3, False): 8 * 64 ** 3
 }
+
+# 範囲から 1 回に引く点の数の, 学習での値と, 検証とテストでの値 (書かないときに
+# ML-Found が使う値)
+POINTS, CHECK_POINTS = 512, 2000
+
+# 点ごとに画像などを作るモデルに, 検証とテストで 1 回に通す量の上限が, 学習での上限の
+# 何倍か. 検証とテストでは, 途中の値を残さない. 立体の畳み込みは, 途中の値よりも計算に
+# 使う場所の方が大きく, 学習と同じ数しか通せない (24 x 24 x 24 では, 9 点で 2.4 GB,
+# 18 点で 3 GB を超えた)
+CHECK_TIMES = {1: 4, 2: 4, 3: 1}
 
 # 書き出しの手順で大きさが変わったときに, 1 回に渡す件数を決め直す, 音の長さと立体の一
 # 番長い辺の下限 (写真では LONG_SIDE)
@@ -148,6 +159,13 @@ class Port(NamedTuple):
     shape: Optional[list]
     data: Optional[str]
     made: bool
+
+
+class PointCounts(NamedTuple):
+    # 範囲から 1 回に引く点の数の, 学習での値と, 検証とテストでの値, そう決めたモデル
+    count: int
+    checks: int
+    model: str
 
 
 def learned_ports(reading: Reading, shapes: Shapes) -> list[Port]:
@@ -290,11 +308,40 @@ def amount_limit(
     ports = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     ))
-    amounts, limits = model_amounts(ports), []
+    amounts = model_amounts(ports)
     if fixed:
         ports = [port for port, names in zip(
             ports, sizing_data(problem, reading, ports)
         ) if not names]
+    limit = smallest_limit(ports, amounts, usual, ways)
+
+    return limit
+
+
+def smallest_limit(
+    ports: list[Port], amounts: dict[str, dict[int, int]], usual: int,
+    ways: Optional[str] = None
+) -> Optional[Limit]:
+    """
+    モデルが受け取るものと出すものの大きさから, 1 回に計算する数を決める関数
+
+    Parameters
+    ----------
+    ports: list[Port]
+        大きさを見る, 受け取るものと出すもの
+    amounts: dict[str, dict[int, int]]
+        model_amounts の結果
+    usual: int
+        モデルの計算が軽いときの数
+    ways: Optional[str] = None
+        数を増やす方法 (None なら, モデルを小さくする)
+
+    Returns
+    ----------
+    limit: Optional[Limit]
+        一番少ない数と, そう決めたモデル (usual のままでよければ None)
+    """
+    limits = []
     for port in ports:
         axes = (port.shape or [])[1:]
         amount = amounts[port.model].get(len(axes))
@@ -308,6 +355,54 @@ def amount_limit(
         limit = None
 
     return limit
+
+
+def point_counts(problem: dict, reading: Reading) -> Optional[PointCounts]:
+    """
+    範囲の座標から計算した値を渡すモデルの大きさから, 1 回に引く点の数を決める関数
+
+    点 1 つごとに画像や立体を作るモデルは, 件ごとに作るモデルと同じだけメモリを使う.
+    点ごとに数だけを答えるモデル (方程式を満たす場など) では減らさない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    reading: Reading
+        読んだ行 (直す所の無いもの)
+
+    Returns
+    ----------
+    counts: Optional[PointCounts]
+        点の数と, そう決めたモデル (どちらの数も減らさなくてよければ None)
+    """
+    shapes = read_shapes(problem, reading)
+    ports = learned_ports(reading, Shapes(reading, shapes))
+    if not reading.places or not ports:
+        return None
+    draws, places = Draws(reading, shapes), {*reading.places}
+    trees = [parse_formula(item["formula"], reading.models, mixed=True)
+             for item in (*reading.terms.values(),
+                          *reading.measures.values())]
+    called = {
+        call.model for call in calls_in(draws, trees)
+        if any(draws.used(value) & places for value in call.inputs)
+    }
+    amounts = model_amounts(ports)
+    ports = [port for port in ports if port.model in called]
+    learned = smallest_limit(ports, amounts, POINTS)
+    checked = smallest_limit(ports, {
+        model: {axes: amount * CHECK_TIMES[axes]
+                for axes, amount in rooms.items()}
+        for model, rooms in amounts.items()
+    }, CHECK_POINTS)
+    counts = None if learned is None and checked is None else PointCounts(
+        POINTS if learned is None else learned.count,
+        CHECK_POINTS if checked is None else checked.count,
+        (learned or checked).model
+    )
+
+    return counts
 
 
 def amount_room(problem: dict, reading: Reading) -> Optional[dict[str, int]]:
