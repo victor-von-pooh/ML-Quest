@@ -247,7 +247,8 @@ def goal_lead(record: dict) -> Optional[str]:
     """
     読み方の 1 つ目の配列の代わりに, 先頭の入力にする配列の名前を返す関数
 
-    フォルダの中は名前の順なので, next_obs や episode が先頭になることがある
+    フォルダの中は名前の順なので, next_obs や episode が先頭になることがある. .npz で
+    は, x や inputs のように入力らしい名前の配列を求めると, 入力にも同じ配列が選ばれる
 
     Parameters
     ----------
@@ -258,7 +259,8 @@ def goal_lead(record: dict) -> Optional[str]:
     ----------
     lead: Optional[str]
         動作の結果を求めるなら, 動作を求めるときの先頭の入力. ほかでは, 1 つ目が記
-        録の番号のときの, 番号でない初めの配列 (替えなくてよければ None)
+        録の番号か, .npz で 1 つ目を求めるときの, 番号でない初めの配列 (替えなくて
+        よければ None)
     """
     reading = reading_of(record)
     if reading is None or record.get("acts"):
@@ -266,11 +268,12 @@ def goal_lead(record: dict) -> Optional[str]:
     if action_before(record) is not None:
         lead = reading["action"]["input"]
         return lead
-    goal = record["sought"] or reading["target"]
+    goal, main = record["sought"] or reading["target"], reading["main"]
     lead = lead_of(name for name in reading["names"] if name != goal)
-    lead = None if not is_counter(reading["main"]) or (
-        lead is None or is_counter(lead)
-    ) else lead
+    turned = main == goal and reading["options"].get(EXTRA_OPTION)
+    lead = lead if lead is not None and (
+        turned or is_counter(main) and not is_counter(lead)
+    ) else None
 
     return lead
 
