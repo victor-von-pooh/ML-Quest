@@ -24,8 +24,8 @@ from ml_quest.compose_uses import use_samples
 TRAINING = ("torch", "ml_found.compose.voxels", "ml_modelcontrol")
 
 # 物の置き方を求める課題, 雑音から立体を作る課題, 欠けた立体を直す課題, 立体を縮
-# めて戻す課題, 3 つの座標と点の表から形を学ぶ課題, 画像を作る課題の, 式で使うも
-# の, 小さくするもの, データの形
+# めて戻す課題, 3 つの座標と点の表から形を学ぶ課題, 画像を作る課題, 寸法の表から立
+# 体と断面を作る課題の, 式で使うもの, 小さくするもの, データの形
 TASKS = {
     "table": ("p: 求める 16 x 12 x 8, 0..2", "差: mean((p - 0.5)^2)", None),
     "make": ("z = normal(64, 4)\nG: モデル z -> 1 x 16 x 16 x 16, 幅 32",
@@ -40,7 +40,11 @@ TASKS = {
              "表面: mean(abs(f(横, 奥, 高さ)))\n外: mean(relu(1 - f))",
              {"横": [1], "奥": [1], "高さ": [1]}),
     "paint": ("G: モデル 4 -> 3 x 32 x 32\n絵 = G(normal(64, 4))",
-              "差: mean((絵 - 0.5)^2)", None)
+              "差: mean((絵 - 0.5)^2)", None),
+    "design": ("G: モデル 3 -> 1 x 16 x 16 x 16\nC: モデル 3 -> 1 x 32 x 32\n"
+               "f: モデル 3 -> 2",
+               "差: mse(G(寸法), 部品) + mse(C(寸法), 断面) + mean(f(寸法)^2)",
+               {"寸法": [3], "部品": [1, 16, 16, 16], "断面": [1, 32, 32]})
 }
 
 
@@ -76,7 +80,10 @@ def read(name: str, uses: str = "") -> Reading:
     # 2 つの種類に塗り分けた番号が 1 の所
     ("fill", "形 (立体): argmax(予測, dim=1) == 1", 1),
     ("fill", "形 (立体、1 マス 2): 予測[:, 1] >= 予測[:, 0]", 2),
-    ("squeeze", "元の形 (立体): 元 >= 0.5", 1)
+    ("squeeze", "元の形 (立体): 元 >= 0.5", 1),
+    # 3 列の表は, 座標にもなるので, モデルの出す値の形で配列とみなす
+    ("design", "形 (立体): G(寸法) >= 0.5", 1),
+    ("design", "形 (立体、1 マス 0.5): G(寸法)[:, 0] >= 0.5", 0.5)
 ])
 def test_solid_of_array_is_read(name: str, line: str, cell: Any) -> None:
     """
@@ -102,6 +109,27 @@ def test_solid_of_array_is_read(name: str, line: str, cell: Any) -> None:
     assert title == line.split(" (")[0]
     assert item == {"formula": line.split(": ")[-1], "surface": True,
                     "cell": cell}
+
+
+def test_outline_of_rows_is_read() -> None:
+    """
+    寸法の 3 列の表からモデルが出す断面も, 1 マスの大きさを書かずに輪郭にできる. 1 件
+    の値が画像でなければ, 今までどおり, 座標の式として直す所を伝える
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    reading = read("design", "形 (輪郭): C(寸法) >= 0.5")
+    assert [fault.sentence for fault in reading.faults] == []
+    assert reading.uses == {"形": {"formula": "C(寸法) >= 0.5",
+                                  "outline": True, "cell": 1}}
+    fault, = read("design", "形 (輪郭): f(寸法) >= 0.5").faults
+    assert "座標が 2 つ必要です" in fault.sentence
 
 
 @pytest.mark.parametrize(("name", "line", "told"), [
