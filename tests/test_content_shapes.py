@@ -240,6 +240,12 @@ def config_of(problem: dict, project: Path) -> dict:
          "target": {"shape": [2, 8]}}),
     (read("array", arrays={"input": {"shape": [1, 32]}, "target": None}),
      {"array": {"shape": [1, 32]}}),
+    # 最後の軸を先頭に移して読んだ配列だけに, ファイルの軸の順も残す
+    (read("array", arrays={
+        "input": {"shape": [3, 24, 15], "channel_axis": -1},
+        "target": {"shape": [3, 24, 15], "channel_axis": 0}
+    }), {"array": {"shape": [3, 24, 15], "stored": [24, 15, 3]},
+         "target": {"shape": [3, 24, 15]}}),
     # 関数と同じ名前には _ を付ける
     (read("image", {"width": [8], "height": [8], "channels": [3]},
           paired_arrays=[pair("poses", [3, 4], missing=1),

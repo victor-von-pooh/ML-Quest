@@ -642,17 +642,20 @@ def array_trait(side: dict) -> dict:
     ----------
     side: dict
         入力か正解の配列か, 組にした配列の説明 (shape と, あれば dtype,
-        形の違う件の数 odd)
+        チャンネルの軸の元の場所 channel_axis, 形の違う件の数 odd)
 
     Returns
     ----------
     trait: dict
-        shape か uneven と, 複素数なら complex
+        shape か uneven と, 複素数なら complex と, 最後の軸を先頭に移して読んだな
+        ら stored (ファイルの軸の順の形)
     """
     shape = [int(size) for size in side["shape"]]
     trait: dict = {"uneven": [shape]} if side.get("odd") else {"shape": shape}
     if side.get("dtype") == COMPLEX_DTYPE:
         trait["complex"] = True
+    if side.get("channel_axis") == -1 and "shape" in trait:
+        trait["stored"] = [*shape[1:], shape[0]]
 
     return trait
 

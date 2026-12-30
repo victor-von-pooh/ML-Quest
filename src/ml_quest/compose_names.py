@@ -315,6 +315,9 @@ def trait_text(
         ))
     elif trait.get("shape") and "names" not in trait:
         words.append(size_text(trait["shape"]))
+        if trait.get("stored"):
+            words.append(f"ファイルの {size_text(trait['stored'])} の最後の軸を"
+                         "先頭に移した順")
     elif trait.get("uneven"):
         words.append("件ごとに違う形")
     if trait.get("complex"):
