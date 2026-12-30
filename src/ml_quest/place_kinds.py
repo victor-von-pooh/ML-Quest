@@ -8,6 +8,7 @@ from typing import Any, Collection, Mapping, Optional, Sequence
 import numpy as np
 import pandas as pd
 
+from ml_quest.array_actions import action_of
 from ml_quest.compose_names import TARGET_NAME
 
 # 見分けた結果 (問いの答えの値と同じ)
@@ -72,7 +73,7 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     items = picked_items(data, trait.get("padded"))
     if any((item % 1 != 0).any() for item in items):
         return None
-    classes = count == 2 or is_class_name(str(trait.get("origin") or "")) or (
+    classes = count == 2 or names_kinds(str(trait.get("origin") or "")) or (
         is_scattered(items, count)
     )
     record = {"count": count, "guess": CLASSES if classes else AMOUNTS}
@@ -119,6 +120,42 @@ def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
         return None
     classes = most == 1 or is_class_name(str(trait["column"]), PART_WORDS)
     record = {"count": most + 1, "guess": CLASSES if classes else AMOUNTS}
+
+    return record
+
+
+def value_integers(name: str, values: pd.Series) -> Optional[dict]:
+    """
+    求めたい 1 件に 1 つの値が整数だけのときに, 値の数と, 種類の番号に見えるかを返す
+    関数
+
+    並びが無く, 値だけでは個数や点数と見分けられないので, 名前で見分ける
+
+    Parameters
+    ----------
+    name: str
+        値の, フォルダかファイルに書いてあった名前
+    values: pd.Series
+        件ごとの値 (数か真偽)
+
+    Returns
+    ----------
+    record: Optional[dict]
+        name と, count (最大の値に 1 を足した数. 1 から始まる番号でも, そのまま使える
+        ように) と, target_integers と同じ guess と, 0 から始まらなければ first (最小
+        の値). 値が 0 以上の整数でないか, 1 つだけか, MOST_KINDS 以上の値があれば
+        None
+    """
+    held = values.dropna().astype(float)
+    if held.empty or (held % 1 != 0).any() or not (
+        0 <= held.min() < held.max() < MOST_KINDS
+    ):
+        return None
+    first, count = int(held.min()), int(held.max()) + 1
+    classes = count == 2 or names_kinds(name)
+    record = {"name": name, "count": count,
+              "guess": CLASSES if classes else AMOUNTS,
+              **({"first": first} if first else {})}
 
     return record
 
@@ -198,6 +235,26 @@ def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
     scattered = far and (same / total - chance) / (1 - chance) >= LEAST_SAME
 
     return scattered
+
+
+def names_kinds(name: str) -> bool:
+    """
+    整数だけの正解の名前が, 種類の番号を表す名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        フォルダかファイルに書いてあった名前
+
+    Returns
+    ----------
+    named: bool
+        is_class_name か, ロボットの動作の名前なら True (整数の動作は, 止まる, 進む,
+        曲がるなどの番号で, 大きさに意味は無いことが多い)
+    """
+    named = is_class_name(name) or action_of([name]) == name
+
+    return named
 
 
 def is_class_name(name: str, words: Collection[str] = ()) -> bool:

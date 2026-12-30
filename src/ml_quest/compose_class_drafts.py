@@ -1,5 +1,6 @@
 # 求めたい配列に, 場所ごとの種類の番号 (写真の画素ごとの物の種類, 時刻ごとの動作の種類
-# など) が入った課題の, 役割「式で組み立てる」の欄に入れる式の例
+# など) が入った課題と, 1 件に 1 つの種類の番号 (ロボットの動作の番号など) を求める課題
+# の, 役割「式で組み立てる」の欄に入れる式の例
 from typing import Container, NamedTuple, Optional
 
 from ml_quest.compose_names import free_name
@@ -17,7 +18,7 @@ GUESSES, SHARED = "予測の数", "重なり"
 
 class Integers(NamedTuple):
     """
-    求めたい配列に入っている, 0 から始まる整数
+    求めたい配列に入っている, 0 以上の整数
 
     Attributes
     ----------
@@ -25,9 +26,12 @@ class Integers(NamedTuple):
         値の数 (0 から count - 1 まで)
     classes: bool
         種類の番号とみなすか (個数や明るさのような, 大きさに意味のある数なら False)
+    first: int
+        一番小さい値 (1 から始まる番号なら, 0 の点数は使わない)
     """
     count: int
     classes: bool
+    first: int = 0
 
 
 def integers_note(
@@ -44,7 +48,7 @@ def integers_note(
     integers: Integers
         整数の値の数と, 種類の番号とみなしたか
     unit: str = "場所"
-        1 つの整数が付いているもの. 例: 点
+        1 つの整数が付いているもの. 例: 点 (1 件に 1 つの値なら空)
     again: str = "「正解の整数は何を表しますか」で選び直してください"
         みなし方が違うときに, すること
 
@@ -53,11 +57,13 @@ def integers_note(
     note: str
         「式で使うもの」の欄に書く, 覚え書きの行
     """
-    count = integers.count
-    held = "0 と 1 だけ" if count == 2 else f"0 から {count - 1} の整数"
+    count, first = integers.count, integers.first
+    held = "0 と 1 だけ" if count == 2 else f"{first} から {count - 1} の整数"
+    made = f"0 から {count - 1} の " if first else ""
+    each = f"{unit}ごとに" if unit else ""
     read, other = (
-        f"なので、{count} 種類の番号とみなしました。モデルは{unit}ごとに {count} 個"
-        "の点数を出し、一番大きい種類を答えにします",
+        f"なので、{count - first} 種類の番号とみなしました。モデルは{each} {made}"
+        f"{count} 個の点数を出し、一番大きい種類を答えにします",
         "個数や明るさのように大きさに意味のある数"
     ) if integers.classes else (
         "ですが、個数や明るさのように大きさに意味のある数とみなしました", "種類の番号"
@@ -72,7 +78,7 @@ def class_lines(
     count: int, padded: Optional[Padded], title: str, used: Container[str]
 ) -> dict[str, str]:
     """
-    場所ごとに種類を 1 つ選ぶモデルの, 式の例を作る関数
+    場所ごとか, 1 件に 1 つの種類を選ぶモデルの, 式の例を作る関数
 
     Parameters
     ----------
@@ -85,7 +91,7 @@ def class_lines(
     target: str
         求めたい配列の, 式で使う名前
     shape: tuple[int, ...]
-        求めたい配列の 1 件の形 (チャンネル, 場所...)
+        求めたい配列の 1 件の形 (チャンネル, 場所... 1 件に 1 つの値なら (1,))
     count: int
         種類の数
     padded: Optional[Padded]
@@ -138,17 +144,19 @@ def class_lines(
         f"{truth} = {here}{picked}", f"{value} = argmax({scores}, dim=1)",
         *(f"{name} = sum({made}{counted}, dim={dims})" for name, made in (
             (truths, f"one_hot({truth}, {count})"),
-            (guesses, f"one_hot({value}, {count})"),
+            *([(guesses, f"one_hot({value}, {count})")] if places else []),
             (shared, f"one_hot({truth}, {count}) * one_hot({value}, {count})")
         ))
     ]
 
     # 答えを正解と同じ形にすると, 推論で, 長さの違う件の答えが元の長さに戻る
     shown = f"{value}[:, None]" if single else value
+
+    # 場所の無い課題では, 普通は accuracy だけを見るので, 初めの mIoU を外す
+    measures = class_measures(truths, guesses, shared)[0 if places else 1:]
     draft = {
         "names": "\n".join(lines), "terms": f"差: ce({last}, {right})",
-        "measures": "\n".join(class_measures(truths, guesses, shared)),
-        "uses": f"{title}: {shown}"
+        "measures": "\n".join(measures), "uses": f"{title}: {shown}"
     }
 
     return draft

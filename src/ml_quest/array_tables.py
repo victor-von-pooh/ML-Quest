@@ -39,8 +39,8 @@ def table_guess(
     """
     表としても, 1 件にそろう配列としても読める .npz の, 両方の読み方を返す関数
 
-    配列としてしか読まない .npz でも, 名前で向きの決まらない 2 つの配列なら, どちら
-    を求めるかを選べるように返す
+    配列としてしか読まない .npz でも, 名前で向きの決まらない 2 つの配列か, 1 件に 1
+    つの値があれば, どれを求めるかを選べるように返す
 
     Parameters
     ----------
@@ -65,8 +65,8 @@ def table_guess(
         ば None) と, 1 件に 1 つの値の配列の名前の values) か, 表として読まなけれ
         ば settled (True. まとめ方を聞かない). そろう配列が 1 つだけか, 3 つ以上で
         ML-EDA の guess_kinds が返すか, 読み方を設定で選んでいるか, この決まりの前
-        に読んだデータを入れ直すところなら None. 表として読まないデータでは, 名前で
-        向きが決まるときも None
+        に読んだデータを入れ直すところなら None. 表として読まないデータでは, 1 件に
+        1 つの値が無くて, 名前で向きが決まるときも None
     """
     if options or location.suffix.lower() != FILE_SUFFIX or (
         not location.is_file()
@@ -99,8 +99,8 @@ def table_guess(
         "items": headers[main][0][0], "options": {EXTRA_OPTION: True}
     }
     reading["named"] = is_named(reading, eda)
-    if len(names) + len(values) < 2 or not tabled and (
-        len(names) < 2 or reading["named"]
+    if len(names) + len(values) < 2 or not tabled and not values and (
+        reading["named"]
     ):
         return None
     first, (shape, _) = next(iter(headers.items()))

@@ -14,8 +14,8 @@ from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
 from ml_quest.form import COMPOSE
 from ml_quest.problem import (
-    GATHERED, NAMES_KEY, PART_SETTLED, active_value, applies, get_value,
-    is_answered, set_value, settled_role
+    GATHERED, NAMES_KEY, PART_SETTLED, active_value, applies, drafted_kind,
+    get_value, is_answered, set_value, settled_role
 )
 from ml_quest.questions import (
     BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -91,7 +91,8 @@ def with_sets(
         使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くなら
         asks (True. 前に入れたデータを読み直すときは, 前の記録にあれば). readings
         の項目には, 正解を名前で決めたかの named を足す. 動作の配列があれば,
-        with_action の acts も足す. 組に見えないか, 読み方を設定で選んでいれば None
+        with_action の acts も足す. 組に見えないか, 読み方を設定で選んでいれば None.
+        1 件に 1 つの値のことは, 読んだ後に told_sets が足す
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -115,6 +116,8 @@ def with_sets(
         record["asks"] = True
     if old is not None and old.get("values") and same_sets(old, record):
         record["values"] = old["values"]
+        record["numbers"] = [name for name in old.get("numbers") or []
+                             if name in record["readings"][0]["names"]]
     if gathers_inputs(problem, location, record):
         record["gathered"] = True
     record = with_action(problem, record, is_seen(problem, location, origin))
@@ -182,7 +185,8 @@ def with_action(problem: dict, record: dict, seen: bool) -> dict:
         動作の配列が無いか, この決まりの前に入れたデータなら, 向きを変えないように
         元のまま
     """
-    choices = [action_choice(item) for item in record["readings"]]
+    numbers = record.get("numbers") or []
+    choices = [action_choice(item, numbers) for item in record["readings"]]
     old = sets_record(problem)
     if not any(choices) or seen and "acts" not in (old or {}) and (
         old is None or same_sets(old, record)
@@ -212,11 +216,21 @@ def seeks_action(problem: dict, record: dict) -> bool:
     seeks: bool
         求めたい配列に動作を選んでいるか, 答えていなければ True. 動作の配列の名前を
         自分で式に書いていれば, 選ばないかぎり, その名前で使えるように False. 1 件
-        に 1 つの値の動作は, 種類の番号のこともあるので, 選ばないかぎり False
+        に 1 つの数の動作は, 求めるときも名前が変わらないので, 一度仮に選んだら, ほ
+        かの配列を target と書くまで True. 1 件に 1 つの文字の動作は, そのままでは正
+        解にできないので False
     """
     choice = (reading_of(record) or {}).get("action")
     if choice is None or record["sought"] is not None:
         seeks = choice is not None and record["sought"] == choice["target"]
+        return seeks
+    if choice["target"] in (record.get("numbers") or []):
+        old = sets_record(problem)
+        held = old is not None and old.get("acts") and same_sets(old, record)
+        others = [TARGET_NAME, *([] if held else [choice["target"]])]
+        seeks = drafted_kind(problem) is not None or not (
+            is_written(problem, others)
+        )
         return seeks
     if choice["target"] in (record.get("values") or []):
         return False
@@ -294,7 +308,10 @@ def apart_sets(problem: dict, record: Optional[dict]) -> Optional[dict]:
     return record
 
 
-def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
+def told_sets(
+    problem: dict, record: dict, values: list[str], numbers: list[str],
+    seen: bool
+) -> dict:
     """
     読んで分かった, 表の列にした種類の名前を, 記録に足して返す関数
 
@@ -306,15 +323,21 @@ def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
         読んだときの記録
     values: list[str]
         1 件に 1 つの値なので, 表の列にした種類の名前
+    numbers: list[str]
+        値のうち, 式で組み立てる課題で求めたい配列に選べる数の名前. 全ての件をまと
+        めた配列や .npz の値は, 種類の名前に入らないので, values には無い
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
 
     Returns
     ----------
     record: dict
-        values と, 組にして読んだなら apart (値と配列は形が違い, 組でしか読めない)
-        を足し, asks と, 予測に使う課題の sought と, 動作を正解にするかの acts を,
-        値を除いて決め直した記録
+        values と numbers と, 組にして読んだなら apart (値と配列は形が違い, 組でし
+        か読めない) を足し, asks と sought と, 動作を正解にするかの acts を決め直し
+        た記録
     """
     record = {key: value for key, value in record.items() if key != "values"}
+    record["numbers"] = numbers
     if values:
         record["values"] = values
     if values and record["way"] != SINGLE_WAY:
@@ -322,10 +345,13 @@ def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
     if "asks" in record:
         fields = {*record["readings"][0]["names"]} - {*values}
         record["asks"] = len(fields) > 1
-    if record["way"] != SINGLE_WAY and not composes_with(problem, record):
+    record = with_action(problem, record, seen)
+    if composes_with(problem, record):
+        record["sought"] = chosen_sought(problem, record)
+        if "acts" in record:
+            record["acts"] = seeks_action(problem, record)
+    elif record["way"] != SINGLE_WAY:
         record["sought"] = predicted_sought(problem, record)
-    if record.get("acts"):
-        record["acts"] = seeks_action(problem, record)
 
     return record
 
@@ -402,9 +428,9 @@ def predicted_sought(problem: dict, record: dict) -> Optional[str]:
         前なら None)
     """
     sought = chosen_sought(problem, record)
-    sought = sought if record.get("asks") and (
-        sought not in (record.get("values") or [])
-    ) else None
+    sought = sought if record.get("asks") and sought not in {
+        *(record.get("values") or []), *(record.get("numbers") or [])
+    } else None
 
     return sought
 
@@ -564,6 +590,57 @@ def composes_with(problem: dict, record: dict) -> bool:
     return composed
 
 
+def goal_names(record: dict) -> list[str]:
+    """
+    式で組み立てる課題で, 求めたい配列に選べる名前を返す関数
+
+    Parameters
+    ----------
+    record: dict
+        with_sets の記録
+
+    Returns
+    ----------
+    names: list[str]
+        今の読み方の, 種類と 1 件に 1 つの数の名前 (組として読んでいなければ空. 配
+        列が 1 種類だけなら, それは入力に要るので除く)
+    """
+    reading = reading_of(record)
+    if reading is None:
+        return []
+    names, numbers = reading["names"], record.get("numbers")
+    fields = [name for name in names
+              if name not in (record.get("values") or [])]
+    only = fields if numbers is not None and len(fields) == 1 else []
+    names = [name for name in (*names, *(
+        item for item in numbers or [] if item not in names
+    )) if name not in only]
+
+    return names
+
+
+def goal_name(record: Optional[dict]) -> Optional[str]:
+    """
+    選んだか, 仮に選んだ, 求めたい配列の名前を返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        データを読んだときの, with_sets の記録 (無ければ None)
+
+    Returns
+    ----------
+    name: Optional[str]
+        仮に選んだ動作か, 選んだ種類か値の名前. 決まっていなければ None
+    """
+    if record is None or not record.get("acts"):
+        name = (record or {}).get("sought")
+        return name
+    name = reading_of(record)["action"]["target"]
+
+    return name
+
+
 def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:
     """
     記録のうち, 問いの値の読み方を返す関数
@@ -699,13 +776,11 @@ def chosen_sought(problem: dict, record: dict) -> Optional[str]:
     Returns
     ----------
     sought: Optional[str]
-        種類の名前 (答えていないか, 組として読まないか, 今の読み方の種類の名前で
-        なければ None)
+        種類か, 1 件に 1 つの数の名前 (答えていないか, 組として読まないか, 今の読
+        み方の名前でなければ None)
     """
-    sought, reading = get_value(problem, SOUGHT), reading_of(record)
-    sought = sought if reading is not None and (
-        sought in reading["names"]
-    ) else None
+    sought = get_value(problem, SOUGHT)
+    sought = sought if sought in goal_names(record) else None
 
     return sought
 
@@ -927,15 +1002,18 @@ def sought_names(problem: dict) -> list[str]:
     Returns
     ----------
     names: list[str]
-        今の読み方の, 種類の名前 (組として読んでいなければ空. 予測に使う課題では,
-        目的変数に選ぶ 1 件に 1 つの値を除く)
+        式で組み立てる課題では goal_names. 予測に使う課題では, 今の読み方の種類の
+        名前 (組として読んでいなければ空. 目的変数に選ぶ 1 件に 1 つの値を除く)
     """
     record = sets_record(problem)
+    if record is not None and is_composed(problem):
+        names = goal_names(record)
+        return names
     reading = None if record is None else reading_of(record)
-    names = [] if reading is None else list(reading["names"])
-    if names and not is_composed(problem):
-        names = [name for name in names
-                 if name not in (record.get("values") or [])]
+    names = [] if reading is None else [
+        name for name in reading["names"]
+        if name not in (record.get("values") or [])
+    ]
 
     return names
 
@@ -962,11 +1040,11 @@ def sought_choices(problem: dict) -> list[dict]:
         reading["action"]["target"] if record.get("acts")
         else reading.get("target")
     )
-    told = "" if guessed is None else {
+    told = "" if guessed is None else (
+        " (名前から、仮に求めたい配列としました)"
+    ) if record.get("acts") else {
         True: " (名前から、求めたい配列として読みました)",
-        False: " (名前から、仮に求めたい配列としました)" if (
-            record.get("acts")
-        ) else " (名前から決められないので、仮に求めたい配列としました)"
+        False: " (名前から決められないので、仮に求めたい配列としました)"
     }.get(reading.get("named"), " (求めたい配列として読みました)")
     choices = [{"value": name, "label": name + (told if (
         name == guessed

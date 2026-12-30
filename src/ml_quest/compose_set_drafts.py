@@ -55,7 +55,7 @@ class Sets(NamedTuple):
     shape: tuple[int, ...]
         求めたい配列の 1 件の形
     integers: Optional[Integers]
-        求めたい配列に入っている, 0 から始まる整数 (整数だけでなければ None)
+        求めたい配列か値に入っている, 0 から始まる整数 (整数だけでなければ None)
     later: tuple[str, ...]
         動作を求めるときに, 入力から除いた配列と値の, 式で使う名前
     """
@@ -105,14 +105,17 @@ def set_draft(sets: Sets) -> dict[str, str]:
     if sets.waves:
         lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
     if sets.integers is not None:
-        lines.append(integers_note(sets.sought, sets.integers))
+        lines.append(integers_note(
+            sets.sought, sets.integers, "場所" if len(sets.shape) > 1 else ""
+        ))
     if sets.integers is not None and sets.integers.classes:
-        # 種類の番号は, それだけを見ても当たっているかが分からないので, 元の写真や
-        # 配列とも並べる
+        # 場所ごとの種類の番号は, それだけを見ても当たっているかが分からないので,
+        # 元の写真や配列とも並べる
+        beside = [sets.inputs[0][0]] * (len(sets.shape) > 1) + [sets.target]
         draft = class_lines(
             f"{model}: モデル {', '.join(ports)}", called, value, sets.target,
             sets.shape, sets.integers.count, sets.padded,
-            f"{label} ({sets.inputs[0][0]}, {sets.target} と並べる)", used
+            f"{label} ({', '.join(beside)} と並べる)", used
         )
         draft["names"] = "\n".join([*lines, *made, draft["names"]])
         return draft

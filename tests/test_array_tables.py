@@ -288,8 +288,8 @@ def test_pair_is_drafted(tmp_path: Path) -> None:
 
 def test_values_are_listed(tmp_path: Path) -> None:
     """
-    1 件に 1 つの値の配列も, 使える名前に並べる. 配列が 1 つだけなら, 求めたい配列は
-    聞かない
+    1 件に 1 つの値の配列も, 使える名前と, 求めたい配列の選択肢に並べる. ほかに配列が
+    無ければ, 入力に要る配列は選択肢に出さない
     """
     source = write_log(tmp_path / "log.npz", {
         "observations": (3,), "rewards": (), "terminals": ()
@@ -302,7 +302,9 @@ def test_values_are_listed(tmp_path: Path) -> None:
         "observations、rewards、terminals を使う (40 件として読みます)"
     )
     assert labels(problem, SETS)[TABLE_WAY].endswith("(列は x0、x1、x2)")
-    assert labels(problem, SOUGHT) == {}
+    assert labels(problem, SOUGHT) == {
+        "rewards": "rewards", "terminals": "terminals"
+    }
 
 
 @pytest.mark.parametrize("shapes, names", [
