@@ -1696,7 +1696,11 @@ QUESTIONS: list[dict[str, Any]] = [
                   "when": [{"id": "data.reading.sets.readings.1.names",
                             "filled": True}]},
                  {"value": "single", "label": "1 つのファイルが 1 件",
-                  "when": COMPOSED[1:]}],
+                  "when": [COMPOSED[1], {"id": "data.reading.sets.table",
+                                         "filled": False}]},
+                 {"value": "table", "label": "初めの配列だけを表として読む",
+                  "when": [{"id": "data.reading.sets.table.columns",
+                            "filled": True}]}],
      "title": SETS_TITLE,
      "help": "部品にかかる力、形、温度から動いた量を求める課題のように、1 件に 2 種類"
              "以上の配列を使うなら、力や温度など、種類の名前が並んだものを選びま"
@@ -1708,6 +1712,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": SOUGHT, "section": 5, "kind": "choice", "required": False,
      "when": [USES_ML, {"id": "data.reading.sets.way",
                         "in": ["kinds", "swapped"]},
+              {"id": "data.reading.sets.readings.0.names.1", "filled": True},
               {"any": [COMPOSED[1], {"all": ASKED_ARRAYS}]}],
      "choices": [], "title": SOUGHT_TITLE,
      "help": "学習で正解にする配列を選びます。学習した後は、選んだ配列の無い新し"

@@ -41,8 +41,9 @@ CLASS_WAY = "class"
 SET_OPTIONS = (FOLDERS_OPTION, EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION)
 
 # 問いの値. 名前の並びを種類とみなすか, 種類と計算を入れ替えるか, 1 つのファイルを
-# 1 件とするか
+# 1 件とするか, .npz の初めの配列だけを表として読むか
 KINDS_WAY, SWAPPED_WAY, SINGLE_WAY = "kinds", "swapped", "single"
+TABLE_WAY = "table"
 
 # 正解の種類の問いの識別子と, 配列を出す課題の答え
 TARGET_KIND, ARRAY_TARGET = f"{PART}.target.kind", "array"
@@ -510,7 +511,10 @@ def sets_record(problem: dict) -> Optional[dict]:
         for item in [*readings, *([] if plain is None else [plain])]
     ) and all(
         isinstance(item.get("options"), dict) for item in readings
-    ) and record.get("way") in (KINDS_WAY, SWAPPED_WAY, SINGLE_WAY)
+    ) and record.get("way") in (
+        KINDS_WAY, SWAPPED_WAY, SINGLE_WAY,
+        *([TABLE_WAY] if isinstance(record.get("table"), dict) else [])
+    )
     record = record if whole else None
 
     return record
@@ -562,7 +566,8 @@ def chosen_way(problem: dict, record: dict) -> str:
         return KINDS_WAY
     old, way = sets_record(problem), get_value(problem, SETS)
     if (old is None or same_sets(old, record)) and is_answered(way) and (
-        way == SINGLE_WAY or reading_of({**record, "way": way}) is not None
+        way == (TABLE_WAY if "table" in record else SINGLE_WAY)
+        or reading_of({**record, "way": way}) is not None
     ):
         return way
     known = record["clear"] or is_written(
@@ -627,10 +632,11 @@ def sets_changed(problem: dict) -> Optional[str]:
         if composed:
             asked = is_answered(get_value(problem, SETS)) or (
                 way == SINGLE_WAY or not record["clear"]
+                or record["way"] == TABLE_WAY
             )
         else:
             # 役割か出すものの答えで, 組にするかが変わるとき以外
-            asked = SINGLE_WAY not in (way, record["way"])
+            asked = not {SINGLE_WAY, TABLE_WAY} & {way, record["way"]}
         key = SETS if asked else ROLE
         return key
     sought = chosen_sought(problem, record) if composed else (
@@ -703,6 +709,12 @@ def sets_choices(problem: dict, choices: list[dict]) -> list[dict]:
     record = sets_record(problem)
     if record is None:
         return choices
+    if "table" in record:
+        labels = table_labels(record)
+        worded = [{**choice, "label": labels.get(
+            choice["value"], choice["label"]
+        )} for choice in choices]
+        return worded
     worded = []
     for choice in choices:
         reading = reading_of({**record, "way": choice["value"]})
@@ -718,6 +730,76 @@ def sets_choices(problem: dict, choices: list[dict]) -> list[dict]:
         worded.append({**choice, "label": label})
 
     return worded
+
+
+def sets_help(problem: dict, text: str) -> str:
+    """
+    まとめ方の問いの説明を, 入れたデータの記録に合わせて返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    text: str
+        組にしたフォルダやファイルの説明
+
+    Returns
+    ----------
+    text: str
+        画面の文 (表としても読める .npz でなければ, 受け取ったもの)
+    """
+    record = sets_record(problem)
+    if record is not None and "table" in record:
+        text = (
+            "式で使う配列を選びます。画面では、答えるとデータを読み直します。"
+        )
+
+    return text
+
+
+def table_labels(record: dict) -> dict[str, str]:
+    """
+    表としても読める .npz の, まとめ方の選択肢の言葉を返す関数
+
+    Parameters
+    ----------
+    record: dict
+        table のある記録
+
+    Returns
+    ----------
+    labels: dict[str, str]
+        問いの値から選択肢の言葉 (どの配列を使えるかを先に書く)
+    """
+    first, table = record["readings"][0], record["table"]
+    labels = {
+        KINDS_WAY: f"{named([*first['names'], *table['values']])} を使う "
+                   f"({first['items']:,} 件として読みます)",
+        TABLE_WAY: f"{table['name']} だけを表として読む "
+                   f"(列は {column_text(table['columns'] or 1)})"
+    }
+
+    return labels
+
+
+def column_text(columns: int) -> str:
+    """
+    .npz の配列を表として読むときの, 列の名前の並びを返す関数
+
+    Parameters
+    ----------
+    columns: int
+        列の数
+
+    Returns
+    ----------
+    text: str
+        x0 からの名前 (4 つ以上なら, 間を「…」で省く)
+    """
+    names = [f"x{index}" for index in range(columns)]
+    text = "、".join(names if columns < 4 else [*names[:2], "…", names[-1]])
+
+    return text
 
 
 def sought_names(problem: dict) -> list[str]:
@@ -884,17 +966,57 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
             )
         )
         return note
+    if record["way"] == TABLE_WAY:
+        return None
     shapes = get_value(problem, "data.shapes") or {}
     main, used = CONTENT_NAMES["array"], use_names(problem)
     # 形の記録が無ければ, 求めたい配列を選んだかが分からない
     if used is None or not shapes or TARGET_NAME in shapes or main in used:
-        return None
+        note = table_note(problem, record)
+        return note
     note = "warning", SOUGHT, (
         f"使う値の式に {main} ({reading_of(record)['main']} の配列) が出てきませ"
         "んが、新しいデータで計算するときにも、この配列のファイルが要ります。求め"
         f"たい配列なら、「{SOUGHT_TITLE}」で選んでください。選ぶと、その配列の無"
         "い新しいデータでも計算できます。"
     )
+
+    return note
+
+
+def table_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
+    """
+    表としても読める .npz の, 全ての配列を読んだことと選び直す所を伝える, 気付きの
+    中身を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        組として読んだ記録
+
+    Returns
+    ----------
+    note: Optional[tuple[str, str, str]]
+        重大度, 問いの識別子, 画面の文. 読み方が 1 つしか無いか, まとめ方を選んで
+        あれば None
+    """
+    table = record.get("table")
+    if table is None or is_answered(get_value(problem, SETS)):
+        return None
+    names = named([*record["readings"][0]["names"], *table["values"]])
+    shapes = get_value(problem, "data.shapes") or {}
+    called = "、".join(
+        f"{trait['origin']} は {name}" for name, trait in shapes.items()
+        if trait.get("origin") not in (None, name)
+    )
+    how = f"式では、{called} と書きます。" if called else ""
+    again = "" if table["columns"] is None else (
+        f"{table['name']} だけを表の列 ({column_text(table['columns'])}) として"
+        f"使うなら、「{SETS_TITLE}」で選び直してください。"
+    )
+    note = "info", SETS, f"{names} を使えます。{how}{again}"
 
     return note
 

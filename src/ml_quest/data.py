@@ -23,6 +23,9 @@ from ml_quest.array_sets import (
     forget_sets, role_note, set_options, sets_note, sets_record, told_sets,
     unsure_note, with_sets
 )
+from ml_quest.array_tables import (
+    PACKS, table_guess, table_loader, unread_arrays_text, with_table
+)
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
     DECISION_TASKS, ITEMS_KINDS, finding, is_column_part, location_message
@@ -1563,7 +1566,8 @@ def attach_data(
                 )
             updated = attach_items(problem, location, copied)
             return updated
-        values, columns = read_values(problem, copied or location, given)
+        values, columns = read_values(problem, copied or location, given,
+                                      location)
     except Exception as error:
         if fresh is not None:
             remove_path(fresh)
@@ -1688,7 +1692,8 @@ def single_values(data: Any) -> list[str]:
 
 
 def read_values(
-    problem: dict, location: Path, options: dict
+    problem: dict, location: Path, options: dict,
+    origin: Optional[Path] = None
 ) -> tuple[dict, list[str]]:
     """
     データを読み, 問題の設定に残す項目と列の名前を返す関数
@@ -1701,6 +1706,8 @@ def read_values(
         データの場所 (絶対パス)
     options: dict
         ML-EDA の load_data に渡す読み方の設定
+    origin: Optional[Path] = None
+        元のデータの場所 (読み直しなら None)
 
     Returns
     ----------
@@ -1718,11 +1725,16 @@ def read_values(
     # 求める
     eda = import_eda()
     options = with_steps(problem, location, options)
-    loader = answered_loader(problem, location, options)
+    guess = packed_guess(problem, location, options, origin)
+    loader = table_loader(problem, guess) or answered_loader(
+        problem, location, options
+    )
     options, folders = with_pairs(problem, location, options, loader, eda)
     if folders and folders.get("led") and folders["paired"]:
         loader = PICTURE_LOADER
-    options, sets = with_sets(problem, location, options, loader, eda)
+    options, sets = with_table(problem, options, guess) if guess else (
+        with_sets(problem, location, options, loader, eda)
+    )
     options, stacked = with_times(problem, location, options, loader, eda)
     try:
         data, _ = read_data(location, loader, options, None)
@@ -1754,6 +1766,8 @@ def read_values(
         reading["folders"] = folders
     if sets is not None:
         reading["sets"] = sets
+    if guess is not None:
+        reading[PACKS] = is_composed(problem)
     if stacked is not None:
         reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)
@@ -2151,6 +2165,37 @@ def answered_loader(
         loader = photo_loader(problem, location, options)
 
     return loader
+
+
+def packed_guess(
+    problem: dict, location: Path, options: dict,
+    origin: Optional[Path] = None
+) -> Optional[dict]:
+    """
+    表としても, 1 件にそろう配列としても読める .npz の, 両方の読み方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    location: Path
+        データの場所 (絶対パス)
+    options: dict
+        ML-EDA の読み込みの設定
+    origin: Optional[Path] = None
+        元のデータの場所 (読み直しなら None)
+
+    Returns
+    ----------
+    guess: Optional[dict]
+        array_tables の table_guess の結果 (入力か正解が数値の配列と答えた課題で
+        は, 答えで読み方が決まるので None)
+    """
+    guess = None if needs_arrays(problem) else table_guess(
+        problem, location, options, import_eda(), origin
+    )
+
+    return guess
 
 
 def photo_loader(
@@ -3467,6 +3512,11 @@ def data_findings(
     unread = unread_text(problem)
     if unread:
         found.append(finding("warning", "data.source", unread))
+
+    # .npz の 1 つの配列だけを, 表として読んだとき
+    left = unread_arrays_text(problem, raw, len(data.frame))
+    if left:
+        found.append(finding("warning", "data.source", left))
 
     # 配列の種類の数から, 役割を自動で決めたとき
     decided = role_note(problem) if array else None
