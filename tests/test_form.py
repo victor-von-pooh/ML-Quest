@@ -14,7 +14,7 @@ from ml_quest import (
     EXAMPLES, answer, apply_type, check, describe, example_problem,
     form_support, get_value, handoff, make_project, new_problem, part_types,
     project_error, project_finding, questions, section_titles,
-    skeleton_type, stage_needs
+    skeleton_type, stage_needs, with_base
 )
 from ml_quest.form import (
     AXES, AXIS_CHOICES, COMPOSE, DECIDING, OWN, TEMPLATES, exact_templates,
@@ -1200,10 +1200,16 @@ def test_types_follow_form() -> None:
     assert [item["value"] for item in part_types(fitting, 0)] == [
         "classification", "uplift"
     ]
+    # 元にする公開のモデルと層の記録があっても同じ
     own = shaped_problem(*UNIQUE["音声の潜在空間"])
-    assert part_types(own, 0) == []
-    with pytest.raises(ValueError, match="答えと合いません"):
-        apply_type(own, 0, "classification")
+    recorded = with_base(own, {
+        "kind": "audio", "name": "someone/speech", "revision": "c0ffee",
+        "layer": 6, "rate": 24000
+    })
+    for problem in (own, recorded):
+        assert part_types(problem, 0) == []
+        with pytest.raises(ValueError, match="答えと合いません"):
+            apply_type(problem, 0, "classification")
 
 
 def test_type_replaces_unfit_keeps() -> None:

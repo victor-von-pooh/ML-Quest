@@ -15,9 +15,7 @@ from ml_quest.parts import is_chained, part_problem, parts_of
 from ml_quest.problem import (
     BY_ID, active_value, applies, content_kind_of, get_value
 )
-from ml_quest.questions import (
-    BASED_METHODS, BASED_TEXT, INPUT_LOADERS, PART
-)
+from ml_quest.questions import BASED_METHODS, BASED_TEXT, PART
 
 # 記録の場所
 BASE_KEY = "base"
@@ -307,6 +305,47 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     return text
 
 
+def based_method(
+    problem: dict, task: Any, answered: Any, alone: bool
+) -> Optional[str]:
+    """
+    元にする公開のモデルの記録を使う, 作り方の答えを返す関数
+
+    段の型が, 記録を使わない作り方を入れないようにするため
+
+    Parameters
+    ----------
+    problem: dict
+        型の答えを入れた後の問題の設定 (バージョン 3. 段に分けた問題は, 段を
+        取り出した問題). 入れる前の設定では, まだ聞いていない答えを見落とす
+    task: Any
+        型が入れるタスク. 入れない型なら None
+    answered: Any
+        型の答えを入れる前の, 作り方の答え
+    alone: bool
+        段が 1 つだけか. 段に分けた問題では, 入れたデータの種類が記録と同じ
+        段だけが記録を使う
+
+    Returns
+    ----------
+    method: Optional[str]
+        作り方の値. 記録を使う作り方に答えていれば, その答え. まだなら, 選ん
+        だ層の特徴の上に頭だけを学習するもの. 記録が無いか, その型では使えな
+        ければ None
+    """
+    # 層から組む例のあるタスクで, 入れたデータの種類が合うか
+    base = base_of(problem)
+    if base is None or (base["kind"], task) not in LAYER_EXAMPLES:
+        return None
+    kind = content_kind_of(problem)
+    waiting = kind is None and alone and not is_table(problem, base)
+    if kind != base["kind"] and not waiting:
+        return None
+    method = answered if answered in BASED_METHODS else BASED_METHODS[0]
+
+    return method
+
+
 def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     """
     元にする公開のモデルの記録を使えない理由と, 使うために直す所を返す関数
@@ -355,6 +394,7 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     open_task = applies(parts[0], BY_ID[f"{PART}.task"]) and (
         active_value(parts[0], f"{PART}.task") is None
     )
+    level = "info"
     if len(parts) > 1:
         reason = "どの段でも使いません"
     elif is_table(parts[0], base) or (
@@ -362,6 +402,13 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
     ):
         reason = (f"{BASE_KIND_NAMES[base['kind']]}のモデルなので、入れた"
                   "データでは使いません")
+        if kind not in BASE_KIND_NAMES and method in BASED_METHODS:
+            # 表, 点群, 数値の配列, グラフには, 代わりに使う既製のモデルの例
+            # が無く, 学習が始まらない
+            level = "warning"
+            reason += ("。このままでは学習が始まりません。使う既製のモデルを"
+                       "自分で足すのでなければ、作り方を"
+                       f"「{METHOD_NAMES['scratch']}」に直してください")
     elif isinstance(method, str) and method not in BASED_METHODS:
         reason = (f"作り方が「{METHOD_NAMES.get(method, method)}」なので、"
                   f"使いません。使うなら、{BASED_TEXT}のどれかを選んでくださ"
@@ -376,7 +423,7 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
         reason = "この課題では使いません"
     else:
         return []
-    faults = [("info", place, text + reason)]
+    faults = [(level, place, text + reason)]
 
     return faults
 
@@ -386,7 +433,8 @@ def is_table(problem: dict, base: dict) -> bool:
     入れたデータが, 選んだモデルに渡す中身の無い表かを返す関数
 
     表の列に書いた音声や画像の場所は, 足した材料になり, 記録を使うのは先頭の
-    材料だけ
+    材料だけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは, 全
+    て表とみなす
 
     Parameters
     ----------
@@ -402,9 +450,7 @@ def is_table(problem: dict, base: dict) -> bool:
         ければ, 文として読むことがあるので False
     """
     loader = get_value(problem, "data.loader")
-    if content_kind_of(problem) is not None or not (
-        isinstance(loader, str) and INPUT_LOADERS.get(loader) == "table"
-    ):
+    if content_kind_of(problem) is not None or not loader:
         return False
     waiting = (base["kind"] == "text"
                and bool(get_value(problem, "data.text_columns"))

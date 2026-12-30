@@ -3,14 +3,16 @@ from pathlib import Path
 import sys
 from typing import Any, Optional
 
+import numpy as np
 import pytest
 import yaml
 
 from ml_quest import (
-    add_part, answer, answer_version, apply_recipe, base_of, check,
-    column_model_applies, column_model_example, dataset_answer_version,
-    example_params, example_problem, handoff, is_chained, make_project,
-    merge_part, part_problem, project_error, recipe_from,
+    add_part, answer, answer_version, apply_recipe, apply_type,
+    attach_data, base_of, check, column_model_applies, column_model_example,
+    dataset_answer_version, example_params, example_problem, get_value,
+    handoff, is_chained, make_project, merge_part, new_problem, part_problem,
+    part_type, part_types, project_error, recipe_from,
     recipe_model_example, record_project, with_base
 )
 
@@ -693,6 +695,259 @@ def test_table_does_not_use_base(tmp_path: Path) -> None:
         for kind, name in (("audio", "音声"), ("text", "文")):
             texts = told_unused(problem, kind)
             assert len(texts) == 1 and f"{name}の{unused}" in texts[0]
+
+            # 表に既製のモデルの作り方が残ると学習が始まらないので, 直す所を
+            # 警告で伝える
+            based = with_base(problem, BASES[kind])
+            found = next(item for item in check(based)
+                         if item["message"] == texts[0])
+            stuck = method != "scratch"
+            assert found["level"] == ("warning" if stuck else "info")
+            assert found["id"] == f"{PART}.method"
+            assert ("作り方を「一から学習」に直してください"
+                    in texts[0]) == stuck
+
+
+def untyped_problem(root: Path, kind: str) -> dict:
+    """
+    データと, 元にするモデルの記録だけを入れ, 型も作り方も選んでいない問題を
+    作る関数
+
+    Parameters
+    ----------
+    root: Path
+        データとコピーを置く場所
+    kind: str
+        データの種類
+
+    Returns
+    ----------
+    problem: dict
+        段の答えの無い問題の設定
+    """
+    problem = with_base(content_problem(kind, root), BASES[kind])
+    problem["ml"]["parts"] = [{}]
+    problem = answer(problem, f"{PART}.target.column", "label")
+
+    return problem
+
+
+@pytest.mark.parametrize("kind", ["audio", "image", "text"])
+def test_type_keeps_base(tmp_path: Path, kind: str) -> None:
+    """
+    元にする公開のモデルと層を選んだ問題で型を選ぶと, 選んだ層を使う作り方が
+    入り, カードにも同じ答えが出ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        データの種類
+
+    Returns
+    ----------
+    None
+    """
+    # 記録が無ければ, 今までどおり一から学習
+    problem = untyped_problem(tmp_path, kind)
+    plain = apply_type(with_base(problem, None), 0, "classification")
+    assert get_value(plain, f"{PART}.method") == "scratch"
+
+    # カードの一覧と, 選んだ後の答え
+    shown = {item["value"]: item["shown"] for item in part_types(problem, 0)}
+    assert "作り方: 既製の特徴の上に頭だけ学習" in shown["classification"]
+    assert "作り方: 一から学習" in shown["forecasting"]
+    typed = apply_type(problem, 0, "classification")
+    assert get_value(typed, f"{PART}.method") == "head"
+    assert column_model_example(typed, kind) == (
+        f"pretrained_layer_{kind}_classifier"
+    )
+    assert not [item for item in check(typed) if "使いません" in
+                item["message"] or "使います" in item["message"]]
+
+    # ほかの答えは, 記録の無い問題と同じ
+    assert answer(with_base(typed, None), f"{PART}.method", "scratch") == plain
+
+    # 型を書いていなくても, 答えが同じなら同じ型
+    unnamed = copy.deepcopy(typed)
+    del unnamed["ml"]["parts"][0]["type"]
+    state = part_type(unnamed, 0)
+    assert (state["value"], state["chosen"]) == ("classification", False)
+
+
+def test_type_follows_based_method(tmp_path: Path) -> None:
+    """
+    記録を使う作り方ならどれでも型のままで, 使わない作り方だけが型から外れ,
+    型を選び直すと使う作り方に戻ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = untyped_problem(tmp_path, "audio")
+    key = f"{PART}.method"
+    for method in ("head", "partial", "finetune"):
+        # 型を選ぶ前に答えても, 選んだ後に直しても同じ
+        early = apply_type(answer(problem, key, method), 0, "classification")
+        late = answer(apply_type(problem, 0, "classification"), key, method)
+        for typed in (early, late):
+            assert get_value(typed, key) == method
+            assert part_type(typed, 0)["changed"] == []
+            again = apply_type(typed, 0, "classification")
+            assert get_value(again, key) == method
+
+    # 一から学習に直すと外れ, 選び直すと戻る
+    typed = answer(apply_type(problem, 0, "classification"), key, "scratch")
+    state = part_type(typed, 0)
+    assert (state["value"], state["changed"]) == ("classification", [key])
+    assert get_value(apply_type(typed, 0, "classification"), key) == "head"
+
+    # 記録を使えない型に替えると, その型の作り方
+    assert get_value(apply_type(typed, 0, "forecasting"), key) == "scratch"
+    assert get_value(apply_type(typed, 0, "uplift"), key) == "scratch"
+
+
+def test_type_ignores_unfit_base(tmp_path: Path) -> None:
+    """
+    記録を使えない問題では, 型の作り方が今までどおり一から学習になることを
+    確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    key = f"{PART}.method"
+
+    # データの種類が違うか, 記録の形が違う
+    problem = untyped_problem(tmp_path, "audio")
+    broken = {**problem, "base": {"kind": "audio"}}
+    for unfit in (with_base(problem, BASES["image"]), broken):
+        typed = apply_type(unfit, 0, "classification")
+        assert get_value(typed, key) == "scratch"
+
+    # 数の列も使う表と, 音声のモデルを選んだ文の表
+    root = tmp_path / "table"
+    root.mkdir()
+    texts = content_problem("text_table", root)
+    table = answer(texts, "information.columns", ["text", "size", "label"])
+    table = answer(table, "information.known", ["text", "size"])
+    for unfit in (with_base(table, BASES["text"]),
+                  with_base(texts, BASES["audio"])):
+        typed = apply_type(answer(unfit, key, None), 0, "classification")
+        assert get_value(typed, key) == "scratch"
+
+    # データをまだ入れていなければ, 記録を使う作り方
+    empty = with_base(new_problem("空の問題"), BASES["audio"])
+    typed = apply_type(empty, 0, "classification")
+    assert get_value(typed, key) == "head"
+
+
+@pytest.mark.parametrize("kind, level, method", [
+    ("numbers", "warning", "scratch"), ("pointcloud", "warning", "scratch"),
+    ("image", "info", "scratch"), ("audio", None, "head")
+])
+def test_type_before_data(
+    tmp_path: Path, kind: str, level: Optional[str], method: str
+) -> None:
+    """
+    音声のモデルの記録がある問題で型を選んだ後に, 既製のモデルの例が無い種類
+    のデータを入れると, 作り方を直すよう警告し, 型を選び直すと一から学習にな
+    ることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        後から入れるデータの種類 (numbers は数だけを並べた .npy)
+    level: Optional[str]
+        使わないことを伝える確認の強さ. 記録を使うなら None
+    method: str
+        型を選び直した後の作り方
+
+    Returns
+    ----------
+    None
+    """
+    empty = answer(new_problem("空の問題"), "issue.kind", "build")
+    empty = with_base(answer(empty, "ml.use", True), BASES["audio"])
+    early = apply_type(empty, 0, "classification")
+    assert get_value(early, f"{PART}.method") == "head"
+    if kind == "numbers":
+        pytest.importorskip("ml_eda")
+        np.save(tmp_path / "numbers.npy", np.zeros((60, 5)))
+        problem = attach_data(early, str(tmp_path / "numbers.npy"))
+    else:
+        problem = {**early, "data": content_problem(kind, tmp_path)["data"]}
+    found = [item for item in check(problem)
+             if "入れたデータでは使いません" in item["message"]]
+    assert [item["level"] for item in found] == ([level] if level else [])
+    assert [("「一から学習」に直してください" in item["message"])
+            for item in found] == ([level == "warning"] if level else [])
+
+    # 型を選び直すか, データの後に選ぶ
+    typed = apply_type(problem, 0, "classification")
+    assert get_value(typed, f"{PART}.method") == method
+    assert part_type(typed, 0)["changed"] == []
+
+
+def test_type_returns_after_another(tmp_path: Path) -> None:
+    """
+    文の列のほかに数の列も使う表では, 使ってよい列を聞かない型に替えてから戻
+    しても, 使えない記録のための作り方を入れず, 選んだ直後に答えを直したこと
+    にならないのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    problem = based_problem(tmp_path, "text_table")
+    for key, value in (("columns", ["text", "size", "label"]),
+                       ("known", ["text", "size"])):
+        problem = answer(problem, f"information.{key}", value)
+    problem = with_base(problem, BASES["text"])
+    for value in ("classification", "uplift", "classification"):
+        problem = apply_type(problem, 0, value)
+        assert get_value(problem, f"{PART}.method") == "scratch"
+        assert part_type(problem, 0)["changed"] == []
+
+
+def test_type_in_chained_problem(tmp_path: Path) -> None:
+    """
+    段に分けた問題では, 記録と同じ種類のデータを読む段だけが, 記録を使う作り
+    方になることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    chained = add_part(untyped_problem(tmp_path, "audio"), "決める")
+    methods = [
+        get_value(apply_type(chained, index, "classification"),
+                  f"ml.parts.{index}.method") for index in (0, 1)
+    ]
+    assert methods == ["head", "scratch"]
 
 
 def check_rates(project: Path, modelcontrol: Any) -> None:
