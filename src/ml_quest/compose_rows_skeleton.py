@@ -64,11 +64,12 @@ NEAR_VALUES = '''\
 
 class Picked:
     def __init__(self, values: torch.Tensor, rows: torch.Tensor):
-        # 全ての行の値と, 件ごとに並べる行の番号 (件数, 並べる行の数) を保存
+        # 全ての行の値と, 件ごとに並べる行の番号 (件数, 並べる行の数) を保存. 形は,
+        # ほかのデータと同じに扱えるように, tensor と同じ型にする
         self.values, self.rows = values, rows
-        self.shape = (
+        self.shape = torch.Size((
             len(rows), rows.shape[1] * values.shape[1], *values.shape[2:]
-        )
+        ))
 
     def __len__(self) -> int:
         """

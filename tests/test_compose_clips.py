@@ -187,7 +187,7 @@ def test_train_reads_clips_in_order(tmp_path: Path) -> None:
 
 
 def write_fields(
-    root: Path, runs: Iterable[str], count: int, first: int = 0
+    root: Path, runs: Iterable[str], count: int, first: int = 0, side: int = 4
 ) -> Path:
     """
     計算ごとのフォルダに, 時刻ごとに 1 ずつ上がる立体の場を書く関数
@@ -202,6 +202,8 @@ def write_fields(
         1 回の計算の時刻の数
     first: int = 0
         始めの計算の, 始めの時刻の値 (計算ごとに 20 ずつ上げる)
+    side: int = 4
+        立体の一辺の点の数
 
     Returns
     ----------
@@ -212,7 +214,7 @@ def write_fields(
         (root / name).mkdir(parents=True)
         for step in range(count):
             np.save(root / name / f"{step:02}.npy", np.full(
-                (2, 4, 4, 4), first + run * 20 + step, "float32"
+                (2, side, side, side), first + run * 20 + step, "float32"
             ))
 
     return root
@@ -272,3 +274,20 @@ def test_train_reads_fields_in_order(tmp_path: Path) -> None:
     [bundle] = (tmp_path / "project/outputs/compose").glob("*/*/inference/1")
     result = inference.predict(bundle, str(fresh))
     assert result["output"].map(np.mean).tolist() == pytest.approx([50, 51])
+
+
+def test_large_fields_fit_the_batch(tmp_path: Path) -> None:
+    """
+    1 回に渡す件数を 1 件の大きさから決める大きい場でも, 同じ計算の 1 つ先の場と組
+    にして学習できる
+    """
+    for module in TRAINING:
+        pytest.importorskip(module)
+    source = write_fields(tmp_path / "flow", [
+        f"計算{run}" for run in range(6)
+    ], 4, side=24)
+    problem = near_problem(tmp_path, source, **{**FIELDS, "uses": ""})
+    _, measures = train(finished(problem), tmp_path, "trainer.epochs=1")
+    config = tmp_path / "project/configs/default/train.yaml"
+    assert "batch_room:" in config.read_text("utf-8")
+    assert measures["進み"] == pytest.approx(0, abs=1e-5)
