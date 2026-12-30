@@ -137,13 +137,43 @@ def test_numbers_not_settled_stop(rows: str, text: str) -> None:
     assert sized_reading(f"{rows}\n答え = {text}").faults
 
 
+@pytest.mark.parametrize("text", [
+    "(P * 2).max(axis, 0)", "(P + 1).min(axis, 1)", "P * (P * 2).round(heads)",
+    "P.view(-1, (dim // heads).max(1), heads)"
+])
+def test_calls_after_values_are_not_numbers(text: str) -> None:
+    """
+    計算の後に付けた関数は, 渡した数だけから計算しない. (P * 2).max(axis, 0) を
+    max(1, 0) とみなすと, 黙って違う値になる
+    """
+    fault = sized_reading(f"{NAMED}答え = {text}").faults[0]
+    assert "関数は、値の後に付けずに、" in fault.message
+
+
+@pytest.mark.parametrize("rows", [
+    "w = 64 ** 64 * 64 ** 64 * 64 ** 64", "w = 1e200\nw2 = w * w",
+    f"w = {'9' * 400}", f"w = [{'9' * 400}, 2]", "w = 1e999"
+])
+@pytest.mark.parametrize("text", [
+    "P[:, :w]", "P.view(-1, w)", "P.sum(dim=w)", "P.view(-1, w[0])"
+])
+def test_too_large_numbers_are_read(rows: str, text: str) -> None:
+    """
+    小数で表せないほど大きい数の名前を使っても, 例外にせずに行を読む
+    """
+    name = "w2" if "w2" in rows else "w"
+    reading = sized_reading(f"{rows}\n答え = {text.replace('w', name)}")
+    assert reading.faults or KnownNumbers(reading).named(name) is None
+
+
 @pytest.mark.parametrize("text, plain, rounded", [
     ("heads + 1", 3, 3), ("dim / heads", 3.0, 3.0), ("-heads", -2, -2),
     ("dim * pi", 6 * math.pi, 6 * math.pi), ("floor(dim / 4)", None, 1),
     ("max(dim, heads)", None, 6), ("dim / (heads - 2)", None, None),
     ("sqrt(-dim)", None, None), ("9 ^ 9 ^ 9", None, None),
     ("x + 1", None, None), ("sum(heads)", None, None),
-    ("window[1] + 1", None, 5), ("window[-3]", None, None)
+    ("window[1] + 1", None, 5), ("window[-3]", None, None),
+    ("64^64 * 64^64 * 64^64", None, None)
 ])
 def test_numbers_are_calculated_from_rows(
     text: str, plain: object, rounded: object

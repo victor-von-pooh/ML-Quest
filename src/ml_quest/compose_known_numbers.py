@@ -3,7 +3,7 @@
 import ast
 import math
 import operator
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import Any, TYPE_CHECKING, Callable, Optional
 
 from ml_quest.compose_numbers import ARITHMETIC
 from ml_quest.formula_syntax import CONSTANTS, clean_text
@@ -74,8 +74,8 @@ class KnownNumbers:
                     )
                 except (SyntaxError, ValueError, RecursionError, MemoryError):
                     pass
-            elif type(value) in (int, float):
-                self.found[name] = value
+            else:
+                self.found[name] = settled(value)
 
         return self.found[name]
 
@@ -102,11 +102,13 @@ class KnownNumbers:
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             listed = None
         place = self.number(tree.slice)
-        number = listed[place] if isinstance(listed, (list, tuple)) and (
-            type(place) is int and -len(listed) <= place < len(listed)
-        ) else None
+        number = settled(listed[place]) if isinstance(
+            listed, (list, tuple)
+        ) and type(place) is int and -len(listed) <= place < len(listed) else (
+            None
+        )
 
-        return number if type(number) in (int, float) else None
+        return number
 
     def number(self, tree: ast.AST) -> Optional[float]:
         """
@@ -125,8 +127,8 @@ class KnownNumbers:
         """
         parts: list[ast.expr] = []
         work: Optional[Callable] = None
-        if isinstance(tree, ast.Constant) and type(tree.value) in (int, float):
-            return tree.value
+        if isinstance(tree, ast.Constant):
+            return settled(tree.value)
         if isinstance(tree, ast.Name):
             return math.pi if tree.id in CONSTANTS else self.named(tree.id)
         if isinstance(tree, ast.Subscript) and self.rounded:
@@ -141,20 +143,67 @@ class KnownNumbers:
         elif isinstance(tree, ast.Call) and self.rounded and tree.args and (
             not tree.keywords
         ):
-            name = getattr(tree.func, "attr", getattr(tree.func, "id", ""))
-            owner = getattr(getattr(tree.func, "value", None), "id", "math")
-            if owner == "math":
-                work, parts = ROUNDING.get(name), tree.args
+            work, parts = ROUNDING.get(called_name(tree.func)), tree.args
         given = [self.number(part) for part in parts] if work else []
         if work is None or None in given or work is operator.pow and (
             max(map(abs, given)) > MOST_POWER
         ):
             return None
         try:
-            number = work(*given)
+            number = settled(work(*given))
         except (ArithmeticError, TypeError, ValueError):
             return None
 
-        return number if type(number) in (int, float) and (
-            math.isfinite(number)
+        return number
+
+
+def called_name(func: ast.expr) -> str:
+    """
+    数だけの計算に使う関数の名前を返す関数
+
+    (P * 2).round(k) の round のように値の後に付けた関数は, 渡した数だけの計算では
+    ない. 関数の名前だけの呼び出しと, math. の付いた呼び出しだけを読む
+
+    Parameters
+    ----------
+    func: ast.expr
+        呼び出す所の構文木. 例: floor, math.floor
+
+    Returns
+    ----------
+    name: str
+        名前 (値の後に付けた関数なら空)
+    """
+    if isinstance(func, ast.Name):
+        return func.id
+    owner = getattr(func, "value", None)
+    name = func.attr if isinstance(func, ast.Attribute) and isinstance(
+        owner, ast.Name
+    ) and owner.id == "math" else ""
+
+    return name
+
+
+def settled(value: Any) -> Optional[float]:
+    """
+    計算に使える数だけを返す関数
+
+    Parameters
+    ----------
+    value: Any
+        値
+
+    Returns
+    ----------
+    number: Optional[float]
+        数 (数でないか, 小数で表せないほど大きければ None)
+    """
+    try:
+        number = value if type(value) in (int, float) and (
+            math.isfinite(value)
         ) else None
+    except OverflowError:
+        # 桁の多すぎる整数
+        number = None
+
+    return number
