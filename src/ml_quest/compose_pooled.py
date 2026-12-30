@@ -8,6 +8,7 @@ import itertools
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 from ml_quest.compose_check import used_names
+from ml_quest.compose_complex import complex_names, is_complex
 from ml_quest.compose_intent import written
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_names import size_text
@@ -229,7 +230,8 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
     ----------
     found: list[Pooled]
         まとめている所 (書いた順. 繰り返しの中は見ない). d(sum(f(x)), x) の合計
-        は, 微分すると 1 件ずつの値に戻るので除く
+        は, 微分すると 1 件ずつの値に戻るので除く. 0 を掛けて大きさだけを使う値
+        も, 答えに関わらないので除く
     """
     found: list[Pooled] = []
     seen: set[str] = set()
@@ -241,6 +243,10 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
                 seen.add(node.id)
                 waiting.append((shapes.book.rows[node.id], node.id, sloped))
             continue
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult) and (
+            0 in (constant_number(node.left), constant_number(node.right))
+        ):
+            continue
         mixed = mixes(shapes, node)
         part = Pooled(node, row) if mixed else pooled_part(shapes, node, row)
         if part is not None and sloped and not mixed:
@@ -251,11 +257,56 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
             continue
         slope = is_call(node, "d")
         waiting[:0] = [
-            (child, row, slope and child is node.args[0])
+            (child, row, slope and child is node.args[0]
+             or sloped and keeps_slope(shapes, node, child))
             for child in ast.iter_child_nodes(node)
         ]
 
     return found
+
+
+def keeps_slope(shapes: Shapes, node: ast.AST, child: ast.AST) -> bool:
+    """
+    合計を使う計算が, 微分すると 1 件ずつの値に戻るままかを返す関数
+
+    合計を足し引きするか, 決まった数を掛けるだけなら, 1 件の傾きは, ほかの件の値に
+    も渡した件の数にも依らない. 例: d(sum(f(x)) / 2, x)
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ
+    node: ast.AST
+        微分する式の部分
+    child: ast.AST
+        その中の, 合計を使う側
+
+    Returns
+    ----------
+    kept: bool
+        そのままなら True. 2 つの合計を掛ける式や, 合計を 2 乗する式では False
+    """
+    if isinstance(node, ast.UnaryOp):
+        return True
+    if isinstance(node, ast.Subscript):
+        return child is node.value
+    if isinstance(node, ast.Call):
+        return node.func.id in ("sum", "mean") and child is node.args[0] and (
+            not gathers(shapes, node)
+        )
+    if not isinstance(node, ast.BinOp):
+        return False
+    if isinstance(node.op, (ast.Add, ast.Sub)):
+        return True
+    other = node.right if child is node.left else node.left
+    sizes = shapes.tree(other) if isinstance(node.op, ast.Mult) or (
+        isinstance(node.op, ast.Div) and child is node.left
+    ) else None
+    kept = sizes is not None and not any(map(is_rows, sizes)) and (
+        not pooled_parts(shapes, other)
+    )
+
+    return kept
 
 
 def pooled_part(
@@ -495,7 +546,8 @@ def settled_rows(
 
     重みの付いた平均は, 重みを掛けた差の 2 乗が一番小さくなる値. 学習するモデル
     が出す値は, 平均の方へ引かれないように stop で止める. 0 から離れた値の列の平
-    均は, 0 から学び始めると学習が終わるまでに届かないので, 大体の平均から始める
+    均は, 0 から学び始めると学習が終わるまでに届かないので, 大体の平均から始める.
+    複素数の平均は, 差の大きさの 2 乗が一番小さくなる複素数
 
     Parameters
     ----------
@@ -522,6 +574,8 @@ def settled_rows(
     )
     free = (f"平均{mark}" for mark in marks)
     names, added, changed, terms, unsure = {}, [], [], [], ""
+    waves = complex_names(shapes, {key for key, trait in checker.traits.items()
+                                   if trait.get("complex")})
     for part in found:
         sizes = shapes.tree(part.node)
         if part.target is None or sizes is None or not all(
@@ -534,6 +588,8 @@ def settled_rows(
             if name not in checker.names and name not in reading.terms
         )
         row = f"{name}: 求める" + (f" {size_text(sizes)}" if sizes else "")
+        turning = is_complex(reading, part.target, waves)
+        row += (", 複素数" if sizes else " 複素数") if turning else ""
         level = usual_level(checker, opened_row(shapes, part.target))
         if level is None:
             unsure = unsure or row
@@ -548,7 +604,8 @@ def settled_rows(
             part.target, shapes.book
         ) else bracketed(part.target)
         weight = "" if part.weight is None else f"{bracketed(part.weight)} * "
-        terms.append(f"「{name}を求める: mean({weight}({held} - {name})^2)」")
+        gap = f"{'abs' if turning else ''}({held} - {name})^2"
+        terms.append(f"「{name}を求める: mean({weight}{gap})」")
 
     # 式の一部でまとめている途中の量は, その所だけを名前に替える
     for row in dict.fromkeys(part.row for part in apart if part.row):

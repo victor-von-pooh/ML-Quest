@@ -15,7 +15,9 @@ from ml_quest.compose_compared import compared_message
 from ml_quest.compose_counts import COUNT, counted_message
 from ml_quest.compose_fit import misfit
 from ml_quest.compose_fixed_rows import fixed_rows, row_trees
-from ml_quest.compose_handed import check_counts
+from ml_quest.compose_handed import (
+    check_counts, drawn_reading, given_reading
+)
 from ml_quest.compose_heights import (
     height_message, height_samples, place_message
 )
@@ -45,7 +47,7 @@ from ml_quest.compose_solids import (
 from ml_quest.compose_sounds import add_beside, sound_message
 from ml_quest.compose_takes import (
     NEARED, Taken, check_takes, cut_book, handed_file, handed_for,
-    is_takeable, taken_message, taken_title, use_line
+    is_takeable, is_wave, taken_message, taken_title, use_line
 )
 from ml_quest.compose_voxels import (
     DATA, DRAWN, FIXED, PLACES, array_message, array_note, array_samples,
@@ -97,6 +99,7 @@ def check_uses(
     if COUNT not in checker.names:
         checker.names.append(COUNT)
         checker.moving.append(COUNT)
+    texts = {name: item["formula"] for name, item in reading.uses.items()}
     for name, item in reading.uses.items():
         fault = use_fault(checker, name, item)
         if fault is not None:
@@ -106,8 +109,9 @@ def check_uses(
 
     # 直した行の例が書いた行と同じ形になるように, 横に並べる音を足す前に確かめる
     check_takes(reading, data, traits)
+    counted = set() if reading.faults else check_counts(reading, data)
     if not reading.faults:
-        check_counts(reading, data)
+        check_mixed(checker, counted, texts)
     if reading.faults:
         return
     for item in reading.uses.values():
@@ -208,6 +212,92 @@ def passed_message(shapes: Shapes, tree: ast.AST) -> str:
             return message
 
     return ""
+
+
+def check_mixed(
+    checker: Checker, counted: set[str], texts: Mapping[str, str]
+) -> None:
+    """
+    測った値を渡す全ての行で, 渡した件の間で混ぜる計算が無いかを確かめ, 直す所を足
+    す関数
+
+    乱数で作る値を渡す課題では, 学習のときの件がデータの件ではないので, 渡す値を
+    データとみなして確かめる. 渡す値を 1 件だけで作る課題は, 学習はできて, 学習の
+    後に使えないだけなので, 止めずに, 確認を求める所に足す
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの (直す所の無い行. 直す所を faults か notes に足す)
+    counted: set[str]
+        件の数の書き方を先に直す, 使う値の名前 (直した後の式で確かめる)
+    texts: Mapping[str, str]
+        使う値の名前から, 書いた式 (範囲全体の図にする式も, 点を並べる前のまま)
+
+    Returns
+    ----------
+    None
+    """
+    reading = checker.reading
+    shapes = Shapes(reading, checker.data, OUTSIDE)
+    for name, item in reading.uses.items():
+        message, example = mixed_rows_message(
+            checker, name, {**item, "formula": texts[name]}
+        ) if item.get("takes") and name not in counted else ("", "")
+        if not message:
+            continue
+        single = all((shapes.tree(ast.Name(id=key)) or [None])[0] == 1
+                     for key in item["takes"])
+        head = (f"学習はできますが、このままでは「{name}」を推論の段階で使えませ"
+                "ん。") if single else ""
+        (reading.notes if single else reading.faults).append(Fault(
+            "uses", *reading.lines[("uses", name)], f"{head}{message}", example
+        ))
+
+
+def mixed_rows_message(
+    checker: Checker, name: str, item: Mapping
+) -> tuple[str, str]:
+    """
+    測った値を渡す行の中で, 渡した件の間で混ぜる計算の直し方を伝える文を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    name: str
+        使う値の名前
+    item: Mapping
+        使う値の式と, 渡す名前
+
+    Returns
+    ----------
+    message: str
+        直す所の文 (混ぜる計算が無ければ空)
+    example: str
+        直した行 (この行を直さなくてよいか, 書き直せなければ空)
+    """
+    message, example, traits = "", "", dict(checker.traits)
+    traits.update({
+        key: {**traits.get(key, {}), "complex": True} for key in item["takes"]
+        if is_wave(checker.reading, checker.data, checker.traits, key)
+    })
+
+    # 整数の乱数は, 件を選ぶために引いたのかが分からない. 書いた数だけ並ぶ値とみな
+    # しても混ぜているときだけ, 書いたとおりの行で伝える
+    for reading in (drawn_reading(checker.reading), checker.reading):
+        made, data = given_reading(reading, checker.data, item)
+        made.uses = {name: item}
+        given = Checker(made, data, traits, checker.levels)
+        message, example = gathered_message(given, item["formula"], DATA), ""
+        if not message:
+            message, example = compared_message(given, name)
+        if not message:
+            message, example = pooled_message(given, name)
+        if not message:
+            break
+
+    return message, example
 
 
 def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
