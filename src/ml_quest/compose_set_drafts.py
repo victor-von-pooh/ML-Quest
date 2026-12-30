@@ -57,7 +57,10 @@ class Sets(NamedTuple):
     integers: Optional[Integers]
         求めたい配列か値に入っている, 0 から始まる整数 (整数だけでなければ None)
     later: tuple[str, ...]
-        動作を求めるときに, 入力から除いた配列と値の, 式で使う名前
+        動作の後で分かるので, 入力から除いた配列と値の, 式で使う名前
+    action: str
+        動作の配列の, フォルダかファイルに書いてあった名前 (除いたものがあるときだけ
+        使う)
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -69,6 +72,7 @@ class Sets(NamedTuple):
     shape: tuple[int, ...] = ()
     integers: Optional[Integers] = None
     later: tuple[str, ...] = ()
+    action: str = ""
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -98,7 +102,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
              f"{'、'.join(sets.origins)} から {sets.sought} を求めるモデルです"]
     if sets.later:
         lines.append(
-            f"# {'、'.join(sets.later)} は、{sets.sought} の後で分かる値なので、"
+            f"# {'、'.join(sets.later)} は、{sets.action} の後で分かる値なので、"
             f"{model} に渡していません。渡すなら、モデルの行と {model}(…) の両方に、"
             "同じ順で名前を足します"
         )

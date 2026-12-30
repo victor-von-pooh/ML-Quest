@@ -218,7 +218,10 @@ def test_action_is_sought(tmp_path: Path, way: str, material: str) -> None:
     assert stale_reading(problem) == [SOUGHT]
     problem = reread_data(problem)
     assert "から next_observations を求める" in drafted(problem)[0]
-    assert "actions" in drafted(problem)[0] and len(drafted(problem)) == 1
+    assert "observations、actions から" in drafted(problem)[0]
+    assert drafted(problem)[1].startswith(
+        "# rewards、terminals は、actions の後で分かる値なので、F に渡していません。"
+    )
     assert told(problem, "仮に") == [] and stale_reading(problem) == []
 
 

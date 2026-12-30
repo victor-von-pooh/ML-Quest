@@ -1580,10 +1580,13 @@ def set_names(problem: dict) -> Optional[Sets]:
     sets: Optional[Sets]
         配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
         の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
-        大きさに意味が無いので除く. 動作を求めるなら, 次の状態や報酬も除く). 求め
-        たい配列が決まっていないか, 形のそろわない配列があれば, 例のままでは学習で
-        きないので None
+        大きさに意味が無いので除く. 動作か, 動作の結果を求めるなら, まだ分からない
+        次の状態や報酬も除く). 求めたい配列が決まっていないか, 形のそろわない配列が
+        あれば, 例のままでは学習できないので None
     """
+    # どの配列を求めるかを決めるモジュールは, この問題の設定を読む
+    from ml_quest.array_sets import action_before, sets_record
+
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
         return None
@@ -1609,8 +1612,9 @@ def set_names(problem: dict) -> Optional[Sets]:
               for name, trait in {main: traits.get(main) or {},
                                   **others}.items()}
 
-    # 動作をした後で分かる値は, 動作を決めるときには使えない
-    later = [name for name in others if acts and is_later(called[name])]
+    # 動作をした後で分かる値は, 動作を決めるときにも, その結果を予測するときにも使えない
+    action = action_before(sets_record(problem))
+    later = [name for name in others if action and is_later(called[name])]
     held = {main: traits.get(main) or {}, **{
         name: trait for name, trait in others.items() if name not in later
     }}
@@ -1624,7 +1628,8 @@ def set_names(problem: dict) -> Optional[Sets]:
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
-        tuple(target["shape"]), integers_of(problem), tuple(later)
+        tuple(target["shape"]), integers_of(problem), tuple(later),
+        action or ""
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 

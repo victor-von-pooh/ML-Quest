@@ -8,8 +8,8 @@ from typing import Any, Optional
 
 from ml_quest.array_sets import (
     EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, KINDS_WAY, TABLE_WAY,
-    chosen_sought, chosen_way, is_named, is_seen, named, seeks_action,
-    set_options, sets_record, with_action
+    chosen_way, is_named, is_seen, named, set_options, sets_record,
+    with_action, with_goal
 )
 from ml_quest.compose_role import is_composed
 from ml_quest.problem import applies, get_value
@@ -196,15 +196,14 @@ def with_table(
     if not is_composed(problem):
         return options, None
     # ほかの役割で読んだだけなら, 式の向きはまだ決まっていない
+    seen = sets_record(problem) is not None and (
+        is_seen(problem, location, origin)
+    )
     record = with_action(problem, {
         **guess, "way": KINDS_WAY, "sought": None, "asks": True
-    }, sets_record(problem) is not None and (
-        is_seen(problem, location, origin)
-    ))
+    }, seen)
     record["way"] = chosen_way(problem, record)
-    record["sought"] = chosen_sought(problem, record)
-    if "acts" in record:
-        record["acts"] = seeks_action(problem, record)
+    record = with_goal(problem, record, seen)
     options = set_options(options, record)
 
     return options, record

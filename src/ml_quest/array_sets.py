@@ -6,7 +6,9 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
-from ml_quest.array_actions import action_choice, next_names
+from ml_quest.array_actions import (
+    action_choice, follows_action, next_names
+)
 from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_flat import direct_names, reached
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
@@ -91,8 +93,8 @@ def with_sets(
         使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くかの
         asks (1 種類なら False. 読み直すときは, 前の記録にあれば足す). readings
         の項目には, 正解を名前で決めたかの named を足す. 動作の配列があれば,
-        with_action の acts も足す. 組に見えないか, 読み方を設定で選んでいれば None.
-        1 件に 1 つの値のことは, 読んだ後に told_sets が足す
+        with_action の acts と with_goal の leads も足す. 組に見えないか, 読み方を設
+        定で選んでいれば None. 1 件に 1 つの値のことは, 読んだ後に told_sets が足す
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -120,12 +122,11 @@ def with_sets(
                              if name in record["readings"][0]["names"]]
     if gathers_inputs(problem, location, record):
         record["gathered"] = True
-    record = with_action(problem, record, is_seen(problem, location, origin))
+    seen = is_seen(problem, location, origin)
+    record = with_action(problem, record, seen)
     if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
-        record |= {"sought": chosen_sought(problem, record)}
-        if "acts" in record:
-            record |= {"acts": seeks_action(problem, record)}
+        record = with_goal(problem, record, seen)
         if record.get("unsure") and record["way"] == SINGLE_WAY:
             options = {**options, FOLDERS_OPTION: CLASS_WAY}
     elif predicts_arrays(problem, record):
@@ -200,6 +201,41 @@ def with_action(problem: dict, record: dict, seen: bool) -> dict:
     return record
 
 
+def with_goal(problem: dict, record: dict, seen: bool) -> dict:
+    """
+    式で組み立てる課題の今の答えで, 求めたい配列を決め, 読み方の記録に足して返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: dict
+        with_action の記録 (way は, 今の答えでの読み方)
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    record: dict
+        sought (選んだ配列) と, 動作の配列があれば acts (seeks_action の結果) と, 動
+        作の結果を求めるなら leads (先頭に並べる入力の配列. 名前の順で先頭になった
+        次の状態を, 入力にしないため) を足した記録. この決まりの前に同じ配列を選ん
+        で読んだデータなら, 書いた式の名前が変わらないように, leads は足さない
+    """
+    record = {key: value for key, value in record.items() if key != "leads"}
+    record["sought"] = chosen_sought(problem, record)
+    if "acts" in record:
+        record["acts"] = seeks_action(problem, record)
+    old, goal = sets_record(problem), goal_name(record)
+    if action_before(record) not in (None, goal) and not (
+        seen and old is not None and "leads" not in old
+        and goal_name(old) == goal
+    ):
+        record["leads"] = reading_of(record)["action"]["input"]
+
+    return record
+
+
 def seeks_action(problem: dict, record: dict) -> bool:
     """
     式で組み立てる課題の今の答えで, 動作の配列を正解にするかを返す関数
@@ -267,6 +303,8 @@ def set_options(options: dict, record: dict) -> dict:
         return options
     if record["sought"] is not None:
         options[TARGET_OPTION] = record["sought"]
+    if record.get("leads"):
+        options[INPUT_OPTION] = record["leads"]
     if options.get(INPUT_OPTION) == record["sought"]:
         # 種類を見分けるために選んだ入力を, 正解に替えたとき
         options.pop(INPUT_OPTION, None)
@@ -347,9 +385,7 @@ def told_sets(
         record["asks"] = len(fields) > 1
     record = with_action(problem, record, seen)
     if composes_with(problem, record):
-        record["sought"] = chosen_sought(problem, record)
-        if "acts" in record:
-            record["acts"] = seeks_action(problem, record)
+        record = with_goal(problem, record, seen)
     elif record["way"] != SINGLE_WAY:
         record["sought"] = predicted_sought(problem, record)
 
@@ -639,6 +675,32 @@ def goal_name(record: Optional[dict]) -> Optional[str]:
     name = reading_of(record)["action"]["target"]
 
     return name
+
+
+def action_before(record: Optional[dict]) -> Optional[str]:
+    """
+    求めるものを決めるときに, 次の状態や報酬がまだ分からないなら, 動作の配列の名前を
+    返す関数
+
+    Parameters
+    ----------
+    record: Optional[dict]
+        データを読んだときの, with_sets の記録 (無ければ None)
+
+    Returns
+    ----------
+    action: Optional[str]
+        動作か, 動作の結果 (次の状態, 報酬, 終わったかの印) を求めるときの, 動作の配列
+        の名前. ほかのものを求めるか, 動作の配列が無いか, with_action の決まりの前に
+        入れたデータなら None
+    """
+    reading, goal = reading_of(record) if record else None, goal_name(record)
+    choice = (reading or {}).get("action")
+    action = choice["target"] if choice and goal is not None and (
+        goal == choice["target"] or follows_action(goal)
+    ) else None
+
+    return action
 
 
 def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:

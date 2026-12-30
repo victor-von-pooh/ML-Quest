@@ -61,6 +61,25 @@ def is_later(name: str) -> bool:
     return later
 
 
+def follows_action(name: str) -> bool:
+    """
+    動作の結果として決まる値の名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        配列か値の名前
+
+    Returns
+    ----------
+    follows: bool
+        is_later のうち, 次の時刻の動作でなければ True
+    """
+    follows = is_later(name) and {*ACTION_WORDS}.isdisjoint(words_of(name))
+
+    return follows
+
+
 def next_names(names: Iterable[str]) -> list[str]:
     """
     次の時刻の状態の配列の名前を返す関数
