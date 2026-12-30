@@ -50,7 +50,9 @@ from ml_quest.content_shapes import (
     mark_clocks
 )
 from ml_quest.demonstrations import demonstration_record
-from ml_quest.folder_pairs import separate_text, wave_text, with_pairs
+from ml_quest.folder_pairs import (
+    separate_text, unread_text, wave_text, with_pairs
+)
 from ml_quest.long_sounds import (
     SECONDS_OPTION, recording_scenes, sounds_note, sounds_record
 )
@@ -121,6 +123,13 @@ CAMERA_FINDINGS = ("camera", "depth_camera")
 PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
                  "paired_rates", "unpaired_files", "paired_numbers",
                  "paired_zeros", "paired_marks"}
+
+# 種類の違う組の相手 (写真の件の音声など) の形か周波数がそろっていない気付きと, そ
+# の文のうち, 材料に手順を足すように伝える所. 手順はレシピの下書きに入れるので, 替え
+# る
+UNEVEN_FINDINGS = {"paired_shapes", "paired_rates"}
+MATERIAL_ADVICE = re.compile(r"材料 \S+ の 1 件ごとの前処理に.*$")
+DRAFT_TEXT = "そろえる手順は、データの分析の下書きに入ります。"
 
 # 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
 LEARNED_TEXT = (
@@ -3409,6 +3418,9 @@ def data_findings(
     separate = separate_text(problem)
     if separate:
         found.append(finding("info", "data.source", separate))
+    unread = unread_text(problem)
+    if unread:
+        found.append(finding("warning", "data.source", unread))
 
     # 配列の種類の数から, 役割を自動で決めたとき
     decided = role_note(problem) if array else None
@@ -3525,6 +3537,8 @@ def data_findings(
             if leaves_out_zeros(problem, name):
                 continue
             message += ZEROS_TEXT.format(name=name)
+        if item["code"] in UNEVEN_FINDINGS:
+            message = MATERIAL_ADVICE.sub(DRAFT_TEXT, message)
         if item["code"] == "grouped_items" and data.kind == "array":
             told = None
             if (raw.get("array_choice") or {}).get("frames"):

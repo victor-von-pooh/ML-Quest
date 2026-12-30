@@ -174,8 +174,8 @@ def notes_of(problem: dict, texts: tuple, name: str) -> list[str]:
 
 
 @pytest.mark.parametrize(("main", "other", "words", "way"), [
-    (".png", ".wav", "音声", "読み込めるのは、画像か .npy の配列です。"),
-    (".png", ".npz", "配列", "読み込めるのは、画像か .npy の配列です。"),
+    (".png", ".npz", "配列", "のは、画像と音声と、.npy の配列です。"),
+    (".wav", ".npz", "配列", "のは、画像と音声と、.npy の配列です。"),
     (".xyz", ".png", "画像", "表の列 file_name には画像の場所を書きます。点群は、"),
     (".xyz", ".npy", "配列", "点群と配列は、どちらも、1 件ずつ、"),
     (".xyz", ".xyz", "点群", "点群は、どちらも、1 件ずつ、")
@@ -205,9 +205,9 @@ def test_spoken_places_are_asked(folder: Callable) -> None:
     ファイルの場所の列を文のモデルに渡す式は, 止めずに, 渡すのが名前の文字であるこ
     とを伝える
     """
-    problem = folder({"file_name": ".png", "音": ".wav"})
-    message, = notes_of(problem, SPOKEN, "音")
-    assert "音声の中身ではなく、ファイルの名前の文字です。" in message
+    problem = folder({"file_name": ".png", "形": ".npz"})
+    message, = notes_of(problem, SPOKEN, "形")
+    assert "配列の中身ではなく、ファイルの名前の文字です。" in message
     assert "1 件ずつ、どの件も同じ形の .npy の配列に変えて" in message
     assert message.endswith("つもりなら、このままで構いません。")
 
@@ -217,12 +217,12 @@ def test_repeated_places_are_asked(folder: Callable) -> None:
     同じファイルの場所が何度も出る列は, 種類ごとの番号としてモデルに渡るので, 中身
     でないことを伝える. 番号として使う式では, 何も言わない
     """
-    problem = folder({"file_name": ".png", "音": ".wav"}, different=3)
+    problem = folder({"file_name": ".png", "形": ".npz"}, different=3)
     for texts in (GIVEN, ("H: モデル 3 -> 4", GIVEN[1])):
-        message, = notes_of(problem, texts, "音")
+        message, = notes_of(problem, texts, "形")
         assert "どのファイルかを区別する番号です。" in message
-    assert not notes_of(problem, ("k: 求める 音ごと", "差: mean(k[音] ** 2)"),
-                        "音")
+    assert not notes_of(problem, ("k: 求める 形ごと", "差: mean(k[形] ** 2)"),
+                        "形")
 
 
 def test_places_in_the_list_of_names(folder: Callable) -> None:
@@ -230,10 +230,10 @@ def test_places_in_the_list_of_names(folder: Callable) -> None:
     式で使える名前の一覧と, 文のモデルに渡せる列の案内に, ファイルの場所の列を文と
     して出さない
     """
-    problem = folder({"file_name": ".png", "音": ".wav"})
+    problem = folder({"file_name": ".png", "形": ".npz"})
     known = {item["name"]: item["text"] for item in known_names(problem)}
-    assert "音声のファイルの場所。音声の中身は読み込んでいない" in known["音"]
-    assert "T(音)" not in known["音"]
+    assert "配列のファイルの場所。配列の中身は読み込んでいない" in known["形"]
+    assert "T(形)" not in known["形"]
     texts = (READER, "差: mean(T(image) ** 2)")
     message = first_fault(problem, texts, "").message
     assert message.endswith("渡せるのは、文字の列を 1 つだけです: 説明。")
@@ -243,7 +243,7 @@ def test_words_are_told_as_before(folder: Callable) -> None:
     """
     普通の文の列の案内は, 同じ表にファイルの場所の列があっても変わらない
     """
-    problem = folder({"file_name": ".png", "音": ".wav"})
+    problem = folder({"file_name": ".png", "形": ".npz"})
     assert first_fault(problem, PLAIN, "説明").message == misused_text("説明")
     assert "T(説明) と書いてください。" in misused_text("説明")
     assert first_fault(problem, GIVEN, "説明").message == (
@@ -286,20 +286,21 @@ def test_tables_of_places(
 
 
 @pytest.mark.parametrize(("before", "after", "names"), [
-    ({"file_name": ".png", "相手": ".wav"},
+    ({"file_name": ".png", "相手": ".npz"},
      {"file_name": ".png", "相手": ".npy"}, {"image", "array"}),
     ({"file_name": ".xyz", "相手": ".png"},
      {"file_name": ".png", "相手": ".npy"}, {"image", "array"}),
     ({"file_name": ".xyz", "相手": ".npy"},
      {"file_name": ".npy", "相手": ".npy"}, {"array", "target"}),
     ({"写真": ".png", "音": ".wav"},
-     {"file_name": ".png", "音": ".npy"}, {"image", "array"})
+     {"file_name": ".png", "音": ".wav"}, {"image", "sound"})
 ])
 def test_advice_makes_pairs(
     tmp_path: Path, before: dict, after: dict, names: set
 ) -> None:
     """
-    伝えたとおりに .npy の配列に変えて置き直すと, 組の中身が式で使える
+    伝えたとおりに置き直すと, 組の中身が式で使える. 点群などは .npy の配列に変え, 写
+    真と音声はそのままのファイルで置く
     """
     def usable(columns: dict, table: Optional[str] = None) -> set:
         source = write_folder(tmp_path / "data", columns,

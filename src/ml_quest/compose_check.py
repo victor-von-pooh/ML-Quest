@@ -6,7 +6,7 @@ import itertools
 import re
 from collections import Counter
 from dataclasses import replace
-from typing import Mapping, Optional
+from typing import Iterable, Mapping, Optional
 
 from ml_quest.compose_begin import (
     begins_from_data, begun_names, given_reason
@@ -65,9 +65,9 @@ from ml_quest.compose_settled import (
     moving_reason, settle_rows, unread_rows
 )
 from ml_quest.compose_shapes import (
-    OUTSIDE, Shapes, calls_of, fill_ports, followed, item_shape,
-    model_example, opened, passed_places, passed_trees, read_data,
-    size_mismatch
+    OUTSIDE, Shapes, called_from, calls_of, fill_ports, followed,
+    item_shape, model_example, opened, passed_places, passed_trees,
+    read_data, resized_port, size_mismatch
 )
 from ml_quest.compose_slopes import check_slopes
 from ml_quest.compose_spread import spread_note
@@ -467,8 +467,42 @@ class Checker:
         return ""
 
 
+def movable_parts(
+    names: Iterable[str], traits: Mapping[str, Mapping]
+) -> dict[str, str]:
+    """
+    データの分析の手順で 1 件の形を変えられるデータを返す関数
+
+    件と種類の違う組の相手 (写真の件の音声など) は, 名前は自由でも, 件と同じように形
+    を変えられる
+
+    Parameters
+    ----------
+    names: Iterable[str]
+        データの名前
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    parts: dict[str, str]
+        名前から, UNEVEN_PARTS のキー
+    """
+    parts = {}
+    for name in names:
+        trait = traits.get(name) or {}
+        part = CONTENT_NAMES[trait["kind"]] if (
+            "main_kind" in trait
+        ) else name
+        if part in UNEVEN_PARTS:
+            parts[name] = part
+
+    return parts
+
+
 def stuck_lines(
-    reading: Reading, data: Mapping[str, Optional[list]]
+    reading: Reading, data: Mapping[str, Optional[list]],
+    parts: Mapping[str, str]
 ) -> set[tuple[str, int]]:
     """
     データの分析の手順で形をどう変えても, 大きさの合わない行を集める関数
@@ -481,6 +515,8 @@ def stuck_lines(
         読んだ行
     data: Mapping[str, Optional[list]]
         データの名前から, 1 件の形 (決まっていなければ None)
+    parts: Mapping[str, str]
+        movable_parts の結果
 
     Returns
     ----------
@@ -489,7 +525,7 @@ def stuck_lines(
     """
     lines: Optional[set[tuple[str, int]]] = None
     for forms in itertools.product(*(
-        moved_shapes(name, shape) for name, shape in data.items()
+        moved_shapes(parts.get(name), shape) for name, shape in data.items()
     )):
         shapes = Shapes(reading, dict(zip(data, forms)))
         found = {(fault.field, fault.line)
@@ -502,15 +538,15 @@ def stuck_lines(
 
 
 def moved_shapes(
-    name: str, shape: Optional[list]
+    part: Optional[str], shape: Optional[list]
 ) -> list[Optional[list]]:
     """
     データの分析の手順で変えられる, 1 件の形を並べる関数
 
     Parameters
     ----------
-    name: str
-        データの名前
+    part: Optional[str]
+        UNEVEN_PARTS のキー (手順で形を変えられないデータなら None)
     shape: Optional[list]
         今の 1 件の形 (決まっていなければ None)
 
@@ -520,9 +556,9 @@ def moved_shapes(
         形の候補. どの大きさにもできる軸は None (変えられないデータなら, 今の形
         だけ)
     """
-    if name not in UNEVEN_PARTS or not shape or shape == [1]:
+    if part is None or not shape or shape == [1]:
         return [shape]
-    if name not in UNEVEN_CHANNELS:
+    if part not in UNEVEN_CHANNELS:
         return [[None, *shape[1:]]]
     shapes = [[count, *[None] * (len(shape) - 1)]
               for count in sorted({shape[0], *CHANNELS})]
@@ -552,6 +588,7 @@ def check_reading(
     """
     settle_rows(reading)
     checker = Checker(reading, data, traits)
+    parts = movable_parts(data, traits)
     check_data(reading, data)
     check_constants(checker)
     for name, message in (*settle_ready(reading, data),
@@ -597,7 +634,7 @@ def check_reading(
     # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
-        settled = Shapes(reading, opened(data, UNEVEN_PARTS))
+        settled = Shapes(reading, opened(data, parts))
         reading.faults += follow_misfits(settled) or misfits(
             settled, Shapes(reading, data)
         )
@@ -611,7 +648,7 @@ def check_reading(
     if not (reading.faults or reading.unfit):
         today = Shapes(reading, data)
         found = follow_misfits(today) or misfits(today)
-        stuck = {*stuck_lines(reading, data),
+        stuck = {*stuck_lines(reading, data, parts),
                  *crossed_lines(today)} if found else set()
         for fault in found:
             (reading.faults if (fault.field, fault.line) in stuck
@@ -1281,7 +1318,7 @@ def check_sizes(
     # 配列には, 形を変えるデータの分析の手順が無い. ただし, 入れるデータを替え
     # ると変わるので, モデルの大きさを決めた形としては残す
     shapes, settled, fixed = (Shapes(reading, sizes) for sizes in (
-        data, opened(data, UNEVEN_PARTS), opened(data, data)
+        data, opened(data, movable_parts(data, traits)), opened(data, data)
     ))
     for name, network in reading.networks.items():
         if is_public(reading, name):
@@ -1352,6 +1389,8 @@ def check_sizes(
                       *unsized_message(guess, name, unsized, lost, causes))
             continue
         message, example = size_mismatch(shapes, name)
+        if not message:
+            message, example = counted_mismatch(shapes, name, traits)
         if message:
             number, shown = reading.lines[("names", name)]
             reading.unfit.append(
@@ -1364,6 +1403,58 @@ def check_sizes(
                 item: data[item] for item in used_names(tree, shapes.book)
                 if data.get(item) not in (None, [], [1])
             })
+
+
+def counted_mismatch(
+    shapes: Shapes, name: str, traits: Mapping[str, Mapping]
+) -> tuple[str, str]:
+    """
+    組の種類の違う相手から計算した値の大きさが, モデルの行に書いた数と違うことを伝
+    える関数
+
+    相手そのものは, 書いた数にそろえる手順がレシピの下書きに入る. 計算した値は, 相手
+    を下書きの形にそろえた後の大きさに決まり, 書いた数には合わせられない
+
+    Parameters
+    ----------
+    shapes: Shapes
+        名前ごとの大きさ (今のデータの形)
+    name: str
+        モデルの名前
+    traits: Mapping[str, Mapping]
+        データの名前から, データを入れたときの形の記録
+
+    Returns
+    ----------
+    fault: tuple[str, str]
+        何が合わないかの文と, 直した行の例 (合っているか, 分からなければ空)
+    """
+    reading = shapes.reading
+    ports = reading.networks[name]["inputs"]
+    partners = {item for item, trait in traits.items() if "main_kind" in trait}
+    for (key, port), given in zip(ports.items(), passed_trees(reading, name)):
+        written = port.get("shape") or []
+        for tree in given:
+            shape = item_shape(called_from(shapes, name, tree).tree(tree))
+            value = ast.unparse(tree)
+            if len(written) < 2 or shape is None or value in partners or (
+                partners.isdisjoint(used_names(tree, shapes.book))
+            ):
+                continue
+
+            # 1 だけの軸は, 書かなくても合う
+            if [size for size in shape if size > 1] != (
+                [size for size in written if size > 1]
+            ):
+                message = (
+                    f"モデル {name} が受け取る大きさは {size_text(written)} と"
+                    f"書いてありますが、渡している値 {value} の 1 件の大きさは "
+                    f"{size_text(shape)} です。"
+                )
+                right = {**ports, key: resized_port(port, shape)}
+                return message, model_example(reading, name, right)
+
+    return "", ""
 
 
 def fill_fed(shapes: Shapes, name: str) -> None:
@@ -1590,6 +1681,9 @@ def uneven_text(name: str, trait: Optional[Mapping], wanted: str) -> str:
                 "きさを数で書いてください。")
         return text
     shown = " と ".join(size_text(shape) for shape in found)
+    if trait.get("kind"):
+        text = partner_text(name, trait, wanted)
+        return text
     if name not in UNEVEN_PARTS or len(found) < 2:
         text = (f"配列 {name} の形が件ごとに違うので、1 件の形が決まりません (最"
                 f"も多い形は {shown})。形をそろえて保存し、データを入れ直してく"
@@ -1602,6 +1696,39 @@ def uneven_text(name: str, trait: Optional[Mapping], wanted: str) -> str:
     text = (f"{reason}ので、{name} の 1 件の形が決まりません (例: {shown})。デー"
             f"タの分析で「{'」か「'.join(steps)}」の手順を足してそろえ、モデル"
             f"の行には、そろえた後の {wanted} の大きさを数で書いてください。")
+
+    return text
+
+
+def partner_text(name: str, trait: Mapping, wanted: str) -> str:
+    """
+    組の相手の画像か音声の形が決まらない理由と, 直し方の文を作る関数
+
+    Parameters
+    ----------
+    name: str
+        データの名前
+    trait: Mapping
+        データを入れたときの形の記録 (kind と uneven のあるもの)
+    wanted: str
+        モデルの行に, 大きさを数で書く値の名前
+
+    Returns
+    ----------
+    text: str
+        文 (件と種類の違う相手は, レシピの下書きがそろえるので, ここには来ない)
+    """
+    part = CONTENT_NAMES[trait["kind"]]
+    noun = "画像の大きさか色の形式" if part == CONTENT_NAMES["image"] else (
+        "音声の長さかチャンネルの数"
+    )
+    step = UNEVEN_PARTS[part][1][0]
+    text = (
+        f"組にした{noun}がそろっていないので、{name} の 1 件の形が決まりません ("
+        f"最も多い形は {size_text(trait['uneven'][0])})。データの分析で「{step}」"
+        f"などの手順を足してそろえ、モデルの行には、そろえた後の {wanted} の大きさ"
+        "を数で書いてください。"
+    )
 
     return text
 

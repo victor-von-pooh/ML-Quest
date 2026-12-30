@@ -1,5 +1,6 @@
 # 式で組み立てる課題で, フォルダに分けた画像か音声の組 (ぼけた画像ときれいな画像,
-# 混ざった音と元の音など) を, クラスでなく組として読むかどうかの決定.
+# 混ざった音と元の音, 写真とその場の音など) を, クラスでなく組として読むかどうかの決
+# 定.
 # 式ではフォルダの名前をクラスとして使えないので, 組に見えるフォルダは組で読む
 import re
 from pathlib import Path
@@ -18,6 +19,9 @@ from ml_quest.questions import BY_ID, PART
 # フォルダの分け方の設定を持つ, ML-EDA の読み込みの名前から, データの種類
 FOLDER_KINDS = {"image_folder": "image", "audio_folder": "audio"}
 
+# 件の種類から, 種類の違う組の相手になる種類
+OTHER_KINDS = {"image": "audio", "audio": "image"}
+
 # フォルダの分け方の設定の名前と, 組として読む値 (ML-EDA の OPTION_NAMES と
 # FOLDER_WAYS の写し. 同じことをテストで確かめる)
 FOLDERS_OPTION = "folders"
@@ -30,9 +34,10 @@ WAVE_SIZE = 8000
 
 def paired_files(problem: dict, names: list[str]) -> list[str]:
     """
-    式で使うデータのうち, 組にした画像か音声の名前を返す関数
+    式で使うデータのうち, 件と同じ種類の組にした, 画像か音声の名前を返す関数
 
-    組にした配列は入れない (配列には, 件の側の前処理がかからないため)
+    組にした配列と, 種類の違う相手 (写真の件の音声など) は入れない (件の側の前処理
+    がかからないため)
 
     Parameters
     ----------
@@ -47,7 +52,31 @@ def paired_files(problem: dict, names: list[str]) -> list[str]:
         組にした画像か音声の, 式で使う名前
     """
     traits = data_traits(problem)
-    files = [name for name in names if "kind" in traits.get(name, {})]
+    files = [name for name in names if "kind" in traits.get(name, {})
+             and "main_kind" not in traits[name]]
+
+    return files
+
+
+def mixed_files(problem: dict, names: list[str]) -> dict[str, str]:
+    """
+    式で使うデータのうち, 件と種類の違う組にした, 画像か音声を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    names: list[str]
+        式で使うデータの名前
+
+    Returns
+    ----------
+    files: dict[str, str]
+        式で使う名前から, 種類 (image か audio)
+    """
+    traits = data_traits(problem)
+    files = {name: traits[name]["kind"] for name in names
+             if "main_kind" in traits.get(name, {})}
 
     return files
 
@@ -116,8 +145,11 @@ def with_pairs(
         読み方の設定 (組として読まなければ渡されたまま) と, 後で答え直されたか
         を調べるための記録 main (1 件ずつのデータにするフォルダ), others (相手
         のフォルダ), names (相手を式で使う名前), count (組の数), alike (組どうし
-        の中身が似ているか), paired (組として読んだか). 組に見えないか, 分け方を
-        設定で選んでいれば None
+        の中身が似ているか. 種類の違う組では, 組にしても件が変わらないか),
+        paired (組として読んだか) と, 種類の違う組では kinds (相手の種類) と way
+        (名前の違う所. 正解の表の列なら table), 画像どうしの組と同じ名前の音声か,
+        音声どうしの組と同じ名前の画像があれば unread (読まないものの数). 組に見え
+        ないか, 分け方を設定で選んでいれば None
     """
     if FOLDERS_OPTION in options or not location.is_dir():
         return options, None
@@ -125,7 +157,7 @@ def with_pairs(
         (item["loader"] for item in eda.detect(location, **options)), ""
     )
     kind = FOLDER_KINDS.get(name)
-    guess = eda.guess_pairs(location, kind) if kind else None
+    guess = eda.guess_pairs(location, kind, mixed=True) if kind else None
     if guess is None:
         return options, None
     names: list[str] = []
@@ -133,7 +165,17 @@ def with_pairs(
         names.append(usable_name(item, names))
     record = {"main": guess["main"], "others": list(guess["others"]),
               "names": names, "count": int(guess["count"]),
-              "alike": bool(guess["alike"])}
+              "alike": bool(guess["alike"]),
+              **{key: guess[key] for key in ("kinds", "way")
+                 if "kinds" in guess}}
+    if kind in OTHER_KINDS and "kinds" not in guess:
+        # 写真と深度と音声や, 写真と 2 種類の音声のように 3 種類あると, 同じ種類ど
+        # うしの組になり, 残りの 1 種類は組に入らない
+        crossed = eda.guess_pairs(
+            location, OTHER_KINDS[kind], mixed=True
+        ) or {}
+        if "kinds" in crossed:
+            record["unread"] = int(crossed["count"])
     record["paired"] = wants_pairs(problem, record)
     if record["paired"]:
         options = {**options, FOLDERS_OPTION: PAIR_WAY}
@@ -163,11 +205,37 @@ def wants_pairs(problem: dict, record: dict) -> bool:
     """
     if not is_composed(problem):
         return False
+    if record.get("way") == "table" and is_numbered(problem, record["others"]):
+        return False
     wanted = record["alike"] or is_written(
         problem, [*record["names"], *record["others"]]
     )
 
     return wanted
+
+
+def is_numbered(problem: dict, columns: list[str]) -> bool:
+    """
+    ファイルの場所を書いた列を, 種類ごとに求める値の種類として使っているかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    columns: list[str]
+        列の名前
+
+    Returns
+    ----------
+    numbered: bool
+        「k: 求める 音ごと」のように書いていれば True (中身を読むと, 種類が無くな
+        る)
+    """
+    text = active_value(problem, COMPOSE_KEYS["names"]) or ""
+    numbered = any(re.search(rf"求める\s*{re.escape(column)}\s*ごと", text)
+                   for column in columns)
+
+    return numbered
 
 
 def is_written(problem: dict, names: list[str]) -> bool:
@@ -269,6 +337,9 @@ def separate_text(problem: dict) -> str:
         return ""
     noun, main = KIND_WORDS[kind], record["main"]
     names = "、".join(record["names"])
+    if record.get("kinds"):
+        text = mixed_text(record, kind)
+        return text
     folders = "".join(f"「{name}」" for name in (main, *record["others"]))
     text = (
         f"フォルダ{folders}の{noun}を、1 つずつ別のデータとして読みました。同じ"
@@ -276,6 +347,71 @@ def separate_text(problem: dict) -> str:
         f"相手の名前 {names} を式に書いてから、データを読み直してください。"
         f"{CONTENT_NAMES[kind]} が「{main}」の{noun}になり、{names} がその相手"
         "になります。"
+    )
+
+    return text
+
+
+def mixed_text(record: dict, kind: str) -> str:
+    """
+    種類の違うファイルの組の, 片方だけを読んだことを伝える文を作る関数
+
+    Parameters
+    ----------
+    record: dict
+        with_pairs の記録 (kinds のあるもの)
+    kind: str
+        読んだ方の種類 (image か audio)
+
+    Returns
+    ----------
+    text: str
+        画面の文
+    """
+    noun, names = KIND_WORDS[kind], "、".join(record["names"])
+    other = "と".join(KIND_WORDS[item]
+                     for item in dict.fromkeys(record["kinds"]))
+    place = "表に場所を書いた" if record.get("way") == "table" else (
+        "名前か番号が同じ"
+    )
+    text = (
+        f"{noun}だけを読みました。{place}{other}が {record['count']:,} 件ありま"
+        f"す。{noun}と組にして使うなら、相手の名前 {names} を式に書いてから、デー"
+        f"タを読み直してください。{CONTENT_NAMES[kind]} が{noun}になり、{names} "
+        "がその相手になります。" + (
+            "" if record["alike"] else f"相手の無い{noun}は使いません。"
+        )
+    )
+
+    return text
+
+
+def unread_text(problem: dict) -> str:
+    """
+    同じ種類どうしの組に見えるデータで, 同じ名前の, もう片方の種類のファイルを読んで
+    いないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        画面の文 (式で組み立てる課題でないか, 読んでいないものが無ければ空)
+    """
+    record = pairs_record(problem) or {}
+    if not is_composed(problem) or "unread" not in record:
+        return ""
+    kind = FOLDER_KINDS[get_value(problem, "data.loader")]
+    noun, other = KIND_WORDS[kind], KIND_WORDS[OTHER_KINDS[kind]]
+    names = "、".join([CONTENT_NAMES[kind], *record["names"]])
+    shown = f" ({names}) " if record["paired"] else ""
+    text = (
+        f"名前か番号が同じ{other}も {record['unread']:,} 件ありますが、読んでいま"
+        f"せん。{noun}どうしの組{shown}と{other}は、まだ一緒に使えません。{other}"
+        f"を使うなら、{noun}を 1 種類だけ残して、データを入れ直してください。"
     )
 
     return text

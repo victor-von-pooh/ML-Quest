@@ -17,7 +17,7 @@ from ml_quest.compose_role import (
 )
 from ml_quest.compose_rows import source_names
 from ml_quest.compose_shapes import Shapes, formula_texts, use_texts
-from ml_quest.folder_pairs import paired_files
+from ml_quest.folder_pairs import mixed_files, paired_files
 from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.problem import content_kind_of, demonstrations_of
 
@@ -77,6 +77,12 @@ SHRUNK_NOTE = (
     "{after} に縮める手順を入れてあります。{results}細かい所を見分ける課題なら、「画"
     "像のリサイズ」の幅と高さを大きくするか、手順を外してください。写真の大きさを変え"
     "ると、1 回に渡す件数も、学習の始めに自動で変わります。"
+)
+
+# 音声と組にした写真では, 手順が「書き出す材料」に入り, 数だけを変えられる
+SHRUNK_PLACES = (
+    ("書き出しの手順の下書きに", "データの分析の「書き出す材料」の下書きに"),
+    ("大きくするか、手順を外してください", "大きくしてください")
 )
 SHRUNK_RESULT = "{names}も、この大きさになります。"
 LARGE_NOTE = (
@@ -473,9 +479,7 @@ def shrinking_step(problem: dict) -> Optional[dict]:
         demonstrations_of(problem)
     ):
         return None
-    rate = LONG_SIDE / max(sides)
-    size = [max(round(side * rate / SIDE_STEP), 1) * SIDE_STEP
-            for side in sides]
+    size = small_sides(sides)
     if min(size) < SHORT_SIDE:
         return None
 
@@ -499,6 +503,27 @@ def shrinking_step(problem: dict) -> Optional[dict]:
         step = {"op": "resize", "width": size[1], "height": size[0]}
 
     return step
+
+
+def small_sides(sides: list[int]) -> list[int]:
+    """
+    大きい写真の長い辺を LONG_SIDE にした, 高さと幅を返す関数
+
+    Parameters
+    ----------
+    sides: list[int]
+        高さと幅
+
+    Returns
+    ----------
+    size: list[int]
+        縮めた高さと幅 (SIDE_STEP の倍数)
+    """
+    rate = LONG_SIDE / max(sides)
+    size = [max(round(side * rate / SIDE_STEP), 1) * SIDE_STEP
+            for side in sides]
+
+    return size
 
 
 def is_shrinkable(
@@ -559,7 +584,7 @@ def enlarges(ports: list[Port]) -> bool:
 
 def picture_names(problem: dict, reading: Reading) -> list[str]:
     """
-    式で使うデータのうち, 件の側の画像の手順がかかるものの名前を返す関数
+    式で使うデータのうち, 一緒に大きさをそろえる画像の名前を返す関数
 
     Parameters
     ----------
@@ -571,12 +596,17 @@ def picture_names(problem: dict, reading: Reading) -> list[str]:
     Returns
     ----------
     names: list[str]
-        件の側の画像と, 組にした画像の名前 (前後の行の画像を使うなら, 元の画像)
+        件の側の画像と, 組にした画像の名前 (前後の行の画像を使うなら, 元の画像).
+        件が音声なら, 相手の画像の名前
     """
     used = source_names(reading.rows, used_data(problem, reading))
-    paired = paired_files(problem, used)
-    names = [name for name in used
-             if name == CONTENT_NAMES[IMAGE] or name in paired]
+    if content_kind_of(problem) == IMAGE:
+        paired = paired_files(problem, used)
+        names = [name for name in used
+                 if name == CONTENT_NAMES[IMAGE] or name in paired]
+    else:
+        names = [name for name, kind in mixed_files(problem, used).items()
+                 if kind == IMAGE]
 
     return names
 
@@ -684,11 +714,17 @@ def large_sides(problem: dict, reading: Reading) -> Optional[list[int]]:
     sides: Optional[list[int]]
         高さと幅 (写真の課題でないか, 長い辺が LONG_SIDE までなら None)
     """
-    if content_kind_of(problem) != IMAGE:
+    pictures = picture_names(problem, reading)
+    if content_kind_of(problem) != IMAGE and not pictures:
         return None
     ports = learned_ports(reading, Shapes(
         reading, read_shapes(problem, reading)
     ))
+    if mixed_files(problem, used_data(problem, reading)):
+        # 音から計算した, 周波数と時刻の表などを, 写真と取り違えない
+        ports = [port for port, names in zip(
+            ports, sizing_data(problem, reading, ports)
+        ) if {*names} & {*pictures}]
     sides = max((port.shape[1:] for port in ports
                  if port.shape and len(port.shape) == 3),
                 key=math.prod, default=None)
@@ -873,6 +909,9 @@ def photos_text(problem: dict) -> str:
             results=SHRUNK_RESULT.format(names="も、".join(names))
             if names else ""
         )
+        if content_kind_of(problem) != IMAGE:
+            for before, after in SHRUNK_PLACES:
+                text = text.replace(before, after)
     elif sides and not public_names(reading, IMAGE) and (
         not demonstrations_of(problem)
     ):

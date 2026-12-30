@@ -368,3 +368,47 @@ def sample_rates(cfg: Any, tensors: dict) -> dict:
 
     return rates
 '''
+
+# 件が画像で, 音声が組の相手のときの, 同じ働きの部分. 相手の周波数は, データセットの
+# 説明の, 組にしたファイルの記録にある
+PARTNER_RATES_PART = '''
+
+def sample_rates(cfg: Any) -> dict:
+    """
+    組にした音声のサンプリング周波数を, データセットから調べる関数
+
+    学習の後に使う値を, 波形のほかに音としても聞けるようにする
+
+    Parameters
+    ----------
+    cfg: Any
+        config (data.dataset と data.names)
+
+    Returns
+    ----------
+    rates: dict
+        式の名前から, 1 秒のサンプル数 (1 つに決まらない音は入れない)
+    """
+    place = PROJECT_DIR / cfg.data.dataset
+    recipe = OmegaConf.load(place / "recipe.yaml")
+    source = load_dataset(place).info["source"]
+    files = {item["column"]: item for item in source["paired_files"]}
+    parts = {item.name: item for item in recipe.materials
+             if item.kind == "audio"}
+    rates = {}
+    for name, part in cfg.data.names.items():
+        if part not in parts:
+            continue
+        changed = [int(step.rate) for step in (
+            parts[part].get("item_steps") or []
+        ) if step.op == "resample"]
+
+        # 周波数をそろえていなければ, 元のファイルの周波数 (件ごとに違えば決めない)
+        file = files[parts[part].column]
+        own = 0 if file.get("rates") else int(file.get("rate") or 0)
+        rate = changed[-1] if changed else own
+        if rate:
+            rates[name] = rate
+
+    return rates
+'''

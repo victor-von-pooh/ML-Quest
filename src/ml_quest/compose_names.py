@@ -313,7 +313,9 @@ def trait_text(
         words.append(FRAME_WORDS[trait["column"]] if trait.get("framed") else (
             "1 件に 1 つの値" if trait.get("packed") else "表の列"
         ))
-    elif trait.get("shape") and "names" not in trait:
+    elif trait.get("shape") and "names" not in trait and (
+        "uneven" not in trait
+    ):
         words.append(size_text(trait["shape"]))
         if trait.get("stored"):
             words.append(f"ファイルの {size_text(trait['stored'])} の最後の軸を"
