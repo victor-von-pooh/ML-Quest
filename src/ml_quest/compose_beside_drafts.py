@@ -4,8 +4,9 @@
 import re
 from typing import Iterable, Mapping, NamedTuple, Optional
 
+from ml_quest.compose_names import free_name
 from ml_quest.compose_set_drafts import (
-    MODEL_NAMES, VALUE_NAMES, free_name, given_ports
+    MODEL_NAMES, VALUE_NAMES, given_ports
 )
 
 # 例の名前

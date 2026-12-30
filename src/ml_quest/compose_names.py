@@ -117,6 +117,29 @@ def usable_name(text: str, taken: Container[str]) -> str:
     return name
 
 
+def free_name(choices: Sequence[str], taken: Container[str]) -> str:
+    """
+    候補のうち, 使っていない先頭の名前を返す関数
+
+    Parameters
+    ----------
+    choices: Sequence[str]
+        名前の候補
+    taken: Container[str]
+        使っている名前
+
+    Returns
+    ----------
+    name: str
+        名前 (全て使っていれば, 最後の候補の後ろに _ を付ける)
+    """
+    name = next((item for item in choices if item not in taken), choices[-1])
+    while name in taken:
+        name += "_"
+
+    return name
+
+
 def column_names(columns: Any) -> dict[str, str]:
     """
     表の列を式で使うときの名前を決める関数
@@ -346,6 +369,8 @@ def trait_text(
         words.append("件ごとに違う形")
     if trait.get("complex"):
         words.append("複素数")
+    if trait.get("integers"):
+        words.append(f"0 から {trait['integers']['count'] - 1} の整数")
 
     # 組のどちらかと, 件の側のフォルダの名前 (式の名前は image か audio になり,
     # フォルダの名前が残らないため)
