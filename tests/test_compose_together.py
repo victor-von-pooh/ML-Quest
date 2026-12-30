@@ -329,8 +329,9 @@ def test_rows_of_a_table_stay_together(
 
 @pytest.mark.parametrize("values, words", [
     (["a"] * 6, "1 種類だけなので、まとめて分けられません"),
-    (list("abcdef"), "1 件ずつ違う"), (list("aabbbb"), "2 種類だけ"),
-    (list("aabbcc"), "3 種類だけ"), (list("aabbccdd"), None)
+    (list("abcdef"), "1 件ずつ違う"), (list("aabbccdd"), None),
+    (list("aabbbb"), "2 種類だけなので、確かめに使えるのは 1 種類だけです。"),
+    (list("aabbcc"), "3 種類だけなので、確かめに使えるのは 1 種類か 2 種類です。")
 ])
 def test_few_values_are_told(values: list, words: Optional[str]) -> None:
     """
