@@ -47,6 +47,9 @@ BESIDE_TABLE, FILE_COLUMN = "metadata.csv", "file_name"
 # り前)
 NAME_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
+# 日時かもしれない数の書き方. 欠けた値のある表では, 数字だけの日時の後に .0 が付く
+DIGITS = r"\d+(?:\.0+)?"
+
 # 値の大きさが件ごとに大きく違う正解とみなす条件. 大きい方の 1 割の件が 2 乗の合
 # 計に占める割合の下限, 真ん中の件の, 大きい方から 1 割の所の件に対する比の下限,
 # 小さい方から 1 割の所の件の, 真ん中の件に対する比の下限, 件数の下限. 比が小さい
@@ -581,8 +584,10 @@ def read_clock(
     文字のまま読んだ列を, 時刻としてどう読むかの記録を作る関数
 
     数のまま比べると, 20261130 と 20261201 の間が空いたように見えて, 月が替わる所
-    で回が分かれてしまうので, 数字だけの日時の列も見る. 日時の中に混ざった数字だけ
-    の値は, 年とも読めてしまうので (1201 は 1201 年), 読めない値に数える
+    で回が分かれてしまうので, 数字だけの日時の列も見る. 負の数や小数の列は, 測った
+    値なので日時とみなさない (-3 は紀元前の年, 1013.5 は 1013 年 5 月とも読めてし
+    まう). 日時の中に混ざった数字だけの値も, 年とも読めてしまうので (1201 は 1201
+    年), 読めない値に数える
 
     Parameters
     ----------
@@ -600,7 +605,8 @@ def read_clock(
     held = values.dropna().astype(str).str.strip()
     plain = pd.to_numeric(held, errors="coerce").notna()
     if plain.all():
-        return find(held)
+        clock = find(held) if held.str.fullmatch(DIGITS).all() else None
+        return clock
     if plain.sum() > len(held) / 2:
         return {"numbers": [int((~plain).sum()), held[~plain].iloc[0]]}
     clock = find(held[~plain])
