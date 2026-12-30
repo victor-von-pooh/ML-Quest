@@ -22,7 +22,7 @@ from ml_quest.content_shapes import content_shapes
 from ml_quest.problem import set_names
 from ml_quest.questions import SETS, SOUGHT
 from test_array_sets import (
-    ITEMS, answered, packed_kinds, reading, started
+    ITEMS, answered, packed_kinds, reading, started, write_sets
 )
 from test_compose_training import TRAINING, export_dataset
 
@@ -310,6 +310,28 @@ def test_value_is_sought(tmp_path: Path, name: str) -> None:
     compose = problem["ml"]["parts"][0]["compose"]
     assert f"から {name} を求める" in compose["names"]
     assert compose["uses"].endswith(f" ({held} と並べる): 予測")
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+def test_condition_with_axes(tmp_path: Path) -> None:
+    """
+    計算ごとに保存した座標の x と y は, 入力にも正解にも選ばずに読む. 入力が条件の
+    数だけになる課題でも, 座標の場は画像としてモデルに渡す
+    """
+    x, y = np.meshgrid(np.arange(8.0), np.arange(8.0))
+    source = write_sets(tmp_path / "data", "run_{run}/{kind}", {"flow": 1.0})
+    for place, speed in zip(sorted(source.iterdir()), SPEED):
+        for name, value in {"x": x, "y": y, "speed": speed}.items():
+            np.save(place / f"{name}.npy", value)
+    problem = attach_data(started(), str(source))
+    [guess] = reading(problem)["readings"]
+    assert (guess["main"], guess["target"]) == ("flow", None)
+    problem = answered(problem, SOUGHT, "flow")
+    assert problem["data"]["shapes"]["array"]["origin"] == "speed"
+    assert formulas(problem) == [
+        "F: モデル array, 画像 x_other, 画像 y -> target と同じ",
+        "予測 = F(array, x_other, y)"
+    ]
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
 

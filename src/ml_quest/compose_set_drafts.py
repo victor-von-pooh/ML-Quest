@@ -1,5 +1,6 @@
 # 1 件に 2 種類以上の配列を使う課題 (部品にかかる力, 形, 温度の分布から, 部品が動い
 # た量を求める計算など) の, 役割「式で組み立てる」の欄に入れる式の例
+import math
 import re
 from typing import Container, NamedTuple, Sequence
 
@@ -69,10 +70,14 @@ def set_draft(sets: Sets) -> dict[str, str]:
     model, value = [free_name(names, sets.names)
                     for names in (MODEL_NAMES, VALUE_NAMES)]
     ports, given, made = [], [], []
+
+    # 先頭の入力が, 場でも, 条件の数のような 1 つの値でも, 縦と横の場は画像として渡
+    # す. 1 列に並べて渡すと, 隣り合う場所の関係を使えない
+    beside = len(grid) == 3 or math.prod(grid) == 1
     for place, (name, shape) in enumerate(sets.inputs):
         flat = place > 0 and shape == grid[1:]
         pictured = place > 0 and len(shape) == 2 and (
-            flat or len(grid) == 3 and min(shape) >= FIELD_LEAST
+            flat or beside and min(shape) >= FIELD_LEAST
         )
         for part, formula in real_parts(name, name in sets.waves):
             if flat and not pictured:
