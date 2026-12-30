@@ -12,6 +12,7 @@ from ml_quest.compose_chosen import bracketed, spliced
 from ml_quest.compose_counts import (
     COUNT, COUNTED_NAMES, MADE, lent_text, like_text
 )
+from ml_quest.compose_masks import is_masked
 from ml_quest.compose_same_calls import (
     ARRAYS, TENSORS, called, known_sizes, parsed_rows
 )
@@ -108,6 +109,12 @@ class CountedShapes(Shapes):
         ]
 
         return counted
+
+
+class SingleShapes(CountedShapes):
+    # 件が 1 つのときの大きさを求める部分. P[1:] や P[:5] のように, 件を選んだ後の数
+    # かを見分ける
+    rows = 1
 
 
 def rewritten_counts(
@@ -302,7 +309,48 @@ def asked_text(
     ----------
     fixed: str
         数か, 件数の式. 例: 32, 件数, (件数 * 64) (形を調べる書き方でないか, その
-        軸の大きさが分からなければ空)
+        軸の大きさが分からないか, P[1:] のように件を選んだ後の数なら空)
+    """
+    value, axis = asked_axis(checker, node)
+    if value is None:
+        return ""
+    text = ast.get_source_segment(source, value) or ""
+    found = {
+        sizes[axis] if -len(sizes) <= axis < len(sizes) else None
+        for sizes in likely_sizes(checker, text, looped)
+    }
+    size = found.pop() if len(found) == 1 else None
+    if not isinstance(size, int) or is_masked(checker, value) or (
+        is_picked(checker, text, axis, size)
+    ):
+        return ""
+    times, rest = divmod(size, CountedShapes.rows)
+    fixed = str(size) if not times else "" if rest else (
+        COUNT if times == 1 else f"({COUNT} * {times})"
+    )
+
+    return fixed
+
+
+def asked_axis(
+    checker: "Checker", node: ast.AST
+) -> tuple[Optional[ast.expr], int]:
+    """
+    x.shape[0], x.size(0), len(x) の, 値と軸の番号を返す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    node: ast.AST
+        式の部分
+
+    Returns
+    ----------
+    value: Optional[ast.expr]
+        値の構文木. 例: x (形を調べる書き方でなければ None)
+    axis: int
+        軸の番号
     """
     value, axis = None, None
     if isinstance(node, ast.Subscript) and isinstance(
@@ -312,28 +360,46 @@ def asked_text(
     elif isinstance(node, ast.Call) and not node.keywords:
         name, package, given = called(checker, node)
         if name in (*checker.names, *checker.models):
-            return ""
+            return None, 0
         if (package, name, len(given)) == (".", "size", 2):
             value, axis = given[0], numbered(given[1])
         elif (package, name, len(given)) == ("", "len", 1):
             value, axis = given[0], 0
-    if value is None or axis is None:
-        return ""
-    found = {
-        sizes[axis] if -len(sizes) <= axis < len(sizes) else None
-        for sizes in likely_sizes(
-            checker, ast.get_source_segment(source, value) or "", looped
-        )
-    }
-    size = found.pop() if len(found) == 1 else None
-    if not isinstance(size, int):
-        return ""
+    asked = (None, 0) if value is None or axis is None else (value, axis)
+
+    return asked
+
+
+def is_picked(checker: "Checker", text: str, axis: int, size: int) -> bool:
+    """
+    軸の大きさが, P[1:] や P[:5] のように, 件を選んだ後の数かを返す関数
+
+    件の数を 1 とみなした大きさと見比べる. 件の数そのものか何倍かなら, 1 か何倍かに
+    なり, 件の数に依らない大きさなら, 変わらない
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        値の式. 例: P[1:]
+    axis: int
+        軸の番号
+    size: int
+        件の数を CountedShapes.rows とみなした大きさ
+
+    Returns
+    ----------
+    picked: bool
+        選んだ後の数なら True (件の数が 1 のときの大きさが分からなければ False)
+    """
+    sizes = known_sizes(checker, text, OUTSIDE, SingleShapes)
     times, rest = divmod(size, CountedShapes.rows)
-    fixed = str(size) if not times else "" if rest else (
-        COUNT if times == 1 else f"({COUNT} * {times})"
+    picked = sizes is not None and None not in sizes and (
+        sizes[axis] != (size if rest else times)
     )
 
-    return fixed
+    return picked
 
 
 def numbered_cases(

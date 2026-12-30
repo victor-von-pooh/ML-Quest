@@ -18,6 +18,7 @@ from ml_quest.compose_lines import (
     NAME, Reading, plain_line, split_outside
 )
 from ml_quest.compose_logic import UNEQUAL, spelled_logic
+from ml_quest.compose_masks import spelled_masks
 from ml_quest.compose_same_calls import spelled_picks
 from ml_quest.compose_widened import spelled_calls
 from ml_quest.formula_syntax import (
@@ -147,10 +148,11 @@ def repaired(
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
     # 掛け算の記号を省いた式は, 記号を足した後でないと呼び出しを読めないので, 終わり
-    # にもう 1 度試す
-    calls = functools.partial(spelled_calls, looped=looped)
+    # にもう 1 度試す. 条件で選んだ値の mean も, 値の前に書き直した後でないと読めない
+    calls, chosen = (functools.partial(step, looped=looped)
+                     for step in (spelled_calls, spelled_masked))
     steps = [spelled_axis_marks, spelled_sides, spelled_pointed, spelled_bars,
-             spelled_logic, spelled_words, calls, spelled_lists,
+             spelled_logic, spelled_words, calls, chosen, spelled_lists,
              spelled_axes, spelled_slopes, spelled_places, spelled_products,
              spelled_labels, calls]
     if sure:
@@ -159,9 +161,9 @@ def repaired(
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
     plain = spelled_picks(checker, plain_line(text).replace("**", "^"))
-    fixed = spelled_logic(checker, spelled_alike(checker, spelled_chosen(
-        checker, plain, looped
-    )))
+    fixed = spelled_logic(checker, spelled_alike(
+        checker, spelled_masked(checker, plain, looped)
+    ))
     # keepdim= に書く True と False と, 軸を足す None は, 名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
            and word not in ("True", "False", "None")
@@ -174,6 +176,31 @@ def repaired(
             return found
 
     return ""
+
+
+def spelled_masked(
+    checker: "Checker", text: str, looped: bool = False
+) -> str:
+    """
+    条件か, 条件の名前で選んだ件の平均や合計を, 条件を掛ける書き方に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: mean(ずれ[印])
+    looped: bool = False
+        繰り返しの中で計算する式か
+
+    Returns
+    ----------
+    spelled: str
+        直した式 (直す所が無ければ元の式)
+    """
+    spelled = spelled_chosen(checker, spelled_masks(checker, text), looped)
+
+    return spelled
 
 
 def like_written(fixed: str, shown: str) -> str:

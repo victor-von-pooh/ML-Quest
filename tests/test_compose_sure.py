@@ -252,8 +252,9 @@ def test_known_slips_are_read(terms: str, value: Optional[str]) -> None:
     ("p.cumsum(0)", "cumsum(p, dim=0)"), ("p.sort()", "sort(p)"),
     ("np.stack([p, p])[0]", "stack(p, p)[0]"),
     # PyTorch の p.max(1)[0] は行ごとの最大の全て, NumPy では 1 つ目の行の最大
-    ("p.max(1)[0]", None), ("p.min(axis=1)[1]", None), ("p.sort()[0]", None),
-    ("p.sort(1)[0]", None), ("sort(p, 1)[0]", None),
+    ("p.max(1)[0]", None), ("p.min(axis=1)[1]", None), ("sort(p, 1)[0]", None),
+    # NumPy の p.sort() は値を返さないので, 値と番号の組を返す PyTorch の書き方だけ
+    ("p.sort()[0]", "sort(p)"), ("p.sort(1)[0]", "sort(p, dim=1)"),
     # 割る数, 1 列に並べてから計算するか, 軸の順, 1 つの長さか組ごとの長さか
     ("p.std(1)", None), ("p.roll(1)", None), ("p.cumsum()", None),
     ("p.transpose()", None), ("p.trace()", None), ("p.dist(p)", None),
