@@ -190,6 +190,67 @@ def test_depth_is_filled_only_for_models(
     assert ("0 の所を除いてください" in told) != filled
 
 
+@pytest.mark.parametrize(("lines", "given", "marks"), [
+    ("見る = cat(camera_depth, camera_depth > 0, dim=1)", "見る",
+     "camera_depth > 0"),
+    ("印 = where(camera_depth == 0, 1, 0)", "camera_depth, 印",
+     "camera_depth == 0"),
+    # 測れなかった所を 0 にした値と, 前の行の深度を比べる
+    ("近さ = where(camera_depth > 0, 1 / camera_depth, 0)\n印 = 近さ > 0",
+     "近さ, 印", "近さ > 0"),
+    ("前: camera_depth の 1 行前, episode ごと\n印 = 前 > 0",
+     "camera_depth, 印", "前 > 0"),
+    # 測れなかった所を 0 にするだけの式と, 距離で分ける式
+    ("印 = camera_depth > 0\n近さ = where(印, 1 / camera_depth, 0)", "近さ", ""),
+    ("近さ = (camera_depth > 0) * (2 - camera_depth)", "近さ", ""),
+    ("手前 = camera_depth < 1.2", "camera_depth, 手前", ""),
+    ("深さ = camera_depth - 1.2\n奥 = 深さ > 0", "深さ, 奥", "")
+])
+def test_filled_depth_tells_that_marks_are_same(
+    lines: str, given: str, marks: str, tmp_path: Path
+) -> None:
+    """
+    測れた所の印をモデルに渡す式では, 埋めた後はどの画素でも同じ値になることと, 見分
+    けられるようにする手順を伝える. 印が値に残らない式では伝えない
+    """
+    problem = depth_problem(tmp_path)
+    for key, text in {
+        "names": f"{lines}\nP: モデル {given}, state -> 4",
+        "terms": f"まね: mse(P({given}, state), action)",
+        "measures": None, "uses": None
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{key}", text)
+    assert compose_faults(problem) == []
+    assert camera_steps(problem)["camera_depth"] == FILLED
+    told = "".join(form_support(problem)["next"])
+    assert ("モデルは測れなかった所を見分けられません" in told) == bool(marks)
+    assert f"式の {marks} はどの画素でも同じ値" in told or not marks
+
+
+@pytest.mark.parametrize("name", ["image", "camera_depth"])
+def test_marks_are_told_only_for_known_depth(
+    name: str, tmp_path: Path
+) -> None:
+    """
+    カラーのカメラと, 深度のカメラかを書いていない前の記録では, 0 と比べた値を渡す
+    式を書いても, 深度の話をせずに進む
+    """
+    problem = depth_problem(tmp_path)
+    for trait in problem["data"]["shapes"].values():
+        trait.pop("depth", None)
+    for key, text in {
+        "names": f"見る = cat({name}, {name} > 0, dim=1)\n"
+                 "P: モデル 見る, state -> 4",
+        "terms": "まね: mse(P(見る, state), action)",
+        "measures": None, "uses": None
+    }.items():
+        problem = answer(problem, f"{PART}.compose.{key}", text)
+    assert compose_faults(problem) == compose_notes(problem) == []
+    told = "".join([*form_support(problem)["next"],
+                    *recipe_from(problem)["notes"]])
+    assert "深度のカメラ" not in told and "どの画素でも" not in told
+
+
 @pytest.mark.parametrize("kind", ["pictures", "world"])
 def test_depth_draft_is_trained(kind: str, tmp_path: Path) -> None:
     """
