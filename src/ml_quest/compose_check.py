@@ -17,6 +17,7 @@ from ml_quest.compose_clouds import note_clouds
 from ml_quest.compose_complex import check_complex
 from ml_quest.compose_counts import alike_message, counted_message
 from ml_quest.compose_fields import note_fields
+from ml_quest.compose_files import file_text
 from ml_quest.compose_fit import (
     crossed_lines, empty_slices, misfits, outer_rows
 )
@@ -294,6 +295,8 @@ class Checker:
             ), None)
             if word in self.classes:
                 return misused_class(word)
+            if self.traits.get(word, {}).get("files"):
+                return file_text(word, self.traits)
             if word in self.words:
                 return misused_text(word)
             if word in self.origins.values():
@@ -976,6 +979,10 @@ def check_models(checker: Checker) -> None:
             if source is None:
                 continue
             if source in checker.names and source not in reading.models:
+                continue
+            if checker.traits.get(source, {}).get("files"):
+                add_fault(reading, "names", name,
+                          file_text(source, checker.traits))
                 continue
             renamed = checker.renamed_text(source)
             if renamed:

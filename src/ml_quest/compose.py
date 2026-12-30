@@ -8,6 +8,7 @@ from ml_quest.compose_check import (
 )
 from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
+from ml_quest.compose_files import file_notes
 from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
 from ml_quest.compose_letters import (
     letter_faults, letter_notes, settle_letters
@@ -96,7 +97,7 @@ def read_compose(
         reading.faults += letter_faults(reading, data) or kind_faults(reading)
         reading.notes = [] if reading.faults else [
             *reading.notes, *noted, *kind_notes(reading),
-            *letter_notes(reading)
+            *letter_notes(reading), *file_notes(reading, held)
         ]
 
     return reading

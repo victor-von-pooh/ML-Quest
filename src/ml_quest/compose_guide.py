@@ -4,7 +4,7 @@ import re
 
 from ml_quest.compose_names import (
     ACTION, FRAME_WORDS, KIND_WORDS, STACKED_PLACE, STATE, graph_names,
-    kinds_text, listed_names, renamed_data
+    kinds_text, listed_names, located_text, renamed_data
 )
 from ml_quest.compose_numbers import is_formula
 from ml_quest.compose_role import (
@@ -114,7 +114,9 @@ def known_names(problem: dict) -> list[dict]:
             text = "データの列" + (f"「{column}」" if column != name else "")
         if name in reading.kinds:
             text += f"。種類ごとの番号で、{kinds_text(reading.kinds[name])}"
-        if name in letters:
+        if traits.get(name, {}).get("files"):
+            text += f"。{located_text(traits[name])}"
+        elif name in letters:
             text += f"。文なので、公開の文のモデルに渡す (例: T({name}))"
         elif traits.get(name, {}).get("text"):
             text += (f"。文字の列なので、公開の文のモデルに渡すか (例: T({name})"

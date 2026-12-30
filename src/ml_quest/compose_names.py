@@ -19,6 +19,9 @@ CONTENT_NAMES = {"image": "image", "text": "text", "audio": "audio",
 # 組にできる種類の, 画面での名前
 KIND_WORDS = {"image": "画像", "audio": "音声"}
 
+# 1 件を 1 つのファイルに入れる種類の, 画面での名前 (組にできる種類が先)
+FILE_WORDS = {**KIND_WORDS, "array": "配列", "pointcloud": "点群"}
+
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
 
@@ -333,9 +336,31 @@ def trait_text(
         words.append(f"元の名前は「{origin}」")
     if "names" in trait:
         words.append(f"種類ごとの番号。{kinds_text(trait['names'])}")
-    if trait.get("text"):
+    if trait.get("files"):
+        words.append(located_text(trait))
+    elif trait.get("text"):
         words.append("文。公開の文のモデルに渡して使う")
     text = f" ({'、'.join(words)})" if words else ""
+
+    return text
+
+
+def located_text(trait: Mapping) -> str:
+    """
+    ファイルの場所を書いた列であることを, 名前の説明に足す文を作る関数
+
+    Parameters
+    ----------
+    trait: Mapping
+        列の記録 (files に, ファイルの種類と値の例)
+
+    Returns
+    ----------
+    text: str
+        文 (文の終わりの「。」は付けない)
+    """
+    noun = FILE_WORDS[trait["files"]["kind"]]
+    text = f"{noun}のファイルの場所。{noun}の中身は読み込んでいない"
 
     return text
 
