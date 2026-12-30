@@ -15,7 +15,7 @@ from ml_quest.array_actions import is_later
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
-from ml_quest.compose_class_drafts import Integers
+from ml_quest.compose_class_drafts import Integers, integers_from
 from ml_quest.compose_cloud_drafts import CLOUD_KIND, Clouds
 from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_defs import kept_indents
@@ -1690,8 +1690,9 @@ def integers_of(problem: dict) -> Optional[Integers]:
     if count is None:
         return None
     chosen = get_value(problem, INTEGERS) or guess
-    integers = Integers(int(count), chosen == CLASSES, int(first or 0), blank,
-                        bool(marks))
+    integers = integers_from({
+        "count": count, "first": first, "blank": blank, "marks": marks
+    }, chosen == CLASSES)
 
     return integers
 
@@ -2045,11 +2046,9 @@ def value_names(problem: dict) -> Optional[Values]:
     # 値かクラスかは, 出すものの形の答えで決める. 両方を選んでいれば, 名前などで見分け
     # た種類の番号だけをクラスにする. 1 つも見分けられなければ, クラスも求めると答えて
     # いるので, 整数だけの値を全てクラスにする (どちらとみなしたかは, 例に書く)
-    sought = [Goal(name, Integers(
-        int(record["count"]), "dense" in asked and (
-            len(asked) == 1 or not named or name in named
-        )
-    ) if record else None, name in named) for name, record in records.items()]
+    sought = [Goal(name, integers_from(record, "dense" in asked and (
+        len(asked) == 1 or not named or name in named
+    )) if record else None, name in named) for name, record in records.items()]
     placed, together = {}, active_value(problem, TOGETHER)
     if {*COLUMN_MATERIALS} & {*known_values(
         "materials", get_value(problem, f"{PART}.materials")

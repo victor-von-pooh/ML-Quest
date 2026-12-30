@@ -274,6 +274,94 @@ def test_kinds_follow_the_answers(
     assert "mIoU" in compose["measures"]
 
 
+def blanked(name: str, blank: int) -> Callable[[np.ndarray], np.ndarray]:
+    """
+    点ごとの値の一部を, 数えない所の番号に替える作り方を返す関数
+
+    Parameters
+    ----------
+    name: str
+        MAKERS のキー
+    blank: int
+        数えない所の番号
+
+    Returns
+    ----------
+    make: Callable[[np.ndarray], np.ndarray]
+        点の位置から, 値を作る関数
+    """
+    return lambda points: np.where(
+        points[:, 0] > 0.8, blank, MAKERS[name](points)
+    )
+
+
+@pytest.mark.parametrize("blank", [-1, -100, 255])
+@pytest.mark.parametrize(("name", "guess"), [
+    ("part", CLASSES), ("counts", AMOUNTS)
+])
+def test_blank_points_are_left_out(
+    tmp_path: Path, name: str, guess: str, blank: int
+) -> None:
+    """
+    点ごとの種類を求めるときは, 数えない所の番号の点を, 誤差と確認の値から除く. 値を
+    求めるときは, 離れた番号の点だけを除き, -1 は値の 1 つとみなす
+    """
+    source = write_values(tmp_path / "data", name)
+    numbers = blanked(name, blank)
+    for index, place in enumerate(sorted((source / name).iterdir())):
+        points = np.random.default_rng(index).uniform(
+            -1, 1, size=(COUNTS[index % len(COUNTS)], 3)
+        )
+        np.save(place, numbers(points).astype("int64"))
+    problem = asked(source, shapes=["dense"])
+    record = problem["data"]["shapes"][name]["integers"]
+    count = record["count"]
+    assert record == {"count": count, "guess": guess, "blank": blank}
+    fields = compose_of(problem)
+    assert f"# {name} は {blank} を除くと 0 から {count - 1} の整数なので" in (
+        fields["names"]
+    )
+    assert f"\n数える所 = {name} != {blank}\n" in fields["names"]
+    assert "one_hot(数える所の正解[:, :, 0]" in fields["names"]
+    assert fields["terms"].endswith(f"{name}[:, :, 0], -100))")
+    assert faults_of(problem) == []
+
+    problem = asked(source, shapes=["map"])
+    fields = compose_of(problem)
+    if blank == -1:
+        assert fields["terms"] == f"差: mse(予測, {name})"
+        assert f"# {name} は -1 から {count - 1} の整数です" in fields["names"]
+    else:
+        assert fields["terms"] == (
+            "差: mean(数える所 * (予測 - 数える所の正解)^2)"
+        )
+        assert "数える所" in fields["measures"]
+    assert faults_of(problem) == []
+
+
+def test_unknown_points_are_told_apart(tmp_path: Path) -> None:
+    """
+    -1 と 0 と 1 だけの値は, 向きのことも多いので, 種類とも数えない所とも決めない. 数
+    えない所の番号が 2 種類あれば, 整数の値とみなさない
+    """
+    for blanks, found in (((-1,), {"count": 2, "guess": AMOUNTS,
+                                   "blank": -1}), ((-1, -100), None)):
+        source = write_values(tmp_path / str(len(blanks)), "face_id")
+        for place in (source / "face_id").iterdir():
+            values = np.arange(len(np.load(place))) % 4 % 3
+            values[values == 2] = -1
+            values[:len(blanks)] = blanks
+            np.save(place, values)
+        problem = asked(source, shapes=["map"])
+        assert problem["data"]["shapes"]["face_id"].get("integers") == found
+        fields = compose_of(problem)
+        assert fields["terms"] == "差: mse(予測, face_id)"
+        assert ("# face_id は -1 から 1 の整数ですが、個数や" in (
+            fields["names"]
+        )) == (found is not None)
+        assert "0 と 1 だけ" not in fields["names"]
+
+
 def test_unnamed_kinds_are_learned_beside_values(tmp_path: Path) -> None:
     """
     値とクラスの両方を求めると答えていれば, 名前から見分けられなくても, 整数だけの値

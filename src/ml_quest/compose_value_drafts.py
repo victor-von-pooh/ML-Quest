@@ -6,6 +6,9 @@ from ml_quest.compose_class_drafts import (
     GUESSES, SCORES, SHARED, TRUTHS, Integers, class_measures, integers_note
 )
 from ml_quest.compose_names import free_name
+from ml_quest.compose_padded import (
+    CLEARED_NAME, COUNTED_NAME, blank_lines
+)
 from ml_quest.compose_set_drafts import MODEL_NAMES, VALUE_NAMES
 from ml_quest.questions import SHAPES_TITLE
 
@@ -155,8 +158,24 @@ def values_draft(values: Values) -> dict[str, str]:
     marks = {goal: free_name([f"{MARKED}{tails[goal]}"], values.names)
              for goal in goals if kinds_of(goal)}
     made += goal_notes(goals)
-    made += [f"{mark} = one_hot({goal.name}[:, :, 0], {kinds_of(goal)})"
-             for goal, mark in marks.items()]
+    counts: dict[Goal, tuple[str, str]] = {}
+    for goal in goals:
+        if goal.integers is None or goal.integers.blank is None:
+            continue
+        blank, kinds = goal.integers.blank, kinds_of(goal)
+        counts[goal] = kept, right = tuple(
+            free_name([f"{name}{tails[goal]}"], values.names)
+            for name in (COUNTED_NAME, CLEARED_NAME)
+        )
+        made += blank_lines(goal.name, blank, None, counts[goal], (
+            f"{blank} も種類の 1 つなら、データの {blank} を {kinds} に直してください"
+            if kinds else f"{blank} も値の 1 つなら、{right} を {goal.name} に替え、"
+            f"{kept} を掛けた所を消してください"
+        ))
+    for goal, mark in marks.items():
+        kept, right = counts.get(goal, ("", goal.name))
+        made.append(f"{mark} = one_hot({right}[:, :, 0], {kinds_of(goal)})"
+                    + (f" * {kept}" if kept else ""))
     # 2 つ以上のものを出すモデルでは, 出すものごとに名前が要る
     results = ", ".join(
         f"{free_name([f'{MADE}{tails[goal]}'], values.names)} は " * several
@@ -177,9 +196,10 @@ def values_draft(values: Values) -> dict[str, str]:
         tail = tails[goal]
         result = f"{called}[{place}]" if several else called
         added = kind_lines(
-            values, goal, result, tail, marks[goal]
+            values, goal, result, tail, marks[goal], counts.get(goal)
         ) if goal in marks else (
-            size_lines(values, goal, result, f"{value}{tail}")
+            size_lines(values, goal, result, f"{value}{tail}",
+                       counts.get(goal))
         )
         for name, rows in added.items():
             draft[name] += rows
@@ -189,7 +209,8 @@ def values_draft(values: Values) -> dict[str, str]:
 
 
 def size_lines(
-    values: Values, goal: Goal, result: str, value: str
+    values: Values, goal: Goal, result: str, value: str,
+    counted: Optional[tuple[str, str]]
 ) -> dict[str, list[str]]:
     """
     大きさに意味のある値を求める行を作る関数
@@ -204,6 +225,9 @@ def size_lines(
         モデルの出した値の式
     value: str
         求めた値に付ける名前
+    counted: Optional[tuple[str, str]]
+        数えない所の番号があれば, 数える所を 1 にする値と, 数えない所を 0 にした正解
+        の名前
 
     Returns
     ----------
@@ -211,29 +235,39 @@ def size_lines(
         欄の名前から, 足す行
     """
     name, several = goal.name, len(values.goals) > 1
-    spread, shown = f"mean(({name} - mean({name}))^2)", (
-        f"{name} の" if several else ""
-    )
+    shown = f"{name} の" if several else ""
+    spread, error = f"mean(({name} - mean({name}))^2)", f"mse({value}, {name})"
+    gap, right = error, name
+    if counted is not None:
+        # 1 件も数えない集まりでも, 0 で割らない
+        kept, right = counted
+        size = f"max(sum({kept}), 1)"
+        middle = f"sum({right}) / {size}"
+        spread = f"sum({kept} * ({right} - {middle})^2) / {size}"
+        gap = f"mean({kept} * ({value} - {right})^2)"
+        error = f"sum({kept} * ({value} - {right})^2) / {size}"
 
     # 単位の違う値 (圧力と温度など) は, 散らばりで割って足す. 割らないと, 数の大きい
     # 方だけを学ぶ
-    term = f"mse({value}, {name})" + (f" / {spread}" if several else "")
+    term = gap + (f" / ({spread})" if several and counted else (
+        f" / {spread}" if several else ""
+    ))
     lines = {
         "names": [f"{value} = {result}"],
         "terms": [f"{shown}差: {term}"],
         "measures": [
-            f"{shown} RMSE (小さいほど良い、最良 0): sqrt(mse({value}, {name}))"
-            .strip(),
+            f"{shown} RMSE (小さいほど良い、最良 0): sqrt({error})".strip(),
             f"いつも平均の {name} を答えたときの RMSE: sqrt({spread})"
         ],
-        "uses": [f"{name} の予測 ({values.cloud}, {name} と並べる): {value}"]
+        "uses": [f"{name} の予測 ({values.cloud}, {right} と並べる): {value}"]
     }
 
     return lines
 
 
 def kind_lines(
-    values: Values, goal: Goal, result: str, tail: str, mark: str
+    values: Values, goal: Goal, result: str, tail: str, mark: str,
+    counted: Optional[tuple[str, str]]
 ) -> dict[str, list[str]]:
     """
     点ごとに種類を 1 つ選ぶ行を作る関数
@@ -250,6 +284,9 @@ def kind_lines(
         途中の量の名前の後ろに付ける文字
     mark: str
         正解の種類の所だけを 1 にしたものの名前
+    counted: Optional[tuple[str, str]]
+        数えない所の番号があれば, 数える所を 1 にする値と, 数えない所を 0 にした正解
+        の名前
 
     Returns
     ----------
@@ -261,19 +298,24 @@ def kind_lines(
         free_name([f"{word}{tail}"], values.names)
         for word in (SCORES, VALUE_NAMES[0], TRUTHS, GUESSES, SHARED)
     ]
-    chosen = f"one_hot({value}, {kinds})"
+    chosen = guess = f"one_hot({value}, {kinds})"
     shown = f"{name} の" if tail else ""
+    truth, right = f"{name}[:, :, 0]", name
+    if counted is not None:
+        kept, right = counted
+        guess = f"{chosen} * {kept}"
+        truth = f"where({kept}[:, :, 0], {truth}, -100)"
     lines = {
         "names": [
             f"{scores} = {result}", f"{value} = argmax({scores}, dim=2)",
             f"{truths} = sum({mark}, dim=(0, 1))",
-            f"{guesses} = sum({chosen}, dim=(0, 1))",
+            f"{guesses} = sum({guess}, dim=(0, 1))",
             f"{shared} = sum({mark} * {chosen}, dim=(0, 1))"
         ],
-        "terms": [f"{shown}差: ce({scores}, {name}[:, :, 0])"],
+        "terms": [f"{shown}差: ce({scores}, {truth})"],
         "measures": [f"{shown} {row}".strip()
                      for row in class_measures(truths, guesses, shared)],
-        "uses": [f"{name} の予測 ({values.cloud}, {name} と並べる): "
+        "uses": [f"{name} の予測 ({values.cloud}, {right} と並べる): "
                  f"{value}[:, :, None]"]
     }
 
