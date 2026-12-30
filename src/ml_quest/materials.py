@@ -7,13 +7,15 @@
 import re
 from typing import Any, Optional
 
+from ml_quest.compose_role import is_composed
 from ml_quest.demonstrations import drafted_recipe
 from ml_quest.form import (
     COLUMN_MATERIALS, CONTENT_MATERIALS, joined_values, uncovered
 )
+from ml_quest.parts import require_single
 from ml_quest.problem import (
-    active_value, content_kind_of, count_values, form_answers, get_value,
-    reading_rows
+    active_value, answer_version, content_kind_of, count_values,
+    form_answers, get_value, reading_rows
 )
 from ml_quest.questions import BASED_METHODS, PART
 
@@ -217,6 +219,10 @@ MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
 INPUT_TEXTS = {None: "表の列", "table": "表の列", "image": "画像", "text": "文",
                "audio": "音声", "pointcloud": "点群", "array": "数値の配列"}
 
+# 前に書き出した学習のコードが, 今の問題の設定に合わなくなった理由
+OUTDATED_ANSWERS = "answers"
+OUTDATED_MATERIALS = "materials"
+
 
 def added_materials(problem: dict) -> list[Any]:
     """
@@ -238,6 +244,48 @@ def added_materials(problem: dict) -> list[Any]:
     found = list(found) if isinstance(found, list) else []
 
     return found
+
+
+def outdated_code(written: dict, problem: dict) -> Optional[str]:
+    """
+    前に書き出した学習のコードが, 今の問題の設定に合わなくなった理由を返す関数
+
+    コードは答えと, 材料を足したかどうかで変わる. 足した材料の列や名前を変えて
+    も, 同じコードで学習できる. 答えのバージョン (answer_version) はデータの分
+    析で決めるレシピを含まないので, 材料は別に比べる
+
+    Parameters
+    ----------
+    written: dict
+        書き出したときの問題の設定 (学習のプロジェクトの problem.yaml)
+    problem: dict
+        今の問題の設定 (段に分けた問題では, 書き出した段だけのもの)
+
+    Returns
+    ----------
+    reason: Optional[str]
+        答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで材料の有る無しが違
+        えば OUTDATED_MATERIALS, 書き出し直さなくてよければ None. 式で組み立てる
+        問題は, 使う材料が式の答えで決まるので, 答えだけを比べる
+
+    Raises
+    ----------
+    ValueError
+        段が 2 つ以上の問題をそのまま渡した場合
+    """
+    # レシピは段ごとなので, 段が 1 つのものだけを比べる
+    for item in (written, problem):
+        require_single(item, "書き出した学習のコードとの比較")
+    if answer_version(written) != answer_version(problem):
+        return OUTDATED_ANSWERS
+    if is_composed(problem):
+        return None
+    before, now = bool(added_materials(written)), bool(
+        added_materials(problem)
+    )
+    reason = OUTDATED_MATERIALS if before != now else None
+
+    return reason
 
 
 def waiting_materials(problem: dict, role: Any) -> list[str]:

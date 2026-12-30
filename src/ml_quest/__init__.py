@@ -36,6 +36,9 @@ from ml_quest.evaluation_names import (
 from ml_quest.measurement import (
     LEFT_OUT_NAMES, Interval, difference, measured, summarize
 )
+from ml_quest.materials import (
+    OUTDATED_ANSWERS, OUTDATED_MATERIALS, outdated_code
+)
 from ml_quest.names import (
     COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
@@ -143,8 +146,9 @@ __all__ = [
     "metric_recorded",
     "model_answer_version", "model_contract", "model_example",
     "negate", "new_problem", "next_steps", "open_errors",
-    "origin_part", "overlay_data", "part_outputs", "part_problem",
-    "part_type", "part_types", "passes_any", "problem_origin",
+    "origin_part", "outdated_code", "overlay_data", "part_outputs",
+    "part_problem", "part_type", "part_types", "passes_any",
+    "problem_origin",
     "project_error", "project_finding", "project_of", "prune_copies",
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",
@@ -155,6 +159,7 @@ __all__ = [
     "stage_needs", "stale_message", "stale_reading", "table_encoding",
     "upgrade_problem", "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
+    "OUTDATED_ANSWERS", "OUTDATED_MATERIALS",
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",
     "judge_choice", "judge_usable", "measured", "summarize", "theme_of",

@@ -14,8 +14,8 @@ import yaml
 
 from ml_quest import (
     answer, apply_recipe, attach_data, check, form_support, get_value,
-    handoff, make_project, new_problem, project_error, questions,
-    recipe_from, record_project, resolve_choice
+    handoff, make_project, new_problem, outdated_code, project_error,
+    questions, recipe_from, record_project, resolve_choice
 )
 from ml_quest.form import IMITATION_CAUTION, IMITATION_NAME
 from ml_quest.materials import added_materials
@@ -312,6 +312,8 @@ def test_records_decide_answers(
     assert names == ([*(["robot_state"] if cameras else []), *images[1:],
                       "instruction"])
     assert added_materials(result["problem"]) == added_materials(problem)
+    # 反映しても, 下書きから書き出したコードのまま
+    assert outdated_code(problem, result["problem"]) is None
 
 
 def test_chosen_columns_reach_recipe(tmp_path: Path) -> None:
