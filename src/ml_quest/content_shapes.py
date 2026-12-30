@@ -116,10 +116,10 @@ def content_shapes(
         り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
         kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
         さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
-        違う件があれば rates (その件の数) と, 点群では cloud_marks の値, 同じ形の件
-        が無い音声では sound_marks の値. 件と種類の違う相手は, 形が件ごとに違っても,
-        レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形を
-        shape に入れる. 一緒に置いた表の列では,
+        違う件があれば rates (その件の数) と, 点群では cloud_marks の値, 長さがほとん
+        どそろわない音声では sound_marks の値. 件と種類の違う相手は, 形が件ごとに違
+        っても, レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形
+        を shape に入れる. 一緒に置いた表の列では,
         beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字
         として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
         (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
@@ -573,7 +573,7 @@ def cloud_marks(item: dict) -> dict[str, int]:
 
 def sound_marks(item: dict) -> dict[str, Any]:
     """
-    件と組にした音声の形が全て違うときに, どの形にそろえるかを返す関数
+    件と組にした音声の形がそろわないときに, どの形にそろえるかを返す関数
 
     Parameters
     ----------
@@ -583,9 +583,9 @@ def sound_marks(item: dict) -> dict[str, Any]:
     Returns
     ----------
     marks: dict[str, Any]
-        shape (そろえる形) と, 同じ長さの件が無く, 真ん中の長さにするなら scattered
-        (True). 件と種類の違う音声でないか, 同じ形の件があるか, 決めた形を記録に残さ
-        ない ML-EDA で読んだものなら空
+        shape (そろえる形) と, 長さがほとんどそろわず, 真ん中の長さにするなら
+        scattered (True). 件と種類の違う音声でないか, 一番多い形のままでよいか, 決め
+        た形を記録に残さない ML-EDA で読んだものなら空
     """
     # ML-EDA の書き出しの下書きと同じ形にする
     fit = (item.get("fit") or {}) if item.get("kind") == "audio" else {}

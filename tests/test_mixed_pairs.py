@@ -422,8 +422,8 @@ def test_uneven_sounds_are_evened(
 
 def test_lonely_sounds_follow_the_record(tmp_path: Path) -> None:
     """
-    長さの全て違う音声の相手は, ML-EDA の記録に決めた形があれば, その形にそろえ, 真ん
-    中の長さに合わせたことを伝える. 記録に無ければ, 今までと同じ形にする
+    長さのそろわない音声の相手は, ML-EDA の記録に決めた形があれば, その形にそろえ, 真
+    ん中の長さに合わせたことを伝える. 記録に無ければ, 今までと同じ形にする
     """
     source = write_pairs(tmp_path / "data", sounds=[
         {"count": 400 + 16 * index} for index in range(ITEMS)
@@ -446,7 +446,7 @@ def test_lonely_sounds_follow_the_record(tmp_path: Path) -> None:
         [1, 496]
     )
     notes = "".join(recipe_from(marked)["notes"])
-    assert "同じ長さの件が無いので、真ん中の長さに合わせてあります。" in notes
+    assert "長さがほとんどそろっていないので、真ん中の長さに合わせて" in notes
     assert exported(marked, tmp_path / "out")["sound"].shape[1:] == (1, 496)
 
     # 記録を読んだだけのときも, 書き出しの下書きと, 式で使う形が同じ
