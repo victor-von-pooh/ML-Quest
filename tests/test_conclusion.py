@@ -11,11 +11,12 @@ from ml_quest import (
 from ml_quest.conclusion import (
     BEATS_CURRENT, BEHIND_CURRENT, IDENTICAL, MISSED, NOT_CHECKED, ONE_SIDED,
     REACHED, SET_MARGIN, SIMPLE_ABSENT, SIMPLE_BEATS_CURRENT, SIMPLE_NEAR,
-    SIMPLE_NEAR_CURRENT, SIMPLE_REACHED, SIMPLE_UNCHECKED, SIMPLE_UNSURE
+    SIMPLE_NEAR_CURRENT, SIMPLE_REACHED, SIMPLE_UNCHECKED, SIMPLE_UNSURE,
+    WIDE_DIFFERENCE, WIDE_GUARD, WIDE_LINE
 )
 from ml_quest.measurement import (
-    FEW_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD, SAME_GAP,
-    beta_share, rate_ends, weighted_part
+    FEW_ITEMS, MORE_ITEMS, NO_COMMON, NO_COUNTED, NO_GAP, NO_ITEMS, NO_SPREAD,
+    SAME_GAP, beta_share, rate_ends, weighted_part
 )
 from ml_quest.verdict import LEVEL_NAMES, binomial_tails
 
@@ -1080,6 +1081,27 @@ def test_rounding_is_not_spread(value: float, count: int) -> None:
     second = result_of([item + value for item in base])
     assert judge_choice(first, second, 0.0).missing == [SAME_GAP]
     assert judge_choice(first, first, 0.0).missing == [NO_GAP]
+
+
+@pytest.mark.parametrize("text", [
+    WIDE_LINE, WIDE_GUARD, WIDE_DIFFERENCE, NO_GAP
+])
+def test_more_items_is_not_a_promise(text: str) -> None:
+    """
+    件数を増やせば必ず言い切れるとは書かないことを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        件数を増やすよう勧める画面の文
+
+    Returns
+    ----------
+    None
+    """
+    assert text.endswith("。" + MORE_ITEMS)
+    assert MORE_ITEMS.endswith("ことがあります。")
+    assert "はっきりします" not in text
 
 
 def test_rate_ends_match_binomial() -> None:
