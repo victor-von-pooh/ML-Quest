@@ -19,8 +19,8 @@ import yaml
 
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
-    apart_sets, forget_sets, role_note, set_options, sets_note, sets_record,
-    told_apart, with_sets
+    TARGET_OPTION, apart_sets, forget_sets, role_note, set_options,
+    sets_note, sets_record, told_sets, with_sets
 )
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
@@ -1592,19 +1592,15 @@ def read_apart(
     Returns
     ----------
     result: Optional[tuple[Any, dict, dict]]
-        ML-EDA の Data, 読み方の設定, told_apart の記録. 組にしても読めないか, 正解
+        ML-EDA の Data, 読み方の設定, apart_sets の記録. 組にしても読めないか, 正解
         にする値も配列も決まらないなら None (元のエラーを伝える)
     """
     record = apart_sets(problem, sets)
     if record is None:
         return None
+    options = set_options(options, record)
     try:
-        given = set_options(options, record)
-        data, _ = read_data(location, loader, given, None)
-        record = told_apart(problem, record, single_values(data))
-        if record["sought"] is not None:
-            given = set_options(options, record)
-            data, _ = read_data(location, loader, given, None)
+        data, _ = read_data(location, loader, options, None)
     except ValueError:
         return None
 
@@ -1612,9 +1608,9 @@ def read_apart(
     # しない
     classed = get_value(problem, f"{PART}.shapes") == ["class"]
     kinds = data.source.get("array_kinds") or {}
-    if not record["values"] and (classed or kinds.get("target") is None):
+    if not single_values(data) and (classed or kinds.get("target") is None):
         return None
-    result = data, given, record
+    result = data, options, record
 
     return result
 
@@ -1686,6 +1682,14 @@ def read_values(
         if apart is None:
             raise
         data, options, sets = apart
+    if sets is not None:
+        told = told_sets(problem, sets, single_values(data))
+        if told["sought"] != sets["sought"]:
+            # 正解に選んだ種類が, 目的変数の列にする値だと, 読んで分かったとき
+            options = {key: value for key, value in options.items()
+                       if key != TARGET_OPTION}
+            data, _ = read_data(location, loader, options, None)
+        sets = told
     check_options(eda, data, options)
     reading = reading_of(problem, data.roles.get("time"))
     if loader == PHOTO_LOADER or data.source["loader"] == CAPTURE_LOADER:
@@ -1693,8 +1697,7 @@ def read_values(
     if folders is not None:
         reading["folders"] = folders
     if sets is not None:
-        values = single_values(data)
-        reading["sets"] = {**sets, **({"values": values} if values else {})}
+        reading["sets"] = sets
     if stacked is not None:
         reading["stacked"] = stacked
     talks = talk_columns_of(eda, data)

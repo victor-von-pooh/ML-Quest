@@ -842,6 +842,139 @@ def test_apart_arrays_ask_the_answer(
     assert reread_data(problem)["data"] == problem["data"]
 
 
+@pytest.mark.parametrize("place", ["{kind}/{run}", "run_{run}/{kind}", None])
+def test_same_shapes_ask_the_answer(
+    tmp_path: Path, place: Optional[str]
+) -> None:
+    """
+    同じ形の 2 種類の配列も, 配列を出す課題なら「予測する」で 1 件に集めて読む. 1
+    つのファイルを 1 件とすると, 入力ごとの正解が無く学習できない. どちらを求めるか
+    を, 選ぶまで警告で聞く
+    """
+    kinds = {"force": 1.0, "moved": 0.01}
+    source = str(write_stacked(tmp_path / "data", kinds) if place is None else
+                 write_sets(tmp_path / "data", place, kinds))
+    problem = attach_data(formed(), source)
+    assert get_value(problem, ROLE) == "predict"
+    assert stale_reading(problem) == []
+    [found] = [item for item in inspect_data(problem)["findings"]
+               if item["id"] == SOUGHT]
+    assert found["level"] == "warning"
+    assert "どれを求めるかは、名前から決められません" in found["message"]
+    for sought, other in (("force", "moved"), ("moved", "force")):
+        problem = answered(problem, SOUGHT, sought)
+        shapes = problem["data"]["shapes"]
+        assert (shapes["array"]["origin"], shapes["target"]["origin"]) == (
+            other, sought
+        )
+        assert notes(problem, SOUGHT) == []
+
+    # 1 件に 1 つの値を出す課題に答え直すと, 今までと同じ読み方に戻す
+    valued = answer(problem, f"{PART}.shapes", ["value"])
+    assert stale_reading(valued) == [ROLE]
+    valued = reread_data(valued)
+    assert reading(valued)["way"] == SINGLE_WAY
+    assert not asked(valued, SOUGHT)["applies"]
+
+    # 前に入れたデータの記録には asks が無い. 読み方を変えない
+    valued["data"]["reading"]["sets"].pop("asks")
+    old = answer(valued, f"{PART}.shapes", ["field"])
+    assert stale_reading(old) == []
+    assert reread_data(old)["data"] == old["data"]
+
+
+@pytest.mark.parametrize("shape", ["value", "field"])
+def test_run_files_are_settled(tmp_path: Path, shape: str) -> None:
+    """
+    計算ごとの .npz は, 何も選ばなくても 1 件に集まる. 値を出す課題では, 読み直しを
+    求めない. 配列を出す課題では, どちらを求めるかを聞く
+    """
+    apart = write_sets(tmp_path / "apart", "{run}/{kind}", {"force": 1.0})
+    second, size = ("speed", (1,)) if shape == "value" else ("moved", (8, 8))
+    write_sets(apart, "{run}/{kind}", {second: 1.0}, shape=size)
+    place = tmp_path / "runs"
+    place.mkdir()
+    for run in sorted(apart.iterdir()):
+        np.savez(place / f"{run.name}.npz", **{
+            path.stem: np.load(path) for path in sorted(run.iterdir())
+        })
+    problem = attach_data(formed(shape), str(place))
+    assert stale_reading(problem) == []
+    assert reread_data(problem)["data"] == problem["data"]
+    assert asked(problem, SOUGHT)["applies"] == (shape == "field")
+    if shape == "field":
+        problem = answered(problem, SOUGHT, "force")
+        assert problem["data"]["shapes"]["target"]["origin"] == "force"
+    else:
+        assert "speed" in get_value(problem, "information.columns")
+
+
+def test_doubtful_names_are_paired(tmp_path: Path) -> None:
+    """
+    クラスごとのフォルダかもしれない名前でも, 配列を出す課題では 1 件に集めて読む.
+    種類と件のどちらで集めたのか分からない名前では, 選び直せる
+    """
+    kinds = {"plate": 1.0, "shell": 1.0}
+    source = write_sets(tmp_path / "data", "{kind}/{run}", kinds)
+    problem = attach_data(formed(), str(source))
+    assert not reading(problem)["clear"]
+    assert not asked(problem, SETS)["applies"]
+    problem = answered(problem, SOUGHT, "plate")
+    assert problem["data"]["shapes"]["target"]["origin"] == "plate"
+    classed = attach_data(formed("class"), str(source))
+    assert reading(classed)["way"] == SINGLE_WAY
+    assert notes(classed, SOUGHT) == []
+
+    # 計算の名前も言葉のとき
+    source = write_sets(tmp_path / "words", "{run}/{kind}", kinds, runs=RUNS)
+    problem = attach_data(formed(), str(source))
+    choices = asked(problem, SETS)["choices"]
+    assert [item["value"] for item in choices] == [KINDS_WAY, SWAPPED_WAY]
+    names = [reading_names(problem)]
+    [text] = notes(problem, SOUGHT)
+    assert f"「{SETS_TITLE}」" in text
+    problem = answered(problem, SETS, SWAPPED_WAY)
+    names.append(reading_names(problem))
+    assert sorted(map(sorted, names)) == [[*sorted(RUNS)], [*kinds]]
+
+
+def reading_names(problem: dict) -> list[str]:
+    """
+    求めたい配列に選べる, 種類の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    names: list[str]
+        名前
+    """
+    names = [item["value"] for item in asked(problem, SOUGHT)["choices"]]
+
+    return names
+
+
+def test_chosen_prediction_asks_the_answer(tmp_path: Path) -> None:
+    """
+    3 種類の配列のデータで「予測する」を選び直すと, 正解が付くまで学習できないこと
+    と, 残りの配列は入力に使わないことを伝える
+    """
+    source = write_sets(tmp_path / "data", "{run}/{kind}")
+    problem = answer(attach_data(formed(), str(source)), ROLE, "predict")
+    problem = reread_data(problem) if stale_reading(problem) else problem
+    assert reading(problem)["way"] == KINDS_WAY
+    [text] = notes(problem, SOUGHT)
+    assert "選ぶまでは、正解が無いので学習できません" in text
+    problem = answered(problem, SOUGHT, "moved")
+    shapes = problem["data"]["shapes"]
+    assert shapes["target"]["origin"] == "moved"
+    [text] = notes(problem, SOUGHT)
+    assert "入力に 1 種類の配列だけを使います" in text
+
+
 def test_apart_arrays_stay_apart(tmp_path: Path) -> None:
     """
     形の違う 2 つのフォルダでも, クラスを出す課題では, クラスごとのフォルダかもし

@@ -232,6 +232,26 @@ def test_values_beside_complex_fields(tmp_path: Path, way: str) -> None:
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
 
+@pytest.mark.parametrize(("beside", "names"), [
+    (("re",), ("real_part", "imag_part")),
+    (("im", "real_part"), ("real_part_", "imag_part"))
+])
+def test_part_names_differ_from_data(
+    tmp_path: Path, beside: tuple, names: tuple
+) -> None:
+    """
+    複素数の場を求める例で, 実部と虚部に付ける名前は, データの名前と重ならない. レイノ
+    ルズ数を re と書いたデータでも, 直す所の無い例が入る
+    """
+    wave = np.full((ITEMS, 8, 8), 1 + 2j, dtype="complex64")
+    problem = drafted(written(tmp_path / "data", WAYS[0], moved=wave,
+                              **{name: SPEED for name in beside}), "moved")
+    [line] = [item for item in formulas(problem) if "モデル" in item]
+    assert line.endswith(f"-> {names[0]} は target_real と同じ, "
+                         f"{names[1]} は target_imag と同じ")
+    assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
 def test_values_of_separate_files(tmp_path: Path) -> None:
     """
     1 件ずつの .npy に分けて置いた値を表の列として読んだ記録からも, .npz と同じ名前と

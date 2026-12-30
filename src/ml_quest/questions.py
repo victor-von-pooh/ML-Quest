@@ -88,6 +88,11 @@ COMPOSED = [USES_ML, {"id": f"{PART}.role", "equals": COMPOSE}]
 ASKED_ARRAYS = [{"id": "data.reading.sets.asks", "equals": True},
                 {"none": [{"id": f"{PART}.target.kind", "equals": "column"}]}]
 
+# そのデータで, 種類の名前と件の名前のどちらで集めたのかが, 名前だけでは分からない
+# とき
+CROSSED_ARRAYS = [{"id": "data.reading.sets.way", "in": ["kinds", "swapped"]},
+                  {"id": "data.reading.sets.readings.1.names", "filled": True}]
+
 # 式で組み立てる課題で, どの列の値が同じ件をまとめて分けるかの問いの識別子
 TOGETHER = f"{PART}.compose.together"
 
@@ -1658,13 +1663,16 @@ QUESTIONS: list[dict[str, Any]] = [
              "変えません。ここまでの問いは、データを見ずに答えます。データから"
              "考え始めると、何が予測できるかが先に立つためです。"},
     {"id": SETS, "section": 5, "kind": "choice", "required": False,
-     "when": [*COMPOSED, {"id": "data.reading.sets.files", "filled": True},
-              {"id": "data.reading.sets.settled", "filled": False}],
+     "when": [USES_ML, {"id": "data.reading.sets.files", "filled": True},
+              {"id": "data.reading.sets.settled", "filled": False},
+              {"any": [COMPOSED[1],
+                       {"all": [*ASKED_ARRAYS, *CROSSED_ARRAYS]}]}],
      "choices": [{"value": "kinds", "label": "名前の違う配列を集めて 1 件"},
                  {"value": "swapped", "label": "もう一方の名前で集めて 1 件",
                   "when": [{"id": "data.reading.sets.readings.1.names",
                             "filled": True}]},
-                 {"value": "single", "label": "1 つのファイルが 1 件"}],
+                 {"value": "single", "label": "1 つのファイルが 1 件",
+                  "when": COMPOSED[1:]}],
      "title": SETS_TITLE,
      "help": "部品にかかる力、形、温度から動いた量を求める課題のように、1 件に 2 種類"
              "以上の配列を使うなら、力や温度など、種類の名前が並んだものを選びま"

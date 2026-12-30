@@ -13,8 +13,8 @@ from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
 from ml_quest.form import COMPOSE
 from ml_quest.problem import (
-    GATHERED, PART_SETTLED, applies, get_value, is_answered, set_value,
-    settled_role
+    GATHERED, PART_SETTLED, active_value, applies, get_value, is_answered,
+    set_value, settled_role
 )
 from ml_quest.questions import (
     BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -39,6 +39,9 @@ SET_OPTIONS = (FOLDERS_OPTION, EXTRA_OPTION, INPUT_OPTION, TARGET_OPTION)
 # 問いの値. 名前の並びを種類とみなすか, 種類と計算を入れ替えるか, 1 つのファイルを
 # 1 件とするか
 KINDS_WAY, SWAPPED_WAY, SINGLE_WAY = "kinds", "swapped", "single"
+
+# 正解の種類の問いの識別子と, 配列を出す課題の答え
+TARGET_KIND, ARRAY_TARGET = f"{PART}.target.kind", "array"
 
 # 選択肢と文に並べる, 種類の名前の数
 SHOWN_KINDS = 6
@@ -76,8 +79,10 @@ def with_sets(
         件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
         (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
         settled (True. まとめ方を聞かない) と, 種類の数を役割を自動で決めるのに
-        使うなら gathered (True). readings の項目には, 正解を名前で決めたかの named
-        を足す. 組に見えないか, 読み方を設定で選んでいれば None
+        使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くなら
+        asks (True. 前に入れたデータを読み直すときは, 前の記録にあれば). readings
+        の項目には, 正解を名前で決めたかの named を足す. 組に見えないか, 読み方を設
+        定で選んでいれば None
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -96,11 +101,19 @@ def with_sets(
     ]}
     if is_settled(guess):
         record["settled"] = True
+    old = sets_record(problem)
+    if "asks" in (old or {}) or not is_same_place(problem, location):
+        record["asks"] = True
+    if old is not None and old.get("values") and same_sets(old, record):
+        record["values"] = old["values"]
     if gathers_inputs(problem, location, record):
         record["gathered"] = True
     if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
         record |= {"sought": chosen_sought(problem, record)}
+    elif predicts_arrays(problem, record):
+        record |= {"way": predicted_way(problem, record)}
+        record |= {"sought": predicted_sought(problem, record)}
     options = set_options(options, record)
 
     return options, record
@@ -183,56 +196,115 @@ def apart_sets(problem: dict, record: Optional[dict]) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        way を kinds にした記録. 種類と件を名前と形から決められないか, 「式で組み
-        立てる」で自分で読み方を選んでいるなら None
+        way を組にし, apart (True. 組でしか読めない) を足した記録. 種類と件を
+        名前と形から決められないか, 「式で組み立てる」で自分で読み方を選んでいるか,
+        もう組として読んでいたなら None
     """
     if record is None or not record["clear"] or (
         record["way"] != SINGLE_WAY or composes_with(problem, record)
     ):
         return None
-    record = {**record, "way": KINDS_WAY}
+    record = {**record, "way": predicted_way(problem, record), "apart": True}
+    record["sought"] = predicted_sought(problem, record)
 
     return record
 
 
-def told_apart(problem: dict, record: dict, values: list[str]) -> dict:
+def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
     """
-    組でしか読めないデータの記録に, 種類が配列か値かと, 求めたい配列を足して返す
-    関数
+    読んで分かった, 表の列にした種類の名前を, 記録に足して返す関数
 
     Parameters
     ----------
     problem: dict
         データを入れる前の問題の設定
     record: dict
-        apart_sets の記録
+        読んだときの記録
     values: list[str]
         1 件に 1 つの値なので, 表の列にした種類の名前
 
     Returns
     ----------
     record: dict
-        values と, apart (True. 組でしか読めない) と, asks (求めたい配列を聞くか.
-        値のほかに 2 種類以上の配列があるとき) と, sought を足した記録
+        values と, 組にして読んだなら apart (値と配列は形が違い, 組でしか読めない)
+        を足し, asks と, 予測に使う課題の sought を, 値を除いて決め直した記録
     """
-    fields = {*record["readings"][0]["names"]} - {*values}
-    record = {**record, "values": values, "apart": True,
-              "asks": len(fields) > 1}
-    record["sought"] = apart_sought(problem, record)
+    record = {key: value for key, value in record.items() if key != "values"}
+    if values:
+        record["values"] = values
+    if values and record["way"] != SINGLE_WAY:
+        record["apart"] = True
+    if "asks" in record:
+        fields = {*record["readings"][0]["names"]} - {*values}
+        record["asks"] = len(fields) > 1
+    if record["way"] != SINGLE_WAY and not composes_with(problem, record):
+        record["sought"] = predicted_sought(problem, record)
 
     return record
 
 
-def apart_sought(problem: dict, record: dict) -> Optional[str]:
+def predicts_arrays(problem: dict, record: dict) -> bool:
     """
-    組でしか読めないデータを予測に使う課題で, 今の答えでの求めたい配列を返す関数
+    「予測する」で配列を出す課題で, 組にした 1 件から正解の配列を選ぶかを返す関数
+
+    1 つのファイルを 1 件とすると, 入力の配列ごとの正解が無く, 学習できない. クラス
+    ごとのフォルダかもしれないと迷う名前でも, 組にする
 
     Parameters
     ----------
     problem: dict
         問題の設定
     record: dict
-        told_apart の記録
+        with_sets の記録
+
+    Returns
+    ----------
+    predicts: bool
+        選ぶなら True. 残りの配列を使わず, 名前で分かる入力と正解だけを読むデータ
+        と, asks の無い, 前に入れたデータの記録なら, 前の読み方を変えない
+    """
+    paired = record.get("plain") is not None and not record.get("settled")
+    predicts = record.get("asks") is True and not paired and (
+        not is_composed(problem)
+        and active_value(problem, TARGET_KIND) == ARRAY_TARGET
+    )
+
+    return predicts
+
+
+def predicted_way(problem: dict, record: dict) -> str:
+    """
+    予測に使う課題で, 組にして読むときの, 組の読み方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        with_sets の記録
+
+    Returns
+    ----------
+    way: str
+        問いの値 (1 つのファイルを 1 件とする答えは, 式で組み立てる課題だけのもの
+        なので使わない)
+    """
+    way = chosen_way(problem, record)
+    way = KINDS_WAY if way == SINGLE_WAY else way
+
+    return way
+
+
+def predicted_sought(problem: dict, record: dict) -> Optional[str]:
+    """
+    予測に使う課題で, 今の答えでの求めたい配列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        way が kinds の記録
 
     Returns
     ----------
@@ -241,7 +313,7 @@ def apart_sought(problem: dict, record: dict) -> Optional[str]:
         前なら None)
     """
     sought = chosen_sought(problem, record)
-    sought = sought if record["asks"] and (
+    sought = sought if record.get("asks") and (
         sought not in (record.get("values") or [])
     ) else None
 
@@ -292,6 +364,29 @@ def chosen_role(problem: dict) -> bool:
     return chosen
 
 
+def is_same_place(problem: dict, location: Path) -> bool:
+    """
+    前に入れたデータを読み直すところかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    location: Path
+        これから読むデータの場所
+
+    Returns
+    ----------
+    same: bool
+        読んだ記録があり, 場所も同じなら True
+    """
+    same = get_value(problem, "data.reading") is not None and (
+        get_value(problem, "data.source") == str(location)
+    )
+
+    return same
+
+
 def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
     """
     1 件に 2 種類以上の入力の配列がそろうことを, 役割を自動で決めるのに使うかを返
@@ -318,8 +413,7 @@ def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
     """
     if not record["clear"] or len(record["readings"][0]["names"]) < 3:
         return False
-    old = get_value(problem, "data.reading")
-    if old is not None and get_value(problem, "data.source") == str(location):
+    if is_same_place(problem, location):
         gathered = get_value(problem, GATHERED) is True
         return gathered
     gathered = not chosen_role(problem)
@@ -515,18 +609,23 @@ def sets_changed(problem: dict) -> Optional[str]:
     record = sets_record(problem)
     if record is None or not applies(problem, BY_ID[ROLE]):
         return None
-    composed, apart = is_composed(problem), record.get("apart") is True
+    composed = is_composed(problem)
+    gathered = record.get("apart") is True or predicts_arrays(problem, record)
     way = chosen_way(problem, record) if composed else (
-        KINDS_WAY if apart else SINGLE_WAY
+        predicted_way(problem, record) if gathered else SINGLE_WAY
     )
     if way != record["way"]:
-        key = ROLE if not composed or not (
-            is_answered(get_value(problem, SETS)) or SINGLE_WAY == way
-            or not record["clear"]
-        ) else SETS
+        if composed:
+            asked = is_answered(get_value(problem, SETS)) or (
+                way == SINGLE_WAY or not record["clear"]
+            )
+        else:
+            # 役割か出すものの答えで, 組にするかが変わるとき以外
+            asked = SINGLE_WAY not in (way, record["way"])
+        key = SETS if asked else ROLE
         return key
     sought = chosen_sought(problem, record) if composed else (
-        apart_sought(problem, record) if apart else None
+        predicted_sought(problem, record) if gathered else None
     )
     key = None if sought == record.get("sought") else SOUGHT
 
@@ -741,7 +840,7 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
         # 1 件に 1 つの値は表の列なので, 1 種類の配列だけを使う課題でも使える
         return None
     if not is_composed(problem) and applies(problem, BY_ID[SOUGHT]):
-        note = apart_note(problem, record)
+        note = answer_note(problem, record)
         return note
     if not is_composed(problem):
         # クラスごとのフォルダを予測に使う課題では, 組にするように勧めない
@@ -790,17 +889,17 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
     return note
 
 
-def apart_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
+def answer_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
     """
-    組でしか読めない配列を予測に使う課題で, どれを正解にしたかを伝える, 気付きの中
-    身を返す関数
+    組にした配列を予測に使う課題で, どれを正解にしたかを伝える, 気付きの中身を返す
+    関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     record: dict
-        told_apart の記録 (配列が 2 種類以上)
+        組として読んだ記録 (配列が 2 種類以上)
 
     Returns
     ----------
@@ -816,11 +915,16 @@ def apart_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
         texts = [
             f"1 件に {named(names)} の {len(names)} つの配列を集め、"
             f"{reading['items']:,} 件として読みました。",
+            f"種類と件を逆に読んでいるなら、「{SETS_TITLE}」で選び直してください。"
+            if len(record["readings"]) > 1
+            and not is_answered(get_value(problem, SETS)) else "",
             f"名前から、{target} を求めたい配列 (正解) としました。違うなら、"
             f"「{SOUGHT_TITLE}」で選び直してください。" if named_target else
             "どれを求めるかは、名前から決められません。"
-            f"「{SOUGHT_TITLE}」で選んでください。選ぶまでは、仮に {target} を"
-            "求めたい配列 (正解) とします。"
+            f"「{SOUGHT_TITLE}」で選んでください。" + (
+                "選ぶまでは、正解が無いので学習できません。" if target is None else
+                f"選ぶまでは、仮に {target} を求めたい配列 (正解) とします。"
+            )
         ]
     if len(names) > 2:
         texts.append(
