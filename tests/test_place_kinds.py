@@ -16,7 +16,7 @@ from ml_quest import (
     answer, attach_data, check, make_project, questions, reread_data
 )
 from ml_quest.place_kinds import (
-    AMOUNTS, CLASSES, MOST_KINDS, is_class_name, target_integers
+    AMOUNTS, CLASSES, MOST_KINDS, PICKED, is_class_name, target_integers
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import INTEGERS, SOUGHT
@@ -97,6 +97,28 @@ def segments(numbers: np.random.Generator, count: int = 5) -> np.ndarray:
     return np.repeat(numbers.integers(0, count, 8), numbers.integers(5, 15, 8))
 
 
+def people(numbers: np.random.Generator, most: int = 2) -> np.ndarray:
+    """
+    1 人ずつ出入りする部屋の, 時刻ごとの人数を作る関数
+
+    Parameters
+    ----------
+    numbers: np.random.Generator
+        乱数
+    most: int = 2
+        一番多いときの人数
+
+    Returns
+    ----------
+    counts: np.ndarray
+        1 列の人数
+    """
+    steps = numbers.choice([-1, 0, 1], 200, p=[0.1, 0.8, 0.1])
+    walk = np.cumsum(steps) % (2 * most)
+
+    return np.minimum(walk, 2 * most - walk)
+
+
 # 正解の作り方から, 1 件を作る関数と, 名前の手がかりが無いときの見分けた結果
 WAYS: dict[str, tuple[Callable, str]] = {
     "図形": (shapes_of, CLASSES),
@@ -111,8 +133,20 @@ WAYS: dict[str, tuple[Callable, str]] = {
         lambda numbers: numbers.poisson(0.2, (SIZE, SIZE)), AMOUNTS
     ),
     "点数": (lambda numbers: numbers.integers(0, 6, (SIZE, SIZE)), AMOUNTS),
+    "場所で密度の違う個数": (lambda numbers: numbers.poisson(
+        np.exp(smooth(numbers, 40) / 10 - 3)
+    ), AMOUNTS),
     "高さ": (lambda numbers: smooth(numbers, 40), AMOUNTS),
-    "粗い明るさ": (lambda numbers: smooth(numbers, 8), AMOUNTS)
+    "粗い明るさ": (lambda numbers: smooth(numbers, 8), AMOUNTS),
+    "3 段だけの高さ": (lambda numbers: smooth(numbers, 3), AMOUNTS),
+    "0 から 2 人までの人数": (people, AMOUNTS),
+    # 次の 2 つは, 値だけでは逆のものと区別できない (名前か問いで決める)
+    "番号の順に重なる層": (lambda numbers: np.repeat(np.digitize(
+        np.arange(SIZE), np.sort(numbers.integers(4, 20, 2))
+    )[:, None], SIZE, 1), AMOUNTS),
+    "同じ数が続く個数": (
+        lambda numbers: np.repeat(numbers.poisson(6, 20), 6), CLASSES
+    )
 }
 
 
@@ -193,6 +227,20 @@ def test_other_values_are_plain_numbers(change: Callable) -> None:
     assert target_integers(loaded(items), {
         "shape": [1, SIZE, SIZE], "origin": "masks"
     }) is None
+
+
+def test_unseen_kind_is_not_needed() -> None:
+    """
+    中身を見る件に 0 と 1 しか無くても, ほかの件に 2 があれば 3 種類と数え, 止まらず
+    に見分ける
+    """
+    numbers = np.random.default_rng(0)
+    items = [shapes_of(numbers, 2) for _ in range(PICKED + 8)]
+    spots = np.linspace(0, len(items) - 1, PICKED).astype(int)
+    items[min({*range(len(items))} - {*spots.tolist()})][0, 0] = 2
+    assert target_integers(loaded(items), {"shape": [1, SIZE, SIZE]}) == {
+        "count": 3, "guess": CLASSES
+    }
 
 
 def test_fraction_inside_is_found() -> None:

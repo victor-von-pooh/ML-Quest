@@ -20,9 +20,10 @@ MOST_KINDS = 50
 PICKED, MOST_VALUES = 32, 4_000_000
 
 # 種類の番号とみなす, 隣と同じ値になる割合の下限 (偶然そうなる分を 0, 全てを 1 とす
-# る) と, 隣と違うときの差の大きさの下限 (無作為に選んだ 2 つの差を 1 とする). 明るさや
-# 高さは隣と近い値になり, ばらばらの個数は隣と同じ値になるのが偶然だけ
-LEAST_SAME, LEAST_GAP = 0.2, 0.65
+# る) と, 隣と違うときの差の大きさの下限 (差が 1 だけなら 0, 無作為に選んだ 2 つの差と
+# 同じなら 1 とする). ばらばらの個数は隣と同じ値になるのが偶然だけで, 高さや人数は隣と
+# 1 ずつしか変わらない. 割合の下限をこれより下げると, 場所によって密度の違う個数が入る
+LEAST_SAME, LEAST_GAP = 0.2, 0.5
 
 # 種類の番号に付ける名前の最後の語と, その後ろに付くことのある語と, 個数などを表す語
 CLASS_WORDS = {
@@ -110,7 +111,7 @@ def picked_items(data: Any, padded: Optional[Mapping]) -> list[np.ndarray]:
 
 def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
     """
-    隣どうしがほとんど同じ値で, 変わる所の差が値の大きさに関わらないかを返す関数
+    隣どうしがほとんど同じ値で, 変わる所では離れた値にも移るかを返す関数
 
     Parameters
     ----------
@@ -142,9 +143,12 @@ def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
     if total == same or chance == 1:
         return False
     usual = float((pairs * gaps).sum()) / (1 - chance)
-    scattered = (same / total - chance) / (1 - chance) >= LEAST_SAME and (
-        gap / (total - same) >= LEAST_GAP * usual
-    )
+
+    # 値の数が少ないと, 無作為に選んだ 2 つの差も 1 に近いので, 1 を引いて比べる. 見た
+    # 件に 0 と 1 しか無ければ, 比べる 2 つがどちらも 0 になる. そのときも種類とみなせる
+    # ように, 計算の丸めの分だけ下限を緩める
+    far = gap / (total - same) - 1 >= LEAST_GAP * (usual - 1) - 1e-9
+    scattered = far and (same / total - chance) / (1 - chance) >= LEAST_SAME
 
     return scattered
 
