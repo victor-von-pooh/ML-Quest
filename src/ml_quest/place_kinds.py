@@ -18,10 +18,13 @@ CLASSES, AMOUNTS = "classes", "amounts"
 # は, 名前によらず入らない)
 MOST_KINDS = 50
 
-# 境目や, 何か分からない所のように, 種類を付けない所に付ける番号 (1 バイトの整数の最
-# 大. 写真の画素ごとの種類の番号で, よく使う). 種類の番号より離れているときだけ, 数え
-# ない所とみなす
-BLANK = 255
+# 境目や, 何か分からない所のように, 種類を付けない所に付ける番号. 写真では 1 バイトの
+# 整数の最大, 点群や部屋の計測では UNKNOWN, 学習のコードから書き出した正解では誤差の計
+# 算が飛ばす番号をよく使う. UNKNOWN のほかは種類の番号より離れているので, 個数などに混
+# ざっていても数えない所とみなす. UNKNOWN は 0 の隣なので, 個数などでは値の 1 つとみ
+# なす
+BLANK, UNKNOWN, SKIPPED = 255, -1, -100
+BLANKS = (BLANK, UNKNOWN, SKIPPED)
 
 # 中身を見る件の数と, 値の数の上限 (大きい立体でも, すぐ読み終わるように)
 PICKED, MOST_VALUES = 32, 4_000_000
@@ -61,10 +64,11 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        count (値の数. 0 から count - 1 まで) と guess (CLASSES か AMOUNTS) と, 残り
-        の値から離れた BLANK があれば blank (BLANK. 数えない所とみなし, count に入れ
-        ない). 選んだ種類の所だけを 1 にした並びなら, marks (True) と, count に種類の
-        数. 値が 0 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
+        count (最大の値に 1 を足した数) と guess (CLASSES か AMOUNTS) と, 1 から始ま
+        れば first (1) と, 数えない所の番号とみなすものがあれば blank (BLANKS の 1
+        つ. count に入れない. UNKNOWN は, 種類の番号のときだけ数えない所とみなす).
+        選んだ種類の所だけを 1 にした並びなら, marks (True) と, count に種類の数. 値
+        が 0 か 1 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
     """
     frame = data.frame
     ends = frame.reindex(columns=["target_min", "target_max"]).dropna()
@@ -72,30 +76,59 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
         (ends % 1 != 0).any(axis=None)
     ):
         return None
-    most = int(ends["target_max"].max())
-    marked = most == BLANK
-    if ends["target_min"].min() != 0 or not (
-        marked or 1 <= most < MOST_KINDS
-    ) or getattr(data, "file_loader", None) is None:
+    least, most = int(ends["target_min"].min()), int(ends["target_max"].max())
+    blank = next((end for end in (least, most) if end in BLANKS), None)
+    if getattr(data, "file_loader", None) is None or blank is None and not (
+        is_numbered(least, most)
+    ):
         return None
     items = picked_items(data, trait.get("padded"))
     if any((item % 1 != 0).any() for item in items):
         return None
-    if marked:
-        most = most_beside_blank(data, items, trait.get("padded"))
-        if most is None:
+    if blank is not None:
+        least, most = ends_beside_blank(
+            data, items, trait.get("padded"), blank
+        ) or (0, 0)
+        if not is_numbered(least, most):
             return None
-    kinds = marked_kinds(frame, trait, items)
+    kinds = marked_kinds(frame, trait, items) if blank is None else None
     if kinds is not None:
         return {"count": kinds, "guess": CLASSES, "marks": True}
-    count = most + 1
-    classes = count == 2 or names_kinds(str(trait.get("origin") or "")) or (
-        is_scattered(items, count, BLANK if marked else None)
-    )
+    name, count = str(trait.get("origin") or ""), most + 1
+    if blank == UNKNOWN:
+        # 残りが 0 と 1 だけなら, 向き (-1, 0, 1) のことも多いので, 名前だけで見分け
+        # る
+        classes = is_class_name(name) or count > 2 and (
+            is_scattered(items, count, blank)
+        )
+    else:
+        classes = count == 2 or names_kinds(name) or (
+            is_scattered(items, count, blank)
+        )
     record = {"count": count, "guess": CLASSES if classes else AMOUNTS,
-              **({"blank": BLANK} if marked else {})}
+              **({"first": least} if least else {}),
+              **({"blank": blank} if blank is not None else {})}
 
     return record
+
+
+def is_numbered(least: int, most: int) -> bool:
+    """
+    整数の範囲が, 種類の番号として使える範囲かを返す関数
+
+    Parameters
+    ----------
+    least: int
+        最小の値
+    most: int
+        最大の値
+
+    Returns
+    ----------
+    numbered: bool
+        0 か 1 から始まり, 2 つ以上の値があり, MOST_KINDS より小さければ True
+    """
+    return least in (0, 1) and least < most < MOST_KINDS
 
 
 def marked_kinds(
@@ -138,11 +171,12 @@ def marked_kinds(
     return count if once else None
 
 
-def most_beside_blank(
-    data: Any, items: Sequence[np.ndarray], padded: Optional[Mapping]
-) -> Optional[int]:
+def ends_beside_blank(
+    data: Any, items: Sequence[np.ndarray], padded: Optional[Mapping],
+    blank: int
+) -> Optional[tuple[int, int]]:
     """
-    BLANK のある正解の配列の, BLANK を除いた最大の値を返す関数
+    数えない所の番号のある正解の配列の, それを除いた最小と最大の値を返す関数
 
     Parameters
     ----------
@@ -152,31 +186,41 @@ def most_beside_blank(
         picked_items で選んで読んだ配列
     padded: Optional[Mapping]
         後ろを埋めてそろえた軸と, 元の長さの列
+    blank: int
+        数えない所の番号
 
     Returns
     ----------
-    most: Optional[int]
-        最大の値. 選んだ件に MOST_KINDS 以上の値があれば (明るさなど), 残りを読まず
-        に None. 0 と BLANK だけなら, BLANK も種類の 1 つなので None
+    ends: Optional[tuple[int, int]]
+        最小と最大の値. 選んだ件の値の範囲が種類の番号に使えなければ (明るさや, 正負
+        の整数など), 残りを読まずに None. ほかの値が 0 だけなら, blank も種類の 1 つ
+        なので None
     """
-    picked = max(int(item[item != BLANK].max(initial=0)) for item in items)
-    if not 1 <= picked < MOST_KINDS:
+    held = [item[item != blank] for item in items]
+    held = [item for item in held if item.size]
+    if not held or min(item.min() for item in held) < 0 or not (
+        1 <= max(item.max() for item in held) < MOST_KINDS
+    ):
         return None
 
-    # 少しの件にしか無い種類もあるので, BLANK のある件は全て読む
+    # 少しの件にしか無い種類もあるので, blank のある件は全て読む
     rows = data.frame.dropna(subset=[TARGET_NAME, "target_max"])
-    blanks = rows["target_max"] == BLANK
-    most = max([picked, *rows.loc[~blanks, "target_max"].astype(int)])
+    blanks = (rows[["target_min", "target_max"]] == blank).any(axis=1)
+    ends = [*rows.loc[~blanks, "target_min"], *rows.loc[~blanks, "target_max"],
+            *(float(item.min()) for item in held),
+            *(float(item.max()) for item in held)]
     for _, row in rows[blanks].iterrows():
         item = read_item(data, row, padded)
-        held = item[item != BLANK]
-        if (held % 1 != 0).any():
+        item = item[item != blank]
+        if not item.size:
+            continue
+        if (item % 1 != 0).any() or item.min() < 0 or (
+            item.max() >= MOST_KINDS
+        ):
             return None
-        most = max(most, int(held.max(initial=0)))
-        if most >= MOST_KINDS:
-            return None
+        ends += [float(item.min()), float(item.max())]
 
-    return most
+    return int(min(ends)), int(max(ends))
 
 
 def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
@@ -196,24 +240,34 @@ def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
     record: Optional[dict]
         count (最大の値に 1 を足した数. 1 から始まる番号でも, そのまま使えるように)
         と guess (CLASSES か AMOUNTS. 点の並びの順には意味が無いので, 隣と同じかでな
-        く名前で決める). 1 点に 1 つの整数でないか, 全て 0 か, MOST_KINDS より多ければ
-        None
+        く名前で決める) と, 数えない所の番号とみなすものがあれば blank (BLANKS の 1
+        つ. count に入れない). 1 点に 1 つの整数でないか, 全て 0 か, MOST_KINDS より多
+        いか, BLANKS のほかに負の値があれば None
     """
     if trait.get("complex") or trait.get("shape", [0])[1:] != [1]:
         return None
     most = 0
+    blanks: set[int] = set()
 
     # 少しの件にしか無い種類もあるので, 整数でない値が出るまで全て読む
     for values in read_items(data, trait["column"]):
-        if (values % 1 != 0).any() or values.min() < 0 or (
-            values.max() >= MOST_KINDS
+        empty = np.isin(values, BLANKS)
+        blanks |= {*values[empty].astype(int).tolist()}
+        values = values[~empty]
+        if (values % 1 != 0).any() or values.min(initial=0) < 0 or (
+            values.max(initial=0) >= MOST_KINDS
         ):
             return None
-        most = max(most, int(values.max()))
-    if not most:
+        most = max(most, int(values.max(initial=0)))
+    if not most or len(blanks) > 1:
         return None
-    classes = most == 1 or is_class_name(str(trait["column"]), PART_WORDS)
-    record = {"count": most + 1, "guess": CLASSES if classes else AMOUNTS}
+
+    # -1 と 0 と 1 だけなら, 向きのことも多いので, 名前だけで見分ける
+    classes = most == 1 and UNKNOWN not in blanks or (
+        is_class_name(str(trait["column"]), PART_WORDS)
+    )
+    record = {"count": most + 1, "guess": CLASSES if classes else AMOUNTS,
+              **({"blank": blanks.pop()} if blanks else {})}
 
     return record
 

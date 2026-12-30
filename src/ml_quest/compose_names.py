@@ -352,6 +352,36 @@ def point_text(trait: Mapping) -> str:
     return text
 
 
+def integers_text(integers: Mapping[str, Any], unit: str) -> str:
+    """
+    正解の配列に入った整数の範囲を, 名前の説明の文にする関数
+
+    Parameters
+    ----------
+    integers: Mapping[str, Any]
+        place_kinds の target_integers か point_integers の結果
+    unit: str
+        種類の所だけを 1 にした並びで, 1 が 1 つあるもの. 例: 場所
+
+    Returns
+    ----------
+    text: str
+        例: 0 から 3 の整数と、数えない所の 255
+    """
+    if integers.get("marks"):
+        return f"{unit}ごとに 1 が 1 つだけで、残りは 0"
+    blank, most = integers.get("blank"), integers["count"] - 1
+
+    # -1 は, 種類の番号とみなすときだけ数えない所なので, 値の範囲だけを伝える
+    text = f"-1 から {most} の整数" if blank == -1 else (
+        f"{integers.get('first', 0)} から {most} の整数" + (
+            "" if blank is None else f"と、数えない所の {blank}"
+        )
+    )
+
+    return text
+
+
 def trait_text(
     trait: Mapping, origin: Optional[str] = None, noun: str = ""
 ) -> str:
@@ -397,12 +427,8 @@ def trait_text(
     if trait.get("complex"):
         words.append("複素数")
     if trait.get("integers"):
-        blank = trait["integers"].get("blank")
-        unit = "1 件" if trait["shape"][0] == 1 else "場所"
-        words.append(f"{unit}ごとに 1 が 1 つだけで、残りは 0" if (
-            trait["integers"].get("marks")
-        ) else f"0 から {trait['integers']['count'] - 1} の整数" + (
-            "" if blank is None else f"と、数えない所の {blank}"
+        words.append(integers_text(
+            trait["integers"], "1 件" if trait["shape"][0] == 1 else "場所"
         ))
 
     # 組のどちらかと, 件の側のフォルダの名前 (式の名前は image か audio になり,

@@ -16,8 +16,8 @@ from ml_quest import (
     answer, attach_data, check, make_project, questions, reread_data
 )
 from ml_quest.place_kinds import (
-    AMOUNTS, BLANK, CLASSES, MOST_KINDS, PICKED, is_class_name,
-    target_integers
+    AMOUNTS, BLANK, CLASSES, MOST_KINDS, PICKED, SKIPPED, UNKNOWN,
+    is_class_name, target_integers
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import INTEGERS, SOUGHT
@@ -54,6 +54,28 @@ def shapes_of(numbers: np.random.Generator, count: int = 4) -> np.ndarray:
         mask[top:top + 8, left:left + 8] = kind
 
     return mask
+
+
+def marked(item: np.ndarray, blank: int) -> np.ndarray:
+    """
+    初めの 1 割の場所を, 数えない所の番号にする関数
+
+    Parameters
+    ----------
+    item: np.ndarray
+        整数の正解
+    blank: int
+        数えない所の番号
+
+    Returns
+    ----------
+    item: np.ndarray
+        番号を替えた写し
+    """
+    item = item.copy()
+    item[:max(len(item) // 10, 2)] = blank
+
+    return item
 
 
 def edged(mask: np.ndarray, blank: int = BLANK) -> np.ndarray:
@@ -281,11 +303,11 @@ def test_integers_are_told_apart(way: str) -> None:
 @pytest.mark.parametrize("change", [
     lambda item: item * 0, lambda item: item * BLANK // 3,
     lambda item: item * MOST_KINDS, lambda item: item * 0.5,
-    lambda item: item + 1
-], ids=["0 と 255 だけ", "明るさ", "種類が多い", "小数", "1 から始まる"])
+    lambda item: item + 2
+], ids=["0 と 255 だけ", "明るさ", "種類が多い", "小数", "2 から始まる"])
 def test_other_values_beside_255_are_plain(change: Callable) -> None:
     """
-    255 のほかが, 0 から始まる, MOST_KINDS 種類までの整数でなければ, 255 を数えない
+    255 のほかが, 0 か 1 から始まる, MOST_KINDS 種類までの整数でなければ, 255 を数えない
     所とみなさない. 0 と 255 だけの正解では, 255 が物の所のことが多い
     """
     numbers = np.random.default_rng(0)
@@ -325,12 +347,15 @@ def test_unseen_item_beside_255_is_counted(
 
 
 @pytest.mark.parametrize("change", [
-    lambda item: item + 1, lambda item: item + 0.5, lambda item: item * 0,
-    lambda item: item * MOST_KINDS, lambda item: item - 1
-], ids=["1 から始まる", "小数", "1 つの値だけ", "種類が多い", "負の数"])
+    lambda item: item + 2, lambda item: item + 0.5, lambda item: item * 0,
+    lambda item: item * MOST_KINDS, lambda item: item - 2,
+    lambda item: item * -1, lambda item: item * 0 - 1
+], ids=["2 から始まる", "小数", "1 つの値だけ", "種類が多い", "-2 から始まる",
+        "負の数だけ", "-1 だけ"])
 def test_other_values_are_plain_numbers(change: Callable) -> None:
     """
-    0 から始まる, MOST_KINDS 種類までの整数でなければ, 名前によらず記録を作らない
+    0 か 1 から始まる, MOST_KINDS 種類までの整数でなければ, 名前によらず記録を作らな
+    い
     """
     numbers = np.random.default_rng(0)
     items = [change(shapes_of(numbers).astype("float64"))
@@ -338,6 +363,39 @@ def test_other_values_are_plain_numbers(change: Callable) -> None:
     assert target_integers(loaded(items), {
         "shape": [1, SIZE, SIZE], "origin": "masks"
     }) is None
+
+
+@pytest.mark.parametrize("way", [
+    way for way in WAYS if "数えない" not in way and "分からない" not in way
+])
+@pytest.mark.parametrize("change, more", [
+    (lambda item: item + 1, {"first": 1}),
+    (lambda item: marked(item, SKIPPED), {"blank": SKIPPED}),
+    (lambda item: marked(item, UNKNOWN), {"blank": UNKNOWN}),
+    (lambda item: marked(item + 1, UNKNOWN), {"first": 1, "blank": UNKNOWN})
+], ids=["1 から", "-100", "-1", "1 からと -1"])
+def test_other_marks_keep_the_guess(
+    way: str, change: Callable, more: dict
+) -> None:
+    """
+    1 から始まる番号でも, 数えない所が -1 か -100 でも, 番号の付け方だけが違う正解と
+    同じに見分ける. 0 と 1 に -1 が混ざるときは, 向きと区別できないので, 名前で決める
+    """
+    numbers = np.random.default_rng(3)
+    items = [change(WAYS[way][0](numbers).astype("float64"))
+             for _ in range(ITEMS)]
+    count = 1 + int(max(item.max() for item in items))
+    kinds = count - more.get("first", 0)
+    for origin in ("targets", "masks"):
+        record = target_integers(loaded(items), {
+            "shape": [1, *items[0].shape], "origin": origin
+        })
+        guess = record.pop("guess")
+        assert record == {"count": count, **more}
+        if origin == "masks":
+            assert guess == CLASSES
+        elif kinds > 2 or more == {"blank": SKIPPED}:
+            assert guess == WAYS[way][1]
 
 
 def test_unseen_kind_is_not_needed() -> None:

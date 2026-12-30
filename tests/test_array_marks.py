@@ -92,6 +92,14 @@ def test_other_marks_are_not_single(make: Callable) -> None:
     assert record == {"count": 2, "guess": CLASSES}
 
 
+def test_unknown_marks_are_not_single() -> None:
+    """
+    -1 が混ざると, 1 が 2 つあっても合計が 1 になる. 選んだ印とはみなさない
+    """
+    rows = np.array([[1, 1, -1], [-1, 1, 1], [1, -1, 1]])[:, None]
+    assert "marks" not in (seen([*rows, *rows]) or {})
+
+
 def test_padded_row_is_a_series() -> None:
     """
     長さをそろえた 1 列は, 種類でなく時刻の順なので, 0 と 1 の番号とみなす

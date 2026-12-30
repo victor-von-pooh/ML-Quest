@@ -1,12 +1,15 @@
 # 求めたい配列に, 場所ごとの種類の番号 (写真の画素ごとの物の種類, 時刻ごとの動作の種類
 # など) が入った課題と, 1 件に 1 つの種類の番号 (ロボットの動作の番号など) を求める課題
 # の, 役割「式で組み立てる」の欄に入れる式の例
-from typing import Container, NamedTuple, Optional, Sequence
+from typing import (
+    Any, Container, Mapping, NamedTuple, Optional, Sequence
+)
 
 from ml_quest.compose_names import free_name
 from ml_quest.compose_padded import (
     CLEARED_NAME, COUNTED_NAME, Padded, blank_lines, kept_line, kept_name
 )
+from ml_quest.place_kinds import UNKNOWN
 from ml_quest.questions import INTEGERS_TITLE
 
 # 場所の軸に付ける文字 (einsum の式で, 件を b, 種類を c, 正解の配列のチャンネルを d
@@ -40,6 +43,32 @@ class Integers(NamedTuple):
     first: int = 0
     blank: Optional[int] = None
     marks: bool = False
+
+
+def integers_from(record: Mapping[str, Any], classes: bool) -> Integers:
+    """
+    見分けた結果の記録と, 種類の番号とみなすかから, 例に使う整数の記録を作る関数
+
+    Parameters
+    ----------
+    record: Mapping[str, Any]
+        target_integers か value_integers か point_integers の結果
+    classes: bool
+        種類の番号とみなすか
+
+    Returns
+    ----------
+    integers: Integers
+        値の数など. 大きさに意味のある数なら, -1 は数えない所でなく値の 1 つなので,
+        一番小さい値にする
+    """
+    first, blank = int(record.get("first") or 0), record.get("blank")
+    if blank == UNKNOWN and not classes:
+        first, blank = UNKNOWN, None
+    integers = Integers(int(record["count"]), classes, first, blank,
+                        bool(record.get("marks")))
+
+    return integers
 
 
 def integers_note(
