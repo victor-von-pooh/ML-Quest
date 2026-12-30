@@ -522,6 +522,32 @@ def test_given_options_are_kept(tmp_path: Path) -> None:
     assert text.startswith("action だけを表として読みました。qpos、qvel は")
 
 
+@pytest.mark.parametrize("shapes, lead", [
+    ({"x": (4,), "y": (3,)}, "y"), ({"x": (4,), "y": (3,), "z": (2,)}, "y"),
+    ({"inputs": (1, 8, 8), "targets": (1, 8, 8), "speed": ()}, "targets")
+], ids=lambda value: "-".join(value) if isinstance(value, dict) else "")
+def test_input_can_be_sought(
+    tmp_path: Path, shapes: dict, lead: str
+) -> None:
+    """
+    x や inputs のように入力らしい名前の配列も, 求めたい配列に選べる. 残りから逆向き
+    に求める例になり, 選び直せば元の向きに戻る
+    """
+    source = write_log(tmp_path / "log.npz", shapes)
+    problem = attach_data(started(), str(source))
+    first, *rest = shapes
+    turned = reread_data(answer(problem, SOUGHT, first))
+    assert stale_reading(turned) == [] and reread_data(turned) == turned
+    names = turned["data"]["shapes"]
+    assert names["array"]["origin"] == lead
+    assert names["target"]["origin"] == first
+    assert get_value(turned, NAMES).splitlines()[0].endswith(
+        f"F は、{'、'.join(rest)} から {first} を求めるモデルです"
+    )
+    again = reread_data(answer(turned, SOUGHT, lead))
+    assert again["data"]["shapes"]["array"]["origin"] == first
+
+
 def test_names_match_eda(tmp_path: Path) -> None:
     """
     表の読み込みの名前と, 使っていない配列の記録の項目の名前が, ML-EDA と同じ
