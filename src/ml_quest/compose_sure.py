@@ -1,0 +1,152 @@
+# 役割「式で組み立てる」の答えを, 読み方が 1 つに決まる書き方を直しながら読む入口.
+# x[:, None] のような普通の書き方で止めずに, 式の欄には書いたままの行を残す
+from dataclasses import replace
+from typing import Any, Collection, Mapping, Optional
+
+from ml_quest.compose import read_compose
+from ml_quest.compose_lines import Fault, Reading
+
+# 直して読み直す回数の上限 (式を読めるようになると, 次の段の確かめに進む)
+MOST_READ = 8
+
+
+def read_written(
+    texts: Mapping[str, Optional[str]], **known: Any
+) -> Reading:
+    """
+    4 つの欄の文を, 読み方が 1 つに決まる書き方を直しながら読む関数
+
+    Parameters
+    ----------
+    texts: Mapping[str, Optional[str]]
+        欄の名前 (names, terms, measures, uses) から, 答えの文
+    **known: Any
+        入れたデータについて分かっていること (read_compose の data, traits,
+        levels)
+
+    Returns
+    ----------
+    reading: Reading
+        読んだ行 (式は直した後のもの, 行の文は書いたままのもの)
+    """
+    reading = first = read_compose(**texts, **known)
+    current = dict(texts)
+    for _ in range(MOST_READ):
+        fixed = {(fault.field, fault.line): fault.sure
+                 for fault in reading.faults if fault.sure and fault.line}
+        if not fixed:
+            break
+        current = {field: put_lines(text, {
+            line: row for (place, line), row in fixed.items()
+            if place == field
+        }) for field, text in current.items()}
+        reading = read_compose(**current, **known)
+    if reading is not first:
+        restore_lines(reading, first, texts)
+
+    return reading
+
+
+def put_lines(
+    text: Optional[str], rows: Mapping[int, str]
+) -> Optional[str]:
+    """
+    答えの文の, 決めた行だけを替える関数
+
+    Parameters
+    ----------
+    text: Optional[str]
+        答えの文
+    rows: Mapping[int, str]
+        行の番号 (1 から) から, 替えた行
+
+    Returns
+    ----------
+    changed: Optional[str]
+        替えた文
+    """
+    changed = text if not rows else "\n".join(
+        rows.get(number, line)
+        for number, line in enumerate(str(text).splitlines(), 1)
+    )
+
+    return changed
+
+
+def restore_lines(
+    reading: Reading, first: Reading, texts: Mapping[str, Optional[str]]
+) -> None:
+    """
+    画面に出す行を, 書いたままの行に戻す関数
+
+    Parameters
+    ----------
+    reading: Reading
+        直した式を読んだもの
+    first: Reading
+        書いたままの式を読んだもの (同じ直す所には, こちらの例を出す)
+    texts: Mapping[str, Optional[str]]
+        欄の名前から, 書いたままの文
+
+    Returns
+    ----------
+    None
+    """
+    written = {
+        (field, number): " ".join(line.split())
+        for field, text in texts.items()
+        for number, line in enumerate(str(text or "").splitlines(), 1)
+    }
+    known = {(fault.field, fault.line, fault.message): fault.example
+             for fault in first.faults}
+    changed = {
+        (place, number) for (place, _), (number, shown)
+        in reading.lines.items()
+        if shown != written.get((place, number), shown)
+    }
+    reading.lines = {
+        (place, name): (number, written.get((place, number), shown))
+        for (place, name), (number, shown) in reading.lines.items()
+    }
+    for part in ("faults", "notes", "unfit"):
+        setattr(reading, part, [
+            restored(fault, written, known, changed)
+            for fault in getattr(reading, part)
+        ])
+
+
+def restored(
+    fault: Fault, written: Mapping[tuple[str, int], str],
+    known: Mapping[tuple[str, int, str], str],
+    changed: Collection[tuple[str, int]]
+) -> Fault:
+    """
+    直す所の 1 つの行を, 書いたままの行に戻す関数
+
+    Parameters
+    ----------
+    fault: Fault
+        直す所か, 確認を求める所
+    written: Mapping[tuple[str, int], str]
+        欄の名前と行の番号から, 書いたままの行
+    known: Mapping[tuple[str, int, str], str]
+        初めに読んだときの, 欄の名前と行の番号と文から, 直した行の例
+    changed: Collection[tuple[str, int]]
+        直した行の, 欄の名前と行の番号
+
+    Returns
+    ----------
+    told: Fault
+        行を戻したもの (文は直した式について書いているので, どう読んだかを前に
+        付ける)
+    """
+    spot = fault.field, fault.line
+    key = *spot, fault.message
+    told = replace(
+        fault, text=written.get(spot, fault.text),
+        message=fault.message if key in known or spot not in changed else
+        f"「{fault.text}」と読みました。{fault.message}",
+        example=known.get(key, fault.example)
+    )
+
+    return told

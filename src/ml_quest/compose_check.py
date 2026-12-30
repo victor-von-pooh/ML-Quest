@@ -53,7 +53,7 @@ from ml_quest.compose_public import (
 )
 from ml_quest.compose_repair import (
     label_places, like_written, moves_with, repaired, short_message,
-    spelled_pointed, spelled_sides, split_rows, titled
+    spelled_pointed, spelled_sides, split_rows, sure_line, titled
 )
 from ml_quest.compose_rows import misused_class
 from ml_quest.compose_scales import note_scales
@@ -780,7 +780,8 @@ def fault_place(fault: Fault) -> tuple[int, int]:
 
 
 def add_fault(
-    reading: Reading, place: str, name: str, message: str, example: str = ""
+    reading: Reading, place: str, name: str, message: str, example: str = "",
+    sure: str = ""
 ) -> None:
     """
     名前を書いた行に, 直す所を 1 つ足す関数
@@ -797,13 +798,17 @@ def add_fault(
         何が合わないかの文
     example: str = ""
         直した行の例
+    sure: str = ""
+        ほかに読み方の無い行の, 直した行
 
     Returns
     ----------
     None
     """
     number, shown = reading.lines.get((place, name), (0, ""))
-    reading.faults.append(Fault(place, number, shown, message, example))
+    reading.faults.append(
+        Fault(place, number, shown, message, example, sure)
+    )
 
 
 def check_data(
@@ -937,7 +942,8 @@ def check_values(checker: Checker) -> None:
                     (f"{label}の式: " if label else "") + message,
                     f"{name} = {fixed}" if fixed and not label
                     else shown.replace(text, fixed) if fixed
-                    and text in shown else ""
+                    and text in shown else "",
+                    sure_line(checker, ("names", name), text, looped)
                 )
 
 
@@ -1052,7 +1058,9 @@ def check_formulas(checker: Checker) -> None:
                 "と".join(f"「{row}」" for row in whole)
                 + f"の {len(whole)} 行"
             )
-            add_fault(reading, place, name, message, example)
+            add_fault(reading, place, name, message, example, sure_line(
+                checker, (place, name), text, mixed=mixed
+            ))
 
     # 大きくしたいと書いたのに, 小さくする式
     for name, item in reading.terms.items():

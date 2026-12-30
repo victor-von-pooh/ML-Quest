@@ -183,16 +183,15 @@ def test_way_to_formulas_is_told() -> None:
 
 
 @pytest.mark.parametrize("line, row", [
-    ("誤差: norm(u - exact)", True), ("誤差: norm(uu)", False),
-    ("誤差: norm(u_t)", False),
+    ("誤差: norm(u - exact)", True), ("誤差: norm(uu)", False)
 ])
 def test_missing_name_can_be_written(
     line: str, row: bool, tmp_path: Path
 ) -> None:
     """
     無い名前には, 式で使うものに行を足せばよいことを先に伝え, 案内した書き方で
-    通る. 書き間違いと, 直した行の例があるときは勧めない. データを入れた後は,
-    入れるように言わない
+    通る. 近い名前のある書き間違いには勧めない. データを入れた後は, 入れるように
+    言わない
 
     Parameters
     ----------
@@ -395,8 +394,8 @@ def test_same_formulas_are_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     読むのは 1 回だけ. 答えを直したら読み直す
     """
     problem = composed("layout")
-    reader = Mock(wraps=compose_role.read_compose)
-    monkeypatch.setattr(compose_role, "read_compose", reader)
+    reader = Mock(wraps=compose_role.read_written)
+    monkeypatch.setattr(compose_role, "read_written", reader)
     compose_role.packed_reading.cache_clear()
     for _ in range(2):
         check(problem)

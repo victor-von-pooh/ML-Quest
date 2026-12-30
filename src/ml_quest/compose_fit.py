@@ -61,6 +61,7 @@ PARTLY_HINT = "個だけから選んでいます。"
 
 # 食い違いの文の終わりに付ける, 式の直し方
 ALIGN_HINT = "大きさをそろえてください。"
+UNEVEN = "軸の数が違うので計算できません。"
 SINGLE_HINT = (
     "式の全体を、合計なら sum( )、平均なら mean( ) で囲んでください。"
 )
@@ -1003,7 +1004,7 @@ def spread_message(
             )
             message = (
                 f"{value_text(left, first)} と {value_text(right, second)} は、"
-                "軸の数が違うので計算できません。"
+                f"{UNEVEN}"
                 f"{every_pair_hint(shapes, pair) or aligned}"
             )
             return message

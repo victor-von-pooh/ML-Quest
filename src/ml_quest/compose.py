@@ -3,12 +3,14 @@
 # をその場で確かめるので, PyTorch を読まない
 from typing import Any, Mapping, Optional, Union
 
+from ml_quest.compose_aligned import aligned_formulas
 from ml_quest.compose_check import (
     add_fault, check_reading, config_formula, used_names
 )
 from ml_quest.compose_crossed import note_crossed
 from ml_quest.compose_draws import check_draws
 from ml_quest.compose_files import file_notes
+from ml_quest.compose_fit import UNEVEN
 from ml_quest.compose_kinds import kind_faults, kind_notes, settle_kinds
 from ml_quest.compose_letters import (
     letter_faults, letter_notes, settle_letters
@@ -17,6 +19,7 @@ from ml_quest.compose_lines import (
     LAW_BUDGET, LAW_SIZE, Fault, Reading, read_formulas, read_names
 )
 from ml_quest.compose_ranged import ranged_config
+from ml_quest.compose_repair import rewritten
 from ml_quest.compose_row_names import TABLES, is_parted
 from ml_quest.compose_rows import row_faults, row_notes, row_shapes
 from ml_quest.compose_search import is_searched, search_config
@@ -93,6 +96,7 @@ def read_compose(
     check_uses(reading, data, traits, levels)
     check_draws(reading, data)
     note_crossed(reading, data)
+    mark_aligned(reading, data)
     if not reading.faults:
         reading.faults += letter_faults(reading, data) or kind_faults(reading)
         reading.notes = [] if reading.faults else [
@@ -101,6 +105,37 @@ def read_compose(
         ]
 
     return reading
+
+
+def mark_aligned(
+    reading: Reading, data: Mapping[str, Optional[list]]
+) -> None:
+    """
+    軸の数だけが合わない行に, 軸の数をそろえた行を付ける関数
+
+    Parameters
+    ----------
+    reading: Reading
+        読んだ行 (直す所の, 直した行を足す)
+    data: Mapping[str, Optional[list]]
+        入れたデータの名前から, 1 件の形
+
+    Returns
+    ----------
+    None
+    """
+    uneven = [fault for fault in reading.faults if UNEVEN in fault.message]
+    if not uneven:
+        return
+    fixed = {
+        reading.lines[place, name]: rewritten(reading, place, name, text,
+                                              formula)
+        for (place, name, text), formula in aligned_formulas(
+            Shapes(reading, data)
+        ).items()
+    }
+    for fault in uneven:
+        fault.sure = fixed.get((fault.line, fault.text), "")
 
 
 def check_rows(

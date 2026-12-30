@@ -358,7 +358,7 @@ def test_recipe_holds_used_columns(tmp_path: Path) -> None:
      "「種類の印 = one_hot(種類, 3)」の行を足し、"),
     ("M: モデル 高さ -> 種類 と同じ", "差: ce(M(高さ), 種類)",
      "「種類 と同じ」を種類の数の 3 に替え、"),
-    ("M: モデル 高さ -> 1", "差: mse(M(高さ), max)",
+    ("M: モデル 高さ, max -> 1", "差: mean(M(高さ, max_)^2)",
      "入れたデータの「max」は、式では max_ と書きます。"),
     ("M: モデル 高さ -> 1", "差: mse(M(高さ), 重さ)",
      "式では node_重さ か edge_重さ と書きます。"),
@@ -367,7 +367,8 @@ def test_misused_names_are_told(
     tmp_path: Path, names: str, terms: str, words: str
 ) -> None:
     """
-    番号をそのままモデルに渡す行と, 元の列の名前のままの行に, 直し方を伝える
+    番号をそのままモデルに渡す行と, 元の列の名前のままのモデルの行に, 直し方を伝
+    える
     """
     problem = graph_problem(write_water(tmp_path), names, terms)
     assert words in "".join(text for _, text in compose_faults(problem))
