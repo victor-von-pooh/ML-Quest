@@ -45,7 +45,8 @@ from ml_quest.compose_names import (
     size_text
 )
 from ml_quest.compose_photos import (
-    ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text
+    POINTS, ROOM_LINE, ROOM_PART, amount_limit, amount_room, photos_text,
+    point_counts
 )
 from ml_quest.compose_public import (
     IMAGE, PARTS, SOUND, TEXT, fitting_text, image_side, kept_text, own_sides,
@@ -1405,9 +1406,22 @@ STOP_LINES = '''\
 
 # 式の値を計算する点の数と, 1 エポックの更新の回数
 SIZES = {
-    "points": "  # 範囲から 1 回に引く点の数\n  points: 512\n",
+    "points": f"  # 範囲から 1 回に引く点の数\n  points: {POINTS}\n",
     "steps": f"  # 1 エポックの更新の回数\n  steps: {STEPS}\n",
 }
+
+# 学習するモデルが点ごとに丸ごと計算する 1 件が大きいときの, 点の数の注釈と画面の文
+FEWER_POINTS = Template(
+    "  # モデル $model が丸ごと計算する 1 件が大きいので, 範囲から 1 回に引く点の数"
+    "を少\n  # なくしてある. check_points は, 検証とテストで使う点の数\n"
+    "  points: $count\n  check_points: $checks\n"
+)
+POINTS_STEP = Template(
+    "モデル $model が丸ごと計算する 1 件が大きいので、範囲から 1 回に引く点の数は、"
+    "学習では $count 点、検証とテストでは $checks 点にしてあります。それでもメモリが足"
+    "りなければ、学習を起動する画面の「調整する」で compose の points と check_point"
+    "s を減らしてください。"
+)
 
 # 計算だけの課題で, 1 回の計算に使う点の数
 DRAWN_POINTS = (
@@ -2458,7 +2472,11 @@ def compose_text(
     # 点と更新の回数は, 使うものだけ
     law = reading.law is not None
     searched = is_searched(reading) or law
-    sizes = "".join(text for name, text in SIZES.items() if (
+    fewer = point_counts(problem, reading)
+    texts = SIZES if not fewer else {
+        **SIZES, "points": FEWER_POINTS.substitute(fewer._asdict())
+    }
+    sizes = "".join(text for name, text in texts.items() if (
         reading.places if name == "points" else not (batched or searched)
     ))
     if searched and not law:
@@ -2810,6 +2828,8 @@ def compose_steps(problem: dict) -> list[dict]:
         kept = ""
     limits = split_terms(reading)[1]
     limit = limited_batch(shrunk, reading)
+    fewer = point_counts(shrunk, reading)
+    points = "" if not fewer else POINTS_STEP.substitute(fewer._asdict())
     steps.append({
         "stage": "train", "optional": False,
         "text": f"{kept}学習・評価の段階で学習を始めてください (端末なら、書き"
@@ -2831,7 +2851,7 @@ def compose_steps(problem: dict) -> list[dict]:
                         change=FEWER_CHANGE if limit.count > 1
                         else SMALLER_CHANGE.substitute(ways=limit.ways)
                     )
-                )
+                ) + points
     })
     usable = bundled_uses(problem, reading)
     if usable:
