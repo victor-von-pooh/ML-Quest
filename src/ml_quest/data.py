@@ -19,8 +19,9 @@ import yaml
 
 from ml_quest.alike_rows import rows_alike
 from ml_quest.array_sets import (
-    TARGET_OPTION, apart_sets, forget_sets, role_note, set_options,
-    sets_note, sets_record, told_sets, unsure_note, with_sets
+    CLASS_WAY, FOLDERS_OPTION, SINGLE_WAY, TARGET_OPTION, apart_sets,
+    forget_sets, role_note, set_options, sets_note, sets_record, told_sets,
+    unsure_note, with_sets
 )
 from ml_quest.array_times import forget_times, times_note, with_times
 from ml_quest.check import (
@@ -1627,6 +1628,45 @@ def read_apart(
     return result
 
 
+def read_single(
+    location: Path, loader: Optional[str], options: dict, sets: Optional[dict]
+) -> Optional[tuple[Any, dict, dict]]:
+    """
+    組にも見えるので止まった配列のフォルダを, 1 つのファイルを 1 件として読み直す関数
+
+    件ごとに長さの違う配列では, 組に見えると, ML-EDA は長さをそろえずに読み方を選ぶ
+    ように伝える. 1 つのファイルが 1 件と答えてあるか, クラスを当てる課題なら, もう
+    決まっている
+
+    Parameters
+    ----------
+    location: Path
+        データの場所 (絶対パス)
+    loader: Optional[str]
+        読み込みの種類 (None なら ML-EDA が判定)
+    options: dict
+        読めなかったときの読み方の設定
+    sets: Optional[dict]
+        読めなかったときの with_sets の記録
+
+    Returns
+    ----------
+    result: Optional[tuple[Any, dict, dict]]
+        ML-EDA の Data, 読み方の設定, 渡した記録. 組として読んでいたか, それでも読め
+        ないなら None (元のエラーを伝える)
+    """
+    if sets is None or sets["way"] != SINGLE_WAY or FOLDERS_OPTION in options:
+        return None
+    options = {**options, FOLDERS_OPTION: CLASS_WAY}
+    try:
+        data, _ = read_data(location, loader, options, None)
+    except ValueError:
+        return None
+    result = data, options, sets
+
+    return result
+
+
 def single_values(data: Any) -> list[str]:
     """
     1 件に集めた種類のうち, 1 件に 1 つの値なので表の列にしたものの名前を返す関数
@@ -1690,10 +1730,12 @@ def read_values(
             raise ValueError(str(error).replace(
                 place, f"問い「{AHEAD_TITLE}」の歩数"
             )) from error
-        apart = read_apart(problem, location, loader, options, sets)
-        if apart is None:
+        again = read_apart(problem, location, loader, options, sets) or (
+            read_single(location, loader, options, sets)
+        )
+        if again is None:
             raise
-        data, options, sets = apart
+        data, options, sets = again
     if sets is not None:
         told = told_sets(problem, sets, single_values(data))
         if told["sought"] != sets["sought"]:
