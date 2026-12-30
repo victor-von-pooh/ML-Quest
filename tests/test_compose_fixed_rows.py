@@ -129,3 +129,33 @@ def test_tables_with_a_row_for_each_item_are_kept() -> None:
                                data=DATA)
         assert sum("行と決まっています" in fault.message
                    for fault in reading.faults) == count
+
+
+def test_one_row_is_not_joined_with_rows() -> None:
+    """
+    全ての件で使う 1 行の値は, 番号で選ばなくても, データとそのままはつなげない. 足
+    し算と掛け算なら, 件の数だけ広がるので止めない
+    """
+    names = "b: 求める 1 x 4\nF: モデル 5 -> 1"
+    lined = "F(cat(b * (場所 * 0 + 1), 場所, dim=1))"
+
+    def faults(formula: str, term: str, more: str = "") -> list:
+        reading = read_compose(names + more, f"差: mse({term}, 値)", "",
+                               uses=f"答え: {formula}", data=DATA)
+
+        return reading.faults
+
+    bare = "F(cat(b, 場所, dim=1))"
+    fault, = faults(bare, lined)
+    assert "b は 1 行と決まっていますが、場所 は 1 件ごとの値" in fault.message
+    assert fault.example == f"答え: {lined}"
+    for formula in (lined, "b * 場所", "b + 場所", "b @ transpose(b)"):
+        assert not faults(formula, lined)
+
+    # 途中の量に書いても, 学習で使わない行なら同じ
+    row = f"\n途中 = {bare}"
+    fault, = faults("途中", lined, row)
+    assert fault.field == "names"
+
+    # 1 件しか無いデータの課題では, 学習でもそのままつなぐ
+    assert not faults(bare, bare) and not faults("途中", "途中", row)
