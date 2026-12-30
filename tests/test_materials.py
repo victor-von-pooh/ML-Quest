@@ -13,9 +13,11 @@ import pytest
 import yaml
 
 from ml_quest import (
-    answer, apply_recipe, attach_data, example_problem, get_value,
-    make_project, project_error, project_finding, recipe_from,
-    record_project, resolve_choice, skeleton_type
+    OUTDATED_ANSWERS, OUTDATED_MATERIALS, add_part, answer, answer_version,
+    apply_recipe, attach_data, example_problem, get_value, is_composed,
+    load_problem, make_project, outdated_code, project_error,
+    project_finding, recipe_from, record_project, resolve_choice,
+    skeleton_type
 )
 from ml_quest.bridge import recipe_features
 from ml_quest.materials import single_forms, size_text
@@ -965,6 +967,80 @@ def test_materials_script(tmp_path: Path, task: str, method: str) -> None:
     ast.parse(script)
     assert "INPUT_PLACES" in script
     assert single_forms(script) == []
+
+
+@pytest.mark.parametrize("kind, sets", [
+    ("image", [[COLUMNS], [TEXT], [COLUMNS, TEXT]]),
+    ("text", [[COLUMNS]]), ("table", [[TEXT], [PHOTO], [PHOTO, TEXT]]),
+])
+def test_outdated_code(tmp_path: Path, kind: str, sets: list) -> None:
+    """
+    書き出した学習のコードが古いという答えが, 今の問題の設定から書き出し直し
+    たコードとの違いに合うことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    kind: str
+        先頭の材料の種類
+    sets: list
+        足す材料の組
+
+    Returns
+    ----------
+    None
+    """
+    plain = goods_problem(tmp_path, kind, TASKS["classification"])
+    problems = [plain, *(with_materials(plain, kind, item) for item in sets)]
+    # 材料を足さずに反映したレシピ
+    problems.append(apply_recipe(
+        plain, recipe_from(plain)["recipe"]
+    )["problem"])
+    written = []
+    for index, problem in enumerate(problems):
+        place = tmp_path / f"project{index}"
+        make_project(problem, place, accept_errors=True)
+        codes = {path.relative_to(place): path.read_text(encoding="utf-8")
+                 for path in place.rglob("*.py")}
+        written.append((load_problem(place / "problem.yaml"), codes))
+    assert len({answer_version(problem) for problem in problems}) == 1
+    for before, codes in written:
+        for problem, (_, fresh) in zip(problems, written):
+            reason = None if codes == fresh else OUTDATED_MATERIALS
+            assert outdated_code(before, problem) == reason
+    assert outdated_code(written[0][0], problems[1]) == OUTDATED_MATERIALS
+
+    # 答えが変わっていれば, 材料よりも先に伝える
+    changed = answer(problems[1], "ml.parts.0.positive", "no")
+    assert outdated_code(written[0][0], changed) == OUTDATED_ANSWERS
+    assert outdated_code(written[1][0], changed) == OUTDATED_ANSWERS
+
+
+def test_outdated_code_of_parts() -> None:
+    """
+    式で組み立てる問題では答えだけを比べ, 段が 2 つ以上の問題は, 段を取り出し
+    て渡すよう断ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    # 同じ材料の違いでも, 式で組み立てない問題では古いと答える
+    added = {"data": {"recipe": {"materials": [COLUMNS]}}}
+    problem = example_problem("総菜を作る量")
+    assert outdated_code(problem, {**problem, **added}) == OUTDATED_MATERIALS
+    composed = answer(problem, "ml.parts.0.role", "compose")
+    assert is_composed(composed)
+    assert outdated_code(composed, {**composed, **added}) is None
+
+    chained = add_part(example_problem("総菜を作る量"), "仕上げ")
+    with pytest.raises(ValueError, match="書き出した学習のコードとの比較"):
+        outdated_code(chained, chained)
 
 
 def test_materials_readme(tmp_path: Path) -> None:
