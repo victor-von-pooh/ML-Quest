@@ -57,9 +57,33 @@ def is_array(
     sizes = Shapes(reading, data, OUTSIDE).tree(tree)
     array = not shapes or "cell" in item or any(
         shape is not None and len(shape) > 1 for shape in shapes
-    ) or sizes is not None and not {ROWS, None} & {*sizes}
+    ) or sizes is not None and (
+        not {ROWS, None} & {*sizes} or is_long(sizes)
+    )
 
     return array
+
+
+def is_long(sizes: list) -> bool:
+    """
+    1 件の値が, 画像や立体のように, 長い軸を 2 つ以上持つかを返す関数
+
+    座標がデータの列の式の値は, 1 件が 1 つか, 列の並びになる. 長い軸が 2 つ以上あれ
+    ば, 寸法などの 1 列のデータからモデルが出した配列とみなせる
+
+    Parameters
+    ----------
+    sizes: list
+        値の大きさ (先頭は件の軸)
+
+    Returns
+    ----------
+    long: bool
+        長い軸が 2 つ以上あれば True
+    """
+    long = sum(isinstance(size, int) and size > 1 for size in sizes[1:]) > 1
+
+    return long
 
 
 def item_sizes(sizes: list, kind: str, form: Form) -> tuple[list, bool]:
