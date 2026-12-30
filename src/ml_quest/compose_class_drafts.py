@@ -1,10 +1,12 @@
 # 求めたい配列に, 場所ごとの種類の番号 (写真の画素ごとの物の種類, 時刻ごとの動作の種類
 # など) が入った課題と, 1 件に 1 つの種類の番号 (ロボットの動作の番号など) を求める課題
 # の, 役割「式で組み立てる」の欄に入れる式の例
-from typing import Container, NamedTuple, Optional
+from typing import Container, NamedTuple, Optional, Sequence
 
 from ml_quest.compose_names import free_name
-from ml_quest.compose_padded import Padded, kept_line, kept_name
+from ml_quest.compose_padded import (
+    CLEARED_NAME, COUNTED_NAME, Padded, blank_lines, kept_line, kept_name
+)
 from ml_quest.questions import INTEGERS_TITLE
 
 # 場所の軸に付ける文字 (einsum の式で, 件を b, 種類を c, 正解の配列のチャンネルを d
@@ -28,10 +30,13 @@ class Integers(NamedTuple):
         種類の番号とみなすか (個数や明るさのような, 大きさに意味のある数なら False)
     first: int
         一番小さい値 (1 から始まる番号なら, 0 の点数は使わない)
+    blank: Optional[int]
+        数えない所に付けた番号 (count に入れない. 無ければ None)
     """
     count: int
     classes: bool
     first: int = 0
+    blank: Optional[int] = None
 
 
 def integers_note(
@@ -61,6 +66,7 @@ def integers_note(
     held = "0 と 1 だけ" if count == 2 else f"{first} から {count - 1} の整数"
     made = f"0 から {count - 1} の " if first else ""
     each = f"{unit}ごとに" if unit else ""
+    blank = "" if integers.blank is None else f"{integers.blank} を除くと "
     read, other = (
         f"なので、{count - first} 種類の番号とみなしました。モデルは{each} {made}"
         f"{count} 個の点数を出し、一番大きい種類を答えにします",
@@ -68,14 +74,15 @@ def integers_note(
     ) if integers.classes else (
         "ですが、個数や明るさのように大きさに意味のある数とみなしました", "種類の番号"
     )
-    note = f"# {name} は {held}{read}。{other}なら、{again}"
+    note = f"# {name} は {blank}{held}{read}。{other}なら、{again}"
 
     return note
 
 
 def class_lines(
     ports: str, called: str, value: str, target: str, shape: tuple[int, ...],
-    count: int, padded: Optional[Padded], title: str, used: Container[str]
+    integers: Integers, padded: Optional[Padded], label: str,
+    beside: Sequence[str], used: Container[str]
 ) -> dict[str, str]:
     """
     場所ごとか, 1 件に 1 つの種類を選ぶモデルの, 式の例を作る関数
@@ -92,12 +99,14 @@ def class_lines(
         求めたい配列の, 式で使う名前
     shape: tuple[int, ...]
         求めたい配列の 1 件の形 (チャンネル, 場所... 1 件に 1 つの値なら (1,))
-    count: int
-        種類の数
+    integers: Integers
+        種類の番号の数と, あれば, 数えない所の番号
     padded: Optional[Padded]
         後ろを埋めた件があれば, 元の長さの名前と軸
-    title: str
-        学習の後に使う値の名前と, 並べて見せるもの. 例: masks (array と並べる)
+    label: str
+        学習の後に使う値の名前. 例: masks
+    beside: Sequence[str]
+        その値と並べて見せる, 正解のほかの名前. 例: array
     used: Container[str]
         使っている名前
 
@@ -106,11 +115,12 @@ def class_lines(
     draft: dict[str, str]
         欄の名前 (compose_lines の FIELDS) から, 例
     """
-    scores, truth, truths, guesses, shared = [
+    scores, truth, truths, guesses, shared, marked, cleared = [
         free_name([name], used)
-        for name in (SCORES, TRUTH, TRUTHS, GUESSES, SHARED)
+        for name in (SCORES, TRUTH, TRUTHS, GUESSES, SHARED, COUNTED_NAME,
+                     CLEARED_NAME)
     ]
-    channels, *places = shape
+    count, (channels, *places) = integers.count, shape
     single, letters = channels == 1, PLACE_LETTERS[:len(places)]
 
     # チャンネルが 1 つなら, その軸を無くす. 2 つ以上なら, それぞれで種類を選ぶ
@@ -128,18 +138,26 @@ def class_lines(
         scores
     )
     counted, right, here = "", truth, target
+    kept = kept_name(used) if padded is not None else None
     if padded is not None:
-        kept = kept_name(used)
         lines += [
             f"# 短い件の後ろを埋めて {shape[padded.axis]} の長さにそろえてあります。"
             f"埋めた所を数えないように、元の長さ {padded.length} までを 1、その後ろ"
             "を 0 にします", kept_line(padded, kept)
         ]
+    if integers.blank is not None:
+        lines += blank_lines(
+            target, integers.blank, kept, (marked, cleared),
+            f"{integers.blank} も種類の 1 つなら、データの {integers.blank} を "
+            f"{count} に直してください"
+        )
+        kept, target = marked, cleared
+    if kept is not None:
         # 種類の軸を最後に足して, one_hot の結果に掛ける
         spread = ", ".join([":", "0" if single else ":", *[":"] * len(places)])
         counted = f" * {kept}[{spread}, None]"
         right = f"where({kept}{picked}, {truth}, -100)"
-        here = f"where({kept}, {target}, 0)"
+        here = cleared if target == cleared else f"where({kept}, {target}, 0)"
     lines += [
         f"{truth} = {here}{picked}", f"{value} = argmax({scores}, dim=1)",
         *(f"{name} = sum({made}{counted}, dim={dims})" for name, made in (
@@ -156,7 +174,8 @@ def class_lines(
     measures = class_measures(truths, guesses, shared)[0 if places else 1:]
     draft = {
         "names": "\n".join(lines), "terms": f"差: ce({last}, {right})",
-        "measures": "\n".join(measures), "uses": f"{title}: {shown}"
+        "measures": "\n".join(measures),
+        "uses": f"{label} ({', '.join([*beside, target])} と並べる): {shown}"
     }
 
     return draft

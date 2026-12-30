@@ -397,7 +397,10 @@ def trait_text(
     if trait.get("complex"):
         words.append("複素数")
     if trait.get("integers"):
-        words.append(f"0 から {trait['integers']['count'] - 1} の整数")
+        blank = trait["integers"].get("blank")
+        words.append(f"0 から {trait['integers']['count'] - 1} の整数" + (
+            "" if blank is None else f"と、数えない所の {blank}"
+        ))
 
     # 組のどちらかと, 件の側のフォルダの名前 (式の名前は image か audio になり,
     # フォルダの名前が残らないため)

@@ -16,7 +16,8 @@ from ml_quest import (
     answer, attach_data, check, make_project, questions, reread_data
 )
 from ml_quest.place_kinds import (
-    AMOUNTS, CLASSES, MOST_KINDS, PICKED, is_class_name, target_integers
+    AMOUNTS, BLANK, CLASSES, MOST_KINDS, PICKED, is_class_name,
+    target_integers
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import INTEGERS, SOUGHT
@@ -53,6 +54,55 @@ def shapes_of(numbers: np.random.Generator, count: int = 4) -> np.ndarray:
         mask[top:top + 8, left:left + 8] = kind
 
     return mask
+
+
+def edged(mask: np.ndarray, blank: int = BLANK) -> np.ndarray:
+    """
+    番号の変わる境目の両側を, 数えない所の番号にする関数
+
+    Parameters
+    ----------
+    mask: np.ndarray
+        場所ごとの番号
+    blank: int = BLANK
+        数えない所の番号
+
+    Returns
+    ----------
+    edged: np.ndarray
+        境目を替えた番号
+    """
+    edges = np.zeros(mask.shape, bool)
+    for axis in range(mask.ndim):
+        turned, marks = np.moveaxis(mask, axis, 0), np.moveaxis(edges, axis, 0)
+        apart = turned[1:] != turned[:-1]
+        marks[1:] |= apart
+        marks[:-1] |= apart
+
+    return np.where(edges, blank, mask).astype(mask.dtype)
+
+
+def holed(field: np.ndarray, numbers: np.random.Generator) -> np.ndarray:
+    """
+    値の分からない四角い所を, 数えない所の番号にする関数
+
+    Parameters
+    ----------
+    field: np.ndarray
+        (SIZE, SIZE) の値
+    numbers: np.random.Generator
+        乱数
+
+    Returns
+    ----------
+    holed: np.ndarray
+        一部を替えた値
+    """
+    field = field.copy()
+    top, left = numbers.integers(0, SIZE - 6, 2)
+    field[top:top + 6, left:left + 6] = BLANK
+
+    return field
 
 
 def smooth(numbers: np.random.Generator, levels: int) -> np.ndarray:
@@ -140,6 +190,19 @@ WAYS: dict[str, tuple[Callable, str]] = {
     "粗い明るさ": (lambda numbers: smooth(numbers, 8), AMOUNTS),
     "3 段だけの高さ": (lambda numbers: smooth(numbers, 3), AMOUNTS),
     "0 から 2 人までの人数": (people, AMOUNTS),
+    "境目を数えない図形": (lambda numbers: edged(shapes_of(numbers)), CLASSES),
+    "一部の分からない図形": (
+        lambda numbers: holed(shapes_of(numbers), numbers), CLASSES
+    ),
+    "境目を数えない 0 と 1 の図形": (
+        lambda numbers: edged(shapes_of(numbers, 2)), CLASSES
+    ),
+    "一部の分からない高さ": (
+        lambda numbers: holed(smooth(numbers, 40), numbers), AMOUNTS
+    ),
+    "一部の分からない個数": (lambda numbers: holed(
+        numbers.poisson(1.5, (SIZE, SIZE)), numbers
+    ), AMOUNTS),
     # 次の 2 つは, 値だけでは逆のものと区別できない (名前か問いで決める)
     "番号の順に重なる層": (lambda numbers: np.repeat(np.digitize(
         np.arange(SIZE), np.sort(numbers.integers(4, 20, 2))
@@ -211,6 +274,54 @@ def test_integers_are_told_apart(way: str) -> None:
     assert guessed(way)["guess"] == WAYS[way][1]
     assert guessed(way, "masks")["guess"] == CLASSES
     assert guessed(way)["count"] <= MOST_KINDS
+    blank = BLANK if "数えない" in way or "分からない" in way else None
+    assert guessed(way).get("blank") == blank
+
+
+@pytest.mark.parametrize("change", [
+    lambda item: item * 0, lambda item: item * BLANK // 3,
+    lambda item: item * MOST_KINDS, lambda item: item * 0.5,
+    lambda item: item + 1
+], ids=["0 と 255 だけ", "明るさ", "種類が多い", "小数", "1 から始まる"])
+def test_other_values_beside_255_are_plain(change: Callable) -> None:
+    """
+    255 のほかが, 0 から始まる, MOST_KINDS 種類までの整数でなければ, 255 を数えない
+    所とみなさない. 0 と 255 だけの正解では, 255 が物の所のことが多い
+    """
+    numbers = np.random.default_rng(0)
+    items = [change(shapes_of(numbers).astype("float64"))
+             for _ in range(ITEMS)]
+    for item in items:
+        item[:2] = BLANK
+    assert target_integers(loaded(items), {
+        "shape": [1, SIZE, SIZE], "origin": "masks"
+    }) is None
+
+
+@pytest.mark.parametrize(("value", "count"), [
+    (5, 6), (MOST_KINDS, None), (0.5, None)
+])
+@pytest.mark.parametrize("blank", [True, False])
+def test_unseen_item_beside_255_is_counted(
+    value: float, count: Optional[int], blank: bool
+) -> None:
+    """
+    中身を見る件に無い値も, 255 のある件では読んで確かめる. ない件の最大は表にある
+    """
+    numbers = np.random.default_rng(0)
+    items = [edged(shapes_of(numbers)).astype("float64")
+             for _ in range(PICKED + 8)]
+    spots = np.linspace(0, len(items) - 1, PICKED).astype(int)
+    unseen = items[min({*range(len(items))} - {*spots.tolist()})]
+    unseen[unseen == BLANK] = BLANK if blank else 0
+    unseen[0, 0] = value
+    record = target_integers(loaded(items), {"shape": [1, SIZE, SIZE]})
+    if value % 1 and not blank:
+        # 選んで見る件に無い小数は, 255 の無い件では確かめない
+        count = 4
+    assert record == (None if count is None else {
+        "count": count, "guess": CLASSES, "blank": BLANK
+    })
 
 
 @pytest.mark.parametrize("change", [
@@ -269,6 +380,19 @@ def test_filled_part_is_not_seen() -> None:
     trait = {"shape": [1, size], "padded": {"axis": 1, "column": "length"}}
     assert target_integers(data, trait) == {"count": 5, "guess": CLASSES}
     assert target_integers(data, {"shape": [1, size]}) is None
+
+    # 255 のある件を全て読むときも, 埋めた所は見ない
+    for place in range(ITEMS):
+        items[place][0] = BLANK
+    held = loaded([np.pad(item.astype("float64"), (0, size - len(item)),
+                          constant_values=1.7) for item in items])
+    data = SimpleNamespace(file_loader=held.file_loader,
+                           frame=held.frame.assign(
+                               length=data.frame["length"]
+                           ))
+    assert target_integers(data, trait) == {
+        "count": 5, "guess": CLASSES, "blank": BLANK
+    }
 
 
 @pytest.mark.parametrize(("name", "named"), [
@@ -449,6 +573,46 @@ def test_answer_changes_the_example(tmp_path: Path) -> None:
     assert compose_of(kept) == {**compose_of(own), "integers": AMOUNTS}
 
 
+@pytest.mark.parametrize("form", ["photo", "motion"])
+def test_blank_is_left_out(tmp_path: Path, form: str) -> None:
+    """
+    255 を数えない所とみなしたことと, 違うときにすることが例に出て, 誤差と確認の値の
+    どちらからも除く. 種類の番号でも, 大きさに意味のある数でも, 直す所が無い
+    """
+    make, names = (photos, ("images", "masks")) if form == "photo" else (
+        motions, ("signals", "labels")
+    )
+    source = write_pairs(tmp_path / "data", "folders", [
+        (first, edged(second.astype("uint8"))) for first, second in make(12, 0)
+    ], names)
+    problem = attach_data(started(), str(source))
+    count = 4 if form == "photo" else 3
+    assert problem["data"]["shapes"]["target"]["integers"] == {
+        "count": count, "guess": CLASSES, "blank": BLANK
+    }
+    fields = compose_of(problem)
+    before = "" if form == "photo" else "埋めていない所 * ("
+    mark = f"\n数える所 = {before}target != 255{')' if before else ''}\n"
+    for text in (f"は 255 を除くと 0 から {count - 1} の整数なので", mark,
+                 f"データの 255 を {count} に直してください"):
+        assert text in fields["names"]
+    assert fields["terms"].endswith("正解の番号, -100))")
+    assert "数える所の正解 と並べる" in fields["uses"]
+    assert faults(problem) == []
+
+    changed = answer(problem, INTEGERS, AMOUNTS)
+    fields = compose_of(changed)
+    assert "は 255 を除くと 0 から" in fields["names"]
+    assert mark in fields["names"]
+    assert fields["terms"] == (
+        "差: mean(数える所 * (予測 - 数える所の正解)^2)"
+    )
+    assert faults(changed) == []
+    assert compose_of(answer(changed, INTEGERS, CLASSES)) == (
+        compose_of(problem)
+    )
+
+
 def test_counts_stay_numbers(tmp_path: Path) -> None:
     """
     個数の正解には, 差を小さくする例が入り, 選び直す所が例の文に出る. 0 か 1 の個数
@@ -585,11 +749,14 @@ def motions(count: int, seed: int) -> list[tuple]:
     return items
 
 
+@pytest.mark.parametrize("blank", [False, True])
 @pytest.mark.parametrize("form", ["photo", "motion"])
-def test_train_and_infer_from_the_example(tmp_path: Path, form: str) -> None:
+def test_train_and_infer_from_the_example(
+    tmp_path: Path, form: str, blank: bool
+) -> None:
     """
-    下書きのまま学習が終わり, 確認の値が, 埋めた所を除いて数え直した値と合う. 推論で
-    は, 場所ごとの種類の番号を, 件ごとの元の長さで答える
+    下書きのまま学習が終わり, 確認の値が, 埋めた所と数えない所を除いて数え直した値と
+    合う. 推論では, 場所ごとの種類の番号を, 件ごとの元の長さで答える
     """
     for module in TRAINING:
         pytest.importorskip(module)
@@ -597,9 +764,14 @@ def test_train_and_infer_from_the_example(tmp_path: Path, form: str) -> None:
     make, names = (photos, ("images", "masks")) if form == "photo" else (
         motions, ("signals", "labels")
     )
-    source = write_pairs(tmp_path / "data", "folders", make(40, 0), names)
+    source = write_pairs(tmp_path / "data", "folders", [
+        (first, edged(second.astype("uint8")) if blank else second)
+        for first, second in make(40, 0)
+    ], names)
     problem = attach_data(started(), str(source))
-    assert ("-100" in compose_of(problem)["terms"]) == (form == "motion")
+    assert ("-100" in compose_of(problem)["terms"]) == (
+        blank or form == "motion"
+    )
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)
     export_dataset(problem, project)
@@ -619,8 +791,8 @@ def test_train_and_infer_from_the_example(tmp_path: Path, form: str) -> None:
         if Path(place).name in places:
             label = np.load(source / names[1] / Path(place).name)
             assert output.shape == label.shape
-            right.append(label.ravel())
-            chosen.append(output.ravel())
+            right.append(label[label != BLANK])
+            chosen.append(output[label != BLANK])
     right, chosen = np.concatenate(right), np.concatenate(chosen)
     assert set(np.unique(chosen)) <= set(range(right.max() + 1))
     overlaps = [((right == kind) & (chosen == kind)).sum()

@@ -18,6 +18,11 @@ CLASSES, AMOUNTS = "classes", "amounts"
 # は, 名前によらず入らない)
 MOST_KINDS = 50
 
+# 境目や, 何か分からない所のように, 種類を付けない所に付ける番号 (1 バイトの整数の最
+# 大. 写真の画素ごとの種類の番号で, よく使う). 種類の番号より離れているときだけ, 数え
+# ない所とみなす
+BLANK = 255
+
 # 中身を見る件の数と, 値の数の上限 (大きい立体でも, すぐ読み終わるように)
 PICKED, MOST_VALUES = 32, 4_000_000
 
@@ -56,8 +61,10 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        count (値の数. 0 から count - 1 まで) と guess (CLASSES か AMOUNTS). 値が 0
-        から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
+        count (値の数. 0 から count - 1 まで) と guess (CLASSES か AMOUNTS) と, 残り
+        の値から離れた BLANK があれば blank (BLANK. 数えない所とみなし, count に入れ
+        ない). 値が 0 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ
+        None
     """
     frame = data.frame
     ends = frame.reindex(columns=["target_min", "target_max"]).dropna()
@@ -65,20 +72,68 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
         (ends % 1 != 0).any(axis=None)
     ):
         return None
-    count = int(ends["target_max"].max()) + 1
-    if ends["target_min"].min() != 0 or not 2 <= count <= MOST_KINDS or (
-        getattr(data, "file_loader", None) is None
-    ):
+    most = int(ends["target_max"].max())
+    marked = most == BLANK
+    if ends["target_min"].min() != 0 or not (
+        marked or 1 <= most < MOST_KINDS
+    ) or getattr(data, "file_loader", None) is None:
         return None
     items = picked_items(data, trait.get("padded"))
     if any((item % 1 != 0).any() for item in items):
         return None
+    if marked:
+        most = most_beside_blank(data, items, trait.get("padded"))
+        if most is None:
+            return None
+    count = most + 1
     classes = count == 2 or names_kinds(str(trait.get("origin") or "")) or (
-        is_scattered(items, count)
+        is_scattered(items, count, BLANK if marked else None)
     )
-    record = {"count": count, "guess": CLASSES if classes else AMOUNTS}
+    record = {"count": count, "guess": CLASSES if classes else AMOUNTS,
+              **({"blank": BLANK} if marked else {})}
 
     return record
+
+
+def most_beside_blank(
+    data: Any, items: Sequence[np.ndarray], padded: Optional[Mapping]
+) -> Optional[int]:
+    """
+    BLANK のある正解の配列の, BLANK を除いた最大の値を返す関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    items: Sequence[np.ndarray]
+        picked_items で選んで読んだ配列
+    padded: Optional[Mapping]
+        後ろを埋めてそろえた軸と, 元の長さの列
+
+    Returns
+    ----------
+    most: Optional[int]
+        最大の値. 選んだ件に MOST_KINDS 以上の値があれば (明るさなど), 残りを読まず
+        に None. 0 と BLANK だけなら, BLANK も種類の 1 つなので None
+    """
+    picked = max(int(item[item != BLANK].max(initial=0)) for item in items)
+    if not 1 <= picked < MOST_KINDS:
+        return None
+
+    # 少しの件にしか無い種類もあるので, BLANK のある件は全て読む
+    rows = data.frame.dropna(subset=[TARGET_NAME, "target_max"])
+    blanks = rows["target_max"] == BLANK
+    most = max([picked, *rows.loc[~blanks, "target_max"].astype(int)])
+    for _, row in rows[blanks].iterrows():
+        item = read_item(data, row, padded)
+        held = item[item != BLANK]
+        if (held % 1 != 0).any():
+            return None
+        most = max(most, int(held.max(initial=0)))
+        if most >= MOST_KINDS:
+            return None
+
+    return most
 
 
 def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
@@ -205,20 +260,45 @@ def picked_items(data: Any, padded: Optional[Mapping]) -> list[np.ndarray]:
     spots = np.unique(np.linspace(0, len(rows) - 1, PICKED).astype(int))
     items: list[np.ndarray] = []
     for spot in spots:
-        row = rows.iloc[spot]
-        item = np.asarray(data.file_loader(row[TARGET_NAME]))
-        if padded and pd.notna(row[padded["column"]]):
-            item = item.take(range(min(
-                int(row[padded["column"]]), item.shape[padded["axis"]]
-            )), axis=padded["axis"])
-        items.append(item)
+        items.append(read_item(data, rows.iloc[spot], padded))
         if sum(item.size for item in items) >= MOST_VALUES:
             break
 
     return items
 
 
-def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
+def read_item(
+    data: Any, row: pd.Series, padded: Optional[Mapping]
+) -> np.ndarray:
+    """
+    正解の配列を 1 件読んで, 長さをそろえるために埋めた所を除く関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+    row: pd.Series
+        件の行
+    padded: Optional[Mapping]
+        後ろを埋めてそろえた軸と, 元の長さの列
+
+    Returns
+    ----------
+    item: np.ndarray
+        1 件の配列
+    """
+    item = np.asarray(data.file_loader(row[TARGET_NAME]))
+    if padded and pd.notna(row[padded["column"]]):
+        item = item.take(range(min(
+            int(row[padded["column"]]), item.shape[padded["axis"]]
+        )), axis=padded["axis"])
+
+    return item
+
+
+def is_scattered(
+    items: Sequence[np.ndarray], count: int, blank: Optional[int] = None
+) -> bool:
     """
     隣どうしがほとんど同じ値で, 変わる所では離れた値にも移るかを返す関数
 
@@ -228,18 +308,26 @@ def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
         件ごとの, (チャンネル, 空間...) の整数の配列
     count: int
         値の数
+    blank: Optional[int] = None
+        数えない所の番号. その所と, 隣がその所の値は比べない
 
     Returns
     ----------
     scattered: bool
-        図形や区間ごとに付けた種類の番号に見えれば True
+        図形や区間ごとに付けた種類の番号に見えれば True (違う値が全て blank で区切ら
+        れているときも. 個数や高さなら, 隣と違う所がある)
     """
     held = np.zeros(count)
     same, total, gap = 0, 0, 0.0
     for item in items:
-        held += np.bincount(item.astype(int).ravel(), minlength=count)
+        if blank is not None:
+            # NaN との差は NaN になるので, 隣がその所の値も除ける
+            item = np.where(item == blank, np.nan, item)
+        kept = item[~np.isnan(item)].astype(int)
+        held += np.bincount(kept, minlength=count)
         for axis in range(1, item.ndim):
             steps = np.abs(np.diff(item, axis=axis))
+            steps = steps[~np.isnan(steps)]
             same += int((steps == 0).sum())
             total += steps.size
             gap += float(steps.sum())
@@ -250,7 +338,7 @@ def is_scattered(items: Sequence[np.ndarray], count: int) -> bool:
     gaps = np.abs(np.subtract.outer(np.arange(count), np.arange(count)))
     chance = float(np.trace(pairs))
     if total == same or chance == 1:
-        return False
+        return blank is not None and chance < 1
     usual = float((pairs * gaps).sum()) / (1 - chance)
 
     # 値の数が少ないと, 無作為に選んだ 2 つの差も 1 に近いので, 1 を引いて比べる. 見た

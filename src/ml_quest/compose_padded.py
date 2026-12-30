@@ -9,6 +9,10 @@ from ml_quest.compose_names import TARGET_NAME
 # 埋めていない所を 1, 埋めた所を 0 にする値と, モデルの答えの, 例での名前
 KEPT_NAME, ANSWER_NAME = "埋めていない所", "予測"
 
+# 種類や値を付けない所のある正解で, 数える所を 1, 数えない所を 0 にする値と, 数えない
+# 所を 0 にした正解の, 例での名前
+COUNTED_NAME, CLEARED_NAME = "数える所", "数える所の正解"
+
 # 長さをそろえたことの, ML-EDA の気付き
 LENGTH_FINDINGS = {"fitted_lengths", "apart_lengths", "cut_times"}
 
@@ -121,6 +125,45 @@ def kept_line(padded: Padded, name: str) -> str:
             f"reshape({padded.length}, -1{', 1' * axes})")
 
     return line
+
+
+def blank_lines(
+    target: str, blank: int, kept: Optional[str], names: tuple[str, str],
+    again: str
+) -> list[str]:
+    """
+    種類や値を付けない所の番号を, 誤差と確認の値から除くための行を作る関数
+
+    学習の後に並べる図の明るさは一番大きい値に合わせるので, 離れた番号のある正解をそ
+    のまま並べると, ほかの値の違いが見えない. 番号を 0 にした正解も作る
+
+    Parameters
+    ----------
+    target: str
+        求めたい配列の, 式で使う名前
+    blank: int
+        種類や値を付けない所の番号
+    kept: Optional[str]
+        後ろを埋めた件があれば, 埋めていない所を 1 にする値の名前
+    names: tuple[str, str]
+        数える所を 1 にする値と, 数えない所を 0 にした正解に付ける名前
+    again: str
+        数えない所とみなしたのが違うときに, すること
+
+    Returns
+    ----------
+    lines: list[str]
+        「式で使うもの」の欄に書く, 覚え書きと値の行
+    """
+    (name, cleared), marks = names, f"{target} != {blank}"
+    marks = marks if kept is None else f"{kept} * ({marks})"
+    lines = [
+        f"# {blank} は、数えない所 (境目や、何か分からない所) とみなしました。誤差と"
+        f"確認の値に入れないように、{blank} の所を 0、ほかを 1 にします。{again}",
+        f"{name} = {marks}", f"{cleared} = where({name}, {target}, 0)"
+    ]
+
+    return lines
 
 
 def kept_term(padded: Padded, name: str, gap: str) -> str:
