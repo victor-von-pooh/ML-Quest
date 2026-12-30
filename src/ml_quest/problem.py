@@ -11,6 +11,7 @@ import uuid
 import pandas as pd
 import yaml
 
+from ml_quest.array_actions import is_later
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
@@ -621,7 +622,9 @@ def worded(problem: dict, question: dict) -> dict:
         も無ければ受け取ったもの)
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
-    from ml_quest.array_sets import sets_choices, sets_help, sought_choices
+    from ml_quest.array_sets import (
+        sets_choices, sets_help, sought_choices, sought_help
+    )
     from ml_quest.array_times import stacked_title
     from ml_quest.compose_role import needed_keys, waiting_names
 
@@ -650,7 +653,8 @@ def worded(problem: dict, question: dict) -> dict:
         item = {**item, "choices": sets_choices(problem, item["choices"]),
                 "help": sets_help(problem, item["help"])}
     elif question.get("id") == SOUGHT:
-        item = {**item, "choices": sought_choices(problem)}
+        item = {**item, "choices": sought_choices(problem),
+                "help": sought_help(problem, item["help"])}
     elif question.get("id") == SOUGHT_COLUMN:
         item = {**item, "choices": [
             {"value": column, "label": column}
@@ -1559,8 +1563,9 @@ def set_names(problem: dict) -> Optional[Sets]:
     sets: Optional[Sets]
         配列と, 1 件に 1 つの数の名前と形 (少しの件にしか無いものは, 入れると残り
         の件を学習に使えなくなるので除く. 件の番号と, 種類ごとの番号にした文字も,
-        大きさに意味が無いので除く). 求めたい配列が決まっていないか, 形のそろわな
-        い配列があれば, 例のままでは学習できないので None
+        大きさに意味が無いので除く. 動作を求めるなら, 次の状態や報酬も除く). 求め
+        たい配列が決まっていないか, 形のそろわない配列があれば, 例のままでは学習で
+        きないので None
     """
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
@@ -1570,7 +1575,9 @@ def set_names(problem: dict) -> Optional[Sets]:
                and not {"cast", "kinds", "few", "serial"} & {*trait}}
 
     # 1 件に 1 つの値を求めるときは, 表の列が正解
-    sought = get_value(problem, "data.reading.sets.sought")
+    acts = get_value(problem, "data.reading.sets.acts") is True
+    sought = get_value(problem, "data.options.target" if acts
+                       else "data.reading.sets.sought")
     goal = next((
         name for name, trait in numbers.items()
         if sought and sought in (trait.get("origin"), trait["column"])
@@ -1581,21 +1588,28 @@ def set_names(problem: dict) -> Optional[Sets]:
               if name in numbers or "material" in trait
               and not trait.get("few")}
     others.pop(goal, None)
-    held = {main: traits.get(main) or {}, **others}
+    called = {name: str(trait.get("origin") or trait.get("column") or name)
+              for name, trait in {main: traits.get(main) or {},
+                                  **others}.items()}
+
+    # 動作をした後で分かる値は, 動作を決めるときには使えない
+    later = [name for name in others if acts and is_later(called[name])]
+    held = {main: traits.get(main) or {}, **{
+        name: trait for name, trait in others.items() if name not in later
+    }}
     if not origin or not all(
         trait.get("shape") for trait in (*held.values(), target)
     ):
         return None
     sets = Sets(
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
-        tuple(str(trait.get("origin") or trait.get("column") or name)
-              for name, trait in held.items()),
+        tuple(called[name] for name in held),
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
         tuple(target["shape"]), integers_of(problem) if (
             goal == TARGET_NAME
-        ) else None
+        ) else None, tuple(later)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 

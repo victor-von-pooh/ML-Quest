@@ -6,6 +6,7 @@ import copy
 from pathlib import Path
 from typing import Any, Optional
 
+from ml_quest.array_actions import action_choice, next_names
 from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_flat import direct_names, reached
 from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
@@ -13,8 +14,8 @@ from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
 from ml_quest.form import COMPOSE
 from ml_quest.problem import (
-    GATHERED, PART_SETTLED, active_value, applies, get_value, is_answered,
-    set_value, settled_role
+    GATHERED, NAMES_KEY, PART_SETTLED, active_value, applies, get_value,
+    is_answered, set_value, settled_role
 )
 from ml_quest.questions import (
     BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -57,7 +58,7 @@ ROLE = f"{PART}.role"
 
 def with_sets(
     problem: dict, location: Path, options: dict, loader: Optional[str],
-    eda: Any
+    eda: Any, origin: Optional[Path] = None
 ) -> tuple[dict, Optional[dict]]:
     """
     1 件に 2 種類以上の配列がそろうフォルダか .npz を, 組として読む設定を返す関数
@@ -74,6 +75,8 @@ def with_sets(
         答えから決まった読み込みの名前 (None なら ML-EDA の推定)
     eda: Any
         ML-EDA
+    origin: Optional[Path] = None
+        元のデータの場所 (コピーして入れるときだけ)
 
     Returns
     ----------
@@ -87,8 +90,8 @@ def with_sets(
         unsure のデータでは聞く) と, 種類の数を役割を自動で決めるのに
         使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くなら
         asks (True. 前に入れたデータを読み直すときは, 前の記録にあれば). readings
-        の項目には, 正解を名前で決めたかの named を足す. 組に見えないか, 読み方を設
-        定で選んでいれば None
+        の項目には, 正解を名前で決めたかの named を足す. 動作の配列があれば,
+        with_action の acts も足す. 組に見えないか, 読み方を設定で選んでいれば None
     """
     if {*SET_OPTIONS} & {*options} or not (
         location.is_dir() or location.suffix.lower() == FILE_SUFFIX
@@ -114,9 +117,12 @@ def with_sets(
         record["values"] = old["values"]
     if gathers_inputs(problem, location, record):
         record["gathered"] = True
+    record = with_action(problem, record, is_seen(problem, location, origin))
     if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
         record |= {"sought": chosen_sought(problem, record)}
+        if "acts" in record:
+            record |= {"acts": seeks_action(problem, record)}
         if record.get("unsure") and record["way"] == SINGLE_WAY:
             options = {**options, FOLDERS_OPTION: CLASS_WAY}
     elif predicts_arrays(problem, record):
@@ -155,6 +161,72 @@ def is_named(reading: dict, eda: Any) -> bool:
     return named
 
 
+def with_action(problem: dict, record: dict, seen: bool) -> dict:
+    """
+    動作を仮に求めるときの入力と正解を, 読み方の記録に足して返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: dict
+        これから残す記録
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    record: dict
+        readings の項目に action (array_actions の action_choice) と, acts (仮に選ん
+        だ動作の配列を正解にして読むか. 式で組み立てない課題なら None) を足した記録.
+        動作の配列が無いか, この決まりの前に入れたデータなら, 向きを変えないように
+        元のまま
+    """
+    choices = [action_choice(item) for item in record["readings"]]
+    old = sets_record(problem)
+    if not any(choices) or seen and "acts" not in (old or {}) and (
+        old is None or same_sets(old, record)
+    ):
+        return record
+    record = {**record, "acts": None, "readings": [
+        item if choice is None else {**item, "action": choice}
+        for item, choice in zip(record["readings"], choices)
+    ]}
+
+    return record
+
+
+def seeks_action(problem: dict, record: dict) -> bool:
+    """
+    式で組み立てる課題の今の答えで, 動作の配列を正解にするかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        with_action の記録 (way と sought は, 今の答えでの読み方)
+
+    Returns
+    ----------
+    seeks: bool
+        求めたい配列に動作を選んでいるか, 答えていなければ True. 動作の配列の名前を
+        自分で式に書いていれば, 選ばないかぎり, その名前で使えるように False. 1 件
+        に 1 つの値の動作は, 種類の番号のこともあるので, 選ばないかぎり False
+    """
+    choice = (reading_of(record) or {}).get("action")
+    if choice is None or record["sought"] is not None:
+        seeks = choice is not None and record["sought"] == choice["target"]
+        return seeks
+    if choice["target"] in (record.get("values") or []):
+        return False
+    seeks = is_written(problem, [TARGET_NAME]) or not is_written(
+        problem, [choice["target"]]
+    )
+
+    return seeks
+
+
 def set_options(options: dict, record: dict) -> dict:
     """
     読み方の設定に, 組の読み方で決まるものを足して返す関数
@@ -175,6 +247,10 @@ def set_options(options: dict, record: dict) -> dict:
     if reading is None:
         return options
     options = {**options, **reading["options"]}
+    if record.get("acts"):
+        options |= {INPUT_OPTION: reading["action"]["input"],
+                    TARGET_OPTION: reading["action"]["target"]}
+        return options
     if record["sought"] is not None:
         options[TARGET_OPTION] = record["sought"]
     if options.get(INPUT_OPTION) == record["sought"]:
@@ -235,7 +311,8 @@ def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
     ----------
     record: dict
         values と, 組にして読んだなら apart (値と配列は形が違い, 組でしか読めない)
-        を足し, asks と, 予測に使う課題の sought を, 値を除いて決め直した記録
+        を足し, asks と, 予測に使う課題の sought と, 動作を正解にするかの acts を,
+        値を除いて決め直した記録
     """
     record = {key: value for key, value in record.items() if key != "values"}
     if values:
@@ -247,6 +324,8 @@ def told_sets(problem: dict, record: dict, values: list[str]) -> dict:
         record["asks"] = len(fields) > 1
     if record["way"] != SINGLE_WAY and not composes_with(problem, record):
         record["sought"] = predicted_sought(problem, record)
+    if record.get("acts"):
+        record["acts"] = seeks_action(problem, record)
 
     return record
 
@@ -395,6 +474,34 @@ def is_same_place(problem: dict, location: Path) -> bool:
     )
 
     return same
+
+
+def is_seen(
+    problem: dict, location: Path, origin: Optional[Path] = None
+) -> bool:
+    """
+    前に入れたデータを, 読み直すか入れ直すところかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    location: Path
+        これから読むデータの場所
+    origin: Optional[Path] = None
+        元のデータの場所 (コピーして入れるときだけ)
+
+    Returns
+    ----------
+    seen: bool
+        読んだ場所か元の場所が, 前に入れたデータと同じなら True
+    """
+    known = {get_value(problem, f"data.{key}") for key in (
+        "source", "origin"
+    )} - {None}
+    seen = bool(known & {str(location), str(origin)})
+
+    return seen
 
 
 def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
@@ -616,9 +723,9 @@ def sets_changed(problem: dict) -> Optional[str]:
     Returns
     ----------
     key: Optional[str]
-        変えた答えの問いの識別子 (役割, まとめ方, 求めたい配列のどれか. 読み直しが
-        要らなければ None. 機械学習を使わないと答えていれば, 役割の問いが無いので
-        None)
+        変えた答えの問いの識別子 (役割, まとめ方, 求めたい配列, 式で使うもののどれ
+        か. 読み直しが要らなければ None. 機械学習を使わないと答えていれば, 役割の問
+        いが無いので None)
     """
     record = sets_record(problem)
     if record is None or not applies(problem, BY_ID[ROLE]):
@@ -643,6 +750,12 @@ def sets_changed(problem: dict) -> Optional[str]:
         predicted_sought(problem, record) if gathered else None
     )
     key = None if sought == record.get("sought") else SOUGHT
+    if key is None and "acts" in record:
+        acts = composed and seeks_action(problem, record)
+        if acts != bool(record["acts"]):
+            # 式に動作の配列の名前を書いたときと, 役割が変わったとき
+            written = composed and record["acts"] is not None
+            key = NAMES_KEY if written else ROLE
 
     return key
 
@@ -846,17 +959,76 @@ def sought_choices(problem: dict) -> list[dict]:
     record = sets_record(problem)
     reading = None if record is None else reading_of(record)
     guessed = None if reading is None or record.get("sought") else (
-        reading.get("target")
+        reading["action"]["target"] if record.get("acts")
+        else reading.get("target")
     )
     told = "" if guessed is None else {
         True: " (名前から、求めたい配列として読みました)",
-        False: " (名前から決められないので、仮に求めたい配列としました)"
+        False: " (名前から、仮に求めたい配列としました)" if (
+            record.get("acts")
+        ) else " (名前から決められないので、仮に求めたい配列としました)"
     }.get(reading.get("named"), " (求めたい配列として読みました)")
     choices = [{"value": name, "label": name + (told if (
         name == guessed
     ) else "")} for name in sought_names(problem)]
 
     return choices
+
+
+def sought_help(problem: dict, text: str) -> str:
+    """
+    求めたい配列の問いの説明を, 入れたデータに合わせて返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    text: str
+        元の説明
+
+    Returns
+    ----------
+    text: str
+        画面の文 (動作を正解にして読んだデータに, 次の状態の配列もあれば, それを求め
+        る課題では選び直すことを足したもの)
+    """
+    record = sets_record(problem)
+    states = next_names(sought_names(problem)) if (
+        record is not None and record.get("acts")
+    ) else []
+    if states:
+        text += f"次の状態 ({named(states)}) を求めるなら、ここで選び直します。"
+
+    return text
+
+
+def action_note(problem: dict) -> Optional[tuple[str, str, str]]:
+    """
+    名前から, 動作の配列を仮に求めたい配列にしたことを伝える, 気付きの中身を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    note: Optional[tuple[str, str, str]]
+        重大度, 問いの識別子, 画面の文. 仮に選んでいないか, 式で組み立てない課題なら
+        None
+    """
+    record = sets_record(problem)
+    if record is None or not record.get("acts") or record["sought"] or (
+        not is_composed(problem)
+    ):
+        return None
+    target = reading_of(record)["action"]["target"]
+    note = "info", SOUGHT, (
+        f"名前から、仮に {target} を求めたい配列としました。違うなら、"
+        f"「{SOUGHT_TITLE}」で選び直してください。"
+    )
+
+    return note
 
 
 def sought_fault(problem: dict) -> Optional[str]:
