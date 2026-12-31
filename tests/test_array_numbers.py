@@ -136,12 +136,17 @@ def test_numbered_action_is_sought(
     """
     source = placed(tmp_path, LOG, way)
     problem = attach_data(started(materials=(material,)), str(source))
+    # 時刻の順に並ぶ置き方では, 終わりの印から数えた回の番号も入る
+    counts = way != "folders"
     assert usable(problem) == {
         "array": [1, 4], "action": [1], "reward": [1], "done": [1]
-    }
-    first, later, note = drafted(problem)
+    } | ({"episode": [1]} if counts else {})
+    first, later, *counted, note = drafted(problem)
     assert "F は、obs から action を求めるモデルです" in first
     assert {*later[2:].split(" は、")[0].split("、")} == {"reward", "done"}
+    assert len(counted) == counts and all(line.startswith(
+        "# episode は、記録や行に付けた通し番号なので"
+    ) for line in counted)
     assert note == (
         "# action は 0 から 2 の整数なので、3 種類の番号とみなしました。モデルは 3 "
         "個の点数を出し、一番大きい種類を答えにします。個数や明るさのように大きさに意味"
@@ -211,10 +216,12 @@ def test_other_values_can_be_sought(tmp_path: Path, way: str) -> None:
     assert stale_reading(problem) == [SOUGHT]
     problem = reread_data(problem)
     assert stale_reading(problem) == [] == told(problem, "仮に")
-    assert drafted(problem)[1:] == [
-        "# done は、action の後で分かる値なので、F に渡していません。渡すなら、モデルの"
-        "行と F(…) の両方に、同じ順で名前を足します"
-    ]
+    later = "# done は、action の後で分かる値なので、F に渡していません"
+    counted = "\n# episode は、記録や行に付けた通し番号なので、F に渡していません"
+    assert "\n".join(drafted(problem)[1:]) == (
+        f"{later}{counted if way != 'folders' else ''}。渡すなら、モデルの行と F(…) "
+        "の両方に、同じ順で名前を足します"
+    )
     assert get_value(problem, TERMS) == "差: mse(予測, reward)"
     assert "action" in lines_of(problem)[0]
     assert get_value(problem, INTEGERS) is None

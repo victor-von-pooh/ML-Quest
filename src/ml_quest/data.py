@@ -115,11 +115,13 @@ TIME_COLUMN_NAME = "日時の列"
 
 # 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 数値の配列は,
 # 正解の配列が無い, 正解にした配列が推定, モデルの例が無い, 似た件がある
-# かの 4 つ. 軸の読み方などはデータの分析の段階が伝える)
+# か, 何回目の記録かを終わりの印などから数えたかの 5 つ. 軸の読み方などはデータの分
+# 析の段階が伝える)
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
     "grouped_items", "unread_metadata", "merged_splits", "missing_targets",
+    "counted_runs",
 }
 
 # 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
@@ -138,6 +140,19 @@ PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
 UNEVEN_FINDINGS = {"paired_shapes", "paired_rates"}
 MATERIAL_ADVICE = re.compile(r"(?:材料 \S+ の )?1 件ごとの前処理に.*$")
 DRAFT_TEXT = "そろえる手順は、データの分析の下書きに入ります。"
+
+# 何回目の記録かを数えて列に入れたという ML-EDA の文の, 分割の選び方の案内. 分け方は
+# ML-Quest が下書きに入れるので替える. 数える前に読んだ問題では, 読み直しを勧める
+RUNS_ADVICE = re.compile(r"と数え、何回目かを列 (\S+) に入れました。.*$")
+COUNTED_TEXT = (
+    r"と数え、何回目かを列 \1 に入れました。行が時刻の順に並んでいない記録では、回の"
+    "数が本当と違うことがあります。"
+)
+UNCOUNTED_TEXT = (
+    r"と数えられます。データを読み直すと、何回目かを列 \1 に入れるので、同じ回の件を"
+    "まとめて分けられます。1 件ずつ無作為に分けると、学習に使った件とほとんど同じ件"
+    "で確かめることになり、値が実際より良く出ます。"
+)
 
 # 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
 LEARNED_TEXT = (
@@ -3884,6 +3899,10 @@ def data_findings(
             problem, item["columns"]
         ):
             message = MATERIAL_ADVICE.sub(DRAFT_TEXT, message)
+        if item["code"] == "counted_runs":
+            message = RUNS_ADVICE.sub(COUNTED_TEXT if (
+                get_value(problem, "data.reading.runs.counted")
+            ) else UNCOUNTED_TEXT, message)
         if item["code"] == "grouped_items" and data.kind == "array":
             told = None
             if (raw.get("array_choice") or {}).get("frames"):

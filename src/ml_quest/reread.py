@@ -321,7 +321,8 @@ def kept_columns(
     使えるデータの列の今の答えを, 読み直した列に合わせて返す関数
 
     同じ種類の読み込みなら, 使う人が外した列は外したまま, 足した列は足したまま
-    にする. 実演の記録で行動の歩数が変わったときは, その列だけを替える
+    にする. 実演の記録で行動の歩数が変わったときは, その列だけを替える. 回の番号が無
+    い記録で, 何回目かを新しく数えたときは, その列を足す
 
     Parameters
     ----------
@@ -359,7 +360,11 @@ def kept_columns(
     old = action_columns(demonstrations_of(problem))
     new = action_columns(values.get("demonstrations") or {})
     names = [name for name in current if name not in old or name in new]
-    added = [name for name in new if name not in old and name not in names]
+    made = [name for name in new if name not in old]
+    runs = (values.get("reading") or {}).get("runs") or {}
+    if runs.get("counted") and get_value(problem, "data.reading.runs") is None:
+        made.append(runs["column"])
+    added = [name for name in made if name not in names]
     if added:
         order = {name: index for index, name in enumerate(columns)}
         names = sorted(names + added,

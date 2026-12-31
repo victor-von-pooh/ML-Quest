@@ -387,6 +387,26 @@ def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
     return values
 
 
+def counted_column(data: Any) -> Optional[str]:
+    """
+    回の番号が無い記録で, ML-EDA が終わりの印などから何回目かを数えて足した列を返す
+    関数
+
+    Parameters
+    ----------
+    data: Any
+        ML-EDA の Data
+
+    Returns
+    ----------
+    column: Optional[str]
+        列の名前 (足していなければ None)
+    """
+    column = (data.source.get("counted_runs") or {}).get("column")
+
+    return column
+
+
 def single_numbers(data: Any) -> dict[str, str]:
     """
     配列と一緒に入れた, 1 件に 1 つの値のうち, 学習の正解にできる数を返す関数
@@ -400,9 +420,11 @@ def single_numbers(data: Any) -> dict[str, str]:
     ----------
     numbers: dict[str, str]
         フォルダかファイルに書いてあった名前から, 列の名前 (文字の列と, 半分より少
-        ない件にしか無い値と, 件の番号に見える値を除く)
+        ない件にしか無い値と, 件の番号に見える値と, ML-EDA が数えて足した回の番号
+        を除く)
     """
     columns, _ = value_columns(data)
+    columns.pop(counted_column(data), None)
     numbers = {
         str(columns[column] or column): column
         for column in [trait["column"] for trait in beside_traits(
@@ -500,8 +522,8 @@ def run_record(data: Any) -> Optional[dict]:
     record: Optional[dict]
         column (episode や traj_id のような名前の, 1 件に 1 つの値の列か, 一緒に置い
         た表の列. いくつかあれば RUN_HEADS の順) と count (値の種類の数. 1 回分だけ
-        なら 1). そのような列が無いか, 値の無い件か整数でない数があるか, 1 件ずつ違
-        えば None
+        なら 1). ML-EDA が終わりの印などから数えて足した列なら counted (True) も. そ
+        のような列が無いか, 値の無い件か整数でない数があるか, 1 件ずつ違えば None
     """
     columns, _ = value_columns(data)
     placed = (data.source.get("metadata") or {}).get("columns") or []
@@ -516,7 +538,9 @@ def run_record(data: Any) -> Optional[dict]:
         )
         count = int(values.nunique())
         if values.notna().all() and whole and count < len(values):
-            record = {"column": column, "count": count}
+            record = {"column": column, "count": count} | (
+                {"counted": True} if column == counted_column(data) else {}
+            )
             return record
 
     return None

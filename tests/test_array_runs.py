@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from ml_quest import (
-    answer, apply_recipe, attach_data, inspect_data, recipe_from, reread_data,
-    stale_reading
+    answer, apply_recipe, attach_data, check, inspect_data, recipe_from,
+    reread_data, stale_reading
 )
 from ml_quest.array_actions import is_run
 from ml_quest.problem import PART, get_value
@@ -69,6 +69,27 @@ def told(problem: dict, words: str) -> list[dict]:
              if words in item["message"]]
 
     return found
+
+
+def columns_missing(problem: dict) -> list[str]:
+    """
+    使えるデータの列に無い列を選んでいるという, 直す所の文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    messages: list[str]
+        直す所の文
+    """
+    messages = [item["message"] for item in check(problem)
+                if item["level"] == "error"
+                and "使えるデータの列" in item["message"]]
+
+    return messages
 
 
 @pytest.mark.parametrize("name, runs", [
@@ -181,6 +202,50 @@ def test_earlier_split_is_unchanged(tmp_path: Path) -> None:
     assert get_value(problem, TOGETHER) is None
     np.save(source / "episode.npy", EPISODES)
     assert get_value(reread_data(problem), TOGETHER) == "episode"
+
+
+@pytest.mark.parametrize("way", ("npz", "files"))
+def test_counted_runs_are_kept_together(tmp_path: Path, way: str) -> None:
+    """
+    回の番号が無くても, 終わりの印から何回目かを数え, 回ごとに分ける. 数えた元を伝え,
+    番号は式の例でモデルに渡さない
+    """
+    ends = np.arange(STEPS) % 5 == 4
+    problem = attached(tmp_path, way, obs=(4,), action=(2,), terminals=ends)
+    assert get_value(problem, TOGETHER) == "episode"
+    assert recipe_from(problem)["recipe"]["split"]["column"] == "episode"
+    assert len(told(problem, "回ごとにまとめて分けます")) == 1
+    counted, = told(problem, "終わりの印 terminals が立った行の後で")
+    assert "8 回分" in counted["message"]
+    assert "行が時刻の順に並んでいない" in counted["message"]
+    assert "グループごと" not in counted["message"]
+    names = get_value(problem, f"{PART}.compose.names")
+    assert not any("episode" in line for line in names.splitlines()
+                   if not line.startswith("#"))
+    assert not columns_missing(problem)
+
+
+def test_earlier_record_is_counted_when_read_again(tmp_path: Path) -> None:
+    """
+    数える前に読んだ問題は, 読み直すまで分け方を変えずに, 読み直しを勧める. 読み直した
+    ら, 何回目かの列を使えるデータに足し, そのまま書き出せる. 外した列は足し直さない
+    """
+    source = placed(tmp_path / "log", {"obs": (4,), "action": (2,)}, "files")
+    problem = attach_data(started(), str(source))
+    np.save(source / "terminals.npy", np.arange(STEPS) % 5 == 4)
+    assert len(told(problem, "データを読み直すと、何回目かを列 episode に")) == 1
+    assert recipe_from(problem)["recipe"]["split"]["method"] == "random"
+
+    again = reread_data(problem)
+    assert get_value(again, "information.columns") == [
+        *get_value(problem, "information.columns"), "episode"
+    ]
+    assert get_value(again, TOGETHER) == "episode"
+    assert not columns_missing(again)
+
+    kept = get_value(problem, "information.columns")
+    removed = reread_data(answer(again, "information.columns", kept))
+    assert get_value(removed, "information.columns") == kept
 
 
 def test_runs_with_target_arrays_are_kept_together(tmp_path: Path) -> None:
