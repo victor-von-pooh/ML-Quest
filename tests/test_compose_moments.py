@@ -381,7 +381,8 @@ def test_model_only_value_does_not_choose(closeness: str) -> None:
     named = closeness.split(":")[0].split(" (")[0]
     assert f"「{named}」は、モデルが出した値だけで決まり" in note.message
     for value in ("mse(S(E(x)), y)", "mean(abs(S(E(x)) - 0.5))",
-                  "mean(S(E(x)) < 0.5)", "mse(S(E(x)), zeros(1))",
+                  "mean(S(E(x)) < 0.5)",
+                  "mse(S(E(x)), zeros(1) + 0 * S(E(x)))",
                   "mean(softmax(E(x), dim=1) * one_hot(y[:, 0], 2))",
                   "mean((S(E(x)) > 0) * (y == 1))"):
         told = f"{closeness}\n状態のずれ (小さいほど良い): {value}"
