@@ -606,12 +606,73 @@ def is_picked(checker: "Checker", text: str, axis: int, size: int) -> bool:
         選んだ後の数なら True (件の数が 1 のときの大きさが分からなければ False)
     """
     sizes = known_sizes(checker, text, OUTSIDE, SingleShapes)
-    times, rest = divmod(size, CountedShapes.rows)
     picked = sizes is not None and None not in sizes and (
-        sizes[axis] != (size if rest else times)
+        is_varied(size, sizes[axis])
     )
 
     return picked
+
+
+def is_varied(size: int, single: int) -> bool:
+    """
+    軸の大きさが, 件の数で変わり, 件の数の何倍かでもないかを返す関数
+
+    Parameters
+    ----------
+    size: int
+        件の数を CountedShapes.rows とみなした大きさ
+    single: int
+        件の数を 1 とみなした大きさ
+
+    Returns
+    ----------
+    varied: bool
+        変わるなら True. 例: P[1:] の先頭の軸
+    """
+    times, rest = divmod(size, CountedShapes.rows)
+    varied = single != (size if rest else times)
+
+    return varied
+
+
+def steady_sizes(
+    checker: "Checker", text: str, looped: bool
+) -> list[Optional[int]]:
+    """
+    値の大きさのうち, 式に数として書けるものだけを返す関数
+
+    P[1:] と cat([P, P]) の先頭の軸の大きさは, 渡した件の数で変わるので, 式に数とし
+    て書けない
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        値の式
+    looped: bool
+        繰り返しの中で計算することがある式か
+
+    Returns
+    ----------
+    sizes: list[Optional[int]]
+        件の数を CountedShapes の数とみなした大きさ. 件を選んだ後の数と, 件の数の
+        何倍かは None (大きさが 1 つに決まらなければ空)
+    """
+    rows, found = CountedShapes.rows, likely_sizes(checker, text, looped)
+    sizes = found[0] if len(found) == 1 else []
+    single = known_sizes(checker, text, OUTSIDE, SingleShapes) or []
+    if len(single) == len(sizes):
+        sizes = [
+            None if None not in pair and is_varied(*pair) else pair[0]
+            for pair in zip(sizes, single)
+        ]
+    steady = [
+        None if size is None or size > rows and size % rows == 0 else size
+        for size in sizes
+    ]
+
+    return steady
 
 
 def picked_text(
