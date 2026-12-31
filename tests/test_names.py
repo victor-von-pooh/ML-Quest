@@ -350,11 +350,11 @@ def test_decision_types_use_names():
         assert kind["label"].startswith(f"{name} ("), kind["label"]
 
 
-def test_anomaly_capacity_help_uses_name():
+def test_anomaly_capacity_title_uses_name():
     """
-    異常の検知の件数の上限の問いの題と説明, Precision@K の選択肢は, 振り
-    分けの意思決定の capacity の欄の名前で呼ぶ (推論パッケージにはその欄
-    として渡るため)
+    異常の検知の件数の上限の問いの題と, Precision@K の選択肢は, 振り分け
+    の意思決定の capacity の欄の名前で呼ぶ (推論パッケージにはその欄として
+    渡るため)
     """
     name = ml_quest.DECISION_FIELD_NAMES["capacity"]
     question = next(

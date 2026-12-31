@@ -593,6 +593,7 @@ def test_parallel_stages_need_no_link() -> None:
         assert item["applies"] and not item["answered"]
         assert item["required"] == (not parallel)
         assert item["ask"] == parallel
+        assert ("答えなくてかまいません" in item["help"]) == parallel
         assert errors_of(problem) == ([] if parallel else [key])
 
         # つながない段は, 何期先までをまとめて当てる段の後ろにも置ける
