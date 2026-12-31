@@ -251,14 +251,34 @@ def state_pairs(names: Iterable[str]) -> list[tuple[str, str]]:
         印は除く)
     """
     names = [*names]
-    now = {tuple(words_of(name)): name for name in names
-           if not is_later(name)}
-    found = [(name, now.get(tuple(
-        word for word in words_of(name) if word != NEXT_WORD
-    ))) for name in next_names(names)]
+    now = {bare_name(name): name for name in names
+           if bare_name(name) and not is_later(name)}
+    found = [(name, now.get(bare_name(name))) for name in next_names(names)]
     pairs = [(name, state) for name, state in found if state is not None]
 
     return pairs
+
+
+def bare_name(name: str) -> str:
+    """
+    次の時刻の語と, 書き方の違いを除いた名前を返す関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+
+    Returns
+    ----------
+    bare: str
+        next の語と区切りの記号を除いて, 小文字にした名前 (番号と日本語は残す)
+    """
+    words = [word for word in re.findall(
+        r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[^A-Za-z]+", name
+    ) if word.lower() != NEXT_WORD]
+    bare = re.sub(r"[\s_./-]+", "", "".join(words)).lower()
+
+    return bare
 
 
 def action_choice(

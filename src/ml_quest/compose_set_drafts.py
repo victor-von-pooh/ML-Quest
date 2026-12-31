@@ -40,6 +40,9 @@ JOINED_NOTE = (
     "1e-6 は、0 で割らないために足す小さな数です"
 )
 
+# 次の状態を求めるときに, 比べる相手の値の名前の頭
+STAY_LABEL = "今の値のまま変わらないと答えたときの"
+
 # 縦と横の場とみる, 縦と横の長さの下限 (3 x 4 や 4 x 4 は, 回転や移動の行列が多い)
 FIELD_LEAST = 5
 
@@ -81,6 +84,8 @@ class Sets(NamedTuple):
         種類ごとの番号を付けた文字のうち, 入力から除いたものの, 式で使う名前
     joined: tuple[tuple[str, str], ...]
         求めたい配列と一緒に求める配列の, 式で使う名前と, 書いてあった名前
+    stays: tuple[tuple[str, str], ...]
+        求める次の状態の, 式で使う名前と, 組になっている今の状態の式 (stay_of)
     """
     inputs: tuple[tuple[str, tuple[int, ...]], ...]
     origins: tuple[str, ...]
@@ -96,6 +101,7 @@ class Sets(NamedTuple):
     counters: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
     joined: tuple[tuple[str, str], ...] = ()
+    stays: tuple[tuple[str, str], ...] = ()
 
 
 def set_draft(sets: Sets) -> dict[str, str]:
@@ -177,7 +183,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
     lines += [*made, f"{model}: モデル {', '.join(ports)} -> {result}",
               f"{value} = {answer}"]
     term = f"mse({value}, {sets.target})"
-    gap, right, padded = f"{value} - {sets.target}", sets.target, sets.padded
+    gap, right, padded = f"{{}} - {sets.target}", sets.target, sets.padded
     beside = sets.target
     blank = sets.integers.blank if sets.integers is not None else None
     kept = kept_name(used) if padded is not None else None
@@ -188,7 +194,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
             f"ます。埋めた所を誤差に数えないように、元の長さ {padded.length} までを "
             "1、その後ろを 0 にします", kept_line(padded, kept)
         ]
-        term = kept_term(padded, kept, gap)
+        term = kept_term(padded, kept, gap.format(value))
     if blank is not None:
         marked, beside = [free_name([name], used)
                           for name in (COUNTED_NAME, CLEARED_NAME)]
@@ -197,11 +203,16 @@ def set_draft(sets: Sets) -> dict[str, str]:
             f"{blank} も値の 1 つなら、{beside} を {sets.target} に替え、{marked} "
             "を掛けた所を消してください"
         )
-        gap, right = f"{marked} * ({value} - {beside})", beside
+        gap, right = f"{marked} * ({{}} - {beside})", beside
         term = f"mean({marked} * ({value} - {beside})^2)"
     elif kept is not None:
         gap, right = f"{kept} * ({gap})", f"{kept} * {right}"
-    measures = [f"相対誤差 (小さいほど良い): norm({gap}) / norm({right})"]
+    measures = [
+        f"相対誤差 (小さいほど良い): norm({gap.format(value)}) / norm({right})",
+        # 次の状態は今の状態と似ているので, 変わらないと答えたときと比べる
+        *(f"{STAY_LABEL}相対誤差: norm({gap.format(state)}) / norm({right})"
+          for _, state in sets.stays)
+    ]
     if whole and right == sets.target and right not in sets.waves:
         # 場は, 条件が違っても似ていることが多いので, いつも同じ場の答えと比べる
         measures.append(
@@ -249,6 +260,7 @@ def joined_lines(
     texts = [name if MARKS.search(name) is None else f"{place} つ目"
              for place, (_, name) in enumerate(goals, 1)]
     rows = [*zip(values, (name for name, _ in goals), texts)]
+    stays = dict(sets.stays)
     draft = {
         "names": "\n".join([f"{model} -> {shapes}", *(
             f"{value} = {called}[{place}]"
@@ -260,14 +272,48 @@ def joined_lines(
             for value, name, text in rows
         )]),
         "measures": "\n".join(
-            f"{text} の相対誤差 (小さいほど良い): norm({value} - {name}) / "
-            f"norm({name})" for value, name, text in rows
+            f"{label}: norm({given} - {name}) / norm({name})"
+            for value, name, text in rows for label, given in (
+                (f"{text} の相対誤差 (小さいほど良い)", value),
+                (f"{STAY_LABEL} {text} の相対誤差", stays.get(name))
+            ) if given is not None
         ),
         "uses": "\n".join(f"求めた {text} ({name} と並べる): {value}"
                           for value, name, text in rows)
     }
 
     return draft
+
+
+def stay_of(
+    state: str, shape: Sequence[int], goal: Sequence[int]
+) -> Optional[str]:
+    """
+    今の状態を, 次の状態と引き算できる形に書く関数
+
+    Parameters
+    ----------
+    state: str
+        今の状態の, 式で使う名前
+    shape: Sequence[int]
+        今の状態の 1 件の形
+    goal: Sequence[int]
+        次の状態の 1 件の形
+
+    Returns
+    ----------
+    formula: Optional[str]
+        式 (先頭の, 長さ 1 のチャンネルの軸だけが違えばそろえる. ほかの違いがあれば
+        None)
+    """
+    if [*shape] == [*goal]:
+        return state
+    sizes = ", ".join(map(str, (-1, *goal)))
+    formula = f"reshape({state}, {sizes})" if (
+        [1, *shape] == [*goal] or [*shape] == [1, *goal]
+    ) else None
+
+    return formula
 
 
 def given_ports(

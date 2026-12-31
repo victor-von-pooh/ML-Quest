@@ -26,6 +26,11 @@ ARM = {"next_qpos": (7,), "next_qvel": (7,), "qpos": (7,), "qvel": (7,),
        "action": (7,), "reward": (), "done": ()}
 
 
+# 例の, 確かめる値の欄と, 比べる相手の行の頭
+MEASURES = NAMES.replace("names", "measures")
+STAY = "今の値のまま変わらないと答えたときの"
+
+
 def chosen(source: Path, goal: str) -> dict:
     """
     記録を入れて, 求めたい配列を選び直した問題の設定を作る関数
@@ -95,6 +100,35 @@ def test_results_are_not_given(
 
 
 @pytest.mark.parametrize("way", WAYS)
+def test_staying_is_compared(tmp_path: Path, way: str) -> None:
+    """
+    次の状態を求める例では, 組の今の状態をそのまま答えたときの相対誤差も並べる. 組の
+    形が違うか, 報酬や動作を求めるなら並べない
+    """
+    source = placed(tmp_path / "arm", ARM, way)
+    problem = chosen(source, "next_qvel")
+    first, second = get_value(problem, MEASURES).splitlines()
+    assert first.startswith("相対誤差 (小さいほど良い): norm(予測 - target)")
+    given = second.removeprefix(f"{STAY}相対誤差: norm(").removesuffix(
+        " - target) / norm(target)"
+    )
+    assert given == "qvel" or given.startswith("reshape(qvel, -1, 1, ")
+    assert not [item for item in check(problem) if item["level"] == "error"
+                and ".compose." in item["id"]]
+    for goal in ("reward", "action"):
+        text = get_value(chosen(source, goal), MEASURES)
+        assert STAY not in text
+
+    # 粗くした次の写真のように, 形が違えば引き算できない
+    source = placed(tmp_path / "coarse", {
+        "field": (8, 8), "next_field": (4, 4), "push": (3,)
+    }, way)
+    problem = attach_data(started(), str(source))
+    assert origins(problem) == {"array": "field", "target": "next_field"}
+    assert STAY not in get_value(problem, MEASURES)
+
+
+@pytest.mark.parametrize("way", WAYS)
 def test_other_goals_are_unchanged(tmp_path: Path, way: str) -> None:
     """
     動作の結果でないものを求めるときと, 動作の配列も, 次の状態と今の状態の組も無い記
@@ -143,7 +177,15 @@ def test_earlier_formula_is_unchanged(tmp_path: Path, way: str) -> None:
     (["next_qpos", "qvel", "qpos"], ("next_qpos", "qpos")),
     (["goal", "nextObs", "obs"], ("nextObs", "obs")),
     (["obs", "next_state"], None), (["reward", "next_reward"], None),
-    (["obs", "goal"], None), (["next", "obs"], None)
+    (["obs", "goal"], None), (["next", "obs"], None),
+    (["流量", "next_温度"], None), (["s1", "next_s2"], None),
+    (["next", "_"], None), (["x1", "x2", "next_x1"], ("next_x1", "x1")),
+    (["位置", "速度", "next_位置"], ("next_位置", "位置")),
+    (["obs/image", "obs/pose", "next_obs/pose"],
+     ("next_obs/pose", "obs/pose")),
+    (["vel", "pos", "pos_next"], ("pos_next", "pos")),
+    (["Robot0_EefPos", "next_robot0_eef_pos"],
+     ("next_robot0_eef_pos", "Robot0_EefPos"))
 ])
 def test_next_state_is_paired(
     names: list[str], pair: Optional[tuple[str, str]]
@@ -183,6 +225,11 @@ def test_next_state_is_sought(tmp_path: Path, way: str) -> None:
     )
     assert [name for name, label in labels(problem, SOUGHT).items()
             if "仮に" in label] == ["next_qpos", "next_qvel"]
+    assert [line.split(": ")[0] for line
+            in get_value(problem, MEASURES).splitlines()] == [
+        "next_qpos の相対誤差 (小さいほど良い)", f"{STAY} next_qpos の相対誤差",
+        "next_qvel の相対誤差 (小さいほど良い)", f"{STAY} next_qvel の相対誤差"
+    ]
     assert not [item for item in check(problem) if ".compose." in item["id"]]
     assert stale_reading(problem) == [] and reread_data(problem) == problem
 
@@ -237,6 +284,15 @@ def test_next_state_reaches_inference(tmp_path: Path) -> None:
     made = trained(problem, tmp_path, "new.npz")
     truth = after[-8:]
     assert np.linalg.norm(made - truth) < 0.3 * np.linalg.norm(truth)
+
+    # 状態をそのまま答えるより近いことが, 結果の値でも分かる
+    [run] = (tmp_path / "project/outputs/compose").glob("*/*/inference")
+    [row] = [item["rows"][0] for item in pytest.importorskip(
+        "ml_found"
+    ).load_evaluations(str(run.parent)) if item["name"] == "measures"]
+    stayed = np.linalg.norm(seen - after) / np.linalg.norm(after)
+    assert row[f"{STAY}相対誤差"] == pytest.approx(stayed, rel=0.1)
+    assert row["相対誤差"] < 0.5 * stayed
 
 
 def test_joined_states_reach_inference(tmp_path: Path) -> None:
