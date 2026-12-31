@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.array_sets import (
-    EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, KINDS_WAY, TABLE_WAY,
-    chosen_way, is_named, is_seen, named, set_options, sets_record,
+    EXTRA_OPTION, FILE_LOADER, FILE_SUFFIX, KINDS_WAY, TABLE_WAY, chosen_way,
+    held_turns, is_named, is_seen, named, set_options, sets_record,
     with_action, with_goal
 )
 from ml_quest.compose_role import is_composed
@@ -99,6 +99,9 @@ def table_guess(
         "items": headers[main][0][0], "options": {EXTRA_OPTION: True}
     }
     reading["named"] = is_named(reading, eda)
+    [reading] = held_turns(
+        problem, {"readings": [reading]}, is_seen(problem, location, origin)
+    )["readings"]
     if len(names) + len(values) < 2 or not tabled and not values and (
         reading["named"]
     ):
