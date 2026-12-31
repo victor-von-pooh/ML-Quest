@@ -31,6 +31,12 @@ MADE_LINES = (
 NAMED = re.compile(rf"({NAME})\s*=(?!=)\s*(\S.*)$")
 TOKEN = re.compile(rf"'[^']*'|\"[^\"]*\"|{NAME}|\d[\w.]*|.", re.DOTALL)
 
+# 繰り返しの行の, 始めの値と次の値
+LOOPED_BODY = re.compile(
+    r"(.*?回.*?(?:始め|初め|最初|はじめ)(?:は|の値は)?\s*)(.+?)"
+    r"(\s*,\s*(?:次|つぎ)(?:は|の値は)?\s*)(.+)"
+)
+
 # 計算するたびに値の変わる関数. 展開するのは, torch.randn_like(x) などを noise(x) に
 # 直す前なので, PyTorch と NumPy の名前も見る
 DRAWN = {
@@ -387,7 +393,7 @@ class Opener:
         inner = {number for rule in self.rules.values()
                  for number in (rule.line, *rule.rest)}
         bodies = [
-            plain[self.head_end(place, plain):]
+            plain[head_end(place, plain):]
             for place, text in self.texts.items()
             for number, _, plain in numbered_lines(text)
             if place != "names" or number not in inner
@@ -400,30 +406,6 @@ class Opener:
         )
 
         return bare
-
-    def head_end(self, place: str, plain: str) -> int:
-        """
-        行の, 付けた名前が終わる場所を返す関数
-
-        Parameters
-        ----------
-        place: str
-            欄の名前
-        plain: str
-            字の形をそろえた行
-
-        Returns
-        ----------
-        end: int
-            式の始まる場所 (名前の無い行なら 0)
-        """
-        letters, depth = ":=" if place == "names" else ":", 0
-        for index, letter in enumerate(plain):
-            depth += (letter in "([") - (letter in ")]")
-            if letter in letters and depth <= 0:
-                return index + 1
-
-        return 0
 
     def opened_line(self, place: str, plain: str) -> str:
         """
@@ -441,7 +423,7 @@ class Opener:
         line: str
             展開した行 (呼んだ所が無ければ, 受け取った行)
         """
-        end = self.head_end(place, plain)
+        end = head_end(place, plain)
         followed = self.nexts.get(self.spot[1], "") if place == "names" else ""
         spot = plain.rfind(followed) if followed else len(plain)
 
@@ -641,6 +623,56 @@ class Opener:
             self.spots.append(self.spot)
 
         return same
+
+
+def head_end(place: str, plain: str) -> int:
+    """
+    行の, 付けた名前が終わる場所を返す関数
+
+    Parameters
+    ----------
+    place: str
+        欄の名前
+    plain: str
+        字の形をそろえた行
+
+    Returns
+    ----------
+    end: int
+        式の始まる場所 (名前の無い行なら 0)
+    """
+    letters, depth = ":=" if place == "names" else ":", 0
+    for index, letter in enumerate(plain):
+        depth += (letter in "([") - (letter in ")]")
+        if letter in letters and depth <= 0:
+            return index + 1
+
+    return 0
+
+
+def formula_spans(place: str, plain: str) -> list[tuple[int, int]]:
+    """
+    行の中の, 式を書いた所を返す関数
+
+    Parameters
+    ----------
+    place: str
+        欄の名前
+    plain: str
+        字の形をそろえた行
+
+    Returns
+    ----------
+    spans: list[tuple[int, int]]
+        式の始めと終わり. 繰り返しの行なら, 始めの値と次の値の 2 つ
+    """
+    end = head_end(place, plain)
+    looped = LOOPED_BODY.fullmatch(plain, end)
+    spans = [(end, len(plain))] if looped is None else [
+        looped.span(2), looped.span(4)
+    ]
+
+    return spans
 
 
 def names_after(name: str) -> Iterator[str]:

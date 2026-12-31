@@ -8,6 +8,9 @@ from ml_quest.compose_check import Checker
 from ml_quest.compose_crossings import settle_crossed
 from ml_quest.compose_defs import written_rules
 from ml_quest.compose_lines import Fault, Reading
+from ml_quest.compose_listed import (
+    listed_faults, summed_faults, summed_rows, unrolled_texts
+)
 from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_opened import opened_texts
 from ml_quest.compose_rows import row_shapes
@@ -54,10 +57,19 @@ def read_written(
     if current != texts:
         reading = read_compose(**current, **known)
 
-    # 行を直すと見分けられなくなる所があれば, 直さずに伝える
-    undecided = list(undecided_picks(Checker(
+    # 並べた値を表す [x] * 3 は, ほかの書き方を直す前に, 並べて書いた一覧に直す
+    unrolled = unrolled_texts(Checker(
         reading, known.get("data") or {}, known.get("traits") or {}
-    )))
+    ), current)
+    if unrolled != current:
+        current = unrolled
+        reading = read_compose(**current, **known)
+
+    # 行を直すと見分けられなくなる所があれば, 直さずに伝える
+    checker = Checker(reading, known.get("data") or {},
+                      known.get("traits") or {})
+    undecided = [*undecided_picks(checker), *listed_faults(checker)]
+    summed = summed_rows(checker)
     if undecided:
         reading.faults = undecided
     for _ in range(0 if undecided else MOST_READ):
@@ -77,6 +89,10 @@ def read_written(
             if place == field
         }) for field, text in current.items()}
         reading = read_compose(**current, **known)
+    if summed and not reading.faults:
+        reading.faults = [*summed_faults(Checker(
+            reading, known.get("data") or {}, known.get("traits") or {}
+        ), summed)]
     if reading is not first:
         reading.faults = [
             replace(fault, field=opened.added[fault.line][0],
