@@ -1278,7 +1278,7 @@ def formula_names(tree: ast.expr) -> list[str]:
     Parameters
     ----------
     tree: ast.expr
-        parse_formula の結果
+        式の構文木. x.max() のように, まだ直していない書き方を含んでもよい
 
     Returns
     ----------
@@ -1292,7 +1292,9 @@ def formula_names(tree: ast.expr) -> list[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and id(node) not in called:
             found.append(node.id)
-        elif isinstance(node, ast.Call) and node.func.id == "at":
+        elif isinstance(node, ast.Call) and (
+            getattr(node.func, "id", "") == "at"
+        ):
             found.extend(item.arg for item in node.keywords)
     names = [name for name in dict.fromkeys(found) if name not in CONSTANTS]
 
