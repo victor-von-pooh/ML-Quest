@@ -10,8 +10,11 @@ import sys
 import numpy as np
 import pytest
 
-from ml_quest import answer, attach_data, check, make_project, questions
-from ml_quest.questions import INTEGERS
+from ml_quest import (
+    answer, attach_data, check, make_project, place_kinds, questions,
+    reread_data
+)
+from ml_quest.questions import INTEGERS, SOUGHT
 from test_array_sets import packed_kinds, started
 from test_compose_training import TRAINING, export_dataset
 from test_set_values import ITEMS
@@ -48,7 +51,7 @@ def written(
     """
     packed_kinds()
     pytest.importorskip("ml_eda.stacked")
-    fields = np.random.default_rng(0).normal(size=(ITEMS, 8, 8)) * 0.1
+    fields = np.random.default_rng(0).normal(size=(len(values), 8, 8)) * 0.1
     fields = (fields + values[:, None, None]).astype("float32")
     root.mkdir(parents=True)
     held = dict(zip(names, (fields, values)))
@@ -132,6 +135,60 @@ def test_named_kinds_have_example(tmp_path: Path, way: str) -> None:
     problem = answer(problem, INTEGERS, "amounts")
     assert "\nF: モデル array -> label と同じ\n" in example(problem)
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_plain_answer_is_told_by_values(tmp_path: Path, way: str) -> None:
+    """
+    y のように何の値かは分からない名前では, 0 から抜けなく続き, 件も足りる整数だけを
+    種類の番号とみなす. 抜けた番号があれば, 大きさのある数を求める例のまま
+    """
+    values = np.arange(24) % 3
+    for name, given, line in (
+        ("kinds", values, "F: モデル array -> 3"),
+        ("gaps", values * 2, "F: モデル array -> y と同じ")
+    ):
+        problem = attach_data(started(), written(
+            tmp_path / name, way, ("X", "y"), given
+        ))
+        assert line in example(problem).splitlines()
+        assert [item for item in check(problem)
+                if ".compose." in item["id"]] == []
+
+
+def test_sought_plain_answer_is_told_by_values(tmp_path: Path) -> None:
+    """
+    2 種類の場と y があるデータで, 求めたい配列に y を選んだときも, 同じ決まりで見分け
+    る
+    """
+    source = tmp_path / "data"
+    values = np.arange(24) % 3
+    written(source, "stacked", ("heat", "y"), values)
+    np.save(source / "speed.npy", np.load(source / "heat.npy") + 1)
+    problem = reread_data(answer(
+        attach_data(started(), str(source)), SOUGHT, "y"
+    ))
+    assert "heat、speed から y を求めるモデルです" in example(problem)
+    assert "\nF: モデル array, 画像 speed -> 3\n" in example(problem)
+
+
+def test_older_example_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    値で見分ける前の版で作った問題の式の例は, データを読み直しても変わらず, 問いで選び
+    直すと替わる
+    """
+    place = written(tmp_path / "data", "npz", ("X", "y"), np.arange(24) % 3)
+    with monkeypatch.context() as older:
+        older.setattr(place_kinds, "names_answer", lambda name: False)
+        problem = attach_data(started(), place)
+    first = example(problem)
+    assert "F: モデル array -> y と同じ" in first
+    problem = reread_data(answer(problem, "ml.parts.0.what", "熱の種類"))
+    assert example(problem) == first
+    problem = answer(problem, INTEGERS, "classes")
+    assert "\nF: モデル array -> 3\n" in example(problem)
 
 
 @pytest.mark.parametrize("names", [("x", "y"), ("speed", "target")])

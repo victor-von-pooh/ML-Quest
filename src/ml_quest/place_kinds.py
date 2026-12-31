@@ -9,7 +9,9 @@ from typing import Any, Collection, Iterator, Mapping, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from ml_quest.array_actions import action_of
+from ml_quest.array_actions import (
+    ANSWER_LETTERS, ANSWER_WORDS, action_of, words_of
+)
 from ml_quest.compose_names import TARGET_NAME
 
 # 見分けた結果 (問いの答えの値と同じ)
@@ -46,6 +48,12 @@ CLASS_ENDS = ("マスク", "ラベル", "種類", "クラス", "区分")
 TAIL_WORDS = {"map", "maps", "id", "ids", "index", "image", "images", "img",
               "array", "arrays", "true", "gt", "d"}
 COUNT_WORDS = {"n", "num", "number", "count", "counts", "per"}
+
+# 正解の名前に付いても, 何の値かは分からない語 (y_train や y_true)
+PLAIN_WORDS = {"train", "true", "all", "data", "array", "arrays"}
+
+# 正解だとだけ分かる名前の値を種類の番号とみなす, 1 種類あたりの件の数の平均の下限
+LEAST_ITEMS = 5
 
 # 点群の点ごとの番号だけで, 種類とみなす語 (形の部位の番号に付ける名前)
 PART_WORDS = {"part", "parts", "region", "regions", "segment", "segments"}
@@ -337,7 +345,8 @@ def value_integers(name: str, values: pd.Series) -> Optional[dict]:
     求めたい 1 件に 1 つの値が整数だけのときに, 値の数と, 種類の番号に見えるかを返す
     関数
 
-    並びが無く, 値だけでは個数や点数と見分けられないので, 名前で見分ける
+    並びが無く, 値だけでは個数や点数と見分けられないので, 名前で見分ける. y のように正
+    解だとだけ分かる名前では, 値で見分ける
 
     Parameters
     ----------
@@ -360,12 +369,65 @@ def value_integers(name: str, values: pd.Series) -> Optional[dict]:
     ):
         return None
     first, count = int(held.min()), int(held.max()) + 1
-    classes = count == 2 or names_kinds(name)
+    classes = count == 2 or names_kinds(name) or (
+        names_answer(name) and is_running(held, count)
+    )
     record = {"name": name, "count": count,
               "guess": CLASSES if classes else AMOUNTS,
               **({"first": first} if first else {})}
 
     return record
+
+
+def names_answer(name: str) -> bool:
+    """
+    正解だとだけ分かり, 何の値かは分からない名前かを返す関数
+
+    Parameters
+    ----------
+    name: str
+        値の, フォルダかファイルに書いてあった名前. 例: y, y_train, targets, 正解
+
+    Returns
+    ----------
+    plain: bool
+        ANSWER_WORDS の語があり, ほかは PLAIN_WORDS の語だけなら True (target_count
+        や output_score は, 中身が分かるので False)
+    """
+    words = {*words_of(name)}
+    plain = name in ANSWER_LETTERS or not words.isdisjoint(
+        ANSWER_WORDS
+    ) and words <= {*ANSWER_WORDS, *PLAIN_WORDS}
+
+    return plain
+
+
+def is_running(values: pd.Series, count: int) -> bool:
+    """
+    整数の値が, 種類に順に付けた番号に見えるかを返す関数
+
+    0 から順に抜けなく付いていて, どの番号も何件もあるのは, 種類の番号であることがほ
+    とんどになる. 数の差を小さくする例から始めると, 番号どうしの差を学んでいることに
+    気付けないので, 個数がたまたまこの形になることより, こちらを先に防ぐ
+
+    Parameters
+    ----------
+    values: pd.Series
+        0 以上の整数の値 (欠けた値は除いたもの)
+    count: int
+        最大の値に 1 を足した数
+
+    Returns
+    ----------
+    running: bool
+        0 から始まり, 途中の番号に抜けが無く, 1 種類に平均 LEAST_ITEMS 件以上あれば
+        True
+    """
+    running = values.nunique() == count and (
+        len(values) >= LEAST_ITEMS * count
+    )
+
+    return running
 
 
 def picked_items(data: Any, padded: Optional[Mapping]) -> list[np.ndarray]:
