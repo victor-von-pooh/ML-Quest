@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ml_quest.array_actions import (
-    action_choice, follows_action, is_counter, is_later, lead_of, next_names
+    action_choice, follows_action, is_counter, is_later, lead_of, next_names,
+    state_pairs
 )
 from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_flat import direct_names, reached
@@ -167,7 +168,7 @@ def is_named(reading: dict, eda: Any) -> bool:
 
 def with_action(problem: dict, record: dict, seen: bool) -> dict:
     """
-    動作を仮に求めるときの入力と正解を, 読み方の記録に足して返す関数
+    動作か次の状態を仮に求めるときの入力と正解を, 読み方の記録に足して返す関数
 
     Parameters
     ----------
@@ -427,6 +428,9 @@ def told_sets(
         か読めない) を足し, asks と sought と, 動作を正解にするかの acts を決め直し
         た記録
     """
+    lead = given_value(record)
+    if lead is not None and lead not in values:
+        values, numbers = [*values, lead], [*numbers, lead]
     record = {key: value for key, value in record.items() if key != "values"}
     record["numbers"] = numbers
     if values:
@@ -443,6 +447,34 @@ def told_sets(
         record["sought"] = predicted_sought(problem, record)
 
     return record
+
+
+def given_value(record: dict) -> Optional[str]:
+    """
+    仮に次の状態を求めるときに, 先頭の入力の配列として読んだ, 1 件に 1 つの値の名
+    前を返す関数
+
+    表の列には入らないので, 数えないと, ほかの配列を選び直したときに, 場などの 1 種
+    類だけの配列を条件の値から求める読み方にならない
+
+    Parameters
+    ----------
+    record: dict
+        読んだときの, with_sets の記録
+
+    Returns
+    ----------
+    name: Optional[str]
+        名前 (次の状態を仮に求めていないか, 先頭の入力が値でなければ None)
+    """
+    reading = reading_of(record) or {}
+    action = reading.get("action") if record.get("acts") else None
+    name = action["input"] if action is not None and (
+        follows_action(action["target"])
+        and action["input"] in (reading.get("values") or [])
+    ) else None
+
+    return name
 
 
 def predicts_arrays(problem: dict, record: dict) -> bool:
@@ -703,10 +735,12 @@ def goal_names(record: dict) -> list[str]:
     names = [*reading["names"], *(
         name for name in numbers or [] if name not in reading["names"]
     )]
-    lone, action = lone_field(record), reading.get("action")
+    # action には, 動作の配列が無ければ, 仮に求める次の状態が入る
+    goal = (reading.get("action") or {}).get("target")
+    lone = lone_field(record)
     given = numbers is None or any(
         not is_counter(name) and not is_later(name) for name in numbers
-    ) and (action is None or action["target"] == lone)
+    ) and (goal is None or goal == lone or follows_action(goal))
     names = names if given else [name for name in names if name != lone]
 
     return names
@@ -794,8 +828,8 @@ def goal_name(record: Optional[dict]) -> Optional[str]:
 
 def action_before(record: Optional[dict]) -> Optional[str]:
     """
-    求めるものを決めるときに, 次の状態や報酬がまだ分からないなら, 動作の配列の名前を
-    返す関数
+    求めるものを決めるときに, 次の状態や報酬がまだ分からないなら, その前に決まる配列
+    の名前を返す関数
 
     Parameters
     ----------
@@ -806,16 +840,55 @@ def action_before(record: Optional[dict]) -> Optional[str]:
     ----------
     action: Optional[str]
         動作か, 動作の結果 (次の状態, 報酬, 終わったかの印) を求めるときの, 動作の配列
-        の名前. ほかのものを求めるか, 動作の配列が無いか, with_action の決まりの前に
-        入れたデータなら None
+        の名前. 動作の配列が無く, 次の状態を仮に求めるデータなら, 求める配列の名前.
+        ほかのものを求めるか, どちらも無いか, with_action の決まりの前に入れたデータ
+        なら None
     """
     reading, goal = reading_of(record) if record else None, goal_name(record)
     choice = (reading or {}).get("action")
     action = choice["target"] if choice and goal is not None and (
         goal == choice["target"] or follows_action(goal)
     ) else None
+    if action is not None and follows_action(action):
+        action = goal
 
     return action
+
+
+def joined_states(problem: dict) -> list[str]:
+    """
+    次の状態を仮に求めるデータで, 一緒に求めるほかの次の状態の配列の名前を返す関数
+
+    位置と速度のように, 次の状態を 2 つ以上に分けて残した記録では, どれか 1 つだけ
+    を求めても, その先の時刻を続けて求められない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    joined: list[str]
+        配列の名前 (求めたい配列を選んでいるか, 動作を仮に求めるなら無い. 複素数の配
+        列と, 後ろを埋めて長さをそろえた配列と, 整数だけの正解は, 差の取り方が違うの
+        で除く)
+    """
+    record, traits = sets_record(problem), get_value(problem, "data.shapes")
+    goal = goal_name(record)
+    if record is None or not record.get("acts") or record["sought"] or (
+        goal is None or not follows_action(goal)
+    ) or not isinstance(traits, dict):
+        return []
+    named = {trait.get("origin") or trait.get("column"): trait
+             for trait in traits.values()}
+    unlike = {name for name, trait in named.items() if not trait.get("shape")
+              or {"complex", "padded", "integers", "few"} & {*trait}}
+    joined = [name for name, _ in state_pairs(reading_of(record)["names"])
+              if name != goal and name in named and name not in unlike
+              and goal not in unlike]
+
+    return joined
 
 
 def reading_of(record: dict, way: Optional[str] = None) -> Optional[dict]:
@@ -1223,8 +1296,9 @@ def sought_choices(problem: dict) -> list[dict]:
         True: " (名前から、求めたい配列として読みました)",
         False: " (名前から決められないので、仮に求めたい配列としました)"
     }.get(reading.get("named"), " (求めたい配列として読みました)")
+    guesses = [] if guessed is None else [guessed, *joined_states(problem)]
     choices = [{"value": name, "label": name + (told if (
-        name == guessed
+        name in guesses
     ) else "")} for name in sought_names(problem)]
 
     return choices
@@ -1244,11 +1318,16 @@ def sought_help(problem: dict, text: str) -> str:
     Returns
     ----------
     text: str
-        画面の文 (動作を正解にして読んだデータに, 次の状態の配列もあれば, それを求め
-        る課題では選び直すことを足したもの)
+        画面の文 (動作か次の状態を正解にして読んだデータに, ほかの次の状態の配列もあ
+        れば, それを求める課題では選び直すことを足したもの)
     """
-    record = sets_record(problem)
-    states = next_names(sought_names(problem)) if (
+    record, joined = sets_record(problem), joined_states(problem)
+    if joined:
+        goals = named([goal_name(record), *joined])
+        text += f"選ぶまでは、次の状態 ({goals}) をまとめて求めます。"
+        return text
+    states = [name for name in next_names(sought_names(problem))
+              if name != goal_name(record)] if (
         record is not None and record.get("acts")
     ) else []
     if states:
@@ -1277,9 +1356,11 @@ def action_note(problem: dict) -> Optional[tuple[str, str, str]]:
         not is_composed(problem)
     ):
         return None
-    target = reading_of(record)["action"]["target"]
+    target, joined = goal_name(record), joined_states(problem)
+    goals = " と ".join([str(target), *joined])
+    other = "1 つだけを求めるか、ほかの配列を求める" if joined else "違う"
     note = "info", SOUGHT, (
-        f"名前から、仮に {target} を求めたい配列としました。違うなら、"
+        f"名前から、仮に {goals} を求めたい配列としました。{other}なら、"
         f"「{SOUGHT_TITLE}」で選び直してください。"
     )
 

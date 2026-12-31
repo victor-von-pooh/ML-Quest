@@ -235,11 +235,57 @@ def action_of(names: Iterable[str]) -> Optional[str]:
     return action
 
 
+def state_pairs(names: Iterable[str]) -> list[tuple[str, str]]:
+    """
+    次の時刻の状態と, 組になっている今の状態の配列の名前を返す関数
+
+    Parameters
+    ----------
+    names: Iterable[str]
+        1 件にそろう配列の名前
+
+    Returns
+    ----------
+    pairs: list[tuple[str, str]]
+        next_obs と obs のように, next を除くと同じ名前になる組 (次の報酬や終わりの
+        印は除く)
+    """
+    names = [*names]
+    now = {bare_name(name): name for name in names
+           if bare_name(name) and not is_later(name)}
+    found = [(name, now.get(bare_name(name))) for name in next_names(names)]
+    pairs = [(name, state) for name, state in found if state is not None]
+
+    return pairs
+
+
+def bare_name(name: str) -> str:
+    """
+    次の時刻の語と, 書き方の違いを除いた名前を返す関数
+
+    Parameters
+    ----------
+    name: str
+        名前
+
+    Returns
+    ----------
+    bare: str
+        next の語と区切りの記号を除いて, 小文字にした名前 (番号と日本語は残す)
+    """
+    words = [word for word in re.findall(
+        r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[^A-Za-z]+", name
+    ) if word.lower() != NEXT_WORD]
+    bare = re.sub(r"[\s_./-]+", "", "".join(words)).lower()
+
+    return bare
+
+
 def action_choice(
     reading: dict, columns: Iterable[str] = ()
 ) -> Optional[dict]:
     """
-    動作を仮に求めるときの, 入力と正解にする配列を返す関数
+    動作か次の状態を仮に求めるときの, 入力と正解にする配列を返す関数
 
     Parameters
     ----------
@@ -251,12 +297,19 @@ def action_choice(
     Returns
     ----------
     choice: Optional[dict]
-        target (動作の配列) と input (先に並べる入力の配列). 動作の配列が 1 つに決
-        まらないか, はっきり正解と書いた名前の配列を ML-EDA が正解にしたか, 動作を
-        決めるのに使える配列が無ければ None. 次の状態や深度や, 相手が写真というだ
-        けで正解にした配列より, 動作を先にする
+        target (動作の配列) と input (先に並べる入力の配列). はっきり正解と書いた名
+        前の配列を ML-EDA が正解にしたか, 求めるのに使える配列が無ければ None. 次の
+        状態や深度や, 相手が写真というだけで正解にした配列より, 動作を先にする. 動作
+        の配列が 1 つに決まらず, 正解が名前で決まらないときは, 次の状態と今の状態
+        (state_pairs の初めの組) にする. それも無ければ None
     """
     target = action_of(dict.fromkeys([*reading["names"], *columns]))
+    pairs = state_pairs(reading["names"]) if target is None and (
+        not reading["named"]
+    ) else []
+    if pairs:
+        choice = {"target": pairs[0][0], "input": pairs[0][1]}
+        return choice
     named = reading["named"] and is_answer(str(reading["target"]))
     given = [name for name in (reading["main"], *reading["names"])
              if name != target and not is_later(name)]

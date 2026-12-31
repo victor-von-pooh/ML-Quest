@@ -11,7 +11,7 @@ import uuid
 import pandas as pd
 import yaml
 
-from ml_quest.array_actions import is_counter, is_later
+from ml_quest.array_actions import is_counter, is_later, state_pairs
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
@@ -29,7 +29,7 @@ from ml_quest.compose_names import (
 )
 from ml_quest.compose_padded import padded_target
 from ml_quest.compose_set_drafts import (
-    SETS_KIND, WHOLE_LABEL, WHOLE_NAME, Sets, made_names
+    SETS_KIND, WHOLE_LABEL, WHOLE_NAME, Sets, made_names, stay_of
 )
 from ml_quest.compose_value_drafts import VALUES_KIND, Goal, Values
 from ml_quest.conditions import is_record
@@ -1593,7 +1593,9 @@ def set_names(problem: dict) -> Optional[Sets]:
         では学習できないので None
     """
     # どの配列を求めるかを決めるモジュールは, この問題の設定を読む
-    from ml_quest.array_sets import action_before, sets_record
+    from ml_quest.array_sets import (
+        action_before, joined_states, sets_record
+    )
 
     traits, main = get_value(problem, "data.shapes"), CONTENT_NAMES["array"]
     if content_kind_of(problem) != "array" or not isinstance(traits, dict):
@@ -1635,26 +1637,39 @@ def set_names(problem: dict) -> Optional[Sets]:
 
     # 動作をした後で分かる値は, 動作を決めるときにも, その結果を予測するときにも使えない
     action = action_before(sets_record(problem))
+    joined = [name for origin in joined_states(problem) for name in others
+              if called[name] == origin]
     later = [name for name in others if action and is_later(called[name])]
     columns = get_value(problem, "data.reading.counters") or []
     counters = [name for name, trait in traits.items()
                 if name != goal and trait.get("column") in columns]
     held = {**({} if whole else {main: traits.get(main) or {}}), **{
         name: trait for name, trait in others.items()
-        if name not in (*later, *counters)
+        if name not in (*later, *counters, *joined)
     }}
     if not origin or not held or not all(
         trait.get("shape") for trait in (*held.values(), target)
     ):
         return None
+    # 次の状態と組の, 今の状態
+    pairs = dict(state_pairs([*called.values(), str(origin)]))
+    goals = {goal: str(origin), **{name: called[name] for name in joined}}
+    stays = [
+        (name, stay_of(state, held[state]["shape"], traits[name]["shape"]))
+        for name, title in goals.items() for state in held
+        if called[state] == pairs.get(title)
+    ]
     sets = Sets(
         tuple((name, tuple(trait["shape"])) for name, trait in held.items()),
         tuple(called[name] for name in held),
         goal, str(origin), tuple(traits),
         tuple(name for name, trait in {**held, goal: target}.items()
               if trait.get("complex")), padded_target(traits, goal),
-        tuple(target["shape"]), integers_of(problem), tuple(later),
-        action or "", tuple(counters), tuple(words)
+        tuple(target["shape"]), integers_of(problem),
+        tuple(name for name in later if name not in joined), action or "",
+        tuple(counters), tuple(words),
+        tuple((name, called[name]) for name in joined),
+        tuple(pair for pair in stays if pair[1] is not None)
     )
     sets = None if {*traits} & {*made_names(sets)} else sets
 
