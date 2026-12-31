@@ -282,12 +282,13 @@ def test_project_files(name: str, tmp_path: Path) -> None:
     assert "ml_eda" not in script and "data" not in config
 
     # 求める値だけの課題は, 途中で止まらない大きさの学習率. 使わない値に数の
-    # モデルを合わせる課題は, 数のモデルの目安. 試しながら探す課題には, 学習率
-    # が無い
+    # モデルを合わせる課題と, 方程式と守る条件だけの課題は, 数のモデルの目安. 試
+    # しながら探す課題には, 学習率が無い
     if name in ("tour", "crew", "pack", "count"):
         assert "optimizer" not in config
     else:
-        numbers = name in ("complex", "antenna")
+        numbers = name in ("complex", "antenna", "heat", "spring", "beam",
+                           "quantum")
         rate = config["optimizer"]["params"]["lr"]
         assert rate == (0.003 if numbers else 0.001 if learned else 0.02)
         assert ("rate_guide" in config) == numbers
