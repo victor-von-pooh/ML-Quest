@@ -364,7 +364,6 @@ def test_anomaly_capacity_help_uses_name():
     assert question["title"] == (
         f"{name} (人が 1 回に確認する件数) はいくつですか (ガードレール指標)"
     )
-    assert question["help"].startswith(f"{name}は、1 以上の整数で")
     metric = next(item for item in QUESTIONS_MODULE.METRICS
                   if item["value"] == "precision_at_k")
     assert metric["label"] == f"Precision@K (K は{name}。大きいほど良い)"

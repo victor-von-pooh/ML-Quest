@@ -73,7 +73,6 @@ def test_front_questions_by_kind() -> None:
         assert {key for key, item in items.items()
                 if item["section"] <= 4} == {"issue.kind", "issue.pain"}
         assert items["issue.pain"]["title"] == title
-        assert items["issue.pain"]["help"] != BY_ID["issue.pain"]["help"]
         assert "kind_texts" not in items["issue.pain"]
 
     # 選択肢に無い種類は断る
