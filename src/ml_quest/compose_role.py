@@ -35,7 +35,7 @@ from ml_quest.demonstrations import unstopped_rows
 from ml_quest.form import COMPOSE
 from ml_quest.formula_syntax import FormulaError, parse_formula, relation_of
 from ml_quest.problem import (
-    active_value, content_kind_of, demonstrations_of, get_value,
+    active_value, content_kind_of, demonstrations_of, get_value, held_input,
     reading_options
 )
 from ml_quest.questions import PART
@@ -938,10 +938,11 @@ def talking_fronts(problem: dict) -> dict[str, Optional[str]]:
 
 def loading_options(problem: dict) -> Any:
     """
-    入れたデータの読み込みの設定に, 文字のまま読む列を足して返す関数
+    入れたデータの読み込みの設定に, 文字のまま読む列と, 前に読んだときの先頭の入力
+    を足して返す関数
 
     文として学ぶ列を普通に読むと, 「001」は 1 に, 「None」と書いた答えは欠損
-    になり, 書いてある文字を学べない
+    になり, 書いてある文字を学べない. 先頭の入力は held_input を参照
 
     Parameters
     ----------
@@ -951,9 +952,12 @@ def loading_options(problem: dict) -> Any:
     Returns
     ----------
     options: Any
-        reading_options の値 (文として学ぶ列があれば, as_written を足した辞書)
+        reading_options の値 (足すものがあれば, as_written と input を足した辞書)
     """
     options, columns = reading_options(problem), written_columns(problem)
+    held = held_input(problem)
+    if held:
+        options = {**(options if isinstance(options, dict) else {}), **held}
     if columns:
         options = {**(options if isinstance(options, dict) else {}),
                    "as_written": columns}

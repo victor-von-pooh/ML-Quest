@@ -7,9 +7,10 @@ from typing import Optional
 import pytest
 
 from ml_quest import (
-    answer, attach_data, check, questions, reread_data, stale_reading
+    answer, attach_data, check, questions, recipe_from, reread_data,
+    stale_reading
 )
-from ml_quest.array_actions import follows_action, state_pairs
+from ml_quest.array_actions import follows_action, is_behind, state_pairs
 from ml_quest.array_sets import sets_record
 from ml_quest.problem import get_value
 from ml_quest.questions import SOUGHT, SOUGHT_TITLE
@@ -184,9 +185,12 @@ def test_earlier_formula_is_unchanged(tmp_path: Path, way: str) -> None:
     problem = made_before(chosen(source, "next_qvel"))
     problem["data"]["options"]["target"] = "next_qvel"
     del problem["data"]["reading"]["sets"]["leads"]
+
+    # .npz では, 書いた順で先頭の次の状態が入力になっていた
+    first = "next_qpos" if way == "npz" else "action"
+    problem["data"]["reading"]["sets"]["readings"][0]["main"] = first
     problem = reread_data(problem)
     assert "acts" not in sets_record(problem)
-    first = "next_qpos" if way == "npz" else "action"
     assert origins(problem)["array"] == first
     text = get_value(problem, NAMES)
     for again in (reread_data(problem), attach_data(problem, str(source))):
@@ -197,6 +201,7 @@ def test_earlier_formula_is_unchanged(tmp_path: Path, way: str) -> None:
     later = chosen(source, "next_qvel")
     del later["data"]["reading"]["sets"]["leads"]
     del later["data"]["options"]["input"]
+    later["data"]["reading"]["sets"]["readings"][0]["main"] = first
     text = "F: モデル array, reward -> target と同じ\n予測 = F(array, reward)"
     later = reread_data(answer(later, NAMES, text))
     assert origins(later)["array"] == first
@@ -273,6 +278,97 @@ def test_next_state_is_sought(tmp_path: Path, way: str) -> None:
     turned = reread_data(answer(problem, SOUGHT, "tau"))
     assert "next_qpos、next_qvel" in drafted(turned)[0]
     assert "tau を求める" in drafted(turned)[0]
+
+
+@pytest.mark.parametrize("way", WAYS[:3])
+@pytest.mark.parametrize("after", ["next_obs", "next_state"])
+def test_only_next_state_is_sought(
+    tmp_path: Path, way: str, after: str
+) -> None:
+    """
+    配列が今と次の状態の 2 種類だけで, 並びと名前から正解が次の状態に決まるときも, 報
+    酬と終わりの印は例の入力に入れない. この決まりの前に作った問題は変えない
+    """
+    source = placed(tmp_path, {
+        "obs": (4,), after: (4,), "reward": (), "done": ()
+    }, way)
+    problem = attach_data(started(), str(source))
+    assert origins(problem) == {"array": "obs", "target": after}
+    first, unused = drafted(problem)
+    assert f"obs から {after} を求める" in first
+    assert "reward" in unused and "done" in unused
+    assert f"{after} と同じ時に分かる値" in unused
+    assert (STAY in get_value(problem, MEASURES)) is (after == "next_obs")
+    assert told(problem, f"仮に {after} を求めたい配列としました")
+    assert not [item for item in check(problem) if ".compose." in item["id"]]
+    assert stale_reading(problem) == [] and reread_data(problem) == problem
+
+    text = "F: モデル array, reward -> target と同じ\n予測 = F(array, reward)"
+    earlier = answer(made_before(problem), NAMES, text)
+    earlier = reread_data(earlier)
+    assert "acts" not in sets_record(earlier)
+    assert origins(earlier) == {"array": "obs", "target": after}
+    assert get_value(earlier, NAMES) == text
+    assert reread_data(earlier) == earlier and stale_reading(earlier) == []
+
+
+@pytest.mark.parametrize("after, before, shapes", [
+    ("next_image", "state", {"next_image": (8, 8), "state": (4,)}),
+    ("temperature_end", "temperature_start",
+     {"temperature_end": (8, 8), "temperature_start": (8, 8)})
+])
+def test_earlier_turn_is_kept(
+    tmp_path: Path, after: str, before: str, shapes: dict
+) -> None:
+    """
+    名前の順で後の時刻の配列が入力になっていた前の問題は, 読み直しても, レシピの読み
+    方でも, 入力を前のままにする. 組の読み方の記録が無い問題でも同じ
+    """
+    source = placed(tmp_path, shapes, "npz")
+    problem = attach_data(started(), str(source))
+    for name in ("options", "reading"):
+        problem["data"][name] = None if name == "options" else {}
+    for name, origin in (("array", after), ("target", before)):
+        problem["data"]["shapes"][name] = {
+            "shape": [1, *shapes[origin]], "origin": origin
+        }
+    text = "F: モデル array -> target と同じ\n予測 = F(array)"
+    problem = answer(problem, NAMES, text)
+    again = reread_data(problem)
+    assert origins(again) == {"array": after, "target": before}
+    assert get_value(again, NAMES) == text
+    assert recipe_from(problem)["load"]["options"]["input"] == after
+
+    # 同じ場所のファイルを別の配列に替えたら, 前の名前は使わない
+    np.savez(source, stress=np.ones((40, 8, 8)), label=np.ones((40, 2)))
+    other = attach_data(problem, str(source))
+    assert origins(other) == {"array": "stress", "target": "label"}
+
+
+def test_later_side_is_told_from_names() -> None:
+    """
+    後の時刻の側の名前の見分け方が, ML-EDA と同じ. 1 語だけが違う組でなければ, 関係
+    の無い名前は変えない
+    """
+    turned = [("next_obs", "obs"), ("nextObs", "obs"), ("次の状態", "状態"),
+              ("temperature_end", "temperature_start"), ("end", "start"),
+              ("endPos", "startPos"), ("final_u", "initial_u"),
+              ("終わりの温度", "始めの温度"), ("変形後", "変形前"),
+              ("u_after", "u_before"), ("output_1", "input_1")]
+    apart = [("depth", "rgb"), ("clean", "noisy"), ("u_end", "v_start"),
+             ("end_2", "start_1"), ("extent", "start"), ("texts", "obs"),
+             ("後方", "速度"), ("weekend", "weekstart"),
+             ("圧力_end", "温度_start")]
+    for pairs, behind in ((turned, True), (apart, False)):
+        for name, other in pairs:
+            assert is_behind(name, [other]) is behind
+            assert is_behind(other, [name]) is False
+    eda = pytest.importorskip("ml_eda")
+    copied = getattr(eda.filepairs, "is_behind", None)
+    if copied is not None:
+        assert [copied(name, [other]) for name, other in turned + apart] == [
+            *[True] * len(turned), *[False] * len(apart)
+        ]
 
 
 @pytest.mark.parametrize("way", WAYS)

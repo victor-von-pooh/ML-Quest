@@ -11,7 +11,9 @@ import uuid
 import pandas as pd
 import yaml
 
-from ml_quest.array_actions import is_counter, is_later, state_pairs
+from ml_quest.array_actions import (
+    is_behind, is_counter, is_later, state_pairs
+)
 from ml_quest.compose_beside_drafts import (
     BESIDE_KIND, CONTENT_WORDS, Beside, named_column, usable_columns
 )
@@ -2964,6 +2966,41 @@ def reading_options(problem: dict) -> Any:
         options = {**known, "text_column": column}
 
     return options
+
+
+def held_input(problem: dict) -> dict[str, str]:
+    """
+    前に入れたデータの先頭の入力が, 新しい ML-EDA では正解の側になる名前なら, 入力を
+    前のままにする読み込みの設定を返す関数
+
+    入力を設定で選んでいない問題を新しい ML-EDA で読むと, 何も言わずに時刻の向きが
+    入れ替わり, 書いた式の名前が別の配列を指してしまう
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    options: dict[str, str]
+        input に, 前に読んだときの先頭の入力の名前 (入力を選んであるか, 向きが変わら
+        ないか, 数値の配列でないか, 元の名前の記録が無ければ空)
+    """
+    options = get_value(problem, "data.options")
+    traits = get_value(problem, "data.shapes")
+    if content_kind_of(problem) != "array" or not isinstance(traits, dict) or (
+        isinstance(options, dict) and options.get("input")
+    ):
+        return {}
+    main = (traits.get(CONTENT_NAMES["array"]) or {}).get("origin")
+    others = [str(trait.get("origin") or name)
+              for name, trait in traits.items() if name != main]
+    held = {"input": main} if isinstance(main, str) and (
+        is_behind(main, others)
+    ) else {}
+
+    return held
 
 
 def content_kind_of(problem: dict) -> Optional[str]:

@@ -18,7 +18,7 @@ from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
 from ml_quest.form import COMPOSE
 from ml_quest.problem import (
     GATHERED, NAMES_KEY, PART_SETTLED, active_value, applies, drafted_kind,
-    get_value, is_answered, set_value, settled_role
+    get_value, held_input, is_answered, set_value, settled_role
 )
 from ml_quest.questions import (
     BY_ID, CONTENT_LOADERS, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -97,10 +97,14 @@ def with_sets(
         with_action の acts と with_goal の leads も足す. 組に見えないか, 読み方を設
         定で選んでいれば None. 1 件に 1 つの値のことは, 読んだ後に told_sets が足す
     """
-    if {*SET_OPTIONS} & {*options} or not (
-        location.is_dir() or location.suffix.lower() == FILE_SUFFIX
-    ):
-        return options, None
+    seen = is_seen(problem, location, origin)
+    packed = location.is_file() and location.suffix.lower() == FILE_SUFFIX
+    held = held_input(problem) if seen and packed else {}
+    if held and held[INPUT_OPTION] not in eda.arrays.file_headers(location):
+        # 同じ場所に, 別の配列のファイルを置き直した
+        held = {}
+    if {*SET_OPTIONS} & {*options} or not (location.is_dir() or packed):
+        return {**options, **held}, None
     name = loader or next(
         (item["loader"] for item in eda.detect(location, **options)), ""
     )
@@ -108,7 +112,8 @@ def with_sets(
         name in (FOLDER_LOADER, FILE_LOADER)
     ) else None
     if guess is None:
-        return options, None
+        # 組として読まない前の問題には, 向きの記録が無い
+        return {**options, **held}, None
     record = {**guess, "way": SINGLE_WAY, "sought": None, "readings": [
         {**item, "named": is_named(item, eda)} for item in guess["readings"]
     ]}
@@ -123,8 +128,7 @@ def with_sets(
                              if name in record["readings"][0]["names"]]
     if gathers_inputs(problem, location, record):
         record["gathered"] = True
-    seen = is_seen(problem, location, origin)
-    record = with_action(problem, record, seen)
+    record = with_action(problem, held_turns(problem, record, seen), seen)
     if composes_with(problem, record):
         record |= {"way": chosen_way(problem, record)}
         record = with_goal(problem, record, seen)
@@ -164,6 +168,48 @@ def is_named(reading: dict, eda: Any) -> bool:
     )
 
     return named
+
+
+def held_turns(problem: dict, record: dict, seen: bool) -> dict:
+    """
+    前に入れたデータを読み直すときに, 入力と正解の向きを前のままにして返す関数
+
+    ML-EDA が名前から選ぶ入力は, 新しくすると変わることがある. next_obs が obs より前
+    に並ぶデータを前に入れた問題では, 手で直した式の名前が, 別の配列を指してしまう
+
+    Parameters
+    ----------
+    problem: dict
+        データを入れる前の問題の設定
+    record: dict
+        これから残す, with_sets の記録
+    seen: bool
+        前に入れたデータを, もう一度読むところか (is_seen)
+
+    Returns
+    ----------
+    record: dict
+        先頭の入力が前の記録と違う読み方を, 前の names, main, target, named にし, 先
+        頭の入力を設定で選んだ記録. 違わないか, 初めて読むデータなら元のまま
+    """
+    old = sets_record(problem) if seen else None
+    if old is None or not same_sets(old, record):
+        return record
+    readings = [*record["readings"]]
+    for place, (item, before) in enumerate(zip(readings, old["readings"])):
+        if item["main"] == before["main"] or (
+            {*item["names"]} != {*before["names"]}
+        ):
+            continue
+        readings[place] = {
+            **item, **{key: before[key] for key in (
+                "names", "main", "target", "named"
+            ) if key in before},
+            "options": {**item["options"], INPUT_OPTION: before["main"]}
+        }
+    record = {**record, "readings": readings}
+
+    return record
 
 
 def with_action(problem: dict, record: dict, seen: bool) -> dict:

@@ -13,6 +13,15 @@ OTHER_WORDS = ("prev", "previous", "last", "past", "old", "next")
 # 次の時刻の状態の名前に付く語
 NEXT_WORD = "next"
 
+# 1 語だけが違う 2 つの名前で, 前の側と後の側と分かる語の組. 語で分けられない名前
+# は, 文字のまま入れ替えて比べる
+TURN_WORDS = (
+    ("start", "end"), ("begin", "end"), ("initial", "final"),
+    ("before", "after"), ("input", "output")
+)
+TURN_LETTERS = (("始め", "終わり"), ("前", "後"))
+NEXT_LETTERS = "次の"
+
 # はっきり正解と書いた名前の語. depth や mask や right のように, 写真から求める課題では
 # 正解でも, 動作の記録では観測になる語は入れない
 ANSWER_WORDS = (
@@ -75,6 +84,44 @@ def is_later(name: str) -> bool:
     later = not {*LATER_WORDS}.isdisjoint(words_of(name))
 
     return later
+
+
+def is_behind(name: str, names: Iterable[str]) -> bool:
+    """
+    並べた配列のうち, 後の時刻の側と名前で分かるものかを返す関数
+
+    HDF5 のように名前の順に並ぶファイルでは, next_obs が obs より, temperature_end が
+    temperature_start より前に来る. 新しい ML-EDA は, こうした名前を並びの順だけで
+    入力に選ばない (filepairs.is_behind の写し. 同じことをテストで確かめる)
+
+    Parameters
+    ----------
+    name: str
+        配列の名前
+    names: Iterable[str]
+        一緒に並ぶ配列の名前
+
+    Returns
+    ----------
+    behind: bool
+        next の語か「次の」があるか, start と end のような 1 語だけが違う, 前の側の
+        名前が names にあれば True
+    """
+    # 数字と英字でない文字は, 同じでなければ組とみなさない
+    words, rest = words_of(name), re.findall(r"[^\W_A-Za-z]+", name)
+    behind = NEXT_WORD in words or NEXT_LETTERS in name
+    for other in names:
+        parted = words_of(other)
+        apart = [pair for pair in zip(parted, words) if pair[0] != pair[1]]
+        behind = behind or len(parted) == len(words) and len(apart) == 1 and (
+            apart[0] in TURN_WORDS
+            and re.findall(r"[^\W_A-Za-z]+", other) == rest
+        ) or any(
+            back in name and other == name.replace(back, front, 1)
+            for front, back in TURN_LETTERS
+        )
+
+    return behind
 
 
 def is_answer(name: str) -> bool:
@@ -300,15 +347,20 @@ def action_choice(
         target (動作の配列) と input (先に並べる入力の配列). はっきり正解と書いた名
         前の配列を ML-EDA が正解にしたか, 求めるのに使える配列が無ければ None. 次の
         状態や深度や, 相手が写真というだけで正解にした配列より, 動作を先にする. 動作
-        の配列が 1 つに決まらず, 正解が名前で決まらないときは, 次の状態と今の状態
-        (state_pairs の初めの組) にする. それも無ければ None
+        の配列が 1 つに決まらず, 正解が名前で決まらないか, 次の状態になるときは, 次の
+        状態と今の状態 (state_pairs の初めの組. 無ければ ML-EDA の決めた入力と正解)
+        にする. それも無ければ None
     """
     target = action_of(dict.fromkeys([*reading["names"], *columns]))
+    later = next_names(filter(None, [reading["target"]]))
     pairs = state_pairs(reading["names"]) if target is None and (
-        not reading["named"]
+        later or not reading["named"]
     ) else []
     if pairs:
         choice = {"target": pairs[0][0], "input": pairs[0][1]}
+        return choice
+    if target is None and later and not is_later(reading["main"]):
+        choice = {"target": later[0], "input": reading["main"]}
         return choice
     named = reading["named"] and is_answer(str(reading["target"]))
     given = [name for name in (reading["main"], *reading["names"])
