@@ -428,6 +428,9 @@ def told_sets(
         か読めない) を足し, asks と sought と, 動作を正解にするかの acts を決め直し
         た記録
     """
+    lead = given_value(record)
+    if lead is not None and lead not in values:
+        values, numbers = [*values, lead], [*numbers, lead]
     record = {key: value for key, value in record.items() if key != "values"}
     record["numbers"] = numbers
     if values:
@@ -444,6 +447,34 @@ def told_sets(
         record["sought"] = predicted_sought(problem, record)
 
     return record
+
+
+def given_value(record: dict) -> Optional[str]:
+    """
+    仮に次の状態を求めるときに, 先頭の入力の配列として読んだ, 1 件に 1 つの値の名
+    前を返す関数
+
+    表の列には入らないので, 数えないと, ほかの配列を選び直したときに, 場などの 1 種
+    類だけの配列を条件の値から求める読み方にならない
+
+    Parameters
+    ----------
+    record: dict
+        読んだときの, with_sets の記録
+
+    Returns
+    ----------
+    name: Optional[str]
+        名前 (次の状態を仮に求めていないか, 先頭の入力が値でなければ None)
+    """
+    reading = reading_of(record) or {}
+    action = reading.get("action") if record.get("acts") else None
+    name = action["input"] if action is not None and (
+        follows_action(action["target"])
+        and action["input"] in (reading.get("values") or [])
+    ) else None
+
+    return name
 
 
 def predicts_arrays(problem: dict, record: dict) -> bool:
@@ -704,10 +735,12 @@ def goal_names(record: dict) -> list[str]:
     names = [*reading["names"], *(
         name for name in numbers or [] if name not in reading["names"]
     )]
-    lone, action = lone_field(record), reading.get("action")
+    # action には, 動作の配列が無ければ, 仮に求める次の状態が入る
+    goal = (reading.get("action") or {}).get("target")
+    lone = lone_field(record)
     given = numbers is None or any(
         not is_counter(name) and not is_later(name) for name in numbers
-    ) and (action is None or action["target"] == lone)
+    ) and (goal is None or goal == lone or follows_action(goal))
     names = names if given else [name for name in names if name != lone]
 
     return names

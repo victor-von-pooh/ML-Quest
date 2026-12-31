@@ -144,6 +144,37 @@ def test_other_goals_are_unchanged(tmp_path: Path, way: str) -> None:
     assert "force" in text and "torque" in text and "reward" in text
 
 
+@pytest.mark.parametrize("way", ["items", "npz", "files", "folders"])
+def test_field_is_sought_from_states(tmp_path: Path, way: str) -> None:
+    """
+    1 件に 1 つの数の状態と場の記録で, 場を選び直すと, 次の状態を仮に求める前と同じ
+    に, 数だけを条件の値にして場を求める式になる
+    """
+    shapes = {"pos": (), "next_pos": (), "field": (16, 16)}
+    if way == "items":
+        pytest.importorskip("ml_eda")
+        numbers, source = np.random.default_rng(0), tmp_path / "log"
+        source.mkdir()
+        for index in range(30):
+            np.savez(source / f"run_{index:02}.npz", **{
+                name: numbers.normal(size=shape).astype("float32")
+                for name, shape in shapes.items()
+            })
+    else:
+        source = placed(tmp_path, shapes, way)
+    if way in ("items", "folders"):
+        first = attach_data(started(), str(source))
+        assert "next_pos と同じ" in get_value(first, NAMES)
+    problem = chosen(source, "field")
+    [text] = drafted(problem)
+    assert "から field (array) を求めるモデル" in text
+    [model] = [line for line in get_value(problem, NAMES).splitlines()
+               if line.startswith("F: ")]
+    # 1 つの .npz だけは, 中に書いた順に並ぶ
+    given = "pos, next_pos" if way == "npz" else "next_pos, pos"
+    assert model == f"F: モデル {given} -> array と同じ"
+
+
 @pytest.mark.parametrize("way", WAYS)
 def test_earlier_formula_is_unchanged(tmp_path: Path, way: str) -> None:
     """
