@@ -3,6 +3,7 @@
 # 計算は, 長さ 1 の軸を相手に合わせて並べるので, 並べたい大きさの 0 を足す式にする
 import ast
 import functools
+import math
 from typing import TYPE_CHECKING, Iterator, Optional
 
 from ml_quest.compose_axis_marks import numbered
@@ -12,7 +13,7 @@ from ml_quest.compose_known_numbers import ROUNDING, KnownNumbers
 from ml_quest.compose_same_calls import called, respelled, rewritten_calls
 from ml_quest.compose_sized import (
     SHAPING, CountedShapes, counted_value, is_count, likely_sizes,
-    rewritten_counts
+    rewritten_counts, steady_sizes
 )
 from ml_quest.formula_syntax import FUNCTIONS
 
@@ -284,14 +285,21 @@ def matched_text(
         return ""
     (whole,), (wanted,) = found
     if name in SPREADING:
-        led = led_text(texts[0], whole, len(wanted))
+        led = led_text(texts[0], steady_sizes(checker, texts[0], looped),
+                       len(wanted))
         fixed = "" if zeros_sizes(
             whole, wanted, [""] * len(wanted)
         ) is None else f"({led} + 0 * {texts[1]})"
     else:
-        sizes = [COUNT if size == CountedShapes.rows else str(size)
-                 for size in wanted]
-        fixed = f"reshape({', '.join([texts[0], *sizes])})"
+        # P[1:] の件の数は数として書けないので, 残りの大きさから決める
+        steady = steady_sizes(checker, texts[1], looped)
+        sizes = ["-1" if size is None else COUNT if (
+            size == CountedShapes.rows
+        ) else str(size) for size in steady]
+        same = math.prod(whole) == math.prod(wanted)
+        fixed = f"reshape({', '.join([texts[0], *sizes])})" if (
+            None not in steady or steady.count(None) == 1 and same
+        ) else ""
 
     return fixed
 
@@ -340,7 +348,7 @@ def widened_text(
             -1 if number == 1 else None for place, number in enumerate(numbers)
         ]
     sizes = zeros_sizes(whole, numbers, texts)
-    led = led_text(shown, whole, len(numbers))
+    led = led_text(shown, steady_sizes(checker, shown, looped), len(numbers))
     if sizes is None or not led:
         return ""
     parts = [led]
@@ -372,23 +380,23 @@ def led_text(shown: str, whole: list[Optional[int]], axes: int) -> str:
     shown: str
         値の式
     whole: list[Optional[int]]
-        その大きさ
+        その大きさ (P[1:] の件の数のように, 数で書けない軸は None)
     axes: int
         そろえた後の軸の数
 
     Returns
     ----------
     led: str
-        式. 例: reshape(W, 1, 4, 3) (軸を足すのに要る大きさが分からなければ空)
+        式. 例: reshape(W, 1, 4, 3) (数で書けない軸が 2 つ以上あれば空)
     """
     lead = axes - len(whole)
     if lead <= 0:
         return shown
-    if None in whole:
-        return ""
-    sizes = ["-1" if size == CountedShapes.rows else str(size)
+    sizes = ["-1" if size in (None, CountedShapes.rows) else str(size)
              for size in [1] * lead + whole]
-    led = f"reshape({', '.join([shown, *sizes])})"
+    led = f"reshape({', '.join([shown, *sizes])})" if (
+        sizes.count("-1") < 2
+    ) else ""
 
     return led
 

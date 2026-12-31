@@ -136,6 +136,10 @@ def read_value(reading: Reading, held: Mapping[str, Any]) -> Any:
     "torch.eye(3).unsqueeze(0).expand(件数, 3, 3)",
     "torch.linspace(0, 1, 5).view(1, 5, 1).expand(件数, 5, 2)",
     "torch.tile(x, (1, 6))", "torch.broadcast_to(x, (件数, 6))",
+    # 件を選んだ後の値と, 件をつないだ値を並べる書き方
+    "P[1:].expand(2, -1, -1)", "P[:-1].repeat(2, 1, 1)",
+    "P[1:].expand_as(torch.stack([P[1:], P[:-1]]))",
+    "P[1:].view_as(P[:-1])", "torch.cat([P, P]).expand(2, -1, -1)",
     "本[torch.arange(3).expand(件数, 3)]",
     "torch.where((x > 0).expand(件数, 6), P, 0)",
     # ほかの値の大きさにそろえる書き方と, 同じ数を並べる書き方
