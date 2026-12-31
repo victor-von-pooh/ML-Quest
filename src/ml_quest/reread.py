@@ -22,7 +22,7 @@ from ml_quest.data import (
     needs_arrays, packed_guess, photos_changed, put_reading, read_values
 )
 from ml_quest.folder_pairs import (
-    FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
+    EVERY_WAY, FOLDERS_OPTION, PAIR_WAY, pairs_changed, pairs_record
 )
 from ml_quest.long_sounds import SECONDS_OPTION, saved_sounds, sounds_changed
 from ml_quest.parts import require_single
@@ -78,7 +78,7 @@ OPTION_VALUES = {
         CLASS_WAY: "クラス", PAIR_WAY: "組",
         "pair_folder": "組 (フォルダごとに種類が違う)",
         "pair_file": "組 (ファイル名ごとに種類が違う)",
-        STACKED_WAY: "まとめた配列"
+        STACKED_WAY: "まとめた配列", EVERY_WAY: "組 (種類の違うファイルも全て)"
     },
 }
 
@@ -336,18 +336,21 @@ def kept_columns(
     ----------
     names: list[str]
         使えるデータの列 (答えていないか, 読み込みの種類か, 時刻や録音の分け方か,
-        1 件に集める配列が替わったら, 読んだ列の全て)
+        1 件に集める配列か, フォルダの分け方が替わったら, 読んだ列の全て)
     """
     current = get_value(problem, "information.columns")
+    before = get_value(problem, "data.options") or {}
     options = values.get("options") or {}
     divided = any(
         record is not None and bool(record.get("split")) != bool(
             options.get(option)
         ) for record, option in ((times_record(problem), TIMES_OPTION),
                                  (saved_sounds(problem), SECONDS_OPTION))
-    ) or sets_record(problem) is not None and any(
-        (get_value(problem, "data.options") or {}).get(key) != options.get(key)
-        for key in SET_OPTIONS
+    ) or any(
+        record is not None and any(before.get(key) != options.get(key)
+                                   for key in keys)
+        for record, keys in ((sets_record(problem), SET_OPTIONS),
+                             (pairs_record(problem), (FOLDERS_OPTION,)))
     )
     if not isinstance(current, list) or not current or divided or get_value(
         problem, "data.loader"

@@ -21,7 +21,7 @@ from ml_quest.array_sets import (
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_skeleton import data_names
-from ml_quest.folder_pairs import FOLDERS_OPTION
+from ml_quest.folder_pairs import EVERY_WAY, FOLDERS_OPTION
 from ml_quest.form import COMPOSE
 from ml_quest.problem import get_value
 from ml_quest.questions import SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -1448,6 +1448,8 @@ def test_names_match_eda() -> None:
     assert {INPUT_OPTION, TARGET_OPTION} <= {*eda.OPTION_NAMES}
     named = {**OPTION_VALUES[FOLDERS_OPTION]}
     name = named.pop(STACKED_WAY)
+    # 種類の違うファイルも足す読み方の値と名前は, test_every_kind.py で確かめる
+    named.pop(EVERY_WAY)
     assert named == pairs.FOLDER_WAYS
 
     # まとめた配列を読める ML-EDA では, その値と名前も

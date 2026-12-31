@@ -21,10 +21,13 @@ class Clouds(NamedTuple):
         写真と組にした点群の, 式で使う名前
     names: tuple[str, ...]
         式で使えるデータの名前の全て
+    others: tuple[str, ...] = ()
+        写真と組にした, ほかの写真 (右の写真など) の名前
     """
     image: str
     cloud: str
     names: tuple[str, ...]
+    others: tuple[str, ...] = ()
 
 
 def cloud_draft(clouds: Clouds) -> dict[str, str]:
@@ -43,19 +46,24 @@ def cloud_draft(clouds: Clouds) -> dict[str, str]:
     draft: dict[str, str]
         欄の名前 (compose_lines の FIELDS) から, 例
     """
-    image, cloud = clouds.image, clouds.cloud
+    cloud, images = clouds.cloud, (clouds.image, *clouds.others)
+    given = ", ".join(images)
+    told = "、".join(images)
     model, value = [free_name(names, clouds.names)
                     for names in (MODEL_NAMES, VALUE_NAMES)]
     lines = [
-        f"# 入れたデータに合わせてあります。{model} は、画像から、{cloud} と同じ数の"
-        "点の位置 (x, y, z) を出すモデルです",
-        f"{model}: モデル {image} -> {cloud} と同じ",
-        f"{value} = {model}({image})"
+        f"# 入れたデータに合わせてあります。{model} は、画像"
+        + (f" {told} " if clouds.others else "")
+        + f"から、{cloud} と同じ数の点の位置 (x, y, z) を出すモデルです",
+        f"{model}: モデル {given} -> {cloud} と同じ",
+        f"{value} = {model}({given})"
     ]
 
     # 写真を見ずに出せる答えより近いかを比べる. 点の並びに意味が無いので, 平均の点
     # 群とは比べず, 平均の写真を渡したときの答えと比べる
-    blind = (f"{model}(0 * {image} + mean({image}, dim=0, keepdim=True))")
+    means = ", ".join(f"0 * {image} + mean({image}, dim=0, keepdim=True)"
+                      for image in images)
+    blind = f"{model}({means})"
     draft = {
         "names": "\n".join(lines),
         "terms": f"# 点の順番には意味が無いので、一番近い点との距離で比べます\n"

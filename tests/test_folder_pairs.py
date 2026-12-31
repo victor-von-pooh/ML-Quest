@@ -19,7 +19,9 @@ from ml_quest import (
 )
 from ml_quest.array_times import FOLDER_LOADER
 from ml_quest.compose_guide import known_names
-from ml_quest.folder_pairs import FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
+from ml_quest.folder_pairs import (
+    EVERY_WAY, FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
+)
 from ml_quest.reread import OPTION_VALUES
 from test_compose_training import TRAINING, export_dataset
 
@@ -604,10 +606,11 @@ def test_names_match_eda() -> None:
     """
     pairs = pytest.importorskip("ml_eda.filepairs")
     eda = pytest.importorskip("ml_eda")
-    # まとめた配列 (stacked) の値と名前は, test_array_sets.py で確かめる
+    # まとめた配列 (stacked) の値と名前は test_array_sets.py で, 種類の違うファイルも
+    # 足す読み方 (EVERY_WAY) は test_every_kind.py で確かめる
     assert {value: name for value, name
             in OPTION_VALUES[FOLDERS_OPTION].items()
-            if value != "stacked"} == pairs.FOLDER_WAYS
+            if value not in ("stacked", EVERY_WAY)} == pairs.FOLDER_WAYS
     assert PAIR_WAY in pairs.FOLDER_WAYS
     assert FOLDERS_OPTION in eda.OPTION_NAMES
     options = {item["name"]: item["options"]

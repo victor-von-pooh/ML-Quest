@@ -14,7 +14,8 @@ from ml_quest.compose_role import (
     COMPOSE_KEYS, beside_columns, data_traits, is_composed, letter_materials,
     paired_names, read_composed
 )
-from ml_quest.form import makes_solid
+from ml_quest.form import COMPOSE, makes_solid
+from ml_quest.names import ROLE_NAMES
 from ml_quest.problem import active_value, applies, form_answers, get_value
 from ml_quest.questions import BY_ID, PART
 
@@ -31,6 +32,10 @@ OTHER_KINDS = {"image": "audio", "audio": "image"}
 # FOLDER_WAYS の写し. 同じことをテストで確かめる)
 FOLDERS_OPTION = "folders"
 PAIR_WAY = "pair"
+
+# 同じ種類の組に, 種類の違う相手も足して読む値 (ML-EDA の EVERY_WAY の写し. 前の版の
+# ML-EDA には無い)
+EVERY_WAY = "pair_all"
 
 # 音声と組にした 1 本の数の並びが, この個数より長ければ, 音の波形かもしれないと
 # みなす. 公開のモデルが出す 1 本の特徴は, 長くても 4,096 個ほど
@@ -154,8 +159,10 @@ def with_pairs(
         paired (組として読んだか) と, 種類の違う組では kinds (相手の種類) と way
         (名前の違う所. 正解の表の列なら table), 組にしないと点群だけを読むデータな
         ら led (True), 画像どうしの組と同じ名前の音声か,
-        音声どうしの組と同じ名前の画像があれば unread (読まないものの数). 組に見え
-        ないか, 分け方を設定で選んでいれば None
+        音声どうしの組と同じ名前の画像があれば unread (読まないものの数). 同じ種類
+        の組に種類の違う相手も足せるなら, unread の代わりに more (names に式で使う
+        名前, kinds に種類, count に件の数, way) と, 足して読んだかの every. 組に見
+        えないか, 分け方を設定で選んでいれば None
     """
     if FOLDERS_OPTION in options or not location.is_dir():
         return options, None
@@ -167,6 +174,11 @@ def with_pairs(
         # 点群の場所を表に書いた写真のフォルダなどは, 点群だけのデータに見える
         kind = FOLDER_KINDS[PICTURE_LOADER]
     guess = eda.guess_pairs(location, kind, mixed=True) if kind else None
+    more = more_kinds(location, kind, eda) if kind else None
+    if guess is None and more is not None and not led:
+        # 同じ種類の相手の場所は表に書いてあるので, 選ばなくても組になる
+        guess = {"main": "", "others": [], "names": [], "count": 0,
+                 "alike": False}
     if guess is None or led and CLOUD not in guess.get("kinds", []):
         return options, None
     names: list[str] = []
@@ -177,7 +189,9 @@ def with_pairs(
               "alike": bool(guess["alike"]),
               **{key: guess[key] for key in ("kinds", "way")
                  if "kinds" in guess}, **({"led": True} if led else {})}
-    if kind in OTHER_KINDS and "kinds" not in guess:
+    if more is not None and "kinds" not in guess:
+        record |= {"more": more, "every": False}
+    elif kind in OTHER_KINDS and "kinds" not in guess:
         # 写真と深度と音声や, 写真と 2 種類の音声のように 3 種類あると, 同じ種類ど
         # うしの組になり, 残りの 1 種類は組に入らない
         crossed = eda.guess_pairs(
@@ -188,8 +202,80 @@ def with_pairs(
     record["paired"] = wants_pairs(problem, record)
     if record["paired"]:
         options = {**options, FOLDERS_OPTION: PAIR_WAY}
+    if wants_every(problem, record):
+        record |= {"paired": True, "every": True}
+        options = {**options, FOLDERS_OPTION: EVERY_WAY}
 
     return options, record
+
+
+def more_kinds(location: Path, kind: str, eda: Any) -> Optional[dict]:
+    """
+    同じ種類の組に足せる, 種類の違う相手を返す関数
+
+    左右の写真から 3D の形を求める課題のように, 写真どうしの組のほかに点群もあるデー
+    タのため
+
+    Parameters
+    ----------
+    location: Path
+        データの場所 (絶対パス)
+    kind: str
+        件の種類 (image か audio)
+    eda: Any
+        ML-EDA
+
+    Returns
+    ----------
+    more: Optional[dict]
+        names (式で使う名前), kinds (種類), count (相手のある件の数), way (場所を表に
+        書いていれば table, ほかは空). 足せるものが無いか, 足す読み方の無い前の版の
+        ML-EDA なら None
+    """
+    guess_every = getattr(eda, "guess_every", None)
+    guess = guess_every(location, kind) if guess_every else None
+    if guess is None:
+        return None
+    names: list[str] = []
+    for item in guess["names"]:
+        names.append(usable_name(item, names))
+    others = [index for index, other in enumerate(guess["kinds"])
+              if other != kind]
+    more = {
+        "names": [names[index] for index in others],
+        "kinds": [guess["kinds"][index] for index in others],
+        "count": int(guess["count"]),
+        "way": "" if guess["main"] else "table"
+    }
+
+    return more
+
+
+def wants_every(problem: dict, record: dict) -> bool:
+    """
+    今の答えでは, 同じ種類の組に, 種類の違う相手も足して読むかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        with_pairs の記録
+
+    Returns
+    ----------
+    wanted: bool
+        種類の違う相手の名前を式に書いたか, 写真から 3D の形を作る課題と答えて, 点群を
+        足せるなら True (式で組み立てない課題なら False)
+    """
+    more = record.get("more")
+    if more is None or not is_composed(problem):
+        return False
+    wanted = is_written(problem, more["names"]) or (
+        CLOUD in more["kinds"] and makes_solid(form_answers(problem))
+    )
+
+    return wanted
 
 
 def wants_pairs(problem: dict, record: dict) -> bool:
@@ -301,7 +387,9 @@ def pairs_changed(problem: dict) -> Optional[str]:
     if record is None or not applies(problem, BY_ID[role]):
         return None
     key = None
-    if record["paired"]:
+    if record.get("every") is False and wants_every(problem, record):
+        key = COMPOSE_KEYS["names"]
+    elif record["paired"]:
         key = None if is_composed(problem) else role
     elif wants_pairs(problem, record):
         key = role if record["alike"] and not record.get("led") else (
@@ -349,6 +437,8 @@ def separate_text(problem: dict) -> str:
     """
     record = pairs_record(problem)
     if record is None or record["paired"] or not is_composed(problem):
+        return ""
+    if not record["names"]:
         return ""
     if record.get("led"):
         text = led_text(record)
@@ -450,6 +540,9 @@ def unread_text(problem: dict) -> str:
         画面の文 (式で組み立てる課題でないか, 読んでいないものが無ければ空)
     """
     record = pairs_record(problem) or {}
+    if record.get("every") is False:
+        text = more_text(problem, record)
+        return text
     if not is_composed(problem) or "unread" not in record:
         return ""
     kind = FOLDER_KINDS[get_value(problem, "data.loader")]
@@ -460,6 +553,46 @@ def unread_text(problem: dict) -> str:
         f"名前か番号が同じ{other}も {record['unread']:,} 件ありますが、読んでいま"
         f"せん。{noun}どうしの組{shown}と{other}は、まだ一緒に使えません。{other}"
         f"を使うなら、{noun}を 1 種類だけ残して、データを入れ直してください。"
+    )
+
+    return text
+
+
+def more_text(problem: dict, record: dict) -> str:
+    """
+    同じ種類の組に足せる, 種類の違う相手を読んでいないことと, 使い方を伝える文を作る
+    関数
+
+    役割を選ぶ前から伝える. データを並べて入れただけでは, 読んでいないことが分からない
+    ため
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    record: dict
+        with_pairs の記録 (every が False のもの)
+
+    Returns
+    ----------
+    text: str
+        画面の文 (式で組み立てるほかの役割を選んでいれば空)
+    """
+    chosen, more = active_value(problem, f"{PART}.role"), record["more"]
+    if chosen is not None and not is_composed(problem):
+        return ""
+    kind = FOLDER_KINDS[get_value(problem, "data.loader")]
+    noun, names = KIND_WORDS[kind], "、".join(more["names"])
+    other = "と".join(FILE_WORDS[item]
+                     for item in dict.fromkeys(more["kinds"]))
+    place = "表に場所を書いた" if more["way"] == "table" else (
+        "名前か番号が同じ"
+    )
+    way = "" if chosen else f"「{ROLE_NAMES[COMPOSE]}」を選び、"
+    text = (
+        f"{place}{other}も {more['count']:,} 件ありますが、読んでいません。{noun}"
+        f"どうしの組と{other}を一緒に使うなら、{way}{names} という名前を式に書いて"
+        "から、データを読み直してください。"
     )
 
     return text
