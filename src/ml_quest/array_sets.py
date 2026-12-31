@@ -21,7 +21,7 @@ from ml_quest.problem import (
     get_value, is_answered, set_value, settled_role
 )
 from ml_quest.questions import (
-    BY_ID, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
+    BY_ID, CONTENT_LOADERS, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
 )
 
 # 入力と正解にする配列の設定の名前 (ML-EDA の OPTION_NAMES の写し. 同じことをテスト
@@ -184,13 +184,16 @@ def with_action(problem: dict, record: dict, seen: bool) -> dict:
     record: dict
         readings の項目に action (array_actions の action_choice) と, acts (仮に選ん
         だ動作の配列を正解にして読むか. 式で組み立てない課題なら None) を足した記録.
-        動作の配列が無いか, この決まりの前に入れたデータなら, 向きを変えないように
-        元のまま. 前と同じ動作なら, 先頭の入力も前のまま
+        動作の配列が無いか, この決まりの前に配列として入れたデータなら, 向きを変え
+        ないように元のまま. 前と同じ動作なら, 先頭の入力も前のまま
     """
+    # 前は表として読んだデータには, 変えてはいけない配列の向きが無い
     numbers = record.get("numbers") or []
     choices = [action_choice(item, numbers) for item in record["readings"]]
     old = sets_record(problem)
-    alike = seen and (old is None or same_sets(old, record))
+    alike = seen and (same_sets(old, record) if old is not None else (
+        CONTENT_LOADERS.get(get_value(problem, "data.loader")) == "array"
+    ))
     if not any(choices) or alike and "acts" not in (old or {}):
         return record
     if alike:

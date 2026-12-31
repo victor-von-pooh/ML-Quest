@@ -16,12 +16,12 @@ from ml_quest.compose_motion_drafts import (
 from ml_quest.compose_names import MAX_NAMES
 from ml_quest.form import (
     AXES, COMPOSE, CONTENT_MATERIALS, DECIDING, FORM_NAMES, GIVEN, OWN, SHORT,
-    SHORT_STEP, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES, WRITTEN_SHAPES,
-    answer_names, derived_values, distance, exact_templates, is_exact,
-    is_near, joined_values, known_values, language_kind, makes_solid,
-    matched_values, missed_axes, missing_needs, motion_kind, needs_sentences,
-    own_words, role_label, role_rows, uncovered, unused_text, values_points,
-    with_derived
+    SHORT_STEP, SOLVED, SOLVED_KEEPS, TEMPLATES, WIDER_TEMPLATES,
+    WRITTEN_SHAPES, answer_names, derived_values, distance, exact_templates,
+    is_exact, is_near, joined_values, known_values, language_kind,
+    makes_solid, matched_values, missed_axes, missing_needs, motion_kind,
+    needs_sentences, own_words, role_label, role_rows, uncovered, unused_text,
+    values_points, with_derived
 )
 from ml_quest.materials import added_materials
 from ml_quest.names import OUTPUT_NAMES, ROLE_NAMES
@@ -30,9 +30,9 @@ from ml_quest.place_kinds import MOST_KINDS
 from ml_quest.problem import (
     KEEPS_KEY, active_value, chosen_steps, cloud_names, content_kind_of,
     count_values, demonstrations_of, follows_demonstrations, form_answers,
-    get_value, holds_graphs, is_answered, picks_behavior, point_goals,
-    point_values, read_goal, recorded_columns, steps_fault, talk_names,
-    value_names
+    get_value, holds_graphs, is_answered, moving_draft, picks_behavior,
+    point_goals, point_values, read_goal, recorded_columns, steps_fault,
+    talk_names, value_names, worded_draft
 )
 from ml_quest.questions import (
     AHEAD_TITLE, BY_ID, FRAMES_TITLE, GOAL_TITLE, PART, PAST_TITLE,
@@ -227,9 +227,8 @@ MOTION_DRAFTS = {
 # 実演をまねる例で, 前の状態も渡すときの説明 (動きのモデルは学ばない)
 RECALLED = "その時刻までの何行かの状態を見て、実演の操作をまねる式"
 
-# そのうち, 報酬の列から学ぶものと, 記録を使わないもの
+# そのうち, 報酬の列から学ぶもの
 RATED = ("rewards", "choices")
-SOLVED = ("plan", "path")
 
 # 実演をまねる雛形が合う課題で, 続けて動かした結果も見たい人に伝えること
 IMITATION_STEP = (
@@ -3206,16 +3205,16 @@ def form_support(problem: dict) -> Optional[dict]:
 
     # 式で組み立てると決めた後は, 雛形に足りないものは伝えない
     guides = next_sentences(problem, status, answers, rows, needs, stages)
-    if role == COMPOSE and language_kind(answers) is not None:
+    if role == COMPOSE and worded_draft(problem) is not None:
         # 雛形が合っても使わないので, 合うとは言わない (画面は, 合うときには案
         # 内を出さない)
         status, needs, notes = "partial", [], []
         sentences = ["続きを書く形の言語モデル (GPT や Llama の形) の調整とし"
                      "て、書いた式から学習のコードを組み立てます。"]
         guides = language_guides(problem, answers)
-    elif role == COMPOSE and motion_kind(answers) is not None:
+    elif role == COMPOSE and moving_draft(problem) is not None:
         status, needs, notes = "partial", [], []
-        sentences = [f"{MOTION_DRAFTS[motion_kind(answers)][1]}として、書いた"
+        sentences = [f"{MOTION_DRAFTS[moving_draft(problem)][1]}として、書いた"
                      "式から学習のコードを組み立てます。"]
         guides = motion_guides(problem, answers)
     elif role == COMPOSE:

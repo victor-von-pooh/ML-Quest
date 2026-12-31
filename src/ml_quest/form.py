@@ -360,6 +360,9 @@ MOTION_FORMS = {
              "needs": {}},
 }
 
+# そのうち, 記録を使わないもの
+SOLVED = ("plan", "path")
+
 # 計算の時刻ごとの場から, 次の時刻の場を予測する式の例 (compose_field_drafts) が合
 # う, 部品の値と, 必ず選んでいる値
 FIELD_FORM = {

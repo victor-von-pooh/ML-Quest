@@ -35,7 +35,7 @@ from ml_quest.compose_value_drafts import VALUES_KIND, Goal, Values
 from ml_quest.conditions import is_record
 from ml_quest.form import (
     AXES, COLUMN_MATERIALS, COMPOSE, CONTENT_MATERIALS, DECIDING, FREE_ROLES,
-    GIVEN, GIVES, OWN, SHORT, SOLVED_KEEPS, TEMPLATES, derived_values,
+    GIVEN, GIVES, OWN, SHORT, SOLVED, SOLVED_KEEPS, TEMPLATES, derived_values,
     distance, exact_templates, forecasts_field, gives_places, implied_keeps,
     is_exact, is_near, known_values, language_kind, makes_solid,
     matched_values, misfit_text, missing_needs, motion_kind, near_templates,
@@ -2228,9 +2228,64 @@ def value_names(problem: dict) -> Optional[Values]:
     return values
 
 
+def worded_draft(problem: dict) -> Optional[str]:
+    """
+    言語モデルを調整する課題の式の例を, 入れたデータに使えるときだけ返す関数
+
+    例は, 表の文の列を使う. 数値の配列や画像では, 例の列の名前を書き替えても使えな
+    い
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        例の名前 (form.language_kind の値. 表か文でないデータを入れていれば None)
+    """
+    kind = language_kind(form_answers(problem)) if (
+        content_kind_of(problem) in (None, "text")
+    ) else None
+
+    return kind
+
+
+def moving_draft(problem: dict) -> Optional[str]:
+    """
+    動き方を決める課題の式の例を, 入れたデータに使えるときだけ返す関数
+
+    例は, 1 行が 1 つの時刻の表の列を使う. 数値の配列や音では, 例の列の名前を書き替え
+    ても使えない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        例の名前 (form.motion_kind の値). 記録を使わない例と, データを入れる前と, 表
+        か実演の記録ではそのまま. 写真では, 写真を見る例だけ (求めたい列に答えていれ
+        ば, その列を求める例にする). ほかのデータなら None
+    """
+    kind = motion_kind(form_answers(problem))
+    content = content_kind_of(problem)
+    used = kind in SOLVED or content is None or (
+        bool(demonstrations_of(problem))
+    ) or (
+        kind == "pictures" and content == "image"
+        and beside_names(problem) is None
+    )
+
+    return kind if used else None
+
+
 def draft_kind(problem: dict) -> Optional[str]:
     """
-    入れる式の例を, 役割と課題の形の答えから決める関数
+    入れる式の例を, 役割と課題の形の答えと, 入れたデータから決める関数
 
     Parameters
     ----------
@@ -2244,7 +2299,7 @@ def draft_kind(problem: dict) -> Optional[str]:
         課題でなければ None)
     """
     answers = form_answers(problem)
-    kind = language_kind(answers) or motion_kind(answers) or (
+    kind = worded_draft(problem) or moving_draft(problem) or (
         FIELD_KIND if forecasts_field(answers) and run_names(problem) else None
     ) or (
         # 求めたい列に答えた課題では, 入力と正解の組の配列でも, その列を求める
@@ -4561,6 +4616,9 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         forget_demonstrations(updated)
         for name in ("loader", "options", "size", "modified"):
             set_value(updated, f"data.{name}", None)
+        if cleaned is None:
+            # 外したデータに合わせた例は, 次に入れるデータには合わない
+            place_draft(updated, problem)
 
     return updated
 
