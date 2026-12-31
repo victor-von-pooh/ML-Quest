@@ -8,7 +8,6 @@ from typing import NamedTuple, Optional, Union
 from ml_quest.compose_draws import Draws
 from ml_quest.compose_length import learning_length
 from ml_quest.compose_lines import Reading
-from ml_quest.compose_making import makes_new
 from ml_quest.compose_names import CONTENT_NAMES
 from ml_quest.compose_photos import (
     AMOUNTS, KEPT_ITEMS, QUICK, STEADY, has_sides, is_tied, learned_ports,
@@ -75,12 +74,12 @@ TIMES_NOTE = (
     "す。"
 )
 TIMES_ROWS = (200, 1000, 5000)
-# 学習の前の確認から, 推論パッケージの書き出しまでで一番多い量
-MEMORY_NOTE = "メモリは 64 x 64 x 64 の立体で約 3.6 GB 使います。"
-# 乱数から立体を作る課題では, 学習の後に作る計算をして書き出すときに一番多い
-MAKING_NOTE = (
-    "メモリは 64 x 64 x 64 の立体で、学習の後に推論パッケージを書き出すときに 4 GB を"
-    "超えます。"
+# 学習の前の確認から, 推論パッケージの書き出しまでで一番多い量. 8 GB の Mac で 2 件ず
+# つ学習して測ると, 立体から立体を求める課題と乱数から作る課題が 2.8 GB, 2 つの立体か
+# ら立体を求める課題が 2.9 GB だった
+MEMORY_NOTE = (
+    "メモリは 64 x 64 x 64 の立体で約 2.9 GB 使います。時間もメモリも、下書きのままの"
+    "モデルのときの目安で、モデルを大きくすると増えます。"
 )
 
 # 一辺が 64 の立体を 2 件渡したときの, 更新 1 回あたりの秒. 8 GB の Mac で, 立体から同
@@ -641,7 +640,7 @@ def time_text(problem: dict, sides: list[int]) -> str:
         f"{count:,} 件なら {time}" for count, time in zip(TIMES_ROWS, times)
     ))
 
-    return text + (MAKING_NOTE if makes_new(reading) else MEMORY_NOTE)
+    return text + MEMORY_NOTE
 
 
 def rounded(value: int) -> int:

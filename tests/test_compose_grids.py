@@ -183,7 +183,8 @@ def test_long_training_tells_how_to_shorten_it(
     """
     told = drafted(grid_problem(tmp_path, texts, size, target))[1]
     assert "8 GB の Mac では学習に " in told
-    assert "メモリは 64 x 64 x 64 の立体で約 3.6 GB 使います。" in told
+    assert "メモリは 64 x 64 x 64 の立体で約 2.9 GB 使います。" in told
+    assert "モデルを大きくすると増えます。" in told
     for text in written:
         assert text in told
 
@@ -223,15 +224,14 @@ def test_time_follows_rows(
     tmp_path: Path
 ) -> None:
     """
-    学習にかかる時間は, データの件数と, 作るものと, 格子の大きさで変わる. 乱数から作る
-    課題では, メモリが多く要ることも伝える
+    学習にかかる時間は, データの件数と, 作るものと, 格子の大きさで変わる. メモリも
+    伝える
     """
     problem = grid_problem(tmp_path, texts, size)
     problem["data"]["rows"] = rows
     told = drafted(problem)[1]
     assert written.format("8 GB の Mac では学習") + "ほどかかります。" in told
-    memory = "4 GB を超えます。" if texts == MAKING else "約 3.6 GB 使います。"
-    assert memory in told
+    assert "約 2.9 GB 使います。" in told
 
 
 @pytest.mark.parametrize("texts", [PLAIN, MAKING])
