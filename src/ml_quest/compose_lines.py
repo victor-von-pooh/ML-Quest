@@ -11,7 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import (
-    Any, Container, Iterable, Mapping, NamedTuple, Optional
+    Any, Collection, Container, Iterable, Mapping, NamedTuple, Optional
 )
 
 from ml_quest.compose_hints import (
@@ -376,6 +376,11 @@ EITHER = re.compile(r"0\s*(?:/|か)\s*1(?![\d.])|するか(?:どうか|しない
 # データの 1 件ごとに求める値の書き方 (後に 1 件分の形が続く)
 EACH = re.compile(r"(?:データの\s*)?(?:1\s*)?(?:件|行|枚)ごとに?"
                   r"(?![^\s\d\[x×*])\s*(?:[x×*]\s*)?")
+
+# 件の数え方の言葉. 入れたデータの 1 件がその種類のときだけ, 件ごとと読む
+CASE_WORDS = {"image": ("画像", "写真", "絵"), "audio": ("音", "音声", "録音"),
+              "points": ("点群", "立体")}
+PLAIN_CASES = ("サンプル", "データ", "事例")
 
 # 種類ごとに求める値の書き方の終わり (前は, 種類ごとの番号を付けた列の名前)
 PER_KIND = r"\s*(?:の\s*種類\s*)?(?:ごと|毎)に?"
@@ -1229,7 +1234,8 @@ def read_names(text: Optional[str], reading: Reading) -> None:
             example = error.kept_example(plain)
             reading.faults.append(Fault(
                 "names", number, shown, str(error),
-                example if is_named_row(example, reading) else ""
+                example if is_named_row(example, reading) else "",
+                cased_line(shown, reading.heads)
             ))
             # 区切りより前を読めなければ, 行の始めの名前 (for などの語は名前で
             # はない)
@@ -1240,6 +1246,34 @@ def read_names(text: Optional[str], reading: Reading) -> None:
             continue
         for name in (*reading.defined, *reading.rows):
             reading.lines.setdefault(("names", name), (number, shown))
+
+
+def cased_line(shown: str, heads: Collection[str]) -> str:
+    """
+    「求める 画像ごと x 2」の行を, 「求める 件ごと x 2」の行に直す関数
+
+    Parameters
+    ----------
+    shown: str
+        書いた行
+    heads: Collection[str]
+        入れたデータの名前と, 行で付けた名前
+
+    Returns
+    ----------
+    line: str
+        直した行 (件の数え方と言い切れなければ空. 表の列の名前なら, 種類ごとに求め
+        るつもりのこともある)
+    """
+    words = [word for word in (*PLAIN_CASES, *(
+        word for name, words in CASE_WORDS.items() if name in heads
+        for word in words
+    )) if word not in heads]
+    line = re.sub(rf"(求める(?:[^#]*[\s,、x×])?\s*)(?:{'|'.join(words)})\s*ごと",
+                  r"\1件ごと", shown, count=1)
+    line = "" if line == shown else line
+
+    return line
 
 
 def check_grouped(shown: str, listed: bool) -> None:

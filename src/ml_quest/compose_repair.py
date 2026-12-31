@@ -23,8 +23,8 @@ from ml_quest.compose_same_calls import spelled_picks
 from ml_quest.compose_tool_types import spelled_types
 from ml_quest.compose_widened import spelled_calls
 from ml_quest.formula_syntax import (
-    CONSTANTS, FUNCTIONS, SPREAD, FormulaError, clean_text, formula_names,
-    parse_formula, relation_of
+    CONSTANTS, FUNCTIONS, OPERATOR_WORDS, SPREAD, FormulaError, clean_text,
+    formula_names, parse_formula, relation_of
 )
 
 if TYPE_CHECKING:
@@ -161,9 +161,10 @@ def repaired(
                  if step not in (spelled_bars, spelled_labels)]
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
     # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
-    plain = spelled_types(checker, spelled_picks(
+    plain = spelled_picks(checker, spelled_reserved(
         checker, plain_line(text).replace("**", "^")
     ))
+    plain = spelled_types(checker, plain)
     fixed = spelled_logic(checker, spelled_alike(
         checker, spelled_masked(checker, plain, looped)
     ))
@@ -202,6 +203,35 @@ def spelled_masked(
         直した式 (直す所が無ければ元の式)
     """
     spelled = spelled_chosen(checker, spelled_masks(checker, text), looped)
+
+    return spelled
+
+
+def spelled_reserved(checker: "Checker", text: str) -> str:
+    """
+    式では名前に使えない語と同じ名前の列 (from や class) を, 式での名前に直す関数
+
+    Parameters
+    ----------
+    checker: Checker
+        名前の表を持つもの
+    text: str
+        式. 例: 杭[from, 0]
+
+    Returns
+    ----------
+    spelled: str
+        直した式. 例: 杭[from_, 0] (その名前の列が無い語と, and や if のように式で
+        意味のある語は, 元のまま)
+    """
+    spelled = text
+    for word in dict.fromkeys(re.findall(NAME, text)):
+        # 数だけの列には, 元の名前の記録が無い. 予約語の列の名前には, _ を付けてある
+        name = checker.renamed.get(word, f"{word}_")
+        if keyword.iskeyword(word) and word not in OPERATOR_WORDS and (
+            name in checker.data
+        ):
+            spelled = re.sub(rf"(?<!\w){word}(?!\w)", name, spelled)
 
     return spelled
 
