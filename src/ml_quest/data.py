@@ -185,6 +185,13 @@ EXPORT_FUNCTIONS = {"mask": "export_image_masks",
 COPY_DIGITS = 12
 COPY_NAME = re.compile(f"[0-9a-f]{{{COPY_DIGITS}}}")
 
+# データの中には写せないことと, HDF5 は写さずには使えないことの, 画面の文
+INSIDE_MESSAGE = "コピー先が元のフォルダの中です。外のフォルダを選んでください。"
+HDF5_MESSAGE = (
+    "HDF5 は中身を広げて写してから使うので、写す先のフォルダの外に置いた HDF5 "
+    "を選んでください。"
+)
+
 # ML-EDA のファイルの組のデータセットの読み方の名前と, 読めるバージョンの組 (ML-EDA
 # の ITEMS_FORMAT_VERSIONS のコピー. バージョン 3 はバージョン 2 に中身の手順を足したバージョン)
 ITEMS_LOADER = "items"
@@ -202,7 +209,7 @@ READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
                 "missing_depth", "shapes", "levels", "split",
                 "unused_split", "scenes", "interval_seconds", "reading",
-                "demonstrations", "rows")
+                 "demonstrations", "rows", "opened")
 
 # 表の, ML-EDA の読み込みの名前 (ML-EDA の kind が table のもの. 表の生成の
 # 骨組みが入れたデータを確かめる)
@@ -1039,6 +1046,46 @@ def items_message(problem: dict) -> Optional[str]:
     return message
 
 
+def copy_opened(
+    location: Path, copy_to: Path
+) -> tuple[Path, Optional[list[str]]]:
+    """
+    データをコピー先に写す関数. HDF5 は, 同じ中身の .npz に広げて写す
+
+    後ろの段階は, どれも .npz を読む所だけで済む. 元の HDF5 は写さないので, 同じ中身を
+    2 つ持たない
+
+    Parameters
+    ----------
+    location: Path
+        元の場所 (resolve 済み)
+    copy_to: Path
+        コピー先のディレクトリ (絶対パス. 無ければ作る)
+
+    Returns
+    ----------
+    copied: tuple[Path, Optional[list[str]]]
+        写した場所と, HDF5 をどう読んだかの文 (HDF5 でなければ None)
+
+    Raises
+    ----------
+    ValueError
+        写せない場合 (copy_data と同じ) と, HDF5 を読めない場合
+    """
+    eda = import_eda()
+    if not eda.is_hdf5(location):
+        copied: tuple[Path, Optional[list[str]]] = (
+            copy_data(location, copy_to), None
+        )
+        return copied
+    if copy_to.resolve().is_relative_to(location):
+        raise ValueError(INSIDE_MESSAGE)
+    # リンクの先も写すのは, .npz を写すとき (copy_data) と同じ
+    copied = eda.unpack_hdf5(location, copy_to, follow_links=True)
+
+    return copied
+
+
 def copy_data(
     location: Path, copy_to: Path, name: Optional[str] = None
 ) -> Path:
@@ -1076,7 +1123,7 @@ def copy_data(
     if copied == location:
         return copied
     if location.is_dir() and copy_to.is_relative_to(location):
-        raise ValueError("コピー先が元のフォルダの中です。外のフォルダを選んでください。")
+        raise ValueError(INSIDE_MESSAGE)
 
     # 空きの確認. 他と重ならない一時の名前に写してから置き換え (途中で
     # 失敗しても前のコピーが残る. リンクは指す先をコピーし, 元から独立)
@@ -1529,7 +1576,7 @@ def attach_data(
     updated: dict
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, talk_columns, continued_columns,
-        missing_depth, shapes, levels, split, unused_split, scenes) と
+        missing_depth, shapes, levels, split, unused_split, scenes, opened) と
         information.columns を入れた問題の設定. ロボットの実演の記録なら,
         data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
         使う列, 実演ごとの分割) も. 場面のフォルダを並べたデータなら, 場面ごと
@@ -1559,9 +1606,15 @@ def attach_data(
     # コピー先が元のフォルダの中のときは, コピーのときのエラーを先に出す
     if fresh is not None and not fresh.is_relative_to(location):
         refuse_unreadable(location, given)
+    # 今のコピーをもう一度入れたときは, 前に残した読み方の文
+    opened = get_value(problem, "data.opened") if (
+        str(copied) == get_value(problem, "data.source")
+    ) else None
     try:
         if fresh is not None:
-            copied = copy_data(location, fresh)
+            copied, opened = copy_opened(location, fresh)
+        elif import_eda().is_hdf5(location):
+            raise ValueError(HDF5_MESSAGE)
         if is_items(copied or location):
             if given:
                 raise ValueError(
@@ -1581,7 +1634,8 @@ def attach_data(
         raise ValueError(f"データを読めません: {reason}") from error
 
     # 場所と読んだ結果 (コピーしたなら元の場所も)
-    values["origin"] = origin_of(problem, location, copied)
+    values |= {"origin": origin_of(problem, location, copied),
+               "opened": opened}
     updated = put_reading(problem, str(copied or location), values, columns)
     if GOAL_OPTION in given:
         set_value(updated, GOAL, read_goal(updated))
@@ -3676,6 +3730,10 @@ def data_findings(
     message = together_text(data.frame, column) if column else None
     if message:
         found.append(finding("warning", TOGETHER, message))
+
+    # HDF5 のグループの分け方をどう読んだかと, 使わないもの
+    found += [finding("info", "data.source", note)
+              for note in get_value(problem, "data.opened") or []]
 
     # 組にも見えるフォルダを, 1 つずつ別のデータとして読んだとき
     separate = separate_text(problem)
