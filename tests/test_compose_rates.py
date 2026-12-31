@@ -1,5 +1,6 @@
 # 書き出すモデルの学習率を確かめる. 数の並びを受け取って出すモデルが, 正解に近づく
-# だけの課題では大きくし, ほかの課題と, 使う人が決めた値は変えない
+# だけの課題と, 方程式と守る条件だけから解を求める課題では大きくし, ほかの課題と, 使
+# う人が決めた値は変えない
 import importlib.util
 from pathlib import Path
 from typing import Any, Optional
@@ -12,7 +13,8 @@ from composed import composed
 from ml_quest import answer, make_project
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_rates import (
-    MANY, MANY_GUIDE, MODEL_RATE, NUMBERS_GUIDE, is_flat, numbers_guide
+    MANY, MANY_GUIDE, MODEL_RATE, NUMBERS_GUIDE, SOLVED_GUIDE, is_flat,
+    numbers_guide
 )
 from ml_quest.questions import PART
 
@@ -94,8 +96,49 @@ def test_models_of_numbers_learn_faster(
 
 
 @pytest.mark.parametrize("names, terms", [
-    # 方程式, 守る条件, 求める値
+    # 方程式を途中の量に分けた式, 値が何度も上下する座標, 2 つの場, 複素数の場
+    (f"{RANGE}\n流れ = -d(u, x)", "式: d(流れ, x) = sin(x)\n左: u(0) = 0\n"
+     "右: u(1) = 0"),
+    ("t: 0..9, 9 回上下\nu: モデル t -> 1",
+     "揺れ: d(u, t, t) = -36 * u\n始め: u(0) = 1"),
+    ("x, y: 0..1\n場: モデル x, y -> u 1, p 1",
+     "動き: u * d(u, x) = -d(p, x)\n連続: d(u, x) + d(p, y) = 0\n"
+     "左: at(u, x=0) = 1"),
+    ("x, t: 0..1\nψ: モデル x, t -> 複素数 1",
+     "波: 1j * d(ψ, t) = -d(ψ, x, x)\n始め: ψ(x, 0) = sin(pi * x)")
+])
+def test_solutions_of_laws_learn_faster(
+    names: str, terms: str, tmp_path: Path
+) -> None:
+    """
+    方程式と守る条件だけから解を求める課題でも, 学習率を大きくする. sin で計算する
+    モデルでも下げないことと, 使った値の理由も書く
+    """
+    config, script, readme = exported(tmp_path, names, terms)
+    assert config["optimizer"]["params"]["lr"] == SOLVED_GUIDE.rate
+    assert config["rate_guide"] == {
+        "lr": SOLVED_GUIDE.rate, "width": SOLVED_GUIDE.width,
+        "least": MODEL_RATE, "sin": True,
+        "used_for": "方程式と守る条件だけから解を求める課題"
+    }
+    assert "rate_note = fit_rate(cfg, diff, networks)" in script
+    assert "`rate_guide` に合わせて下げ" in readme
+    written = (tmp_path / "project/configs/default/train.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert "# 方程式と守る条件だけから解を求める課題なので" in written
+
+
+@pytest.mark.parametrize("names, terms", [
+    # 小さくする式にした方程式, 求める値のある方程式, 不等号の条件のある方程式, 微分
+    # の無い条件だけの課題, 繰り返しの中のモデル
     (RANGE, "差: mse(d(u, x), cos(x))"),
+    (f"{RANGE}\n幅: 求める 1, 0..5", "式: d(u, x) = 幅\n左: u(0) = 0\n"
+     "右: u(1) = 1"),
+    (RANGE, "式: d(u, x, x) = 1\n上: u(x) >= 0\n左: u(0) = 1"),
+    (RANGE, "式: u(x) = sin(x)"),
+    ("x: 0..1\nf: モデル 1 -> 1\ns: 5 回, 始め x, 次 s + f(s)",
+     "式: d(s[-1], x) = 1"),
     (RANGE, "差: mse(u(x), sin(x))\n式: d(u, x) = cos(x)"),
     (RANGE, "差: mse(u(x), sin(x))\n端: at(u, x=0) = 0"),
     (f"{RANGE}\n幅: 求める 1, 0..5", "差: mse(u(x), sin(幅 * x))"),
@@ -318,6 +361,29 @@ def test_other_layers_learn_slower(script: Any) -> None:
         used, note, _ = lowered(script, {"u": layers(64, more)})
         assert used == 0.001
         assert "モデル u に全結合でない部品" in note
+
+
+def test_waves_of_laws_keep_the_rate(script: Any) -> None:
+    """
+    方程式を解く課題では, sin で計算するモデルでも下げない. ほかの種類の層を足した
+    モデルと, 初めの幅より広いモデルでは下げる
+    """
+    from torch import nn
+    from ml_modelcontrol.ops import Sine
+
+    guide = {"sin": True, "width": SOLVED_GUIDE.width,
+             "used_for": "方程式と守る条件だけから解を求める課題"}
+    used, note, diff = lowered(script, {"u": layers(64, Sine())}, guide=guide)
+    assert used == 0.003 and diff == {} and note == (
+        "学習率は 0.003 です。方程式と守る条件だけから解を求める課題で、数の並びだけ"
+        "を扱うモデルを学ぶときの目安です。"
+    )
+    for more, rate in ((nn.LayerNorm(64), 0.001), (nn.Linear(64, 64), 0.003)):
+        given = {"u": layers(64, Sine(), more)}
+        assert lowered(script, given, guide=guide)[0] == rate
+    for width, rate in ((128, 0.0015), (256, 0.001)):
+        given = {"u": layers(width, Sine())}
+        assert lowered(script, given, guide=guide)[0] == rate
 
 
 def test_own_rate_is_kept(script: Any) -> None:

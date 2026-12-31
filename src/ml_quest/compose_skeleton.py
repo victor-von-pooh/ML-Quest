@@ -60,8 +60,8 @@ from ml_quest.compose_public_skeleton import (
     public_changes, public_results, tunes_public
 )
 from ml_quest.compose_rates import (
-    MODEL_RATE, RATE_CHANGE, RATE_NOTE, RATE_PART, RATE_STEP, learns_numbers,
-    numbers_guide, rate_lines
+    MODEL_RATE, RATE_CHANGE, RATE_NOTE, RATE_PART, RATE_STEP, RateLines,
+    learns_numbers, rate_lines, solves_laws
 )
 from ml_quest.compose_role import (
     COMPOSE_KEYS, RESIZE_HINT, beside_columns, beside_name, bundled_uses,
@@ -2302,6 +2302,9 @@ def has_numbers_rate(problem: dict, reading: Reading) -> bool:
     """
     モデルの学習率を, 数の並びだけを扱うモデルの値にする課題かを返す関数
 
+    正解に近づくだけの課題 (learns_numbers) と, 方程式と守る条件だけから解を求める課
+    題 (solves_laws) が当てはまる
+
     Parameters
     ----------
     problem: dict
@@ -2312,13 +2315,13 @@ def has_numbers_rate(problem: dict, reading: Reading) -> bool:
     Returns
     ----------
     numbers: bool
-        学習率を numbers_guide の値にして, 学習のコードがモデルに合わせて下げる
-        なら True
+        学習率を目安の値 (rate_lines) にして, 学習のコードがモデルに合わせて下げ
+        るなら True
     """
+    rows = network_rows(problem, reading)
     numbers = learns_numbers(
-        reading, network_rows(problem, reading),
-        read_shapes(problem, reading), content_kind_of(problem)
-    )
+        reading, rows, read_shapes(problem, reading), content_kind_of(problem)
+    ) or solves_laws(reading, rows, bool(used_data(problem, reading)))
 
     return numbers
 
@@ -2486,7 +2489,9 @@ def compose_text(
     if batched and not law:
         epochs = learning_length(problem, reading, count).epochs
     guided = has_numbers_rate(problem, reading)
-    note, guide = rate_lines(known, bool(names)) if guided else ("", "")
+    rated = rate_lines(
+        known, bool(names), solves_laws(reading, rows, bool(names))
+    ) if guided else RateLines(MODEL_RATE if rows else FOUND_RATE, "", "")
     text = CONFIG.substitute(
         requires=requires, experiment=json.dumps(experiment,
                                                  ensure_ascii=False),
@@ -2499,11 +2504,9 @@ def compose_text(
         optimizer="" if searched or (
             reading.calculated
         ) else OPTIMIZER.substitute(
-            lr=language_rate(reading) if ready or tuned
-            else numbers_guide(known).rate if guided
-            else MODEL_RATE if rows else FOUND_RATE,
+            lr=language_rate(reading) if ready or tuned else rated.rate,
             betas=BETAS_LINES if forgets_fast(reading) else "",
-            note=note, guide=guide
+            note=rated.note, guide=rated.guide
         ),
         epochs=1 if reading.calculated else epochs,
         length="学ぶものが無いので, 書いた計算を 1 回だけ行う"
