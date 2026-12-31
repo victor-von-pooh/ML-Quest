@@ -103,6 +103,28 @@ def test_integers_are_told_apart(
     })
 
 
+@pytest.mark.parametrize("name, values, guess", [
+    ("y", [0, 1, 2] * 5, CLASSES), ("y_train", [0, 1, 2] * 5, CLASSES),
+    ("Targets", [0, 1, 2] * 5, CLASSES), ("正解", [0, 1, 2] * 5, CLASSES),
+    # 抜けた番号がある, 件が少ない, 1 から始まる, 種類が多くて件が足りない
+    ("y", [0, 1, 3] * 5, AMOUNTS), ("y", [0, 1, 2] * 4, AMOUNTS),
+    ("y", [1, 2, 3] * 9, AMOUNTS), ("y", [*range(30)] * 4, AMOUNTS),
+    ("y", [*range(30)] * 5, CLASSES), ("y", [0, 0, 0, 1, 2] * 3, CLASSES),
+    # 中身の分かる名前
+    ("count", [0, 1, 2] * 5, AMOUNTS), ("score", [0, 1, 2] * 5, AMOUNTS),
+    ("target_age", [0, 1, 2] * 5, AMOUNTS)
+])
+def test_plain_answers_are_told_by_values(
+    name: str, values: list[int], guess: str
+) -> None:
+    """
+    正解だとだけ分かる名前の整数は, 0 から抜けなく続き, 1 種類に平均 5 件以上あるとき
+    だけ種類の番号とみなす. 中身の分かる名前では, 値が同じでも大きさのある数とみなす
+    """
+    record = value_integers(name, pd.Series(values))
+    assert record is not None and record["guess"] == guess
+
+
 @pytest.mark.parametrize("way", VALUED)
 @pytest.mark.parametrize("material", ["trajectory", "field"])
 def test_numbered_action_is_sought(

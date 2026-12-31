@@ -1605,7 +1605,9 @@ def set_names(problem: dict) -> Optional[Sets]:
     # 1 件に 1 つの値を求めるときは, 表の列が正解
     acts = get_value(problem, "data.reading.sets.acts") is True
     sought = get_value(problem, "data.options.target" if acts
-                       else "data.reading.sets.sought")
+                       else "data.reading.sets.sought") or (
+        get_value(problem, "data.reading.answer.name")
+    )
     whole = seeks_whole(problem)
     goal = main if whole else next((
         name for name, trait in numbers.items()
@@ -1698,8 +1700,8 @@ def seeks_whole(problem: dict) -> bool:
     Returns
     ----------
     whole: bool
-        1 種類だけの配列を求めたい配列に選んだか, 求めたい列の問いで配列そのものを
-        選んでいれば True
+        1 種類だけの配列を求めたい配列に選んだか, 名前で正解と分かるか, 求めたい列
+        の問いで配列そのものを選んでいれば True
     """
     # 式で組み立てる課題かを決めるモジュールは, この問題の設定を読む
     from ml_quest.compose_role import is_composed
@@ -1711,8 +1713,9 @@ def seeks_whole(problem: dict) -> bool:
         main in sought_columns(problem)
         and applies(problem, BY_ID[SOUGHT_COLUMN])
     )
+    named = get_value(problem, "data.reading.answer.whole") is True
     whole = chosen or (
-        get_value(problem, "data.reading.sets.alone") is True
+        (named or get_value(problem, "data.reading.sets.alone") is True)
         and get_value(problem, "data.reading.sets.acts") is not True
         and get_value(problem, f"data.shapes.{TARGET_NAME}") is None
     )
@@ -1799,8 +1802,10 @@ def seen_integers(problem: dict) -> tuple[Any, Any, Any, Any, Any, Any]:
     name = get_value(problem, f"{target}.origin")
     record = get_value(problem, f"{target}.integers")
     if record is None:
-        record = get_value(problem, "data.reading.sets.integers")
-        name = get_value(problem, "data.reading.sets.integers.name") or name
+        record = get_value(problem, "data.reading.sets.integers") or (
+            get_value(problem, "data.reading.answer.integers")
+        )
+        name = (record or {}).get("name") or name
     record = record if isinstance(record, dict) else {}
     seen = name, *(
         record.get(key)

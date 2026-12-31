@@ -738,6 +738,38 @@ def lone_field(record: dict) -> Optional[str]:
     return name
 
 
+def named_field(
+    source: Optional[dict], numbers: dict[str, str]
+) -> Optional[str]:
+    """
+    まとめた配列の x.npy と y.npy のうち, 名前で正解と分かる場の名前を返す関数
+
+    値が x で場が y のとき, ML-EDA は求めたい配列を選ばせず, 1 種類だけの場を入力とし
+    て読む
+
+    Parameters
+    ----------
+    source: Optional[dict]
+        ML-EDA の読み込みの記録 (求めたい配列を聞かず, 正解の値も無いデータのもの)
+    numbers: dict[str, str]
+        content_shapes の single_numbers の結果
+
+    Returns
+    ----------
+    name: Optional[str]
+        場の名前 (まとめた配列でないか, 場が 1 種類でないか, 場を決められる値が無けれ
+        ば None)
+    """
+    kinds = (source or {}).get("array_kinds") or {}
+    given = [name for name in numbers
+             if not is_counter(name) and not is_later(name)]
+    name = kinds.get("main") if given and kinds.get("way") == STACKED_WAY and (
+        kinds.get("names") == [kinds.get("main")]
+    ) else None
+
+    return name
+
+
 def goal_name(record: Optional[dict]) -> Optional[str]:
     """
     選んだか, 仮に選んだ, 求めたい配列の名前を返す関数

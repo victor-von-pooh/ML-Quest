@@ -36,8 +36,9 @@ CLASSED_KINDS = (*SIZE_COLUMNS, "array")
 # ML-EDA が画像のファイルから読んで表に足す, 式では使わない列
 HEADER_COLUMNS = (*SIZE_COLUMNS["image"], "mode", "format")
 
-# いくつもの配列を 1 つにまとめるファイルの, ML-EDA の記録での呼び方
-PACKED = ".npz"
+# いくつもの配列を 1 つにまとめるファイルと, 1 件ずつのファイルのフォルダの, ML-EDA の
+# 記録での呼び方
+PACKED, FOLDERED = ".npz", "folder"
 
 # 列に無い, 決まった大きさの軸 (点群の 1 点は x, y, z)
 FIXED_SIZES = {"pointcloud": (3,)}
@@ -264,23 +265,52 @@ def side_names(
     ----------
     names: tuple[Optional[str], Optional[str]]
         入力と正解の名前 (2 種類以上の配列を集めた 1 件では, 選んでいない正解は
-        None. ほかは, 正解の配列が無ければどちらも None)
+        None. ほかは, 正解の配列も, lone_value の値も無ければどちらも None)
     """
     kinds, sides = source.get("array_kinds"), source.get("arrays") or {}
     if kinds:
         names = kinds.get("main"), kinds.get("target")
         return names
-    if not (sides.get("input") and sides.get("target")):
+    single = lone_value(source)
+    if not (sides.get("input") and (sides.get("target") or single)):
         return None, None
 
     # noisy と clean などのフォルダは, ML-EDA が inputs と targets の名前で読む
     folders = (source.get("array_choice") or {}).get("folders")
     first, second = folders or [
-        sides[side]["name"] for side in ("input", "target")
+        sides["input"]["name"], single or sides["target"]["name"]
     ]
     names = str(first), str(second)
 
     return names
+
+
+def lone_value(source: Mapping[str, Any]) -> Optional[str]:
+    """
+    X と y のように入力と正解のフォルダに分けて置いた, 1 件に 1 つの正解の値の列を返
+    す関数
+
+    Parameters
+    ----------
+    source: Mapping[str, Any]
+        ML-EDA の読み込みの記録 (Data.source)
+
+    Returns
+    ----------
+    column: Optional[str]
+        列の名前 (そのような置き方でないか, 正解が, フォルダの名前のクラスか, 表に書
+        いた列なら None)
+    """
+    choice = source.get("array_choice") or {}
+    placed = (source.get("metadata") or {}).get("columns") or []
+    column = choice.get("single")
+    lone = choice.get("form") == FOLDERED and not (
+        source.get("array_kinds") or choice.get("stacked") is not None
+        or choice.get("labeled")
+    )
+    column = column if lone and column not in placed else None
+
+    return column
 
 
 def length_columns(source: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -349,6 +379,9 @@ def value_columns(data: Any) -> tuple[dict[str, Optional[str]], Any]:
             item["column"]: None if item["place"] == item["column"]
             else item["place"] for item in listed
         }
+        single = lone_value(source)
+        if single is not None:
+            columns.setdefault(single, None)
     values = columns, True if choice.get("form") == PACKED else STACKED_PLACE
 
     return values
