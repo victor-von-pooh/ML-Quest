@@ -270,7 +270,7 @@ def test_note_tells_spacing_and_answer(tmp_path: Path) -> None:
     assert "間隔は軸ごとに 1、4、4 倍になります" in told and "正解も" not in told
 
 
-@pytest.mark.parametrize("names, terms", [
+@pytest.mark.parametrize("texts", [
     # チャンネルを選ぶ, チャンネルだけを合計する, 合計どうしの割合
     (SAME, "差: mse(F(array)[:, 0], array[:, 0])"),
     (SAME, "差: mse(F(array)[:, 0:2, :, :, :], array[:, 0:2])"),
@@ -285,15 +285,25 @@ def test_note_tells_spacing_and_answer(tmp_path: Path) -> None:
     # 途中の小さい形を数で書いたモデル
     ("E: モデル array -> 8 x 16 x 16 x 16\n"
      "D: モデル 8 x 16 x 16 x 16 -> array と同じ",
-     "差: mse(D(E(array)), array)")
+     "差: mse(D(E(array)), array)"),
+    # 1 件に 1 つか 1 列だけの乱数と 0 と 1. 大きさの見本にデータの角を使う
+    MAKING,
+    ("v = normal(件数, 8)\nF: モデル array, v -> array と同じ",
+     "差: mse(F(array, v), array)"),
+    ("v = randint(10, 件数, 1) / 10\nF: モデル array, v -> array と同じ",
+     "差: mse(F(array, v), array)"),
+    ("v = zeros(件数, 2) + 0.5 * ones(件数, 2)\n"
+     "F: モデル array, v -> array と同じ", "差: mse(F(array, v), array)"),
+    ("v = uniform_noise(array[:, :1, 0, 0, 0]) * mean(array, dim=(2, 3, 4))\n"
+     "F: モデル array, v -> array と同じ", "差: mse(F(array, v), array)")
 ])
 def test_formulas_free_of_the_grid_are_drafted(
-    names: str, terms: str, tmp_path: Path
+    texts: tuple, tmp_path: Path
 ) -> None:
     """
     格子の細かさが変わっても同じ意味の式なら, 手順を下書きに入れる
     """
-    problem = grid_problem(tmp_path, (names, terms))
+    problem = grid_problem(tmp_path, texts)
     assert drafted(problem)[0] == [{"op": "coarsen_array", "cells": 2}]
 
 
@@ -315,6 +325,14 @@ def test_formulas_free_of_the_grid_are_drafted(
     (SAME, "割合: (sum(F(array)) / norm(array) - 2)^2", "割合"),
     (SAME, "割合: (sum(F(array)) / sum(mean(array, dim=-1)) - 2)^2",
      "割合"),
+    # 決まった番号の点の値と, 格子と同じ数の乱数から選んだ値と, 点の番号
+    ("v = array[:, :1, 0, 0, 0]\nF: モデル array, v -> array と同じ",
+     "差: mse(F(array, v), array)", "v"),
+    ("v = noise(array)[:, :1, 0, 0, 0]\nF: モデル array, v -> array と同じ",
+     "差: mse(F(array, v), array)", "v"),
+    (SAME, "重み: mean(cumsum(array * 0 + 1, dim=-1) * F(array)^2)", "重み"),
+    # 0 でない数を掛けた差は, 格子の細かさで変わる
+    (SAME, "傾き: mean((0.5 * diff(F(array), dim=-1))^2)", "傾き"),
     # 格子の大きさを数で書いたモデルと, 決まった点の数の先までを見るモデル
     ("F: モデル array -> 3 x 128 x 128 x 128", PLAIN[1], "F"),
     (SAME + ", 2 マス先まで", PLAIN[1], "F")
