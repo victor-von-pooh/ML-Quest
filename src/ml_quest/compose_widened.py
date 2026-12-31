@@ -15,6 +15,7 @@ from ml_quest.compose_sized import (
     SHAPING, CountedShapes, counted_value, is_count, likely_sizes,
     rewritten_counts, steady_sizes
 )
+from ml_quest.compose_tool_ways import rewritten_tools
 from ml_quest.formula_syntax import FUNCTIONS
 
 if TYPE_CHECKING:
@@ -86,6 +87,7 @@ def rewritten_all(
         同じ値になる書き方
     """
     yield from rewritten_calls(checker, looped, source, tree)
+    yield from rewritten_tools(checker, looped, source, tree)
     for node in reversed(list(ast.walk(tree))):
         fixed = spread_text(checker, source, node, looped) if (
             isinstance(node, ast.Call)

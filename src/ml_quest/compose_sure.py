@@ -11,6 +11,7 @@ from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_made_counts import drawn_uses
 from ml_quest.compose_opened import opened_texts
 from ml_quest.compose_rows import row_shapes
+from ml_quest.compose_shared import separate_texts
 from ml_quest.compose_unclear import undecided_picks
 from ml_quest.compose_written_sizes import rounded_rows
 
@@ -46,7 +47,7 @@ def read_written(
 
     # 値を受け取る形で書いた決まりは, 呼んだ所に展開してから読む
     opened = opened_texts(texts, first, known.get("data") or {})
-    current = opened.texts
+    current = separate_texts(opened.texts)
     if opened.faults:
         first.faults = opened.faults
         return first

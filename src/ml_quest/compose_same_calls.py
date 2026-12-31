@@ -32,7 +32,8 @@ PACKAGES = (*ARRAYS, *TENSORS, "math", "scipy")
 MOST_CALLS = 40
 
 # 関数の名前から, 引数の名前 (省ける引数は = の後に既定の値) と, 同じ値になる書き
-# 方. {x} には, 書いた引数が, 要るときだけ括弧で囲まれて入る
+# 方. * の後の引数は, 名前を付けて渡したときだけ読む. {x} には, 書いた引数が, 要る
+# ときだけ括弧で囲まれて入る
 WAYS = {name: (given, way) for names, given, way in (
     # 1 つの値の計算
     ("asin arcsin", "x", "atan2({x}, sqrt(1 - {x}^2))"),
@@ -60,7 +61,17 @@ WAYS = {name: (given, way) for names, given, way in (
     ("ravel flatten", "x", "reshape({x}, -1)"),
     ("matrix_exp", "x", "expm({x})"), ("absolute", "x", "abs({x})"),
     ("negative neg", "x", "(-{x})"), ("exp2", "x", "(2^{x})"),
-    ("eigvalsh", "x", "eigh({x})[0]"),
+    ("eigvalsh", "x", "eigh({x})[0]"), ("svdvals", "x", "svd({x})[1]"),
+    ("relu", "x", "relu({x})"), ("softplus", "x", "softplus({x})"),
+    ("det", "x", "det({x})"), ("logdet", "x", "logdet({x})"),
+    ("inverse", "x", "inv({x})"), ("eigh", "x", "eigh({x})"),
+    ("isnan", "x", "(1 - ({x} == {x}))"),
+    ("numel", "x", "sum({x} * 0 + 1)"), ("relu6", "x", "clip({x}, 0, 6)"),
+    ("softsign", "x", "({x} / (1 + abs({x})))"),
+    ("mish", "x", "({x} * tanh(softplus({x})))"),
+    ("leaky_relu", "x, negative_slope=0.01",
+     "where({x} > 0, {x}, {negative_slope} * {x})"),
+    ("elu", "x, alpha=1", "(relu({x}) + {alpha} * (exp(min({x}, 0)) - 1))"),
 
     # 2 つの値の計算. mod と remainder は, 答えの符号が割る数と同じで, fmod は割ら
     # れる数と同じ
@@ -75,6 +86,21 @@ WAYS = {name: (given, way) for names, given, way in (
     ("hypot", "x, y", "sqrt({x}^2 + {y}^2)"),
     ("matmul mm bmm", "x, y", "({x} @ {y})"),
     ("cdist", "x, y", "dist({x}, {y})"),
+    ("mv", "x, y", "({x} @ {y})"), ("polar", "x, y", "polar({x}, {y})"),
+    ("complex", "x, y", "complex({x}, {y})"),
+    ("clamp_min", "x, min", "max({x}, {min})"),
+    ("clamp_max", "x, max", "min({x}, {max})"),
+    ("full_like", "x, fill_value", "(0 * {x} + {fill_value})"),
+    ("one_hot", "x, num_classes", "one_hot({x}, {num_classes})"),
+    ("lerp", "x, y, weight", "({x} + {weight} * ({y} - {x}))"),
+    ("addcmul", "x, y, z, *, value=1", "({x} + {value} * {y} * {z})"),
+    ("addcdiv", "x, y, z, *, value=1", "({x} + {value} * {y} / {z})"),
+    ("addmm baddbmm addmv", "x, y, z", "({x} + {y} @ {z})"),
+    ("gt greater", "x, y", "({x} > {y})"), ("lt less", "x, y", "({x} < {y})"),
+    ("ge greater_equal", "x, y", "({x} >= {y})"),
+    ("le less_equal", "x, y", "({x} <= {y})"),
+    ("eq", "x, y", "({x} == {y})"),
+    ("ne not_equal", "x, y", "(1 - ({x} == {y}))"),
     ("mse_loss", "x, y, reduction='mean'", "mse({x}, {y})"),
     ("l1_loss", "x, y, reduction='mean'", "mae({x}, {y})"),
     ("rmse", "x, y", "sqrt(mse({x}, {y}))"),
@@ -88,7 +114,7 @@ WAYS = {name: (given, way) for names, given, way in (
                              "{y} / {delta}))"),
     ("huber_loss", "x, y, reduction='mean', delta=1",
      "({delta}^2 * huber({x} / {delta}, {y} / {delta}))"),
-    ("smooth_l1_loss", "x, y, reduction='mean', beta=1",
+    ("smooth_l1_loss", "x, y, *, reduction='mean', beta=1",
      "({beta} * huber({x} / {beta}, {y} / {beta}))")
 ) for name in names.split()}
 
@@ -113,8 +139,8 @@ PAIRED_FOLDS = {"max": "argmax", "min": "argmin", "sort": "argsort"}
 
 # 軸の番号か数で書き方が決まる関数
 AXIS_CALLS = ("transpose", "swapaxes", "swapdims", "permute", "flip",
-              "fftshift", "ifftshift", "diag", "diagonal", "outer", "dot",
-              "cross_entropy")
+              "fftshift", "ifftshift", "diag", "diagonal", "trace", "outer",
+              "dot", "cross_entropy")
 
 # 大きさを保つフーリエ変換. 式の fft と同じ割り方の norm だけを読む
 WAVES = ("fft", "ifft", "fft2", "ifft2")
@@ -590,7 +616,7 @@ def bound(
     Parameters
     ----------
     names: str
-        引数の名前. 例: x, y, delta=1
+        引数の名前. 例: x, y, *, delta=1 (* の後は, 順に渡した値を受け取らない)
     given: list[ast.expr]
         順に渡した値
     options: Mapping[str, ast.expr]
@@ -601,11 +627,13 @@ def bound(
     values: Optional[dict[str, Optional[ast.expr]]]
         引数の名前から値 (省いた引数は None. 数か名前が合わなければ, 全体が None)
     """
-    wanted = [item.strip().partition("=") for item in names.split(",")]
+    listed = [item.strip() for item in names.split(",")]
+    most = listed.index("*") if "*" in listed else len(listed)
+    wanted = [item.partition("=") for item in listed if item != "*"]
     keys = [name for name, _, _ in wanted]
     pairs = [*zip(keys, given), *options.items()]
     values: dict[str, Optional[ast.expr]] = dict.fromkeys(keys)
-    if len(given) > len(keys) or len(dict(pairs)) < len(pairs) or (
+    if len(given) > most or len(dict(pairs)) < len(pairs) or (
         any(name not in keys for name in options)
     ):
         return None
@@ -999,6 +1027,12 @@ def sized_text(
                            sizes) if not options else ""
     if name in ("diag", "diagonal"):
         return diagonal_text(shown, sizes[0], name) if (
+            not rest and not options
+        ) else ""
+    if name == "trace":
+        # 軸が 3 つ以上なら, NumPy は初めの 2 つの軸, 式の trace は終わりの 2 つの軸
+        # の対角を足す
+        return f"trace({texts[0]})" if len(sizes[0] or []) == 2 and (
             not rest and not options
         ) else ""
     if name == "cross_entropy":

@@ -5,6 +5,7 @@ from itertools import product
 import pytest
 
 from ml_quest.compose import read_compose
+from ml_quest.compose_sure import read_written
 
 NAMES = """x, y: 求める 8, 0..1
 n, m: 求める 8, 0/1
@@ -79,6 +80,10 @@ def test_logic_is_spelled_with_the_same_value(
     ("mean((x > 0.2) または (y < 0.5))", "mean(max(x > 0.2, y < 0.5))"),
     ("mean(!(x > 0.2))", "mean(1 - (x > 0.2))"),
     ("mean(~近い)", "mean(1 - 近い)"),
+    # ~ は, 掛け算と比べる記号より先に計算する
+    ("mean(x * ~近い)", "mean(x * (1 - 近い))"),
+    ("mean(~(x > 0.2) / 2)", "mean((1 - (x > 0.2)) / 2)"),
+    ("mean(~近い & ~(x > 0.2))", "mean((1 - 近い) * (1 - (x > 0.2)))"),
     # 絶対値の縦線と, または の縦線を見分ける
     ("mean((|x| > 0.2) & (y < 0.5))", "mean((abs(x) > 0.2) * (y < 0.5))"),
     ("mean(|x - y| != 0)", "mean(1 - (abs(x - y) == 0))"),
@@ -96,7 +101,8 @@ def test_other_spellings_are_read(formula: str, fixed: str) -> None:
 
 @pytest.mark.parametrize("formula", [
     # 0 か 1 とは限らない値. & は 2 進数の桁ごとの計算のことがある
-    "mean(番号 & 1)", "mean(x and y)", "mean(not x)", "mean((x > 0.5) & 番号)",
+    "mean(番号 & 1)", "mean(~x > 0.2)", "mean(x * ~番号)",
+    "mean(x and y)", "mean(not x)", "mean((x > 0.5) & 番号)",
     # 行を選ぶ印. 掛けた数にすると, 0 番目と 1 番目の行を選ぶ
     "max(x[(x > 0.2) & (y > 0.1)])", "max(x[x != y])",
     # 違うかを続けて比べる式は, 二通りに読める
@@ -107,6 +113,36 @@ def test_unclear_logic_has_no_example(formula: str) -> None:
     同じ値になると言い切れない式には, 直した例を出さない
     """
     assert fixed_row(formula) == ""
+
+
+@pytest.mark.parametrize(("row", "fixed"), [
+    ("x != y", "1 - (x == y)"), ("not (n and m)", "1 - (n * m)"),
+    ("(x > 0.5) | (y > 0.5)", "max(x > 0.5, y > 0.5)")
+])
+def test_named_logic_can_be_combined_again(row: str, fixed: str) -> None:
+    """
+    組み合わせた条件に名前を付けた行も, 条件として, 次の式で否定できる
+    """
+    reading = read_written({
+        "names": f"{NAMES}\n印 = {row}\n残り = x * ~印", "terms": TERMS,
+        "measures": None, "uses": "残り"
+    })
+    assert not reading.faults
+    assert (reading.values["印"], reading.values["残り"]) == (
+        fixed, "x * (1 - 印)"
+    )
+
+
+def test_numbers_named_like_logic_are_not_logic() -> None:
+    """
+    1 から引いた式と max でも, 0 か 1 でない値を含むなら, 否定を直さない
+    """
+    for row in ("1 - x", "max(x > 0.5, y)", "2 - (x > 0.5)"):
+        faults = read_written({
+            "names": f"{NAMES}\n印 = {row}\n残り = x * ~印", "terms": TERMS,
+            "measures": None, "uses": "残り"
+        }).faults
+        assert [fault.line for fault in faults] == [6]
 
 
 def test_unequal_condition_is_not_spelled() -> None:

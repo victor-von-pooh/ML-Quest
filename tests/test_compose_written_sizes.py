@@ -36,6 +36,8 @@ def row_messages(formula: str) -> list[str]:
 @pytest.mark.parametrize(("formula", "wanted", "shown"), [
     ("one_hot(int(番号), int(max(番号)) + 1)", "one_hot の 2 つ目には、種類の数を、",
      "int(max(番号)) + 1"),
+    ("F.one_hot(番号.long(), num_classes=int(番号.max()) + 1)",
+     "one_hot の 2 つ目には、種類の数を、", "int(max(番号)) + 1"),
     ("one_hot(int(番号), a)", "例: one_hot(番号, 10)。", "a"),
     ("arange(max(番号))", "arange の括弧の中には、並べる数を、", "max(番号)"),
     ("arange(r[-1])", "例: arange(10)。", "r[-1]"),
