@@ -1,8 +1,8 @@
 # 入れたデータに書いてある, 学習用, 検証用, テスト用の分け方. 論文の結果と比べら
-# れるように, 役割「式で組み立てる」のレシピの下書きは, 無作為に分けずにこの分け
-# 方を使う. 全ての行を見るので, データを入れたときに 1 度だけ調べ, 問題の設定の
-# data.split に残す. 分け方のようでも使えなかったものはテスト用の件が学習用に黙
-# って混ざらないように data.unused_split に残し, 無作為に分けることを伝える
+# れるように, 役割「式で組み立てる」のレシピの下書きは, 無作為に分けずにこの分け方
+# を使う. 全ての行を見るので, データを入れたときに 1 度だけ調べて data.split に残す.
+# 分け方のようでも使えなかったものは data.unused_split に残し, 無作為に分けること
+# を伝える
 from collections import Counter
 from pathlib import PurePosixPath
 from typing import Any, Mapping, Optional

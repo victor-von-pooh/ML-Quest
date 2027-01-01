@@ -1596,10 +1596,9 @@ def untested_code(
     今のやり方と比べなかったことを, 結果の良し悪しの判定の文に足すための
     定数の行を作る関数
 
-    判定は学習用のデータから作った, 常に同じ値を返すモデルとだけ比べるので, 何も足さないと,
-    ユーザーは問題の設定で答えた比べる相手 (前の日と同じ, など) に勝ったと
-    誤解するため. 学習のスクリプトの save_trivial が, この定数を
-    evaluations/current_untested.json に書き, ml_quest.verdict が読む
+    判定は常に同じ値を返すモデルとだけ比べるので, 何も足さないと, ユーザーは問題の
+    設定で答えた比べる相手に勝ったと誤解する. 学習のスクリプトの save_trivial が,
+    この定数を evaluations/current_untested.json に書き, ml_quest.verdict が読む
 
     Parameters
     ----------
@@ -1608,12 +1607,11 @@ def untested_code(
     stages: dict
         受け渡し
     reason: str
-        比べない理由 (baseline_reason. 画面の文の句読点にして書く)
+        比べない理由 (baseline_reason)
     literal: Callable
         文字を Python の式にする関数 (skeleton.literal)
     current_key: str = "action.current"
-        比べる相手を答える場所 (段に分けた問題の最後でない段は
-        ml.parts.<番号>.current)
+        比べる相手を答える場所
 
     Returns
     ----------

@@ -18,11 +18,10 @@ from ml_quest.compose_public_skeleton import (
 from ml_quest.compose_role import data_traits, takes_all_rows, written_split
 from ml_quest.problem import content_kind_of
 
-# 更新の回数の目安 (求める値だけの課題と, モデルのある課題と, その中で乱数から
-# 新しいものを作る課題) と, データが無いときの 1 エポックの更新の回数. データが
-# あるときは, 件数から同じくらいの回数になるエポック数にする. 求める値だけの課題
-# は 1 回の更新が軽いので, 守る条件があっても届くように長くする. 乱数から作る課題
-# は 3,000 回では形になる前に終わる
+# 更新の回数の目安と, データが無いときの 1 エポックの更新の回数. データがあるときは,
+# 件数から同じくらいの回数になるエポック数にする. 求める値だけの課題は 1 回の更新が
+# 軽いので, 守る条件があっても届くように長くする. 乱数から作る課題は, 3,000 回では
+# 形になる前に終わる
 SEARCH_UPDATES = 6000
 UPDATES = 3000
 MAKING_UPDATES = 10000
