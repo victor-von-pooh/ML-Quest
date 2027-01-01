@@ -487,14 +487,14 @@ def test_public_models_decide_the_form(tmp_path: Path, kind: str) -> None:
     """
     if kind == "image":
         source = write_pictures(tmp_path / "data", SIDES)
-        texts = ("E: 既製のモデル facebook/dinov2-small\nG: モデル 384 -> 4",
+        texts = ("E: 学習済みのモデル facebook/dinov2-small\nG: モデル 384 -> 4",
                  "小さく: mean(G(E({name}))^2)")
         shape = (3, 224, 224)
     else:
         source = write_sounds(tmp_path / "data", (
             {"count": 8000}, {"count": 8000}, {"count": 9000}
         ))
-        texts = ("E: 既製のモデル facebook/wav2vec2-base\n"
+        texts = ("E: 学習済みのモデル facebook/wav2vec2-base\n"
                  "G: モデル 768 -> 4", "小さく: mean(G(E({name}))^2)")
         shape = (1, 16000)
     problem = attached(source, texts)

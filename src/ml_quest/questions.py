@@ -33,7 +33,7 @@ SECTIONS = {
     10: "使い始めた後",
 }
 
-# 雛形を使わない問題での, 8 の節の名前 (学習で見る指標は選ばず, 何が言えれば
+# テンプレートを使わない問題での, 8 の節の名前 (学習で見る指標は選ばず, 何が言えれば
 # 納得できるかを問う. 式で組み立てる課題では, 結果を確かめる値を 5 の節で式と
 # 一緒に問うので, この節に問いは無い)
 SECTION_CHECKED = "確かめ方"
@@ -76,7 +76,7 @@ DECIDES = [{"none": [BUILDS_OR_LEARNS]}]
 # 役割の場所 (1 つの段に役割は 1 つ. 問いの識別子は並びの番号を持つ)
 PART = "ml.parts.0"
 
-# 合う雛形が無いと答えた問題 (書いた形だけを残し, 学習のコードは書き出さ
+# 合うテンプレートが無いと答えた問題 (書いた形だけを残し, 学習のコードは書き出さ
 # ない) か
 OWN_ROLE = {"id": f"{PART}.role", "equals": OWN}
 
@@ -93,7 +93,7 @@ ASKED_ARRAYS = [{"id": "data.reading.sets.asks", "equals": True},
 CROSSED_ARRAYS = [{"id": "data.reading.sets.way", "in": ["kinds", "swapped"]},
                   {"id": "data.reading.sets.readings.1.names", "filled": True}]
 
-# 画像などと表の両方を材料に選んだ, 式で組み立てる課題で, 一緒に置いた表に, 求める
+# 画像などと表の両方を入力データに選んだ, 式で組み立てる課題で, 一緒に置いた表に, 求める
 # 列と渡す列にできる列があるとき
 JOINED = [
     *COMPOSED, {"id": f"{PART}.materials", "has": [*COLUMN_MATERIALS]},
@@ -106,27 +106,27 @@ JOINED = [
 # 式で組み立てる課題で, どの列の値が同じ件をまとめて分けるかの問いの識別子
 TOGETHER = f"{PART}.compose.together"
 
-# 雛形を使わない問題 (式で組み立てるか, 合う雛形が無い)
+# テンプレートを使わない問題 (式で組み立てるか, 合うテンプレートが無い)
 FREE_ROLE = {"id": f"{PART}.role", "in": list(FREE_ROLES)}
 
-# 雛形を使う (または, まだ決めていない) 問題だけの問い. 雛形に渡す細かい
-# 答えなので, 雛形を使わない問題には問わない
+# テンプレートを使う (または, まだ決めていない) 問題だけの問い. テンプレートに渡す細かい
+# 答えなので, テンプレートを使わない問題には問わない
 TEMPLATED = [USES_ML, {"none": [FREE_ROLE]}]
 
-# 雛形がまだ決まらないか, 合う雛形が無い問題. 部品の問い (材料, 出すものの
-# 形, 手がかり) は, 雛形が決まった後は流れで問わない. 観測から動作を決める
-# 役割は, その値を持つ雛形が無く, 部品の答えで強化学習の雛形に行き着くので問う
+# テンプレートがまだ決まらないか, 合うテンプレートが無い問題. 部品の問い (入力データ, 出すものの
+# 形, 手がかり) は, テンプレートが決まった後は流れで問わない. 観測から動作を決める
+# 役割は, その値を持つテンプレートが無く, 部品の答えで強化学習のテンプレートに行き着くので問う
 UNSETTLED = [{"any": [OWN_ROLE, {"id": f"{PART}.role", "filled": False},
                       {"id": f"{PART}.role", "equals": "act"}]}]
 
-# 動かせる物を問う場合 (残したいものが良い解か動き方か, 手がかりが報酬か
+# 動かせる物を問う場合 (成果物が良い解か方策か, 手がかりが報酬か
 # 実験)
 MOVES = [USES_ML, OWN_ROLE,
          {"any": [{"id": f"{PART}.keeps", "has": ["solution", "behavior"]},
                   {"id": f"{PART}.clues",
                    "has": ["reward", "experiment"]}]}]
 
-# 安全を文で問う場合 (動き方を残す問題で, 合う雛形が無いか, 実演をまねる. 強化
+# 安全を文で問う場合 (方策を残す問題で, 合うテンプレートが無いか, 実演をまねる. 強化
 # 学習は, 範囲と止める条件を数で問う)
 MOVING = [USES_ML, {"id": f"{PART}.keeps", "has": ["behavior"]},
           {"any": [OWN_ROLE,
@@ -205,7 +205,7 @@ INTEGERS_TITLE = "正解の整数は何を表しますか"
 SHAPES_TITLE = "どんな形で出しますか"
 
 # 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
-# 問いの識別子 (材料に, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
+# 問いの識別子 (入力データに, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
 SOUGHT_COLUMN = f"{PART}.compose.sought"
 SOUGHT_COLUMN_TITLE = "求めたい列はどれですか"
 JOINED_COLUMNS = f"{PART}.compose.joined"
@@ -494,18 +494,18 @@ COUNTABLE_GUARD = [
     {"none": [{"id": "action.decision.effect_kind", "equals": "uplift"}]},
 ]
 
-# 予測の使い道の選択肢 (後段の仕組みと後段の機械学習は, 求める形を問う)
+# 予測の使い道の選択肢 (下流の仕組みと下流の機械学習は, 求める形を問う)
 CONSUMERS = [
-    {"value": "human", "label": "人が見て決める (判断の材料)"},
+    {"value": "human", "label": "人が見て決める (判断の入力データ)"},
     {"value": "rule", "label": "決まりで自動に決める (量、選ぶ、振り分け)",
      "when": DECIDES},
-    {"value": "system", "label": "後段の仕組みに渡す (機械学習でない計算や"
+    {"value": "system", "label": "下流の仕組みに渡す (機械学習でない計算や"
      "検査)"},
-    {"value": "model", "label": "後段の機械学習に渡す (表現、候補など)"},
+    {"value": "model", "label": "下流の機械学習に渡す (表現、候補など)"},
     {"value": "deliver", "label": "そのまま届ける (作った中身)"},
 ]
 
-# 後段のある使い道
+# 下流のある使い道
 DOWNSTREAM = {"id": f"{PART}.consumer", "in": ["system", "model"]}
 
 # 役割 (課題から見た, 機械学習の最後の出力)
@@ -523,7 +523,7 @@ ROLES = [
     {"value": "act", "label": f"{ROLE_NAMES['act']} (画像、指示の文、"
      "センサーの値から次の動作を決める方策。模倣学習、強化学習。例: "
      "アームのピックアンドプレイス)"},
-    {"value": COMPOSE, "label": f"{ROLE_NAMES[COMPOSE]} (合う雛形が無くて"
+    {"value": COMPOSE, "label": f"{ROLE_NAMES[COMPOSE]} (合うテンプレートが無くて"
      "も、使うものと式を書けば学習のコードを書き出せる。物理の方程式、最適な"
      "動かし方や配置、回る順番、割り当て、測った値に合う式の発見、複素数の計算、"
      "2 つのモデルの組み合わせなど)"},
@@ -668,12 +668,12 @@ TARGET_KINDS = [
      "roles": ["predict"], "inputs": ["array"]},
 ]
 
-# 作り方 (どれも学習する. 既製のモデルは, 重みを元に学ぶ作り方で使う)
+# 作り方 (どれも学習する. 学習済みのモデルは, 重みを元に学ぶ作り方で使う)
 METHODS = [{"value": value, "label": name}
            for value, name in METHOD_NAMES.items()
            if value not in RETIRED_METHODS]
 
-# 既製のモデルの重みを元に学ぶ作り方と, 画面の文に並べる名前
+# 学習済みのモデルの重みを元に学ぶ作り方と, 画面の文に並べる名前
 BASED_METHODS = ("head", "partial", "finetune")
 BASED_TEXT = "".join(f"「{METHOD_NAMES[value]}」"
                       for value in BASED_METHODS)
@@ -930,7 +930,7 @@ def metric_label(metric: str, note: str) -> str:
 # decisions は, 行動の損得と制約の型がこの中のときだけ合う目印 (型を答える
 # 前は合わない. 位置を決めて動かす型の回帰だけに位置の指標を出すため).
 # when は, 問いの when と同じ形の条件を満たすときだけ合う目印.
-# recorded: False は, 書き出す雛形がその組でこの指標を記録しない目印 (雛形
+# recorded: False は, 書き出すテンプレートがその組でこの指標を記録しない目印 (テンプレート
 # の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
 # stand_in_metric).
 # range は指標の取りうる範囲 (low と high. 無ければ None). 今のやり方で
@@ -1238,7 +1238,7 @@ METRIC_SHARED_NOTES = {
             "数えます。予測する値と同じ単位。",
 }
 
-# 最良を選ぶ指標の表 (METRICS) に行は無いが, 雛形か ML-Inference の検索の
+# 最良を選ぶ指標の表 (METRICS) に行は無いが, テンプレートか ML-Inference の検索の
 # 推論パッケージ (ndcg_at_k) が評価に書く指標の意味の文 (METRIC_NAMES にある
 # 名前). wer は文の出力の部品が, relative_l2 は数値の配列の部品が判定の表に
 # 参考として書く. 選べない指標なので合う課題は持たない
@@ -1411,7 +1411,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": ""},
     {"id": "issue.guard.line", "section": 2, "kind": "number",
      "required": True, "when": HAS_GUARD,
-     "title": "どこまでなら許せますか (守る線)",
+     "title": "どこまでなら許せますか (しきい値)",
      "help": "割ったら失敗とみなす値を書きます。"},
     {"id": "issue.guard.measure", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "どう測りますか",
@@ -1420,8 +1420,8 @@ QUESTIONS: list[dict[str, Any]] = [
     # 3. 分解
     {"id": "decomposition", "section": 3, "kind": "levers",
      "required": True, "when": DECIDES,
-     "title": "課題を生んでいる要因と、打ち手は何ですか",
-     "help": "要因ごとに打ち手を書き、機械学習で手伝うかを選びます。"},
+     "title": "課題を生んでいる要因と、施策は何ですか",
+     "help": "要因ごとに施策を書き、機械学習で手伝うかを選びます。"},
 
     # 4. 決めること (機械学習を使うかに関わらず, 課題を解くために決めること)
     {"id": "action.what", "section": 4, "kind": "text", "required": True,
@@ -1473,7 +1473,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.keeps", "section": 5, "kind": "choices",
      "required": True, "when": USES_ML, "choices": KEEPS,
      "title": "何が手元に残れば、次に進めますか",
-     "help": "最後に手元に残したいものを全て選びます。"},
+     "help": "最後に成果物を全て選びます。"},
     {"id": f"{PART}.receives", "section": 5, "kind": "text",
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
      "title": "何を受け取りますか",
@@ -1489,11 +1489,11 @@ QUESTIONS: list[dict[str, Any]] = [
                      "ます。"}}},
     {"id": f"{PART}.materials", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
-     "choices": MATERIALS, "title": "材料の種類はどれですか",
+     "choices": MATERIALS, "title": "入力データの種類はどれですか",
      "help": "受け取るものの種類を全て選びます。"},
     {"id": f"{PART}.arrival", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "choices": ARRIVALS,
-     "title": "材料と答えは、どのように届きますか",
+     "title": "入力データと答えは、どのように届きますか",
      "help": ""},
     {"id": f"{PART}.shapes", "section": 5, "kind": "choices",
      "required": False, "when": USES_ML, "ask_when": UNSETTLED,
@@ -1509,8 +1509,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "良し悪しを何で返すかで選びます。"},
     {"id": f"{PART}.role", "section": 5, "kind": "choice", "required": True,
      "when": USES_ML, "choices": ROLES,
-     "title": "学習のコードは、どの雛形から始めますか",
-     "help": "合う雛形が無くても、良し悪しを式で書けるなら「式で組み立てる」を選びます。"},
+     "title": "学習のコードは、どのテンプレートから始めますか",
+     "help": "合うテンプレートが無くても、良し悪しを式で書けるなら「式で組み立てる」を選びます。"},
     {"id": f"{PART}.movable", "section": 5, "kind": "text",
      "required": False, "when": MOVES, "ask_when": MOVES,
      "title": "変えてよいものと、その範囲は何ですか",
@@ -1545,7 +1545,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.method", "section": 5, "kind": "choice",
      "required": True, "when": TEMPLATED, "choices": METHODS,
      "title": "どう作りますか (作り方)",
-     "help": f"既製のモデルを使うなら、{BASED_TEXT}のどれかを選びます。"},
+     "help": f"学習済みのモデルを使うなら、{BASED_TEXT}のどれかを選びます。"},
     {"id": f"{PART}.target.kind", "section": 5, "kind": "choice",
      "required": True,
      "when": [USES_ML, {"id": f"{PART}.role",
@@ -1850,10 +1850,10 @@ QUESTIONS: list[dict[str, Any]] = [
          {"id": "action.decision.type", "filled": False},
          {"id": "action.decision.type", "in": ["select", "triage"]},
      ]}],
-     "title": "当たりのクラスはどれですか (2 クラスの分類で行動を決める場合)",
+     "title": "陽性クラスはどれですか (2 クラスの分類で行動を決める場合)",
      "help": "行動の対象になるクラスを書きます。",
      "kind_texts": {kind: {
-         "title": "当たりのクラスはどれですか (2 クラスの分類の場合)",
+         "title": "陽性クラスはどれですか (2 クラスの分類の場合)",
          "help": "見つけたい方のクラスを書きます。"}
          for kind in KINDS_WITHOUT_DECISION}},
     {"id": f"{PART}.time_column", "section": 5, "kind": "column",
@@ -1973,24 +1973,24 @@ QUESTIONS: list[dict[str, Any]] = [
              "料と質問のように問いが 2 つ以上の列に分かれていれば「文 資料, 質"
              "問 に続けて 答え」) か「qa: 会話 messages」 (何往復も"
              "ある会話の列。途中までの発言が別の列なら「会話 prompt に続けて ch"
-             "osen」)、「policy: 既製のモデル "
+             "osen」)、「policy: 学習済みのモデル "
              "Qwen/Qwen2.5-0.5B-Instruct, LoRA 8」、「base: policy の調整の前」、"
-             "「teacher: 既製のモデル …, 固定」と書き、式では "
+             "「teacher: 学習済みのモデル …, 固定」と書き、式では "
              "policy(qa, qa_mask) と qa_labels (正解) を使います。画像の特徴を"
-             "使う課題なら、「E: 既製のモデル facebook/dinov2-small」と書き、式"
+             "使う課題なら、「E: 学習済みのモデル facebook/dinov2-small」と書き、式"
              "では E(image) (1 枚ごとに、場所ごとの特徴を並べたもの) を使いま"
-             "す。音の特徴なら、「E: 既製のモデル ntu-spml/distilhubert」と書き"
+             "す。音の特徴なら、「E: 学習済みのモデル ntu-spml/distilhubert」と書き"
              "、式では E(audio) (1 本ごとに、短い時間の刻みごとの特徴を並べたも"
              "の) を使います。どちらも「, 全体」を付けると、1 件に 1 本の特徴に"
              "なります。画像と音のモデルの重みは、学習では変えません。変えるな"
-             "ら「, LoRA 8」を付けます。文の特徴なら、「T: 既製のモデル "
+             "ら「, LoRA 8」を付けます。文の特徴なら、「T: 学習済みのモデル "
              "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2」と書"
              "き、式では T(説明) (説明は、入れたデータの文の列の名前。1 件に 1 "
              "本の特徴) を使います。文のモデルの重みは変えません。画像、音、文の"
              "どのモデルも、「, 層 6」を付けると、最後の層ではなく 6 番目の層の"
              "特徴になります。画像の生成を潜在表現の中で学ぶ課題なら"
-             "、公開の VAE を「Enc: 既製のモデル madebyollin/taesd, encoder」と"
-             "「Dec: 既製のモデル madebyollin/taesd, decoder」の 2 行に書き、式"
+             "、公開の VAE を「Enc: 学習済みのモデル madebyollin/taesd, encoder」と"
+             "「Dec: 学習済みのモデル madebyollin/taesd, decoder」の 2 行に書き、式"
              "では Enc(image) (画像の潜在表現) と Dec(z) (潜在表現から戻した画"
              "像) を使います。"},
     {"id": f"{PART}.compose.terms", "section": 5, "kind": "text",
@@ -2097,8 +2097,8 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "同じ問題の後ろの段が使うなら、空のままにします。"},
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
-     "title": "後段は何で、出力に何を求めますか",
-     "help": "後段の名前を書き、出力に求める形と精度も書きます。"},
+     "title": "下流は何で、出力に何を求めますか",
+     "help": "下流の名前を書き、出力に求める形と精度も書きます。"},
 
     # 6. 使える情報
     {"id": TEXT_COLUMN, "section": 6, "kind": "column",
@@ -2313,7 +2313,7 @@ ONE_LINE = {
 # 含める. 飛ばすと, 作る課題や知る課題の人にも, 答えようの無い「誰がいつ
 # 何を決めるか」を聞くことになるため. ask_when のある問いは, その条件を満た
 # すときだけ問う (課題の種類は, 何を決めるかに答えた問題では問わない. 何かを
-# 決める課題と分かっているため. 当たりのクラスは, 7 で行動を
+# 決める課題と分かっているため. 陽性クラスは, 7 で行動を
 # 決めない意思決定を答えた後は問わない. 学習の見逃しと空振りの表が
 # 出ないだけのため. 7 は 5 より後に答えるので, まだ答えていなければ問う).
 # 今のやり方をデータで書く問いは, 時系列の予測だけで問う. 飛ばすと, 学習・
@@ -2380,7 +2380,7 @@ PART_LINKS_QUESTION: dict[str, Any] = {
         "help": "前の段の出力を使わない段なら、答えなくてかまいません。"}
         for kind in KINDS_WITHOUT_DECISION},
 }
-# 段に分けた問題で, 合う雛形の無い段があるときの, 段のつなぎの問い. 表の
+# 段に分けた問題で, 合うテンプレートの無い段があるときの, 段のつなぎの問い. 表の
 # 列に限らず, 表現やモデルも渡す. 前の段だけでなく後ろの段からも受け取れる
 # (評価の結果で学び直す輪もあるため)
 PART_USES_QUESTION: dict[str, Any] = {

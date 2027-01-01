@@ -204,7 +204,7 @@ def test_unfit_frame_is_error() -> None:
 
 def test_missing_frame_is_exportable_error() -> None:
     """
-    座標系を答えていなければ確認が error を出し, その error は雛形を
+    座標系を答えていなければ確認が error を出し, その error はテンプレートを
     組める (「それでも書き出す」で書き出せる) ことを確かめる関数
 
     Returns

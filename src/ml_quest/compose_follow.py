@@ -104,7 +104,7 @@ def follow_fault(reading: Reading, name: str) -> tuple[str, str]:
     network, target = reading.networks[name], followed(reading, name)
     if "pretrained" in target and set(network) != {"copies"}:
         message = (
-            f"モデル {name} は既製のモデル {leader} の重みを追うので、形は "
+            f"モデル {name} は学習済みのモデル {leader} の重みを追うので、形は "
             f"{leader} と同じです。{name} の行に、幅や、受け取るものと出すものの大"
             "きさは書けません。"
         )
@@ -141,7 +141,7 @@ def is_untuned(reading: Reading, name: str) -> bool:
     Returns
     ----------
     untuned: bool
-        既製のモデルの, 調整の前の重みを使うモデルなら True
+        学習済みのモデルの, 調整の前の重みを使うモデルなら True
     """
     network = reading.networks[name]
 

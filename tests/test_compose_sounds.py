@@ -77,7 +77,7 @@ def test_sound_model_is_kept_as_published(
     音のモデルは, 何も書かなければ固定する. LoRA を書いたときだけ学習する
     """
     reading = read_compose(
-        f"E: 既製のモデル {place}{option}\nP: モデル audio -> 1",
+        f"E: 学習済みのモデル {place}{option}\nP: モデル audio -> 1",
         "a: mean(E(audio)^2) + mean(E(views)^2) + mean(P(audio)^2)", None,
         SOUNDS
     )
@@ -88,24 +88,24 @@ def test_sound_model_is_kept_as_published(
 
 @pytest.mark.parametrize(("names", "terms", "place", "words"), [
     # まだ使えない種類
-    ("E: 既製のモデル facebook/encodec_24khz", "a: mean(E(audio)^2)",
+    ("E: 学習済みのモデル facebook/encodec_24khz", "a: mean(E(audio)^2)",
      ("names", 1), "音を番号の並びに変えるか、そこから音を作るモデルです。"),
-    ("E: 既製のモデル MIT/ast-finetuned-audioset-10-10-0.4593",
+    ("E: 学習済みのモデル MIT/ast-finetuned-audioset-10-10-0.4593",
      "a: mean(E(audio)^2)", ("names", 1),
      "音の全体を 1 つの特徴にまとめるモデルです。"),
     # 音でないもの
-    ("E: 既製のモデル facebook/dinov2-small", "a: mean(E(audio)^2)",
+    ("E: 学習済みのモデル facebook/dinov2-small", "a: mean(E(audio)^2)",
      ("terms", 1), "E は画像のモデルなので、audio は渡せません。"),
-    (f"E: 既製のモデル {BERT}", "a: mean(E(age)^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {BERT}", "a: mean(E(age)^2)", ("terms", 1),
      "E は音のモデルなので、age は渡せません。"),
-    (f"E: 既製のモデル {BERT}", "a: mean(E(audio, views)^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {BERT}", "a: mean(E(audio, views)^2)", ("terms", 1),
      "E(audio) のように、音を 1 つだけ渡してください。"),
-    ("E: 既製のモデル Qwen/Qwen2.5-0.5B", "a: mean(E(audio)^2)", ("terms", 1),
-     f"音の特徴を使うなら「E: 既製のモデル {BERT}」"),
+    ("E: 学習済みのモデル Qwen/Qwen2.5-0.5B", "a: mean(E(audio)^2)", ("terms", 1),
+     f"音の特徴を使うなら「E: 学習済みのモデル {BERT}」"),
     # 1 チャンネルの波形と違う形
-    (f"E: 既製のモデル {BERT}", "a: mean(E(both)^2)", ("names", 1),
+    (f"E: 学習済みのモデル {BERT}", "a: mean(E(both)^2)", ("names", 1),
      "both のチャンネルの数は 2 です。「mean(both, dim=1)」のように"),
-    (f"E: 既製のモデル {BERT}\nx: 求める 16000", "a: mean(E(x)^2)",
+    (f"E: 学習済みのモデル {BERT}\nx: 求める 16000", "a: mean(E(x)^2)",
      ("names", 1), "x の 1 件の形は違います。")
 ])
 def test_faults_of_sound_model(
@@ -200,7 +200,7 @@ def test_order_of_features(
     source = "audio" if BERT in place else "image"
     given = "g" if "g =" in names else "h"
     reading = read_compose(
-        f"E: 既製のモデル {place}\nh = E({source})\n{names}",
+        f"E: 学習済みのモデル {place}\nh = E({source})\n{names}",
         f"a: mean(P({given})^2)", None, data
     )
     assert reading.faults == []
@@ -222,7 +222,7 @@ def test_model_follows_sound_in_time(
     """
     problem, project = sound_problem(tmp_path, count=6), tmp_path / "project"
     for part, text in (
-        ("names", f"E: 既製のモデル {BERT}\nh = E(audio)\n"
+        ("names", f"E: 学習済みのモデル {BERT}\nh = E(audio)\n"
                   f"P: モデル {word}h -> 1 x 100"), ("terms", "a: mean(P(h)^2)")
     ):
         problem = answer(problem, f"{PART}.compose.{part}", text)

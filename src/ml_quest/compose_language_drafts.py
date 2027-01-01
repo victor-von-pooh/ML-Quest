@@ -19,7 +19,7 @@ DRAFTS: dict[str, dict[str, str]] = {
     "answers": {
         "names": f"""{FIRST}
 qa: 文 question に続けて answer
-policy: 既製のモデル {SMALL_MODEL}, LoRA 8""",
+policy: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "正解の答え: ce(policy(qa, qa_mask), qa_labels)",
         "measures": "正解のトークンを選んだ割合 (大きいほど良い、最良 1): "
         + RATIO.format("argmax(policy(qa, qa_mask), dim=-1) == qa_labels",
@@ -31,7 +31,7 @@ policy: 既製のモデル {SMALL_MODEL}, LoRA 8""",
         "names": f"""{FIRST}
 good: 文 question に続けて chosen
 bad: 文 question に続けて rejected
-policy: 既製のモデル {SMALL_MODEL}, LoRA 8
+policy: 学習済みのモデル {SMALL_MODEL}, LoRA 8
 base: policy の調整の前
 good_gain = logp(policy(good, good_mask), good_labels) \
 - logp(base(good, good_mask), good_labels)
@@ -46,8 +46,8 @@ bad_gain = logp(policy(bad, bad_mask), bad_labels) \
     "distill": {
         "names": f"""{FIRST}
 qa: 文 question に続けて answer
-teacher: 既製のモデル {LARGE_MODEL}, 固定
-student: 既製のモデル {SMALL_MODEL}, LoRA 8""",
+teacher: 学習済みのモデル {LARGE_MODEL}, 固定
+student: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "教師との違い: kl(teacher(qa, qa_mask), "
         "student(qa, qa_mask), qa_labels >= 0)",
         "measures": "教師と同じトークンを選ぶ割合 (大きいほど良い、最良 1): "
@@ -59,7 +59,7 @@ student: 既製のモデル {SMALL_MODEL}, LoRA 8""",
     "texts": {
         "names": f"""{FIRST}
 doc: 文 text
-policy: 既製のモデル {SMALL_MODEL}, LoRA 8""",
+policy: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "文の続き: ce(policy(doc, doc_mask), doc_labels)",
         "measures": "perplexity: exp(ce(policy(doc, doc_mask), doc_labels))"
     },

@@ -1,8 +1,8 @@
 """
-1 件に材料を 2 つ以上持つデータセット (画像と表の列, 画像と文など) の課題で,
-学習のスクリプトを材料の組に合わせる部分
+1 件に入力データを 2 つ以上持つデータセット (画像と表の列, 画像と文など) の課題で,
+学習のスクリプトを入力データの組に合わせる部分
 
-材料が 1 つのデータセットの学習のスクリプトは, ここを通らず 1 文字も変わらない
+入力データが 1 つのデータセットの学習のスクリプトは, ここを通らず 1 文字も変わらない
 """
 import re
 from typing import Any, Optional
@@ -19,25 +19,25 @@ from ml_quest.problem import (
 )
 from ml_quest.questions import BASED_METHODS, PART
 
-# モデルの入力と材料の対応 (材料が 1 つの INPUT_ROWS と feed の代わり)
+# モデルの入力と入力データの対応 (入力データが 1 つの INPUT_ROWS と feed の代わり)
 FEED = '''
 
-# モデルの入力と, 使う材料の対応 (入力の名前, 材料の順番, 材料の中の行. 行は
-# 既製のモデルの tokenizer で番号にした文だけで, 他は None. main がデータセット
+# モデルの入力と, 使う入力データの対応 (入力の名前, 入力データの順番, 入力データの中の行. 行は
+# 学習済みのモデルの tokenizer で番号にした文だけで, 他は None. main がデータセット
 # から決める)
 INPUT_PLACES: list[tuple[str, int, Optional[int]]] = []
 
 
 def feed(model: nn.Module, x: Any) -> torch.Tensor:
     """
-    データセットの材料の組を, モデルの入力に名前で渡す関数
+    データセットの入力データの組を, モデルの入力に名前で渡す関数
 
     Parameters
     ----------
     model: nn.Module
         モデル
     x: Any
-        材料ごとの配列の並び (dataset.yaml の materials の順. 件数が先頭)
+        入力データごとの配列の並び (dataset.yaml の materials の順. 件数が先頭)
 
     Returns
     ----------
@@ -54,19 +54,19 @@ def feed(model: nn.Module, x: Any) -> torch.Tensor:
 
 def split_materials(x: Any, size: int) -> list:
     """
-    材料の組を, 同じ行のまま size 件ずつに分ける関数
+    入力データの組を, 同じ行のまま size 件ずつに分ける関数
 
     Parameters
     ----------
     x: Any
-        材料ごとの配列の並び
+        入力データごとの配列の並び
     size: int
         1 度に渡す件数
 
     Returns
     ----------
     parts: list
-        材料の組の並び
+        入力データの組の並び
     """
     parts = list(zip(*(value.split(size) for value in x)))
 
@@ -75,14 +75,14 @@ def split_materials(x: Any, size: int) -> list:
 
 def material_shapes(names: list[str], x: Any) -> str:
     """
-    材料ごとの 1 件の形を, train.log に書く文にする関数
+    入力データごとの 1 件の形を, train.log に書く文にする関数
 
     Parameters
     ----------
     names: list[str]
-        材料の名前 (dataset.yaml の materials の順)
+        入力データの名前 (dataset.yaml の materials の順)
     x: Any
-        材料ごとの配列の並び
+        入力データごとの配列の並び
 
     Returns
     ----------
@@ -95,13 +95,13 @@ def material_shapes(names: list[str], x: Any) -> str:
     return text
 '''
 
-# main の, モデルの入力と材料の対応を決める行
-PLACES = '''    # モデルの入力と材料の対応 (定義の入力の名前は, model_inputs の名前と同じに
+# main の, モデルの入力と入力データの対応を決める行
+PLACES = '''    # モデルの入力と入力データの対応 (定義の入力の名前は, model_inputs の名前と同じに
     # する)
     names = [item["name"] for item in dataset.info.get("materials") or []]
     if not names:
-        print(f"{path} は 1 件に材料が 1 つだけのデータセットです. README の"
-              "「次にすること」の 1 で, 材料を足したレシピで書き出し直して"
+        print(f"{path} は 1 件に入力データが 1 つだけのデータセットです. README の"
+              "「次にすること」の 1 で, 入力データを足したレシピで書き出し直して"
               "ください")
         sys.exit(1)
     INPUT_PLACES[:] = [
@@ -110,13 +110,13 @@ PLACES = '''    # モデルの入力と材料の対応 (定義の入力の名前
     ]
     given = set(load_spec(spec)["inputs"])
     if given != {name for name, _, _ in INPUT_PLACES}:
-        print(f"{spec} の入力の名前 {sorted(given)} が, データセットの材料の"
+        print(f"{spec} の入力の名前 {sorted(given)} が, データセットの入力データの"
               f"名前 {sorted(name for name, _, _ in INPUT_PLACES)} と合いま"
               "せん. README の「次にすること」の 2 で, 名前をそろえてください")
         sys.exit(1)
 '''
 
-# 材料が 1 つのスクリプトの部品と, 材料の組を扱う部品 (書き換える前の部品が
+# 入力データが 1 つのスクリプトの部品と, 入力データの組を扱う部品 (書き換える前の部品が
 # スクリプトに無ければ, その部品は使われていないので何もしない)
 SEVERAL = [
     ("        x, y = batch\n", "        *x, y = batch\n"),
@@ -152,28 +152,28 @@ SEVERAL = [
     ("== chunk.shape[:1]", "== chunk[0].shape[:1]"),
     ("x.split(batch_size) if x.shape[0] else (x,)",
      "split_materials(x, batch_size) if x[0].shape[0] else (x,)"),
-    # 頭だけ学習したモデルに渡すデータ (材料の配列の後ろに正解)
+    # 頭だけ学習したモデルに渡すデータ (入力データの配列の後ろに正解)
     ("(x_train, y_train), (x_valid, y_valid))",
      "(*x_train, y_train), (*x_valid, y_valid))"),
     ('{"train": train[0], "valid": valid[0]}',
      '{"train": train[:-1], "valid": valid[:-1]}'),
-    # 0.5 の分位点を返すモデル (材料は名前で渡るので, 名前のまま中へ)
+    # 0.5 の分位点を返すモデル (入力データは名前で渡るので, 名前のまま中へ)
     ("def forward(self, *inputs: torch.Tensor)",
      "def forward(self, **inputs: torch.Tensor)"),
     ("""        *inputs: torch.Tensor
             モデルの入力 (feed が分けたもの. 多くは特徴量 1 つ)
 """, """        **inputs: torch.Tensor
-            名前を付けたモデルの入力 (feed が材料の組から作ったもの)
+            名前を付けたモデルの入力 (feed が入力データの組から作ったもの)
 """),
     ("self.model(*inputs)", "self.model(**inputs)"),
-    # 既製のモデルの手順と定義の入力は, 並びの順でなく名前で組にする
+    # 学習済みのモデルの手順と定義の入力は, 並びの順でなく名前で組にする
     ("""    for index, item in enumerate(model_inputs(path)["inputs"]):
 """, """    names = [str(name) for name in load_spec(spec).get("inputs") or {}]
     for item in model_inputs(path)["inputs"]:
         index = (names.index(item["name"]) if item["name"] in names
                  else len(names))
 """),
-    # 足した材料の手順も, transformers のバージョンを比べる
+    # 足した入力データの手順も, transformers のバージョンを比べる
     ("""    for step in (dataset.recipe or {}).get("item_steps") or []:
 """, """    recipe = dataset.recipe or {}
     parts = [recipe, *(recipe.get("materials") or [])]
@@ -188,10 +188,10 @@ SEVERAL = [
 """),
 ]
 
-# 学習の前に train.log に書く, 使う表の列と材料ごとの 1 件の形 (材料が 1 つの
-# INPUTS_LOG の代わり. names は PLACES が決めた材料の名前)
+# 学習の前に train.log に書く, 使う表の列と入力データごとの 1 件の形 (入力データが 1 つの
+# INPUTS_LOG の代わり. names は PLACES が決めた入力データの名前)
 MATERIALS_LOG = ('学習に使う表の列: "\n        f"{dataset.features}. '
-                 '材料ごとの 1 件の形: "\n        '
+                 '入力データごとの 1 件の形: "\n        '
                  'f"{material_shapes(names, x_train)}')
 
 # 書き換えの後に残っていてはいけない, 配列が 1 つのつもりの書き方
@@ -203,18 +203,18 @@ SINGLE = ("INPUT_ROWS", " x, y = batch", "(x_train,", "(x_valid,",
           '(dataset.recipe or {}).get("item_steps")',
           '{**dataset.recipe, "steps": steps})')
 
-# 値やクラスを当てる課題でないのに材料を足したレシピのときの, 書き出せない
-# 理由 (部品を組んで作る学習のスクリプトは, 材料が 1 つのデータセットだけ)
+# 値やクラスを当てる課題でないのに入力データを足したレシピのときの, 書き出せない
+# 理由 (部品を組んで作る学習のスクリプトは, 入力データが 1 つのデータセットだけ)
 REFUSED = (
-    "1 件に材料を 2 つ以上使う学習のコードは、値かクラスを当てる問題だけで"
-    "書き出せます。データの分析で、足した材料を外したレシピにしてください。"
+    "1 件に入力データを 2 つ以上使う学習のコードは、値かクラスを当てる問題だけで"
+    "書き出せます。データの分析で、足した入力データを外したレシピにしてください。"
 )
 
-# README に書く, 足した材料の種類ごとの説明 (列の名前を後ろに付ける)
+# README に書く, 足した入力データの種類ごとの説明 (列の名前を後ろに付ける)
 MATERIAL_TEXTS = {"table": "表の列", "text": "文の列",
                   "image": "画像の場所の列"}
 
-# README に書く, モデルの入力の中身 (先頭の材料は入れたデータの種類. None は
+# README に書く, モデルの入力の中身 (先頭の入力データは入れたデータの種類. None は
 # 表)
 INPUT_TEXTS = {None: "表の列", "table": "表の列", "image": "画像", "text": "文",
                "audio": "音声", "pointcloud": "点群", "array": "数値の配列"}
@@ -226,7 +226,7 @@ OUTDATED_MATERIALS = "materials"
 
 def added_materials(problem: dict) -> list[Any]:
     """
-    レシピの, 1 件に足した材料を返す関数
+    レシピの, 1 件に足した入力データを返す関数
 
     Parameters
     ----------
@@ -250,9 +250,9 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
     """
     前に書き出した学習のコードが, 今の問題の設定に合わなくなった理由を返す関数
 
-    コードは答えと, 材料を足したかどうかで変わる. 足した材料の列や名前を変えて
+    コードは答えと, 入力データを足したかどうかで変わる. 足した入力データの列や名前を変えて
     も, 同じコードで学習できる. 答えのバージョン (answer_version) はデータの分
-    析で決めるレシピを含まないので, 材料は別に比べる
+    析で決めるレシピを含まないので, 入力データは別に比べる
 
     Parameters
     ----------
@@ -264,9 +264,9 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで材料の有る無しが違
+        答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで入力データの有る無しが違
         えば OUTDATED_MATERIALS, 書き出し直さなくてよければ None. 式で組み立てる
-        問題は, 使う材料が式の答えで決まるので, 答えだけを比べる
+        問題は, 使う入力データが式の答えで決まるので, 答えだけを比べる
 
     Raises
     ----------
@@ -290,7 +290,7 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
 
 def waiting_materials(problem: dict, role: Any) -> list[str]:
     """
-    一緒に使うと答えた材料のうち, まだレシピに足していないものを返す関数
+    一緒に使うと答えた入力データのうち, まだレシピに足していないものを返す関数
 
     Parameters
     ----------
@@ -302,10 +302,10 @@ def waiting_materials(problem: dict, role: Any) -> list[str]:
     Returns
     ----------
     waiting: list[str]
-        材料の答えの値の並び (データを入れる前は, 一緒に使う材料の全て. 材料を
+        入力データの答えの値の並び (データを入れる前は, 一緒に使う入力データの全て. 入力データを
         一緒に使わない課題か, 全て足したレシピなら空)
     """
-    # 使わない答えが最も少ない雛形のうち, 足す材料が最も少ないもの
+    # 使わない答えが最も少ないテンプレートのうち, 足す入力データが最も少ないもの
     answers = form_answers(problem)
     rows = reading_rows(problem, role)
     costs = [count_values(uncovered(row, answers)) for row in rows]
@@ -316,7 +316,7 @@ def waiting_materials(problem: dict, role: Any) -> list[str]:
     if content is None and get_value(problem, "data.loader") is None:
         return waiting
 
-    # 読み込んだデータと, レシピに足した材料は済み
+    # 読み込んだデータと, レシピに足した入力データは済み
     taken = {*CONTENT_MATERIALS.get(content, COLUMN_MATERIALS)}
     for item in added_materials(problem):
         kind = item.get("kind") if isinstance(item, dict) else None
@@ -328,7 +328,7 @@ def waiting_materials(problem: dict, role: Any) -> list[str]:
 
 def image_columns(problem: dict) -> list[str]:
     """
-    足した材料のうち, 画像のファイルの場所を書いた列を返す関数
+    足した入力データのうち, 画像のファイルの場所を書いた列を返す関数
 
     Parameters
     ----------
@@ -349,7 +349,7 @@ def image_columns(problem: dict) -> list[str]:
 
 def material_lines(problem: dict) -> list[str]:
     """
-    README のデータの分析に足す, 1 件に足した材料の行を作る関数
+    README のデータの分析に足す, 1 件に足した入力データの行を作る関数
 
     Parameters
     ----------
@@ -359,7 +359,7 @@ def material_lines(problem: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        行 (材料を足していなければ空)
+        行 (入力データを足していなければ空)
     """
     parts = []
     for item in added_materials(problem):
@@ -368,7 +368,7 @@ def material_lines(problem: dict) -> list[str]:
         kind = MATERIAL_TEXTS.get(item.get("kind"), "列")
         parts.append(f"`{item.get('name')}` ({kind} {names})")
     lines = [
-        "    - 1 件に足す材料 (レシピの `materials`): " + ", ".join(parts)
+        "    - 1 件に足す入力データ (レシピの `materials`): " + ", ".join(parts)
         + ". ここに書いた列も学習に使う"
     ] if parts else []
 
@@ -447,7 +447,7 @@ def input_lines(problem: dict) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        行 (材料を足していなければ空)
+        行 (入力データを足していなければ空)
     """
     added = added_materials(problem)
     if not added:
@@ -459,16 +459,16 @@ def input_lines(problem: dict) -> list[str]:
     names = ", ".join(f"`{name}` ({INPUT_TEXTS.get(kind, kind)})"
                       for name, kind in kinds)
     lines = [
-        f"    - 入力は材料ごとに 1 つで, 名前は {names}. train.py は名前で"
+        f"    - 入力は入力データごとに 1 つで, 名前は {names}. train.py は名前で"
         "渡すので, 定義に書く順は問わない",
-        "    - 既製のモデルの前処理か tokenizer をかけた材料は, 入力の名前が"
+        "    - 学習済みのモデルの前処理か tokenizer をかけた入力データは, 入力の名前が"
         "変わる. `model_inputs` の `inputs` の `name` を見て, 定義の入力に"
         "同じ名前を付ける. tokenizer の文は `input_ids` と `attention_mask` "
-        "の 2 つになる. 名前が重なるときは, `x_input_ids` のように材料の"
+        "の 2 つになる. 名前が重なるときは, `x_input_ids` のように入力データの"
         "名前が前に付く"
     ]
 
-    # 文の埋め込みの大きさ (先頭の材料が文なら, 入力の形の案内にある)
+    # 文の埋め込みの大きさ (先頭の入力データが文なら, 入力の形の案内にある)
     if any(item.get("kind") == "text" for item in added):
         lines.append(
             "    - 足した文は語の番号で入る. 埋め込み (`nn.Embedding`) の数 "
@@ -477,7 +477,7 @@ def input_lines(problem: dict) -> list[str]:
         )
     if active_value(problem, f"{PART}.method") in BASED_METHODS:
         lines.append(
-            "    - 同梱の例は入力が 1 つなので, 開いた後に残りの材料の入力を"
+            "    - 同梱の例は入力が 1 つなので, 開いた後に残りの入力データの入力を"
             "足し, 出力の手前で 1 つにつなぐ"
         )
 
@@ -510,19 +510,19 @@ def single_forms(script: str) -> list[str]:
 
 def several_materials(script: str, feed: str) -> str:
     """
-    材料が 1 つの学習のスクリプトを, 材料の組を受け取るスクリプトにする関数
+    入力データが 1 つの学習のスクリプトを, 入力データの組を受け取るスクリプトにする関数
 
     Parameters
     ----------
     script: str
-        材料が 1 つの学習のスクリプト
+        入力データが 1 つの学習のスクリプト
     feed: str
         スクリプトに入っている, 配列をモデルの入力に分ける部品 (FEED)
 
     Returns
     ----------
     script: str
-        材料の組を受け取るスクリプト
+        入力データの組を受け取るスクリプト
 
     Raises
     ----------
@@ -543,8 +543,8 @@ def several_materials(script: str, feed: str) -> str:
         )
     if single_forms(script):
         raise ValueError(
-            "1 件に材料を 2 つ以上使う学習のコードを、この問題の設定ではまだ"
-            "書き出せません。データの分析で、足した材料を外したレシピにして"
+            "1 件に入力データを 2 つ以上使う学習のコードを、この問題の設定ではまだ"
+            "書き出せません。データの分析で、足した入力データを外したレシピにして"
             "ください。"
         )
 

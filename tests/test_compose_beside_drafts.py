@@ -62,7 +62,7 @@ def started(what: str = "家の値段", materials: Any = ("image", "table")) -> 
     what: str = "家の値段"
         出させるもの
     materials: Any = ("image", "table")
-        材料の種類
+        入力データの種類
 
     Returns
     ----------
@@ -266,7 +266,7 @@ def test_columns_left_out(tmp_path: Path) -> None:
 
 def test_single_material_is_unchanged(tmp_path: Path) -> None:
     """
-    材料が画像だけの課題と, 列が 1 つだけの表では, 列の問いを聞かず, 例も入れない.
+    入力データが画像だけの課題と, 列が 1 つだけの表では, 列の問いを聞かず, 例も入れない.
     「予測する」の課題でも聞かない
     """
     source = str(houses(tmp_path / "data"))

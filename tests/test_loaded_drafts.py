@@ -1,5 +1,5 @@
 """
-動き方や言語モデルの課題の答えで入った式の例を, 入れたデータに合う例に替えるテスト
+方策や言語モデルの課題の答えで入った式の例を, 入れたデータに合う例に替えるテスト
 """
 from pathlib import Path
 from typing import Optional
@@ -44,7 +44,7 @@ def formed(form: Optional[dict], problem: Optional[dict] = None) -> dict:
     Parameters
     ----------
     form: Optional[dict]
-        部品の名前から答え (None なら, 残したいものにだけ答える)
+        部品の名前から答え (None なら, 成果物にだけ答える)
     problem: Optional[dict] = None
         答える前の問題の設定 (データを入れてあれば, 答えるたびに読み直す. None なら
         新しく作る)
@@ -98,7 +98,7 @@ def test_arrays_replace_table_drafts(
     tmp_path: Path, name: str, shapes: dict, target: str
 ) -> None:
     """
-    表の列を使う例が先に入っていても, 配列を入れると, 材料などに答えないときと同じ
+    表の列を使う例が先に入っていても, 配列を入れると, 入力データなどに答えないときと同じ
     例に替わる. データを先に入れても, 後で答え直しても同じ
     """
     source = str(placed(tmp_path, shapes, "npz"))
@@ -179,7 +179,7 @@ def test_photo_draft_is_kept_for_photos(tmp_path: Path) -> None:
 
 def test_first_reading_as_table_does_not_hide_action(tmp_path: Path) -> None:
     """
-    表として読んだ後に, 波形などの材料に答えて配列として読み直しても, 動作を仮に求
+    表として読んだ後に, 波形などの入力データに答えて配列として読み直しても, 動作を仮に求
     める. データを後に入れたときと同じ例になる
     """
     form = {"keeps": ["answers"], "materials": ["wave"], "shapes": ["map"],

@@ -81,7 +81,7 @@ def write_daily(root: Path) -> Path:
 
 def export_daily(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 雛形の場所に需要の記録の
+    データを入れた問題の設定のレシピのテンプレートで, テンプレートの場所に需要の記録の
     表を書き出す関数
 
     Parameters
@@ -112,7 +112,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -205,7 +205,7 @@ def trained_run(
     tmp_path: Path, problem: dict, spec: bool, extra: tuple = ()
 ) -> Path:
     """
-    合成の表を入れた問題の設定から雛形を書き出し, 需要の記録の表を書き
+    合成の表を入れた問題の設定からテンプレートを書き出し, 需要の記録の表を書き
     出して短く学ぶ関数
 
     Parameters
@@ -224,7 +224,7 @@ def trained_run(
     run: Path
         実験のディレクトリ
     """
-    # 入れた表のレシピの雛形での書き出しと, 書き換えない骨組みの学習
+    # 入れた表のレシピのテンプレートでの書き出しと, 書き換えない骨組みの学習
     source = write_daily(tmp_path / "raw")
     problem = attach_data(problem, str(source),
                           copy_to=str(tmp_path / "copies"))
@@ -296,7 +296,7 @@ def place_spec(project: Path, levels: int) -> tuple[dict, Path]:
 
 def test_demand_project(tmp_path: Path) -> None:
     """
-    データを入れない需要の予測と発注の問題の設定から雛形を書き出し,
+    データを入れない需要の予測と発注の問題の設定からテンプレートを書き出し,
     config, README, スクリプトを確かめ, データセットが無ければ案内して
     止まることを確かめる関数
 
@@ -374,7 +374,7 @@ def test_demand_project(tmp_path: Path) -> None:
 
 def test_demand_training(tmp_path: Path) -> None:
     """
-    商品ごとに曜日と水準の違う合成の表で, 需要の予測と発注の雛形を
+    商品ごとに曜日と水準の違う合成の表で, 需要の予測と発注のテンプレートを
     仮のモデルで書き換えずに動かし, 評価, 商品ごとの発注の数と需要の決め方
     の成果物を確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 

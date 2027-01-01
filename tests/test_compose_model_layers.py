@@ -37,15 +37,15 @@ def test_layer_is_read(option: str, layer: Optional[int]) -> None:
 
 
 @pytest.mark.parametrize(("line", "words"), [
-    ("E: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, 層 6",
+    ("E: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, 層 6",
      "続きを最後の層の値から決めるので、「, 層 6」を消してください。"),
-    ("E: 既製のモデル madebyollin/taesd, encoder, 層 6",
+    ("E: 学習済みのモデル madebyollin/taesd, encoder, 層 6",
      "は VAE なので、「, 層 6」を消してください。"),
-    (f"E: 既製のモデル {DINO} 層 6", "「層 6」の前に「, 」がないので"),
-    (f"E: 既製のモデル {DINO}, 層 -1",
+    (f"E: 学習済みのモデル {DINO} 層 6", "「層 6」の前に「, 」がないので"),
+    (f"E: 学習済みのモデル {DINO}, 層 -1",
      "「層 -1」を読めません。層の番号には、0 以上の整数を書いてください。"),
-    (f"E: 既製のモデル {DINO}, 層 6.5", "「層 6.5」を読めません。"),
-    (f"E: 既製のモデル {DINO}, 6 番", "層 6 (画像、音、文のモデルで、")
+    (f"E: 学習済みのモデル {DINO}, 層 6.5", "「層 6.5」を読めません。"),
+    (f"E: 学習済みのモデル {DINO}, 6 番", "層 6 (画像、音、文のモデルで、")
 ])
 def test_layer_faults(line: str, words: str) -> None:
     """

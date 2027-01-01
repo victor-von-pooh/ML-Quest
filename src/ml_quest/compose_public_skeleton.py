@@ -262,7 +262,7 @@ def fed_part(data: bool, picked: bool) -> str:
 
 
 # 音のモデルに, データセットの音のサンプリング周波数を伝える関数. 画像を件とし, 音声
-# を相手にした組では, 周波数をそろえる手順は材料の側にある
+# を相手にした組では, 周波数をそろえる手順は入力データの側にある
 OWN_STEPS = 'recipe.get("item_steps") or []\n'
 PARTNER_STEPS = """[
         step for item in recipe.get("materials") or []

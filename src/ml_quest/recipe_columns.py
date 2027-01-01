@@ -6,9 +6,9 @@ from typing import Any
 
 def material_columns(recipe: Any) -> set[str]:
     """
-    レシピの足した材料に選んだ列を返す関数
+    レシピの足した入力データに選んだ列を返す関数
 
-    文と画像の材料は元の表から中身を読むので, 手順で落とした列でも学習に入る
+    文と画像の入力データは元の表から中身を読むので, 手順で落とした列でも学習に入る
 
     Parameters
     ----------
@@ -18,7 +18,7 @@ def material_columns(recipe: Any) -> set[str]:
     Returns
     ----------
     columns: set[str]
-        列の名前 (材料を足していなければ空)
+        列の名前 (入力データを足していなければ空)
     """
     materials = recipe.get("materials") if isinstance(recipe, dict) else None
     columns = set()
@@ -67,7 +67,7 @@ def without_column(steps: list, column: str) -> list:
 
 def without_material(materials: list, column: str) -> list:
     """
-    足した材料から, 1 つの列を外す関数
+    足した入力データから, 1 つの列を外す関数
 
     Parameters
     ----------
@@ -79,7 +79,7 @@ def without_material(materials: list, column: str) -> list:
     Returns
     ----------
     kept: list
-        外した後の材料 (使う列が無くなった材料は除く)
+        外した後の入力データ (使う列が無くなった入力データは除く)
     """
     kept = []
     for item in materials:

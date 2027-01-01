@@ -248,7 +248,7 @@ def test_role_can_come_later(tmp_path: Path) -> None:
     early = attach_data(start, source, options={"min_confidence": 100})
     early = answer(early, key, "compose")
     assert stale_reading(early) == [key]
-    assert "どの雛形から始めますか" in stale_message(early)
+    assert "どのテンプレートから始めますか" in stale_message(early)
     assert "入れ直してください" in "".join(
         item["message"] for item in inspect_data(early)["findings"]
     )

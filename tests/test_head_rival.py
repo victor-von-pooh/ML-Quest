@@ -26,8 +26,8 @@ from test_examples_train import SHAPES  # noqa: E402
 
 # 頭だけ学習したモデルの相手の名前の始まりと, 相手にしないときの
 # train.log の行の始まり
-HEAD_NAME = "既製の特徴の上に頭だけ学習したモデル ("
-NOT_HEAD = "既製の特徴の上に頭だけ学習したモデルとは比べません: "
+HEAD_NAME = "学習済みの特徴の上に頭だけ学習したモデル ("
+NOT_HEAD = "学習済みの特徴の上に頭だけ学習したモデルとは比べません: "
 
 # 相手にしたときの train.log の行 (本体の出力を控えたとき)
 SAVED_LINE = "本体の出力は 1 度だけ求めて使い回しました"
@@ -101,7 +101,7 @@ def all_rows(run: Path) -> list[dict]:
 def conv_spec(spec: dict, project: Path, torch: Any) -> None:
     """
     図形の定義の畳み込みに, 手元に保存した重みを外部の重みとして読ませ,
-    プロジェクトに置く関数 (既製の重みの代わり)
+    プロジェクトに置く関数 (学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -168,7 +168,7 @@ def check_rows(run: Path, method: str) -> None:
 @pytest.mark.parametrize("method", ("head", "partial", "finetune"))
 def test_image_head_rival(tmp_path: Path, method: str) -> None:
     """
-    画像の分類の列の予測の雛形で, 一部か全体を微調整すると頭だけ学習した
+    画像の分類の列の予測のテンプレートで, 一部か全体を微調整すると頭だけ学習した
     モデルを判定の表の相手にし, 頭だけ学習では相手にしないことを, 実際に
     学習して確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -183,7 +183,7 @@ def test_image_head_rival(tmp_path: Path, method: str) -> None:
     ----------
     None
     """
-    # 既製の重みの代わりに, 畳み込みの重みを保存して定義で読む
+    # 学習済みの重みの代わりに, 畳み込みの重みを保存して定義で読む
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -274,7 +274,7 @@ def head_inputs(
     tmp_path: Path, torch: Any
 ) -> tuple[Any, Any, Any, Any, Any]:
     """
-    一部を微調整する図形の雛形を書き出して読み, 頭だけ学習したモデルを
+    一部を微調整する図形のテンプレートを書き出して読み, 頭だけ学習したモデルを
     作るのに要るものをそろえる関数
 
     Parameters
@@ -396,7 +396,7 @@ def test_no_head_not_rival(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """
-    既製の重みを読むノードの外に学習するパラメータが無い定義では, 頭だけ
+    学習済みの重みを読むノードの外に学習するパラメータが無い定義では, 頭だけ
     学習したモデルを相手にせず, 理由を train.log に書くことを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -411,7 +411,7 @@ def test_no_head_not_rival(
     ----------
     None
     """
-    # 頭の全結合も既製の重みを読む定義
+    # 頭の全結合も学習済みの重みを読む定義
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -435,7 +435,7 @@ def test_no_head_not_rival(
                                   dataset.tensors("train"),
                                   dataset.tensors("valid"))
     assert found is None
-    assert (f"{NOT_HEAD}既製の重みを読むノードの外に学習するパラメータが"
+    assert (f"{NOT_HEAD}学習済みの重みを読むノードの外に学習するパラメータが"
             "ありません") in caplog.text
 
 
@@ -458,7 +458,7 @@ def test_decision_has_head(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     module, _, dataset, _, _ = head_inputs(tmp_path, torch)
 
-    # 見逃しの損 5, 空振りの損 1 で, 当たりのクラスは circle (番号 0)
+    # 見逃しの損 5, 空振りの損 1 で, 陽性クラスは circle (番号 0)
     module.DECISION_COSTS = {"type": "triage", "miss_cost": 5.0,
                              "false_alarm_cost": 1.0}
     module.THRESHOLD = 0.5
@@ -487,7 +487,7 @@ def test_decision_has_head(tmp_path: Path) -> None:
 @pytest.mark.parametrize("method", ("head", "partial"))
 def test_assembly_head_rival(tmp_path: Path, method: str) -> None:
     """
-    部品の組の作り方の部品「既製の重みを元に学ぶ」でも, 一部を微調整すると
+    部品の組の作り方の部品「学習済みの重みを元に学ぶ」でも, 一部を微調整すると
     頭だけ学習したモデルを判定の表の相手にし, 頭だけ学習では相手にしない
     ことを, 実際に学習して確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
@@ -503,7 +503,7 @@ def test_assembly_head_rival(tmp_path: Path, method: str) -> None:
     ----------
     None
     """
-    # 今の雛形と同じデータセットと定義を, 部品の組のプロジェクトに置く
+    # 今のテンプレートと同じデータセットと定義を, 部品の組のプロジェクトに置く
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")

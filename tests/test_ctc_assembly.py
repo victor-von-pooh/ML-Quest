@@ -1,10 +1,10 @@
 """
-CTC で文を出す既製のモデル (wav2vec2 の ForCTC など) の課題を, 型 assembly
+CTC で文を出す学習済みのモデル (wav2vec2 の ForCTC など) の課題を, 型 assembly
 の文の部品で書き出して学習するテスト
 
 小さな Wav2Vec2ForCTC と, vocab.json から作る Wav2Vec2CTCTokenizer を手元に
 保存し (ネットワークを使わない), 合成の音声と文でデータセットを書き出して,
-既製の重みを全体で微調整する. 戻し方はデータの分析の段階がレシピに残した
+学習済みの重みを全体で微調整する. 戻し方はデータの分析の段階がレシピに残した
 ctc を読み, 判定の表と推論パッケージの確認までを見る
 """
 
@@ -42,7 +42,7 @@ VOCAB = ["<pad>", "<s>", "</s>", "<unk>", "|", *"abcdefghijklmnopqrstuvwxyz"]
 def save_tiny_ctc(root: Path, transformers: object) -> Path:
     """
     小さな Wav2Vec2ForCTC と, tokenizer と feature extractor を保存する
-    関数 (既製の重みの代わり)
+    関数 (学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -259,7 +259,7 @@ def test_ctc_finetune_trains(
     assert {(None, "constant"), (None, "before"), ("cer", "constant"),
             ("cer", "before")} <= kinds
     before = next(row for row in rows if row["trivial_kind"] == "before")
-    assert before["trivial_name"].startswith("微調整の前の既製のモデル")
+    assert before["trivial_name"].startswith("微調整の前の学習済みのモデル")
 
     # 予測の例の表の正解は縮めない (「all」と「hello」の続く l は 1 つに
     # しない)

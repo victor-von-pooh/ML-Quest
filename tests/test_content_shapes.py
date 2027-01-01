@@ -69,7 +69,7 @@ def pair(name: str, shape: list, **record: Any) -> dict:
     Parameters
     ----------
     name: str
-        材料の名前
+        入力データの名前
     shape: list
         1 件の形
     **record: Any
@@ -970,7 +970,7 @@ def test_paired_arrays_have_names(
 ) -> None:
     """
     写真と組にしたカメラの位置を, 式から名前で引ける. レシピは, 式で使う配列だ
-    けを材料に足し, 学習のコードは材料の名前で受け取る
+    けを入力データに足し, 学習のコードは入力データの名前で受け取る
     """
     problem = pose_problem(monkeypatch, tmp_path)
     assert messages(problem, "error") == []
@@ -982,7 +982,7 @@ def test_paired_arrays_have_names(
         {"name": "poses", "kind": "array", "column": "poses"}
     ]
     first = next_steps(problem)[0]["text"]
-    assert "材料に、組にした配列 poses を足してください。" in first
+    assert "入力データに、組にした配列 poses を足してください。" in first
     known = {item["name"]: item["text"] for item in known_names(problem)}
     assert known["image"] == "データの画像"
     assert known["poses"] == "データの画像と組にした配列"
@@ -993,11 +993,11 @@ def test_paired_arrays_have_names(
     assert "dataset.materials(split)" in text
     assert "dataset.arrays(split)" not in text
 
-    # 式で使う配列を材料から外したレシピは, 直す所
+    # 式で使う配列を入力データから外したレシピは, 直す所
     assert apply_recipe(problem, recipe)["conflicts"] == []
     found, = apply_recipe(problem, {**recipe, "materials": []})["conflicts"]
     assert found["level"] == "error"
-    assert "「書き出す材料」で、「poses」を選んでください" in found["message"]
+    assert "「書き出す入力データ」で、「poses」を選んでください" in found["message"]
 
 
 def test_renamed_arrays_are_told(
@@ -1030,7 +1030,7 @@ G: モデル target -> 3
     assert "入れたデータの「target」は、式では target_array と書きます。" in found
     assert "「G: モデル target_array -> 3」" in found
 
-    # モデルの行を直すと, 元の名前の式のままで, 使う配列が材料に入る
+    # モデルの行を直すと, 元の名前の式のままで, 使う配列が入力データに入る
     problem = answer(problem, NAMES,
                      "目 = カメラの位置[:, :, 3]\nG: モデル 目 -> 3")
     assert messages(problem, "error") == []
@@ -1055,7 +1055,7 @@ def test_single_material_script_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    材料が 1 つのデータでは, 学習のコードは, 材料の名前を使わずに中身の配列を受
+    入力データが 1 つのデータでは, 学習のコードは, 入力データの名前を使わずに中身の配列を受
     け取る
     """
     problem = written(monkeypatch, tmp_path,

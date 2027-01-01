@@ -1,6 +1,6 @@
 """
 位置を決めて動かす型の回帰で, 位置の指標 (平均位置誤差と許容範囲に
-入った割合) を選べて, 回帰の雛形が記録することを確認するテスト
+入った割合) を選べて, 回帰のテンプレートが記録することを確認するテスト
 """
 
 import csv
@@ -269,7 +269,7 @@ def test_position_expressions() -> None:
         (torch.tensor([-3.0, 1.0]), 2.0, 0.5),
     ]
     for error, mean, share in cases:
-        # 雛形と同じ行で距離を求めてから, 指標の式を読む
+        # テンプレートと同じ行で距離を求めてから, 指標の式を読む
         names = {"error": error}
         exec(lines, names)
         for metric, expected in (("position_error", mean),

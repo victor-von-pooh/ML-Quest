@@ -35,7 +35,7 @@ def depth_problem(
     root: Path, cameras: tuple = ("top", "depth"), kind: str = "pictures"
 ) -> dict:
     """
-    深度のカメラのある記録を, 動き方を学ぶ課題に入れる関数
+    深度のカメラのある記録を, 方策を学ぶ課題に入れる関数
 
     Parameters
     ----------
@@ -79,7 +79,7 @@ def depth_problem(
 
 def camera_steps(problem: dict) -> dict[str, list[dict]]:
     """
-    レシピの下書きの, 画像の材料ごとの手順を返す関数
+    レシピの下書きの, 画像の入力データごとの手順を返す関数
 
     Parameters
     ----------
@@ -89,7 +89,7 @@ def camera_steps(problem: dict) -> dict[str, list[dict]]:
     Returns
     ----------
     steps: dict[str, list[dict]]
-        材料の名前から手順 (先頭のカメラは image)
+        入力データの名前から手順 (先頭のカメラは image)
     """
     recipe = recipe_from(problem)["recipe"]
     steps = {"image": recipe["item_steps"], **{

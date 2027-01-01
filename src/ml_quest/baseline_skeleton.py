@@ -1149,7 +1149,7 @@ def scores(
     return result
 '''
 
-# 分類: 今のやり方は当たりのクラスに回したか (行動したか) の列
+# 分類: 今のやり方は陽性クラスに回したか (行動したか) の列
 CLASSIFICATION_VALUES = '''
 
 # 今のやり方の列から値を読めない行の言い方 (書き方は acted が読む言葉)
@@ -1273,7 +1273,7 @@ def current_values(
     Returns
     ----------
     values: pd.DataFrame
-        目的の列の名前の 1 列. 行動した行は当たりのクラス, しなかった行は
+        目的の列の名前の 1 列. 行動した行は陽性クラス, しなかった行は
         もう 1 つのクラスの番号 (読めない行は欠損. 先の値を当てるなら,
         その期先の行の値)
 
@@ -1282,7 +1282,7 @@ def current_values(
     NotComparable
         2 クラスでない場合
     """
-    # 2 クラスで, 当たりのクラスがあること
+    # 2 クラスで, 陽性クラスがあること
     hit = positive_number(dataset)
     if hit is None:
         names = "、".join(class_names(dataset.info["classes"]))
@@ -1508,7 +1508,7 @@ def baseline_reason(
     elif data_file is None:
         reason = "問題に手元のデータを入れていない"
 
-    # k 期前と平均は時刻の列と間隔, 分類は当たりのクラスと列
+    # k 期前と平均は時刻の列と間隔, 分類は陽性クラスと列
     elif current["type"] != "column" and (
         not stages["data"]["time_column"]
         or not get_value(problem, "data.interval_seconds")
@@ -1518,7 +1518,7 @@ def baseline_reason(
         current["type"] != "column"
         or active_value(problem, f"{PART}.positive") is None
     ):
-        reason = ("分類は当たりのクラス (positive) と, 当たりのクラスに"
+        reason = ("分類は陽性クラス (positive) と, 陽性クラスに"
                   "回したかの列で書いた今のやり方だけと比べる")
 
     return reason
@@ -1555,7 +1555,7 @@ def baseline_note(
     name = active_value(problem, f"{PART}.baseline") or DEFAULT_NAME
     text = f"比べる相手 ({name}): {reason}ので, 今のやり方とは比べない"
     if retry:
-        text += (". 答えて雛形を書き出し直すと, 検証用とテスト用で今のやり方"
+        text += (". 答えてテンプレートを書き出し直すと, 検証用とテスト用で今のやり方"
                  "と比べた評価の表 (evaluations/"
                  f"{EVALUATION_PREFIX}<分割>.json) を書く")
     else:

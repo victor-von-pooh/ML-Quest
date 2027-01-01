@@ -22,7 +22,7 @@ COLUMNS = ("question", "answer", "chosen", "rejected", "text", "label")
 WRITTEN = "evaluations/written_test.json"
 
 # 学習するモデル
-POLICY = "policy: 既製のモデル Qwen/Q, LoRA 8"
+POLICY = "policy: 学習済みのモデル Qwen/Q, LoRA 8"
 
 # 例の種類から, 近づける相手の呼び名
 NAMES = {"answers": "正解の文", "preference": "選ばれた返事",

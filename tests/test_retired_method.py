@@ -19,15 +19,15 @@ PART = "ml.parts.0"
 # 選べない作り方 (学習しない作り方) と, 案内の文に入る言葉
 RETIRED = {
     "rule": ("「規則」", "「いいえ」", "機械学習を使わない比べる相手"),
-    "pretrained": ("「既製のモデルをそのまま」", "重みを元に学ぶ作り方",
+    "pretrained": ("「学習済みのモデルをそのまま」", "重みを元に学ぶ作り方",
                    "重みは使いません"),
 }
 
-# 既製のモデルをそのまま使う作り方で作られた古い問題の設定の答え (作り方
+# 学習済みのモデルをそのまま使う作り方で作られた古い問題の設定の答え (作り方
 # を外す前の問題の例と同じ答え. 学習しない作り方では問わなかった問いは
 # 空のまま)
 OLD_ANSWERS = {
-    "写真の仕分け (既製のモデル)": [
+    "写真の仕分け (学習済みのモデル)": [
         ("issue.owner", "写真の整理の担当"),
         ("issue.pain", "届く写真に何が写っているかを人が見て仕分けていて、"
                        "1 日に何時間もかかる"),
@@ -39,7 +39,7 @@ OLD_ANSWERS = {
         ("issue.kpi.target", 1),
         ("decomposition", [
             {"cause": "写っているものの名前を人が 1 枚ずつ付ける",
-             "lever": "既製のモデルで名前の候補を付け、人は確かめるだけに"
+             "lever": "学習済みのモデルで名前の候補を付け、人は確かめるだけに"
                       "する", "ml": True},
             {"cause": "仕分け先の決まりが人ごとに違う",
              "lever": "種類ごとの仕分け先の表を作る", "ml": False},
@@ -64,7 +64,7 @@ OLD_ANSWERS = {
         (f"{PART}.consumer", "human"),
         ("verification.success", "仕分けにかかる時間が 1 日 1 時間になる"),
     ],
-    "商品の写真のグループ分け (既製の埋め込み)": [
+    "商品の写真のグループ分け (学習済みの埋め込み)": [
         ("issue.owner", "通販の売り場の担当"),
         ("issue.pain", "商品の写真が増え、似た見た目の商品をまとめた売り場の"
                        "棚を作るのに時間がかかる"),
@@ -76,7 +76,7 @@ OLD_ANSWERS = {
         ("issue.kpi.target", 5),
         ("decomposition", [
             {"cause": "似た見た目の商品を人が全て見比べる",
-             "lever": "既製のモデルの埋め込みで写真をグループに分け、人はグループを"
+             "lever": "学習済みのモデルの埋め込みで写真をグループに分け、人はグループを"
                       "見て名前を付けるだけにする", "ml": True},
             {"cause": "棚の名前の付け方が決まっていない",
              "lever": "棚の名前の決まりを作る", "ml": False},
@@ -102,7 +102,7 @@ OLD_ANSWERS = {
         (f"{PART}.consumer", "human"),
         ("verification.success", "棚を作るのにかかる時間が月 5 時間になる"),
     ],
-    "似た商品の写真を探す (既製の埋め込み)": [
+    "似た商品の写真を探す (学習済みの埋め込み)": [
         ("issue.owner", "通販の売り場の担当"),
         ("issue.pain", "客から届いた商品の写真に似た商品を探すのに時間が"
                        "かかり、見つからずに問い合わせが残る"),
@@ -114,7 +114,7 @@ OLD_ANSWERS = {
         ("issue.kpi.target", 3),
         ("decomposition", [
             {"cause": "似た見た目の商品を人が一覧から全て見比べる",
-             "lever": "既製のモデルの埋め込みで、写真に見た目の近い商品の"
+             "lever": "学習済みのモデルの埋め込みで、写真に見た目の近い商品の"
                       "写真を上位から返し、人は候補から選ぶだけにする",
              "ml": True},
             {"cause": "商品の写真の撮り方がそろっていない",
@@ -149,15 +149,15 @@ OLD_ONLY = (f"{PART}.method", f"{PART}.ready.", "action.decision")
 
 # 古い問題ごとに, 選び直すときに案内する作り方
 OLD_CHOICES = {
-    "写真の仕分け (既製のモデル)": "head",
-    "商品の写真のグループ分け (既製の埋め込み)": "scratch",
-    "似た商品の写真を探す (既製の埋め込み)": "scratch",
+    "写真の仕分け (学習済みのモデル)": "head",
+    "商品の写真のグループ分け (学習済みの埋め込み)": "scratch",
+    "似た商品の写真を探す (学習済みの埋め込み)": "scratch",
 }
 
 
 def made_old_problem(name: str) -> dict:
     """
-    既製のモデルをそのまま使う作り方で作られた古い問題の設定を作る関数
+    学習済みのモデルをそのまま使う作り方で作られた古い問題の設定を作る関数
 
     今の answer が断る値は, 手で書いたファイルと同じく直に書く
 
@@ -227,7 +227,7 @@ def test_methods_all_train() -> None:
     assert values == ["head", "partial", "finetune", "scratch"]
     # 名前の表は古い答えのために選べない作り方の名前も持つ
     assert list(METHOD_NAMES) == ["rule", "pretrained", *values]
-    assert METHOD_NAMES["pretrained"] == "既製のモデルをそのまま"
+    assert METHOD_NAMES["pretrained"] == "学習済みのモデルをそのまま"
     assert RETIRED_METHODS == ("rule", "pretrained")
     item = next(entry for entry in questions(example_problem("総菜を作る量"))
                 if entry["id"] == f"{PART}.method")
@@ -375,7 +375,7 @@ def test_retired_method_in_chained() -> None:
 @pytest.mark.parametrize("name", sorted(OLD_ANSWERS))
 def test_made_old_problem(tmp_path: Path, name: str) -> None:
     """
-    既製のモデルをそのまま使う作り方で作られた古い問題は, 他の問いが空
+    学習済みのモデルをそのまま使う作り方で作られた古い問題は, 他の問いが空
     でも, 確認, 書き出し, 受け渡しの文の先頭に選び直す案内を出すことを
     確かめる関数
 
@@ -404,7 +404,7 @@ def test_made_old_problem(tmp_path: Path, name: str) -> None:
     assert any("答えてください" in item["message"] for item in found)
 
     # 確認の先頭が選び直す案内
-    head = "作り方の「既製のモデルをそのまま」は選べなくなりました。"
+    head = "作り方の「学習済みのモデルをそのまま」は選べなくなりました。"
     assert found[0]["id"] == f"{PART}.method"
     assert found[0]["message"].startswith(head)
     choice = METHOD_NAMES[OLD_CHOICES[name]]
@@ -433,7 +433,7 @@ def test_made_old_problem(tmp_path: Path, name: str) -> None:
 
 def test_retired_method_for_assembly() -> None:
     """
-    部品の組 (時間の区間) の問題で選べない既製のモデルの作り方を選んで
+    部品の組 (時間の区間) の問題で選べない学習済みのモデルの作り方を選んで
     いたら, 一から学習だけと言わず, 重みを元に学ぶ作り方とデータの分析の
     段階で選ぶことを案内することを確かめる関数
 

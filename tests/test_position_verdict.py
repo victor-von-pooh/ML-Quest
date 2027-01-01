@@ -28,7 +28,7 @@ def position_rows(dataset: SimpleNamespace, pred: list, y: list,
                   y_train: list, center: list,
                   current: Optional[dict] = None) -> list:
     """
-    雛形の判定の表の行を作る関数を, 平均位置誤差で読み込んで呼ぶ関数
+    テンプレートの判定の表の行を作る関数を, 平均位置誤差で読み込んで呼ぶ関数
 
     Parameters
     ----------
@@ -50,7 +50,7 @@ def position_rows(dataset: SimpleNamespace, pred: list, y: list,
     rows: list
         regression_metric_rows の行
     """
-    # 雛形の関数だけを読み込む (PyTorch が無ければ飛ばす)
+    # テンプレートの関数だけを読み込む (PyTorch が無ければ飛ばす)
     torch = pytest.importorskip("torch")
     from ml_quest.skeleton import METRIC_COMMON, REGRESSION_METRIC_ROWS
 

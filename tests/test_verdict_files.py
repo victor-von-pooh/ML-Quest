@@ -639,7 +639,7 @@ def metric_rows(
     extra: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """
-    選んだ指標で正解の列ごとに比べる行 (雛形が足す行) を作る関数
+    選んだ指標で正解の列ごとに比べる行 (テンプレートが足す行) を作る関数
 
     Parameters
     ----------
@@ -884,9 +884,9 @@ def test_untested_title(
       {"rows": 120, "correct": 102, "trivial_correct": 60,
        "trivial_answer": None, "trivial_name": "頭 (backbone: a.pt)",
        "trivial_kind": "head"}],
-     "常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習したモデルを"
+     "常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習したモデルを"
      "上回りました",
-     "この判定は、常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習した"
+     "この判定は、常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習した"
      "モデルとだけ比べています。"),
     # 3 つの種類で見出しが長すぎれば「<短い呼び方>など」
     ([{"rows": 120, "correct": 102, "trivial_correct": 90,
@@ -897,7 +897,7 @@ def test_untested_title(
       {"rows": 120, "correct": 102, "trivial_correct": 60,
        "trivial_answer": None, "trivial_name": "頭", "trivial_kind": "head"}],
      "微調整の前のモデルなどを上回りました",
-     "この判定は、常に同じ値を返すモデルと、微調整の前のモデルと、既製の"
+     "この判定は、常に同じ値を返すモデルと、微調整の前のモデルと、学習済みの"
      "特徴の上に頭だけ学習したモデルとだけ比べています。"),
     # 種類の無い古い行: 名前が「常に」で始まらない相手は名前のまま
     ([{"rows": 120, "correct": 102, "trivial_correct": 90,
@@ -949,11 +949,11 @@ def test_untested_chosen_rivals(
 
 @pytest.mark.parametrize("head_correct, level, title", [
     # 頭だけ学習したモデル (28/30) に負け, 常に同じ答え (3/30) には勝つ
-    (28, "bad", "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"),
+    (28, "bad", "学習済みの特徴の上に頭だけ学習したモデルを明らかに下回りました"),
     (21, "unclear",
-     "既製の特徴の上に頭だけ学習したモデルと差があるとは言えません"),
+     "学習済みの特徴の上に頭だけ学習したモデルと差があるとは言えません"),
     (10, "good",
-     "常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習したモデルを"
+     "常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習したモデルを"
      "上回りました"),
 ])
 def test_untested_chosen_title_by_level(
@@ -996,7 +996,7 @@ def test_untested_chosen_title_by_level(
     assert verdict.title == title
     assert verdict.text is not None
     assert verdict.text.endswith(
-        "この判定は、常に同じ値を返すモデルと、既製の特徴の上に頭だけ学習"
+        "この判定は、常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。"
     )
 
@@ -1030,7 +1030,7 @@ def test_untested_chosen_title_by_metric(tmp_path: Path) -> None:
     verdict = read_verdict(run_dir)
     assert verdict.level == "bad"
     assert verdict.title == (
-        "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"
+        "学習済みの特徴の上に頭だけ学習したモデルを明らかに下回りました"
     )
 
 

@@ -141,7 +141,7 @@ def class_attached(root: Path) -> dict:
     problem: dict
         データとレシピ (task: classification) を入れた問題の設定
     """
-    # レシピの雛形に目的変数とタスクを足して反映
+    # レシピのテンプレートに目的変数とタスクを足して反映
     pytest.importorskip("ml_eda")
     source = write_class_images(root)
     problem = attach_data(generate_problem(), str(source),
@@ -179,7 +179,7 @@ def attached(root: Path) -> dict:
 
 def export(problem: dict, project: Path) -> Path:
     """
-    レシピの雛形で, 雛形の場所にデータセットを書き出す関数
+    レシピのテンプレートで, テンプレートの場所にデータセットを書き出す関数
 
     Parameters
     ----------
@@ -275,7 +275,7 @@ def conditional_spec() -> dict:
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -398,7 +398,7 @@ def test_generate_errors(tmp_path: Path) -> None:
     text = answer(generate_problem(), f"{PART}.target.kind", "text")
     text = answer(text, f"{PART}.output", "text")
     text = answer(text, f"{PART}.evaluation.metric", "loss")
-    cases.append((text, "出力の形が文の雛形を書き出せるのは、役割が"))
+    cases.append((text, "出力の形が文のテンプレートを書き出せるのは、役割が"))
     for problem, words in cases:
         message = project_error(problem)
         assert message is not None and words in message, message
@@ -412,7 +412,7 @@ def test_generate_errors(tmp_path: Path) -> None:
 
 def test_generate_recipe() -> None:
     """
-    画像の生成のレシピの雛形が目的変数の無い無作為の分割で, 反映すると
+    画像の生成のレシピのテンプレートが目的変数の無い無作為の分割で, 反映すると
     そのまま返り, 食い違いを通知することを確かめる関数
 
     Parameters
@@ -423,7 +423,7 @@ def test_generate_recipe() -> None:
     ----------
     None
     """
-    # 雛形 (データを入れていないので読み方は無い)
+    # テンプレート (データを入れていないので読み方は無い)
     problem = generate_problem()
     start = recipe_from(problem)
     assert start["load"] is None and start["export"] is None
@@ -460,7 +460,7 @@ def test_generate_recipe() -> None:
 
 def test_generate_project(tmp_path: Path) -> None:
     """
-    画像のディレクトリを入れた画像の生成の問題の設定から雛形を書き出し,
+    画像のディレクトリを入れた画像の生成の問題の設定からテンプレートを書き出し,
     案内どおりにデータセットを書き出せることを確かめる関数
 
     Parameters
@@ -555,7 +555,7 @@ def test_generate_placeholder(tmp_path: Path) -> None:
 
 def test_generate_fid_monitor(tmp_path: Path) -> None:
     """
-    FID を最良を選ぶ指標にした雛形が, fid の機能と検証の間隔を書き,
+    FID を最良を選ぶ指標にしたテンプレートが, fid の機能と検証の間隔を書き,
     検証するエポックの valid/fid で最良のモデルを選ぶことを確かめる関数
     (PyTorch と ML-Found が無ければ飛ばす)
 
@@ -678,7 +678,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この雛形は正解の出どころ self がある ML-Found が必要です. "
+    assert ("このテンプレートは正解の出どころ self がある ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(
@@ -688,7 +688,7 @@ def test_generate_old_found(tmp_path: Path) -> None:
 
 def test_generate_training(tmp_path: Path) -> None:
     """
-    画像の生成の雛形を書き換えずに学び, ノイズだけの推論パッケージが見本と
+    画像の生成のテンプレートを書き換えずに学び, ノイズだけの推論パッケージが見本と
     同じ画像を作ることを確かめる関数 (PyTorch と段階のライブラリが無ければ
     飛ばす)
 
@@ -806,7 +806,7 @@ def test_generate_condition_contract() -> None:
 
 def test_generate_conditional_training(tmp_path: Path) -> None:
     """
-    クラスを目的変数にしたデータセットで, 条件を受ける定義の雛形を書き
+    クラスを目的変数にしたデータセットで, 条件を受ける定義のテンプレートを書き
     換えずに学び, クラスを条件にした見本を残すことを確かめる関数 (PyTorch
     と段階のライブラリが無ければ飛ばす)
 

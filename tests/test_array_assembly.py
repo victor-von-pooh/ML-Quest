@@ -403,7 +403,7 @@ def test_one_item_cannot_be_trained(tmp_path: Path) -> None:
 
 def test_array_problem_is_assembly(tmp_path: Path) -> None:
     """
-    数値の配列の問題が型 assembly になり, 問い, 受け渡し, 雛形の約束,
+    数値の配列の問題が型 assembly になり, 問い, 受け渡し, テンプレートの約束,
     レシピの下書きと反映, 書き出したファイルが部品の組に合うことを確かめる
     関数
 
@@ -447,7 +447,7 @@ def test_array_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["data"]["target"] == "target"
     assert stages["data"]["drop"] == []
 
-    # 雛形の約束 (名前を問わない入力 1 つと, 入力の大きさにそろわない出力)
+    # テンプレートの約束 (名前を問わない入力 1 つと, 入力の大きさにそろわない出力)
     contract = model_contract(problem)
     assert contract is not None
     assert (contract["frame"], contract["form"], contract["procedure"],

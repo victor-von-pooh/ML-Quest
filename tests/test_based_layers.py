@@ -48,7 +48,7 @@ STACKS = {"text": "encoder.layer", "image": "encoder.layer",
 def save_layers(root: Path, transformers: Any, kind: str) -> Path:
     """
     層が 3 つの小さなモデルを手元に保存する関数 (ネットワークを使わないため.
-    既製の重みの代わり)
+    学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -67,7 +67,7 @@ def save_layers(root: Path, transformers: Any, kind: str) -> Path:
     sizes = {"hidden_size": HIDDEN, "num_hidden_layers": LAYERS,
              "num_attention_heads": 2, "intermediate_size": 32}
     if kind == "text":
-        # tokenizer と語の数は, 文の雛形のテストのモデルから
+        # tokenizer と語の数は, 文のテンプレートのテストのモデルから
         path = save_tiny_bert(root, transformers)
         words = transformers.AutoConfig.from_pretrained(path).vocab_size
         body = transformers.BertModel(transformers.BertConfig(
@@ -99,7 +99,7 @@ def save_layers(root: Path, transformers: Any, kind: str) -> Path:
 
 def layer_problem(root: Path, kind: str) -> dict:
     """
-    既製のモデルの一部を微調整する分類の問題を, データの種類ごとに作る関数
+    学習済みのモデルの一部を微調整する分類の問題を, データの種類ごとに作る関数
 
     Parameters
     ----------
@@ -310,7 +310,7 @@ def test_assembly_trains_chosen_layer(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    部品の組の雛形でも, 途中の層から組んだモデルでは選んだ層だけを学習
+    部品の組のテンプレートでも, 途中の層から組んだモデルでは選んだ層だけを学習
     する所にし, 最初の層に入る前 (0) では直し方を伝えて止まることを確かめる
     関数 (PyTorch, transformers, 段階のライブラリが無ければ飛ばす)
 
@@ -382,7 +382,7 @@ def test_assembly_trains_chosen_layer(
 def test_stacked_inputs_reach_backbone(tmp_path: Path) -> None:
     """
     番号とマスクを 1 つに重ねる部品 (op.Stack) を通したモデルでも, 文を番号に
-    した tokenizer と既製の重みの名前が違えば止まり, 重みを持つノードの
+    した tokenizer と学習済みの重みの名前が違えば止まり, 重みを持つノードの
     後ろまではたどらないことを確かめる関数
 
     Parameters

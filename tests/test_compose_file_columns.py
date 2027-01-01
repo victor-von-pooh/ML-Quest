@@ -24,7 +24,7 @@ from test_folder_pairs import started, written
 ITEMS = 12
 
 # 文の特徴を取り出すモデル
-READER = "T: 既製のモデル sentence-transformers/all-MiniLM-L6-v2"
+READER = "T: 学習済みのモデル sentence-transformers/all-MiniLM-L6-v2"
 
 # 相手の列を, 数のように使う式と, 文のモデルに渡す式と, モデルの行で渡す式
 PLAIN = ("k: 求める 1", "差: mean(k * {} ** 2)")

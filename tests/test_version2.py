@@ -364,7 +364,7 @@ def test_point_cloud_handoff() -> None:
 
 def test_model_example() -> None:
     """
-    モデルの作成の雛形の名前を, 一から学習する役割にだけ渡すことを
+    モデルの作成のテンプレートの名前を, 一から学習する役割にだけ渡すことを
     確かめる関数
 
     Parameters
@@ -399,7 +399,7 @@ def test_model_example() -> None:
         assert model_example(problem) == name
         assert handoff(problem)["model"]["example"] == name
 
-    # 一から学習しない場合, 合う雛形の無い役割, 表の列は None
+    # 一から学習しない場合, 合うテンプレートの無い役割, 表の列は None
     tuned = answer(cases[0][0], "ml.parts.0.method", "finetune")
     assert model_example(tuned) is None
     assert handoff(tuned)["model"]["example"] is None
@@ -413,7 +413,7 @@ def test_model_example() -> None:
 
 def test_model_examples_names() -> None:
     """
-    雛形の名前が ML-ModelControl の同梱の例にあることを確かめる関数
+    テンプレートの名前が ML-ModelControl の同梱の例にあることを確かめる関数
 
     Parameters
     ----------
@@ -676,7 +676,7 @@ def test_review_fixes() -> None:
 
 def test_project_error() -> None:
     """
-    雛形を書き出せない理由が, make_project のエラーメッセージと同じになることを
+    テンプレートを書き出せない理由が, make_project のエラーメッセージと同じになることを
     確かめる関数
 
     Parameters
@@ -728,7 +728,7 @@ def test_project_error_without_label() -> None:
     expected = {
         id(unlabeled): head + (
             "正解があるなら、正解の出どころを選び直してください。正解が無い"
-            "なら、雛形を「クラスタリング」にすると、正解の無い"
+            "なら、テンプレートを「クラスタリング」にすると、正解の無い"
             "データをグループに分けられます。"
         ),
         # 点群は表でないので, クラスタリングでなく正解の用意を書く

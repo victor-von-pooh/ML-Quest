@@ -89,8 +89,7 @@ def gather(how: str) -> dict:
 
 ENCODE, NAMED = step("label_encode"), {"positive": "要る", "negative": "不要"}
 
-# 解約した会員としなかった会員の値, 当たりのクラスの答え, 前処理の手順, 当たり
-# のクラスの番号, 推論パッケージの意思決定に書くクラス. 番号に変えるときの
+# 解約した会員としなかった会員の値, 陽性クラスの答え, 前処理の手順, 陽性クラスの番号, 推論パッケージの意思決定に書くクラス. 番号に変えるときの
 # 番号は値の順 (継続が 0, 解約が 1)
 READINGS = [
     (("解約", "継続"), "解約", (ENCODE,), 1, "1"),
@@ -173,7 +172,7 @@ def labeled_problem(
         解約した会員としなかった会員の値 (3 つなら, 問い合わせが 2 回と 3 回
         の会員が 2 つ目で, もっと少ない会員が 3 つ目)
     positive: str
-        当たりのクラスの答え
+        陽性クラスの答え
     decision: Optional[dict] = None
         意思決定 (省けば見本のまま)
 
@@ -236,11 +235,11 @@ def test_positive_is_written_value(
     label: str
 ) -> None:
     """
-    当たりのクラスを, 前処理で値を書き換えて学習したデータセットでも, データ
+    陽性クラスを, 前処理で値を書き換えて学習したデータセットでも, データ
     に書いてある値として読むことを確かめる関数
 
     見逃しと空振りの表, 損の差の表, 今のやり方, 推論パッケージの意思決定が
-    全て同じクラスを当たりとする. 部品の組の雛形も同じ (PyTorch と段階の
+    全て同じクラスを当たりとする. 部品の組のテンプレートも同じ (PyTorch と段階の
     ライブラリが無ければ飛ばす)
 
     Parameters
@@ -250,11 +249,11 @@ def test_positive_is_written_value(
     labels: tuple
         解約した会員としなかった会員の値
     positive: str
-        当たりのクラスの答え
+        陽性クラスの答え
     steps: tuple
         目的の列にかける前処理の手順
     number: int
-        当たりのクラスの番号
+        陽性クラスの番号
     label: str
         推論パッケージの意思決定に書くクラス
 
@@ -273,7 +272,7 @@ def test_positive_is_written_value(
     run = train_project(problem, project, 0.25, ["trainer.epochs=2"],
                         steps=steps)
 
-    # 正解が当たりのクラスかは, クラスの番号でなく問い合わせの回数 (4 回
+    # 正解が陽性クラスかは, クラスの番号でなく問い合わせの回数 (4 回
     # 以上なら解約) で決める
     dataset = load_dataset(project / "outputs" / "dataset")
     x, _ = dataset.tensors("test")
@@ -288,7 +287,7 @@ def test_positive_is_written_value(
         output = trained_model(run)(x)
     chosen = torch.nn.Softmax(dim=1)(output)[:, number] > 0.3125
     outcomes = read_outcomes(run, "test")
-    written = f"当たりのクラス ({positive}) "
+    written = f"陽性クラス ({positive}) "
     assert written in described(run)
     assert outcomes == {
         "rows": len(x), "hit": int((actual & chosen).sum()),
@@ -299,7 +298,7 @@ def test_positive_is_written_value(
     }
 
     # いつも連絡する相手の得は, 当たりの行の数で決まる. 今のやり方は, 電話
-    # した会員 (問い合わせが 3 回以上) を当たりのクラスに回したとみなす
+    # した会員 (問い合わせが 3 回以上) を陽性クラスに回したとみなす
     rows = read_table(run, "decision_test")
     assert rows[0]["trivial_value"] == pytest.approx(
         24000 * 0.2 * int(actual.sum()) - 1500 * len(x)
@@ -319,7 +318,7 @@ def test_positive_is_written_value(
     assert decision == {**problem["action"]["decision"], "positive": label,
                         "current": "called"}
 
-    # 部品の組の雛形
+    # 部品の組のテンプレート
     other = tmp_path / "assembly"
     write_assembly(problem, other, accept_errors=True)
     copy_inputs(project, other)
@@ -339,7 +338,7 @@ def test_positive_is_written_value(
 def test_column_costs_use_written_value(tmp_path: Path) -> None:
     """
     損得を列の名前で書いた問題でも, 番号に変えて学習したデータセットの
-    当たりのクラスを, データに書いてある値として読むことを確かめる関数
+    陽性クラスを, データに書いてある値として読むことを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
@@ -390,12 +389,12 @@ def class_readings(
     steps: list
         足す前処理の手順
     answers: tuple
-        当たりのクラスの答え
+        陽性クラスの答え
 
     Returns
     ----------
     counted: dict
-        答えごとの, 当たりのクラスになった会員の値の並び (決められなければ
+        答えごとの, 陽性クラスになった会員の値の並び (決められなければ
         None)
     reasons: dict
         答えごとの, 決められない理由 (決まれば None)
@@ -449,7 +448,7 @@ def class_readings(
 @pytest.mark.parametrize("name", NUMBER_STEPS)
 def test_every_step_reads_written_value(tmp_path: Path, name: str) -> None:
     """
-    目的の列にどの種類の前処理の手順をかけても, 当たりのクラスの答えを
+    目的の列にどの種類の前処理の手順をかけても, 陽性クラスの答えを
     データに書いてある値として読むことを確かめる関数 (PyTorch と段階の
     ライブラリが無ければ飛ばす)
 
@@ -471,7 +470,7 @@ def test_every_step_reads_written_value(tmp_path: Path, name: str) -> None:
     assert counted == {"1": ["1"], "2": ["2"]}
 
 
-# データの値の種類, 目的の列の手順, 答えごとの当たりのクラス (決めずに止める
+# データの値の種類, 目的の列の手順, 答えごとの陽性クラス (決めずに止める
 # なら None), 1 人の会員の行の数 (省けば 1)
 VALUE_CASES = {
     # 番号の形の文字. 01 と 1 は別の番号かもしれない
@@ -614,7 +613,7 @@ VALUE_CASES = {
 @pytest.fixture(scope="module")
 def script(tmp_path_factory: pytest.TempPathFactory) -> Any:
     """
-    分類の雛形の学習のスクリプトを読む fixture (PyTorch と段階のライブラリ
+    分類のテンプレートの学習のスクリプトを読む fixture (PyTorch と段階のライブラリ
     が無ければ飛ばす)
 
     Parameters
@@ -690,7 +689,7 @@ def test_positive_by_values(
     script: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     """
-    当たりのクラスの答えを, データに書いてある値か条件の手順で付けた名前と
+    陽性クラスの答えを, データに書いてある値か条件の手順で付けた名前と
     して読み, どのクラスか決められなければ番号を返さないことを確かめる関数
 
     Parameters
@@ -725,7 +724,7 @@ def test_positive_by_values(
                            str(dataset.info["classes"][number])}
     assert found == expected
 
-    # 当たりのクラスを答えていなければ, 決めるものが無い
+    # 陽性クラスを答えていなければ, 決めるものが無い
     monkeypatch.setattr(script, "POSITIVE_CLASS", None)
     assert script.read_positive(dataset) == (None, None, None)
 
@@ -801,9 +800,9 @@ def test_positive_without_data(
     steps: list
         目的の列の手順
     positive: str
-        当たりのクラスの答え
+        陽性クラスの答え
     number: Optional[int]
-        当たりのクラスの番号 (決められなければ None)
+        陽性クラスの番号 (決められなければ None)
     changed: str
         元のデータがどう変わったか
 
@@ -863,10 +862,10 @@ def test_value_without_class(
     assert "選べる値 (1, 2) に直し" in found[2]
 
 
-# データの値の種類, 当たりのクラスの答え, 止まるときの文
+# データの値の種類, 陽性クラスの答え, 止まるときの文
 BY_NAME = ("データの分析の段階で, 条件に合う行の値と合わない行の値を「要る」と"
            "「不要」のような名前にし, データセットを書き出し直してください. "
-           "問題の設定の当たりのクラスも, 当たりにする方の名前に直し, 学習の"
+           "問題の設定の陽性クラスも, 当たりにする方の名前に直し, 学習の"
            "プロジェクトを書き出し直してください")
 EXPORT = "学習のプロジェクトを書き出し直してください"
 READ_BOTH = ("が, データの目的変数 churned に書いてある値なのか, 前処理の"
@@ -879,37 +878,37 @@ ABSENT = "が, データの目的変数 churned の値にありません. "
 GATHERED = CHANGED.format(*["行の集計"] * 2) + (
     "の前に, 元のデータの目的変数を, 当たりの行は 1, ほかの行は 0 の数にし, "
     "集計の仕方を最大 (max) にし, データセットを書き出し直してください. 問題"
-    f"の設定の当たりのクラスも「1」に直し, {EXPORT}"
+    f"の設定の陽性クラスも「1」に直し, {EXPORT}"
 )
 REASONS = [
-    ("文字と番号", "1", f"{ABSENT}問題の設定の当たりのクラスを, 選べる値 "
+    ("文字と番号", "1", f"{ABSENT}問題の設定の陽性クラスを, 選べる値 "
      f"(継続, 解約) に直し, {EXPORT}"),
     # 2 つの読み方があれば, それぞれの行と, その行を選ぶ答え方を言う
     ("3 種類と終わりの値の条件", "1", f"{READ_BOTH}書いてある値なら, 元の値が"
      " 1, 2 の行が当たりです. 付けた値なら, 元の値が 3 の行が当たりです. 問題"
-     "の設定の当たりのクラスを, 元の値が 1, 2 の行を当たりにするなら「0」, 元"
+     "の設定の陽性クラスを, 元の値が 1, 2 の行を当たりにするなら「0」, 元"
      f"の値が 3 の行を当たりにするなら「3」に直し, {EXPORT}"),
     ("10 種類と条件", "1", f"{READ_BOTH}書いてある値なら, 元の値が 1, 2, 3, "
      "4, 5 などの行が当たりです. 付けた値なら, 元の値が 8, 9, 10 の行が当たり"
-     "です. 問題の設定の当たりのクラスを, 元の値が 1, 2, 3, 4, 5 などの行を"
+     "です. 問題の設定の陽性クラスを, 元の値が 1, 2, 3, 4, 5 などの行を"
      f"当たりにするなら「0」に直し, {EXPORT}. 元の値が 8, 9, 10 の行を当たり"
      f"にするなら, {BY_NAME}"),
     ("最大と条件", "1", f"{READ_BOTH}書いてある値なら, 集計した後の値が 1, 2 "
      "の行が当たりです. 付けた値なら, 集計した後の値が 3 の行が当たりです. "
-     "問題の設定の当たりのクラスを, 集計した後の値が 3 の行を当たりにするなら"
+     "問題の設定の陽性クラスを, 集計した後の値が 3 の行を当たりにするなら"
      "「3」, 集計した後の値が 1, 2 の行を当たりにするなら「0」に直し, "
      f"{EXPORT}"),
     # まとまった値で答えたときも, どの行を選ぶ答えかを言う
-    ("11 種類と条件", "8", f"{MERGED}問題の設定の当たりのクラスを, 元の値が "
+    ("11 種類と条件", "8", f"{MERGED}問題の設定の陽性クラスを, 元の値が "
      "1, 2, 3, 4, 5 などの行を当たりにするなら「0」, 元の値が 8, 9, 10, 11 の"
      f"行を当たりにするなら「1」に直し, {EXPORT}"),
-    ("条件の名前", "3", f"{ABSENT}問題の設定の当たりのクラスを, 元の値が 1 の"
+    ("条件の名前", "3", f"{ABSENT}問題の設定の陽性クラスを, 元の値が 1 の"
      "行を当たりにするなら「不要」, 元の値が 2 の行を当たりにするなら「要る」"
      f"に直し, {EXPORT}"),
-    ("合う行が無い条件", "要る", f"{ABSENT}問題の設定の当たりのクラスを, 元の"
+    ("合う行が無い条件", "要る", f"{ABSENT}問題の設定の陽性クラスを, 元の"
      f"値が 1, 2 の行を当たりにするなら「不要」に直し, {EXPORT}"),
     # 勧めるのは, ほかの値の混ざらないクラスになった値だけ
-    ("まとめた切り詰め", "35", f"{ABSENT}問題の設定の当たりのクラスを, 選べる"
+    ("まとめた切り詰め", "35", f"{ABSENT}問題の設定の陽性クラスを, 選べる"
      f"値 (9) に直し, {EXPORT}"),
     # 選んだ値と違うクラスの値は勧めない
     ("まとめた切り詰め", "1", CHANGED.format(*["外れ値の切り詰め"] * 2)
@@ -929,14 +928,14 @@ REASONS = [
     ("0 だけのまとまりが無い合計", "2", CHANGED.format(*["行の集計"] * 2)
      + "の集計の仕方を最大 (max) にし, データセットを書き出し直してください"),
     ("数の文字の行の数", "1", GATHERED),
-    ("0 で始まる番号と条件", "01", f"{MERGED}問題の設定の当たりのクラスを, 元"
+    ("0 で始まる番号と条件", "01", f"{MERGED}問題の設定の陽性クラスを, 元"
      "の値が 01, 02, 03, 04, 07 などの行を当たりにするなら「0」, 元の値が 05,"
      f" 06 の行を当たりにするなら「1」に直し, {EXPORT}"),
     ("間の値のある合計", "1", GATHERED),
     ("印が 2 つある合計", "2", f"{ABSENT}前処理の「行の集計」が, 目的変数 "
      "churned の値を作り替えています. データの分析の段階で, 「条件で列を作る」"
      "を足して, 当たりにする行の値を「要る」, ほかの行の値を「不要」のような"
-     "名前にし, データセットを書き出し直してください. 問題の設定の当たりの"
+     "名前にし, データセットを書き出し直してください. 問題の設定の陽性"
      f"クラスも, 当たりにする方の名前に直し, {EXPORT}"),
     ("合計 2 以上を 0", "1", "が, 前処理の「条件で列を作る」でどのクラスに"
      "なったかを決められません (行の集計でまとめた後の値で分けているので, "
@@ -950,7 +949,7 @@ def test_positive_reasons(
     positive: str, told: str
 ) -> None:
     """
-    当たりのクラスを決められないときの文が, 理由と, 選んだ行を数えられる
+    陽性クラスを決められないときの文が, 理由と, 選んだ行を数えられる
     直し方を言うことを確かめる関数
 
     Parameters
@@ -964,7 +963,7 @@ def test_positive_reasons(
     name: str
         値と手順の名前 (VALUE_CASES)
     positive: str
-        当たりのクラスの答え
+        陽性クラスの答え
     told: str
         答えの後に続く文
 
@@ -976,7 +975,7 @@ def test_positive_reasons(
     dataset = export_values(script, tmp_path, values, steps, *size)
     monkeypatch.setattr(script, "POSITIVE_CLASS", positive)
     reason = script.read_positive(dataset)[2]
-    assert reason == f"当たりのクラス「{positive}」{told}"
+    assert reason == f"陽性クラス「{positive}」{told}"
 
 
 def noted(asked: list[str], function: Any, *values: Any) -> Any:
@@ -1048,7 +1047,7 @@ def test_many_values(
 
 def test_training_stops_before_run(tmp_path: Path) -> None:
     """
-    当たりのクラスを決められなければ, 実験を始める前に理由を言って止まり,
+    陽性クラスを決められなければ, 実験を始める前に理由を言って止まり,
     実験の出力先を作らないことを確かめる関数 (PyTorch と段階のライブラリが
     無ければ飛ばす)
 
@@ -1071,7 +1070,7 @@ def test_training_stops_before_run(tmp_path: Path) -> None:
     for project in projects:
         done = run_training(project, ["trainer.epochs=1"])
         assert done.returncode == 1, done.stderr[-2000:]
-        assert "当たりのクラス「1」が, データの目的変数 churned の値に" in (
+        assert "陽性クラス「1」が, データの目的変数 churned の値に" in (
             done.stdout
         )
         assert "Traceback" not in done.stderr

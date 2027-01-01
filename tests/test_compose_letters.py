@@ -50,7 +50,7 @@ def test_texts_are_read() -> None:
     """
     文のモデルに文の列を渡すと, 1 件に 1 本の特徴になる. 重みは配られたまま使う
     """
-    reading = read_compose(f"T: 既製のモデル {READER}\n{LINKED}", PAIR, None,
+    reading = read_compose(f"T: 学習済みのモデル {READER}\n{LINKED}", PAIR, None,
                            SHAPES, traits=TRAITS)
     assert reading.faults == reading.notes == []
     assert reading.networks["T"] == {"pretrained": READER, "reads": "text"}
@@ -66,7 +66,7 @@ def test_texts_are_read() -> None:
      "です: 説明。"),
     (", LoRA 8", "a: mean(T(説明)^2)", "文のモデルなので、LoRA は足せません。"),
     # 文の中身は, モデルに渡さずには計算できない
-    ("", "a: mean(説明)", f"「T: 既製のモデル {READER}」の行を足して、式では "
+    ("", "a: mean(説明)", f"「T: 学習済みのモデル {READER}」の行を足して、式では "
                           "T(説明) と書いてください。"),
     ("", "a: mean(G(説明)^2)", "式では T(説明) と書いてください。")
 ])
@@ -75,7 +75,7 @@ def test_faults_of_text_model(option: str, terms: str, words: str) -> None:
     文のモデルと文の列の使い方の間違いは, 書き出す前に, 直し方を伝える
     """
     faults = read_compose(
-        f"T: 既製のモデル {READER}{option}\nG: モデル image -> 1",
+        f"T: 学習済みのモデル {READER}{option}\nG: モデル image -> 1",
         f"{terms} + mean(G(image)^2)", None, SHAPES, traits=TRAITS
     ).faults
     assert words in faults[0].sentence
@@ -92,7 +92,7 @@ def test_same_texts_are_asked() -> None:
              "beside": True, "longest": 6, "different": 6, "alike": 0.17}
     given = {"data": {**SHAPES, "説明": [1]},
              "traits": {**TRAITS, "説明": again}}
-    lines = f"T: 既製のモデル {READER}\n{LINKED}"
+    lines = f"T: 学習済みのモデル {READER}\n{LINKED}"
     note, = read_compose(lines, PAIR, None, **given).notes
     assert "同じ文が何度も出てきます (違う文は 6 種類)" in note.sentence
     assert "組 は 0 まで下がりません" in note.sentence
@@ -129,7 +129,7 @@ def picture_problem(root: Path, place: str, count: int = 48) -> dict:
     write_captions(root / "pictures", count)
     problem = composed("squeeze", root / "pictures", root / "copies")
     for part, text in {
-        "names": f"T: 既製のモデル {place}\n{LINKED}", "terms": PAIR,
+        "names": f"T: 学習済みのモデル {place}\n{LINKED}", "terms": PAIR,
         "measures": None, "uses": "画像の特徴: G(image)\n文の特徴: H(t)"
     }.items():
         problem = answer(problem, f"{PART}.compose.{part}", text)
@@ -139,7 +139,7 @@ def picture_problem(root: Path, place: str, count: int = 48) -> dict:
 
 def test_texts_become_tokens(tmp_path: Path) -> None:
     """
-    文の列は, モデルの区切り方で番号の並びにする材料としてレシピに入る. 使える名前
+    文の列は, モデルの区切り方で番号の並びにする入力データとしてレシピに入る. 使える名前
     の一覧と, 次にすることの文にも出る. 決まった言葉を付けて学習したモデルでは, そ
     の言葉も付ける
     """
@@ -151,7 +151,7 @@ def test_texts_become_tokens(tmp_path: Path) -> None:
          "item_steps": [step]}
     ]
     assert "長すぎる文は後ろを切り" in "".join(start["notes"])
-    assert "材料に、文の列 説明 (名前は text) を足してください" in "".join(
+    assert "入力データに、文の列 説明 (名前は text) を足してください" in "".join(
         item["text"] for item in next_steps(problem)
     )
     assert next(
@@ -172,7 +172,7 @@ def test_texts_become_tokens(tmp_path: Path) -> None:
     )["conflicts"][0]["message"]
 
     asking = answer(problem, f"{PART}.compose.names",
-                    f"T: 既製のモデル {ASKING}\n{LINKED}")
+                    f"T: 学習済みのモデル {ASKING}\n{LINKED}")
     start = recipe_from(asking)
     assert start["recipe"]["materials"][0]["item_steps"] == [
         {**step, "model": ASKING, "length": 24, "prefix": "query: "}
@@ -276,7 +276,7 @@ def test_train_texts_in_a_table(tmp_path: Path) -> None:
     place = save_reader(tmp_path / "reader", texts)
     problem = composed("squeeze", tmp_path / "boxes.csv", tmp_path / "copies")
     for part, text in {
-        "names": f"T: 既製のモデル {place}\nF: モデル t, 長さ -> 1\n"
+        "names": f"T: 学習済みのモデル {place}\nF: モデル t, 長さ -> 1\n"
                  "t = T(説明)",
         "terms": "合わせる: mse(F(t, 長さ), 力)",
         "measures": "差 (小さいほど良い): mse(F(t, 長さ), 力)",
@@ -313,7 +313,7 @@ def test_train_texts_with_next_rows(tmp_path: Path) -> None:
     reader = save_reader(tmp_path / "reader", table["指示"])
     problem = composed("squeeze", tmp_path / "moves.csv", tmp_path / "copies")
     for part, text in {
-        "names": f"T: 既製のモデル {reader}\nW: モデル t -> 1\nt = T(指示)\n"
+        "names": f"T: 学習済みのモデル {reader}\nW: モデル t -> 1\nt = T(指示)\n"
                  "次の位置: 位置 の次の行, 回 ごと",
         "terms": "合わせる: mse(W(t), 次の位置 - 位置)",
         "measures": "差 (小さいほど良い): mse(W(t), 次の位置 - 位置)",

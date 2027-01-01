@@ -7,7 +7,7 @@ from ml_quest.compose_ranged import POINTS
 from ml_quest.compose_shapes import OUTSIDE, Shapes
 from ml_quest.formula_syntax import formula_names, parse_formula
 
-# 始めの温度と材料の写真から, 棒の場所と時刻での温度を当てる課題. 使う値で, 範囲から
+# 始めの温度と入力データの写真から, 棒の場所と時刻での温度を当てる課題. 使う値で, 範囲から
 # 取る座標 (x, t, y, 点) を使う
 NAMES = """
 x, t: 0..1

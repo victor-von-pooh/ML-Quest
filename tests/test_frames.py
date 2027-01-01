@@ -21,7 +21,7 @@ from ml_quest.skeleton import UNWRITTEN, type_reason
 # 役割の場所
 PART = "ml.parts.0"
 
-# 既製の重みを元に学ぶ作り方
+# 学習済みの重みを元に学ぶ作り方
 BASED = ("head", "partial", "finetune")
 
 # 列の予測の見本から, 答えを変えて今の型を作る組
@@ -130,7 +130,7 @@ def test_method_parts_stop(answers: dict, kind: str, method: str) -> None:
     """
     作り方の部品を差せない型だけで, 今と同じ文で止めることを確かめる関数
 
-    既製の重みを元に学ぶ作り方は列の予測の型だけに差せる. 表から引いた
+    学習済みの重みを元に学ぶ作り方は列の予測の型だけに差せる. 表から引いた
     決まりが, 型の判定で書いていた決まりと同じ組で止めることを見る
 
     Parameters
@@ -146,7 +146,7 @@ def test_method_parts_stop(answers: dict, kind: str, method: str) -> None:
     ----------
     None
     """
-    # 止めるのは既製の重みを元に学ぶ作り方で, 型が列の予測でない場合
+    # 止めるのは学習済みの重みを元に学ぶ作り方で, 型が列の予測でない場合
     problem = case_problem(answers, method)
     assert skeleton_type(problem) == kind
     # (答えていない問いで先に止まる型もあるので, 型の判定を直に見る)
@@ -158,8 +158,8 @@ def test_method_parts_stop(answers: dict, kind: str, method: str) -> None:
     assert method_limited(method) == (method in BASED)
     if stops:
         assert message.startswith(
-            f"作り方が「{METHOD_NAMES[method]}」の雛形を書き出せるのは、"
-            "予測するで正解の種類が表の列の場合だけです。この型の雛形は、"
+            f"作り方が「{METHOD_NAMES[method]}」のテンプレートを書き出せるのは、"
+            "予測するで正解の種類が表の列の場合だけです。この型のテンプレートは、"
         )
 
 

@@ -187,7 +187,7 @@ def written(problem: dict, texts: tuple) -> dict:
 
 def exported(problem: dict, place: Path) -> dict[str, np.ndarray]:
     """
-    レシピの下書きのままデータセットを書き出し, 材料ごとの配列を返す関数
+    レシピの下書きのままデータセットを書き出し, 入力データごとの配列を返す関数
 
     Parameters
     ----------
@@ -199,7 +199,7 @@ def exported(problem: dict, place: Path) -> dict[str, np.ndarray]:
     Returns
     ----------
     arrays: dict[str, np.ndarray]
-        材料の名前から, 学習用と検証用をつないだ配列
+        入力データの名前から, 学習用と検証用をつないだ配列
     """
     eda = pytest.importorskip("ml_eda")
     start = recipe_from(problem)
@@ -500,7 +500,7 @@ def test_both_sides_fit_public_model(tmp_path: Path, given: str) -> None:
     """
     source = write_pictures(tmp_path / "data", ("blur", "sharp"))
     problem = written(attach_data(started(), str(source)), (
-        "E: 既製のモデル facebook/dinov2-small\nP: モデル 384 -> sharp と同じ"
+        "E: 学習済みのモデル facebook/dinov2-small\nP: モデル 384 -> sharp と同じ"
         "\nG: モデル image -> 8",
         f"差: mse(P(E({given})), sharp) + mean(G(image)^2)"
     ))
@@ -515,18 +515,18 @@ def test_both_sides_fit_public_model(tmp_path: Path, given: str) -> None:
 
 @pytest.mark.parametrize("folders, names, terms, expected", [
     (("blur", "sharp"), RESTORE[0], RESTORE[1],
-     "材料に、組にした画像 sharp を足してください。"),
+     "入力データに、組にした画像 sharp を足してください。"),
     (("blur",), "G: モデル image -> 3 x 4", "差: mse(G(image), poses)",
-     "材料に、組にした配列 poses を足してください。"),
+     "入力データに、組にした配列 poses を足してください。"),
     (("blur", "sharp"), "G: モデル image -> 3 x 4",
      "差: mse(G(image), poses) + mse(image, sharp)",
-     "材料に、組にした配列 poses と、組にした画像 sharp を足してください。"),
+     "入力データに、組にした配列 poses と、組にした画像 sharp を足してください。"),
 ])
 def test_next_step_says_what_to_add(
     tmp_path: Path, folders: tuple, names: str, terms: str, expected: str
 ) -> None:
     """
-    次にすることの文は, 足す材料が画像か配列かを言い分ける
+    次にすることの文は, 足す入力データが画像か配列かを言い分ける
     """
     write_pictures(tmp_path / "data", ("blur", "sharp"))
     source = write_arrays(tmp_path / "data", "poses", (3, 4))
@@ -542,7 +542,7 @@ def test_next_step_names_sounds(tmp_path: Path) -> None:
     """
     source = write_sounds(tmp_path / "data")
     problem = written(attach_data(started(), str(source)), UNMIX)
-    assert "材料に、組にした音声 high、low を足してください。" in (
+    assert "入力データに、組にした音声 high、low を足してください。" in (
         next_steps(problem)[0]["text"]
     )
 
@@ -560,7 +560,7 @@ def test_next_step_asks_shape_of_arrays_only(
         shutil.rmtree(source / "sharp")
         write_arrays(source, "map", (3, 224, 224))
     problem = written(attach_data(started(), str(source)), (
-        "E: 既製のモデル facebook/dinov2-small\nG: モデル image -> 384",
+        "E: 学習済みのモデル facebook/dinov2-small\nG: モデル image -> 384",
         f"差: mse(G(image), E({partner}))"
     ))
     text = next_steps(problem)[0]["text"]

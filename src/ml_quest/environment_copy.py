@@ -60,7 +60,7 @@ LIBRARIES = ("ml_found", "ml_modelcontrol")
 # 環境のファイルとみなさない)
 CACHE_DIRS = {".matplotlib", "matplotlib", "fontconfig"}
 
-# プロジェクトの雛形と一緒に書き出したか, ライブラリを入れるときに使う, 環境が
+# プロジェクトのテンプレートと一緒に書き出したか, ライブラリを入れるときに使う, 環境が
 # 使わないファイルと設定の場所
 PROJECT_FILES = ("train.py", "environment_copy.py", "README.md",
                  "problem.yaml", "models/policy.yaml", "pyproject.toml",
@@ -425,7 +425,7 @@ def project_files(project: Path, results: list[Path]) -> list[Path]:
     Returns
     ----------
     files: list[Path]
-        プロジェクトのディレクトリからの場所 (実験の結果, 仮想環境, 雛形と
+        プロジェクトのディレクトリからの場所 (実験の結果, 仮想環境, テンプレートと
         一緒に書き出した文書と設定, 鍵が入っていそうなファイルは除く)
     """
     # 中を見ない場所を除きながら, 下のディレクトリへ

@@ -357,7 +357,7 @@ def test_role_answered_later_reads_again(tmp_path: Path) -> None:
 
 def test_words_beside_pictures_become_numbers(tmp_path: Path) -> None:
     """
-    写真と一緒に置いた表の文字の列も, 番号に直して, 数の列と同じ材料に入れる
+    写真と一緒に置いた表の文字の列も, 番号に直して, 数の列と同じ入力データに入れる
     """
     source = write_pictures(tmp_path / "data", ("shots", "other"))
     for file in (source / "other").iterdir():

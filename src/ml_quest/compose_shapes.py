@@ -1881,7 +1881,7 @@ def followed(reading: Reading, name: str) -> dict:
     Returns
     ----------
     network: dict
-        inputs と outputs を持つ決まり (既製のモデルなら pretrained. 相手が
+        inputs と outputs を持つ決まり (学習済みのモデルなら pretrained. 相手が
         無ければ空)
     """
     seen = [name]

@@ -58,7 +58,7 @@ from ml_quest.support import (
 # 機械学習を使わないと答えた問題の設定を渡せない理由の文
 NO_ML = "機械学習を使わない問題は後続の段階に渡すものがありません"
 
-# 合う雛形の無い問題で, 後ろの段階が要らない理由の文 (段階の進みを出す
+# 合うテンプレートの無い問題で, 後ろの段階が要らない理由の文 (段階の進みを出す
 # アプリがそのまま使う)
 OWN_NEEDS = ("学習のコードを自分で用意する問題なので、この段階は必要ありませ"
              "ん。" + COMPOSE_STEP)
@@ -105,7 +105,7 @@ DEFAULT_SAFETY_KEY = "cost"
 # 入れる方策の安全上の制約の答え
 MODEL_GUARD_KEYS = ("action_limits", "stop")
 
-# 一から学習する役割と正解の種類ごとの, モデルの作成の雛形
+# 一から学習する役割と正解の種類ごとの, モデルの作成のテンプレート
 # (ML-ModelControl の同梱の例の名前. 並べる, まとめる, 効果を見積もるは
 # 正解の種類を問わないので None. 異常は度合いの決め方が自己符号化器の
 # ときだけ. 効果を見積もるは方策でない効果の見積もりのときだけで, 記録で
@@ -139,14 +139,14 @@ PAIN_HEADS = {"build": "作りたいもの", "learn": "知りたいこと"}
 # (小さい順. 0.5 は評価と推論の点に使う)
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
 
-# 一から学習する列の予測 (分類, 回帰, 時系列の予測) の雛形 (ML-ModelControl の
+# 一から学習する列の予測 (分類, 回帰, 時系列の予測) のテンプレート (ML-ModelControl の
 # 同梱の例の名前). 入力が画像, 文, 点群, 表のどれかは入れたデータセットで決まり,
 # 問題の設定だけでは決まらないので, MODEL_EXAMPLES には入れず, 入力の種類
 # (image, text, pointcloud, table) とタスクで引く. 点群の分類は点ごとの全結合
-# と最大値のまとめで読む雛形. 文の分類は単語の番号を埋め込みと LSTM で読む
-# 雛形 (全結合では単語の番号の整数を読めず, 学習で止まるため). 時系列の予測の
+# と最大値のまとめで読むテンプレート. 文の分類は単語の番号を埋め込みと LSTM で読む
+# テンプレート (全結合では単語の番号の整数を読めず, 学習で止まるため). 時系列の予測の
 # データセットは, 決める時点の行に過去の値の列を並べた表なので, 表の回帰と同じ
-# 全結合の雛形にする
+# 全結合のテンプレートにする
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("text", "classification"): "lstm_classifier",
@@ -156,16 +156,16 @@ COLUMN_MODEL_EXAMPLES = {
     ("table", "forecasting"): "mlp",
 }
 
-# 既製の重みを元に学ぶ列の予測の雛形 (ML-ModelControl の同梱の例の名前).
-# 学習のスクリプトは既製の重みを読むノードが無いと止まるので, 一から学習の
-# 雛形 (COLUMN_MODEL_EXAMPLES) とは分け, 既製の重みを読む部品を持つ例だけを
-# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 画像の分類と回帰は, 既製の
+# 学習済みの重みを元に学ぶ列の予測のテンプレート (ML-ModelControl の同梱の例の名前).
+# 学習のスクリプトは学習済みの重みを読むノードが無いと止まるので, 一から学習の
+# テンプレート (COLUMN_MODEL_EXAMPLES) とは分け, 学習済みの重みを読む部品を持つ例だけを
+# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 画像の分類と回帰は, 学習済みの
 # 重みの resnet18 の後ろに全結合の頭を置いた例 (頭の出力はクラスの数か正解
-# の列の数. 既製のモデルの画像の前処理をかけて書き出した画像では
-# recipe_model_example で替える). 文の分類は, 既製の BERT の文全体の表現の
+# の列の数. 学習済みのモデルの画像の前処理をかけて書き出した画像では
+# recipe_model_example で替える). 文の分類は, 学習済みの BERT の文全体の表現の
 # 後ろに全結合の頭を置いた例 (入力は input_ids と attention_mask. データの
 # 分析の段階で, 文を同じモデルの tokenizer で番号にする). 音声の分類は,
-# 既製の Whisper の tiny のエンコーダーが出す隠れ状態をフレームで平均し,
+# 学習済みの Whisper の tiny のエンコーダーが出す隠れ状態をフレームで平均し,
 # バッチ正規化でそろえてから後ろに全結合の頭を置いた例 (入力は
 # input_features. データの分析の段階で, 同じモデルの特徴の抽出をかける)
 BASED_COLUMN_MODEL_EXAMPLES = {
@@ -176,17 +176,17 @@ BASED_COLUMN_MODEL_EXAMPLES = {
 }
 
 # 型 assembly の, 出力の部品の識別子, 入力の種類, 作り方の部品から勧める
-# 同梱の例 (ML-ModelControl). 音声から文を出す既製の重みの微調整は, 既製
+# 同梱の例 (ML-ModelControl). 音声から文を出す学習済みの重みの微調整は, 学習済み
 # の Whisper の tiny をそのまま置いた例 (入力は input_features と
 # decoder_input_ids. データの分析の段階で, 同じモデルの特徴の抽出と
-# tokenizer をかける). 文から文を出す既製の重みの微調整は, 日本語を英語に
-# 訳す既製の Marian をそのまま置いた例 (入力は input_ids, attention_mask,
+# tokenizer をかける). 文から文を出す学習済みの重みの微調整は, 日本語を英語に
+# 訳す学習済みの Marian をそのまま置いた例 (入力は input_ids, attention_mask,
 # decoder_input_ids. データの分析の段階で, 元の文と正解の文に同じモデルの
-# tokenizer をかける). 画像の説明文を出す既製の重みの微調整は, ViT と
-# GPT-2 を組んだ既製の VisionEncoderDecoder をそのまま置いた例 (入力は
+# tokenizer をかける). 画像の説明文を出す学習済みの重みの微調整は, ViT と
+# GPT-2 を組んだ学習済みの VisionEncoderDecoder をそのまま置いた例 (入力は
 # pixel_values と decoder_input_ids. データの分析の段階で, 同じモデルの
-# 画像の前処理と tokenizer をかける). 音声の時間の区間を出す既製の重みの
-# 微調整は, 既製の wav2vec2-base の刻みごとの隠れ状態を, 特徴ごとにバッチ
+# 画像の前処理と tokenizer をかける). 音声の時間の区間を出す学習済みの重みの
+# 微調整は, 学習済みの wav2vec2-base の刻みごとの隠れ状態を, 特徴ごとにバッチ
 # 正規化でそろえてから刻みごとの全結合の頭に通す例 (入力は input_values.
 # データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる). 音声の
 # 雑音の除去を一から学ぶのは, 1 次元の畳み込みで雑音にあたる差分を推定し,
@@ -222,14 +222,14 @@ ARRAY_TARGET = "target"
 
 # 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
 # セットのレシピの正解の文の戻し方 (frames.py の TEXT_DECODINGS のキー).
-# 戻し方は受け渡しの時点では決まらない (使う人が選ぶ既製のモデルで決まる)
+# 戻し方は受け渡しの時点では決まらない (使う人が選ぶ学習済みのモデルで決まる)
 # ので, 受け渡しは既定の戻し方の例を返し, モデルの作成・選定の段階が
 # recipe_model_example でレシピに合う例に替える
 DECODING_EXAMPLES = {
     ("pretrained_speech_to_text", "ctc"): "pretrained_speech_to_text_ctc",
 }
 
-# 既製のモデルの画像の前処理 (ML-EDA の item_steps の IMAGE_PROCESSOR_STEP)
+# 学習済みのモデルの画像の前処理 (ML-EDA の item_steps の IMAGE_PROCESSOR_STEP)
 # をかけて書き出した画像で替える同梱の例. キーは
 # BASED_COLUMN_MODEL_EXAMPLES の例. 前処理の大きさと正規化は同じモデルの
 # 重みとしか合わず, 違ってもエラーにならずに予測だけが悪くなるので, 別の
@@ -251,7 +251,7 @@ SEGMENT_SECONDS = 10
 DENOISE_SECONDS = 4
 
 # 勧める同梱の例に合う, レシピの下書きの 1 件ごとの前処理 (ML-EDA の
-# item_steps). 前処理はデータセットを書き出す前に決まるので, 例の既製の
+# item_steps). 前処理はデータセットを書き出す前に決まるので, 例の学習済みの
 # モデルと同じ手順を下書きに入れる. 音声の特徴の抽出の前には, Whisper が
 # 学んだ 16 kHz にそろえる resample と, feature extractor が受ける 1 チャン
 # ネルにする mix_channels を置く. 文は同じモデルの tokenizer で番号にする.
@@ -290,7 +290,7 @@ EXAMPLE_ITEM_STEPS = {
 }
 
 # 勧める同梱の例に合う, レシピの下書きの正解の手順 (ML-EDA の
-# target_steps). 文は番号にする手順で, 語彙は例の既製のモデルと同じ
+# target_steps). 文は番号にする手順で, 語彙は例の学習済みのモデルと同じ
 # tokenizer, 並びの長さは既定の 128. 言語と課題は書かない (tokenizer の
 # 既定). 版は書かず, ML-EDA が当てはめるときにハッシュに固定する. 時間の
 # 区間は区間を刻みごとのクラスにする手順で, 刻みの秒は ML-EDA の既定
@@ -311,13 +311,13 @@ EXAMPLE_TARGET_STEPS = {
 }
 
 # 図面やプログラムのように決まった書き方の文 (form.py の WRITTEN_SHAPES) を
-# 文から出すときに, 勧める同梱の例の代わりにレシピの下書きに書く既製のモデル.
+# 文から出すときに, 勧める同梱の例の代わりにレシピの下書きに書く学習済みのモデル.
 # 翻訳の Marian の tokenizer は改行を空白に変えるので, プログラムの行と字下げ
 # が消える. BART は改行も記号も元の文のまま戻せる. モデルの定義で文を出す
 # ノードの部品 (AutoModelForSeq2SeqLM) は同じ
 WRITTEN_MODELS = {"pretrained_text_to_text": "facebook/bart-base"}
 
-# 元の文が日本語のときに勧める既製のモデル. 文字を UTF-8 のバイトに分けるので
+# 元の文が日本語のときに勧める学習済みのモデル. 文字を UTF-8 のバイトに分けるので
 # どの言語も読めて, 改行と字下げも残る. 日本語だけで学んだ T5 は, 翻訳の
 # Marian と同じく改行を空白に変える
 MULTILINGUAL_WRITER = "google/byt5-small"
@@ -351,12 +351,12 @@ def decision_of(problem: dict) -> Optional[dict]:
     Returns
     ----------
     decision: Optional[dict]
-        意思決定 (選ぶと振り分けには当たりのクラスを足す. 意思決定しない
+        意思決定 (選ぶと振り分けには陽性クラスを足す. 意思決定しない
         か, 位置を決めて動かす型なら None)
     """
-    # 損得と制約はそのまま, 当たりのクラスは機械学習の役割から. 位置を
+    # 損得と制約はそのまま, 陽性クラスは機械学習の役割から. 位置を
     # 決めて動かす型は ML-Inference にまだ無いので渡さない (成功とみなす
-    # ずれの上限は学習の雛形が許容範囲に入った割合に使う)
+    # ずれの上限は学習のテンプレートが許容範囲に入った割合に使う)
     raw = active_value(problem, "action.decision")
     if not raw or raw.get("type") in ("none", "move"):
         return None
@@ -377,7 +377,7 @@ def decision_of(problem: dict) -> Optional[dict]:
 
 def model_example(problem: dict) -> Optional[str]:
     """
-    役割に合う, モデルの作成の雛形 (ML-ModelControl の同梱の例) の名前
+    役割に合う, モデルの作成のテンプレート (ML-ModelControl の同梱の例) の名前
     を返す関数
 
     Parameters
@@ -393,9 +393,9 @@ def model_example(problem: dict) -> Optional[str]:
         それ以外で作り方が一から学習でないか, 合う例が無い役割は None)
     """
     # 段に分けた問題は段を選んでから
-    require_single(problem, "モデルの作成・選定の雛形の名前")
+    require_single(problem, "モデルの作成・選定のテンプレートの名前")
 
-    # 型 assembly の例は部品の組と入力の種類から (既製の重みを読む例もある)
+    # 型 assembly の例は部品の組と入力の種類から (学習済みの重みを読む例もある)
     problem = upgrade_problem(problem)
     found = assembly_of(problem)
     if found is not None and found["output_part"] == "array":
@@ -412,9 +412,9 @@ def model_example(problem: dict) -> Optional[str]:
         )
         return example
 
-    # 同梱の例は既製の重みを読む部品を持たない学習前の定義なので, 一から
-    # 学習するときだけ. 既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は,
-    # この表の役割では雛形を書き出せない (列の予測だけ) ので勧めない.
+    # 同梱の例は学習済みの重みを読む部品を持たない学習前の定義なので, 一から
+    # 学習するときだけ. 学習済みの重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は,
+    # この表の役割ではテンプレートを書き出せない (列の予測だけ) ので勧めない.
     # 作り方を答えていないか, 選べない作り方の答えが残っていても無し
     # (要らなくなった問いの古い答えは除外)
     if active_value(problem, f"{PART}.method") != "scratch":
@@ -434,7 +434,7 @@ def model_example(problem: dict) -> Optional[str]:
     example = MODEL_EXAMPLES.get(key)
 
     # 異常の検知の距離に基づく度合い (モデル無し) と, 方策の頭 (入力と出力
-    # が 1 つずつの約束が同梱の例と別の形) の雛形無し
+    # が 1 つずつの約束が同梱の例と別の形) のテンプレート無し
     if is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") != "autoencoder"
     ):
@@ -598,7 +598,7 @@ def recipe_decoding(recipe: Optional[dict]) -> str:
 
 def image_processed(recipe: Optional[dict]) -> bool:
     """
-    データセットのレシピが, 既製のモデルの画像の前処理をかけたものかを返す
+    データセットのレシピが, 学習済みのモデルの画像の前処理をかけたものかを返す
     関数
 
     Parameters
@@ -625,7 +625,7 @@ def recipe_model_example(
     """
     勧める同梱の例を, データセットのレシピに合う例に替える関数
 
-    文の戻し方と, 既製のモデルの画像の前処理をかけたかで替える. 受け渡しの
+    文の戻し方と, 学習済みのモデルの画像の前処理をかけたかで替える. 受け渡しの
     model.example と column_model_example はレシピを知らずに決めるので,
     モデルの作成・選定の段階は, データセットを書き出した後にこの関数で例を
     決め直す
@@ -700,7 +700,7 @@ def assembly_of(problem: dict) -> Optional[dict]:
 def writer_of(stages: dict) -> Optional[str]:
     """
     決まった書き方の文 (図面やプログラムなど) を文から出す課題で, 勧める例の
-    モデルの代わりに使う既製のモデルを返す関数
+    モデルの代わりに使う学習済みのモデルを返す関数
 
     Parameters
     ----------
@@ -710,7 +710,7 @@ def writer_of(stages: dict) -> Optional[str]:
     Returns
     ----------
     model: Optional[str]
-        WRITTEN_MODELS の既製のモデルの名前 (決まった書き方の文を出さないか,
+        WRITTEN_MODELS の学習済みのモデルの名前 (決まった書き方の文を出さないか,
         例のモデルのままで改行が残るなら None)
     """
     items = (stages.get("form") or {}).get("items", [])
@@ -773,7 +773,7 @@ def is_column_distribution(problem: dict) -> bool:
 
 def column_examples(problem: dict) -> dict[tuple[str, str], str]:
     """
-    列の予測の雛形の対応表を, 問題の設定の作り方で選ぶ関数
+    列の予測のテンプレートの対応表を, 問題の設定の作り方で選ぶ関数
 
     Parameters
     ----------
@@ -783,7 +783,7 @@ def column_examples(problem: dict) -> dict[tuple[str, str], str]:
     Returns
     ----------
     examples: dict[tuple[str, str], str]
-        一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを元に学ぶなら
+        一から学習なら COLUMN_MODEL_EXAMPLES, 学習済みの重みを元に学ぶなら
         BASED_COLUMN_MODEL_EXAMPLES (元にする公開のモデルの記録があれば,
         その入力の種類は LAYER_EXAMPLES). 作り方を答えていないか, 選べない
         作り方の答えが残っていれば空
@@ -804,14 +804,14 @@ def column_examples(problem: dict) -> dict[tuple[str, str], str]:
 
 def column_model_applies(problem: dict) -> bool:
     """
-    列の予測 (分類, 回帰, 時系列の予測) の雛形が, 問題の設定から当たるかを
+    列の予測 (分類, 回帰, 時系列の予測) のテンプレートが, 問題の設定から当たるかを
     返す関数
 
     入力の種類 (画像, 文, 音声, 点群, 表) は入れたデータセットで決まるので,
     ここでは求めない.
-    当たるのは, 列の予測 (予測で正解の種類が列) を一から学習するか既製の
+    当たるのは, 列の予測 (予測で正解の種類が列) を一から学習するか学習済みの
     重みを元に学び, タスクが作り方の対応表 (一から学習は
-    COLUMN_MODEL_EXAMPLES, 既製の重みは BASED_COLUMN_MODEL_EXAMPLES) にある
+    COLUMN_MODEL_EXAMPLES, 学習済みの重みは BASED_COLUMN_MODEL_EXAMPLES) にある
     とき
 
     Parameters
@@ -822,10 +822,10 @@ def column_model_applies(problem: dict) -> bool:
     Returns
     ----------
     applies: bool
-        雛形が当たるか (入力の種類によって None になることはある)
+        テンプレートが当たるか (入力の種類によって None になることはある)
     """
     # 段に分けた問題は段を選んでから
-    require_single(problem, "モデルの作成・選定の雛形の名前")
+    require_single(problem, "モデルの作成・選定のテンプレートの名前")
 
     # 作り方で対応表を選ぶ (作り方を答えていないか, 選べない作り方なら無し)
     problem = upgrade_problem(problem)
@@ -843,13 +843,13 @@ def column_model_example(
     problem: dict, input_kind: Optional[str]
 ) -> Optional[str]:
     """
-    一から学習するか既製の重みを元に学ぶ列の予測 (分類, 回帰, 時系列の予測)
-    の, モデルの作成の雛形の名前を返す関数
+    一から学習するか学習済みの重みを元に学ぶ列の予測 (分類, 回帰, 時系列の予測)
+    の, モデルの作成のテンプレートの名前を返す関数
 
     問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
     で決まる入力の種類 (画像, 文, 音声, 表) は受け取って引く. 対応表は作り方で
-    選ぶ (column_examples). 問題の設定だけで決まる雛形は model_example. 画像
-    は, 前処理のかけ方で雛形が替わるので, 返した名前をデータセットのレシピと
+    選ぶ (column_examples). 問題の設定だけで決まるテンプレートは model_example. 画像
+    は, 前処理のかけ方でテンプレートが替わるので, 返した名前をデータセットのレシピと
     ともに recipe_model_example に渡して決め直す
 
     Parameters
@@ -865,7 +865,7 @@ def column_model_example(
     Returns
     ----------
     example: Optional[str]
-        同梱の例の名前 (一から学習なら COLUMN_MODEL_EXAMPLES, 既製の重みを
+        同梱の例の名前 (一から学習なら COLUMN_MODEL_EXAMPLES, 学習済みの重みを
         元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES. 列の予測でないか, 作り方と
         タスクと入力の種類に合う例が無ければ None)
     """
@@ -911,12 +911,13 @@ def guard_of(problem: dict) -> Optional[dict]:
     Returns
     ----------
     guard: Optional[dict]
-        name, unit, better (lower か higher), line (守る線. 有限の数),
+        name, unit, better (lower か higher), line (しきい値. 有限の数),
         measure (測り方), counted (たどり直しで数える量の名前. 指さない
         なら None. どれも答えていなければ None. 名前を答えていなければ
         全体が None)
     """
-    # 名前のある守る指標だけ (空の文, 崩れた向き, 有限の数でない線は None)
+    # 名前のある守る指標だけ (空の文, 崩れた向き, 有限の数でない
+    # しきい値は None)
     name = active_value(problem, "issue.guard.name")
     if not isinstance(name, str) or not name.strip():
         return None
@@ -997,7 +998,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     Returns
     ----------
     stages: dict
-        data (データの分析), model (モデルの作成. 雛形の名前 example も),
+        data (データの分析), model (モデルの作成. テンプレートの名前 example も),
         training (学習・評価. 最良を選ぶ指標 metric, 監視する指標 monitor
         と向き mode も), inference (推論. ML-Inference が読む形の意思決定
         decision と, ガードレール指標 guard も) ごとの値と,
@@ -1126,7 +1127,7 @@ def part_link(problem: dict, index: int) -> dict:
         id (段の名前), index, final (最後の段か), outputs (出力の列),
         inputs (つなぎ. part, output, column の並び), uses (ほかの段から
         受け取るもの. part, gives, how の並び. 使い方が無ければ how は
-        None), own (合う雛形の無い段か. 学習のプロジェクトも推論パッケージも
+        None), own (合うテンプレートの無い段か. 学習のプロジェクトも推論パッケージも
         無い), project (書き出した学習のプロジェクトの場所. 記録が無ければ
         None)
     """
@@ -1212,7 +1213,7 @@ def stage_needs(
     needs: dict
         data, model, train, infer ごとの {"needed": bool}. infer は学習を
         要するか training も持つ (どの作り方も学習するので, 機械学習を使う
-        なら真. 機械学習を使わないなら偽). 合う雛形が無い問題は, 学習の
+        なら真. 機械学習を使わないなら偽). 合うテンプレートが無い問題は, 学習の
         コードを自分で用意するので, どの段階も要らない. 書いた式から組み
         立てる問題は, 学習の段階と, データを使うならデータの分析の段階と, 学習
         の後に使う値を計算できるなら推論の段階だけが要る. 要らない理由の文を
@@ -1938,7 +1939,7 @@ def anomaly_decision(problem: dict) -> Optional[dict]:
         type (triage) と capacity (回せる件数の上限) だけの振り分け
         (異常の検知でなければ None)
     """
-    # 度合いの上位から上限まで回す (損得の値と当たりのクラスは持たない)
+    # 度合いの上位から上限まで回す (損得の値と陽性クラスは持たない)
     anomaly = anomaly_of(problem)
     if anomaly is None:
         return None
@@ -2054,7 +2055,7 @@ def treat_decision(problem: dict) -> Optional[dict]:
         type (treat) と budget (配る数の上限. 整数) だけの配る判断 (効果の
         見積もりでないか, 配る判断でなければ None)
     """
-    # 効果の上位から上限まで配る判断 (損得の値と当たりのクラスは無し)
+    # 効果の上位から上限まで配る判断 (損得の値と陽性クラスは無し)
     raw = active_value(problem, "action.decision")
     if not is_uplift_part(problem) or not isinstance(raw, dict) or (
         raw.get("type") != "treat"
@@ -2300,7 +2301,7 @@ def order_decision(problem: dict) -> Optional[dict]:
 
 def is_own(problem: dict) -> bool:
     """
-    合う雛形が無いと答えた問題かを返す関数
+    合うテンプレートが無いと答えた問題かを返す関数
 
     Parameters
     ----------
@@ -2310,7 +2311,7 @@ def is_own(problem: dict) -> bool:
     Returns
     ----------
     own: bool
-        機械学習を使い, 雛形が「合う雛形は無い」か
+        機械学習を使い, テンプレートが「合うテンプレートは無い」か
     """
     # 使わない問題に残った古い答えは除く
     own = active_value(problem, f"{PART}.role") == OWN
@@ -2330,12 +2331,12 @@ def form_of(problem: dict) -> Optional[dict]:
     Returns
     ----------
     form: Optional[dict]
-        own (合う雛形が無いか) と, items (id, name, value, texts の並び.
-        name は短い名前, value は答え, texts は画面の言葉の並び). 合う雛形
+        own (合うテンプレートが無いか) と, items (id, name, value, texts の並び.
+        name は短い名前, value は答え, texts は画面の言葉の並び). 合うテンプレート
         が無い問題でなく, 課題の形にも答えていなければ None
     """
     # 段の中の答えと, 段をまたいで 1 つの答え. 選択肢の値は言葉に直す.
-    # 役割から決まる手元に残したいものは, 答えたものではないので入れない
+    # 役割から決まる成果物は, 答えたものではないので入れない
     names = {f"{PART}.{key}": name for key, name in FORM_NAMES.items()}
     items = []
     for key, name in (names | SHARED_NAMES).items():
@@ -2368,14 +2369,14 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (その他と, 雛形が記録しない指標は代わりの指標), monitor
+        metric (その他と, テンプレートが記録しない指標は代わりの指標), monitor
         (valid/<指標>), mode (min か max), other (その他なら書いた名前
-        name と向き better の辞書. 雛形が記録しない指標なら, name は指標
+        name と向き better の辞書. テンプレートが記録しない指標なら, name は指標
         の表の値で, better は表の向き. 他は None). 異常の検知の距離に
-        基づく度合い (学習しない) の場合と, 雛形を使わない場合は other の
+        基づく度合い (学習しない) の場合と, テンプレートを使わない場合は other の
         他も全て None
     """
-    # 学習しない異常の検知の距離に基づく度合いと, 雛形を使わない問題は指標
+    # 学習しない異常の検知の距離に基づく度合いと, テンプレートを使わない問題は指標
     # を問わない
     metric = active_value(problem, f"{PART}.evaluation.metric")
     distance = is_anomaly_part(problem) and (
@@ -2386,10 +2387,10 @@ def training_of(problem: dict) -> dict:
                                     "mode": None, "other": None}
         return training
 
-    # その他は雛形が記録しないので, 名前と向きを残して代わりの指標で
+    # その他はテンプレートが記録しないので, 名前と向きを残して代わりの指標で
     # 選ぶ. 学習の監視は, バッチの平均で書ける指標 (RMSE は二乗誤差で,
     # 生成して比で数える指標と数値の配列は loss で選ぶ)
-    # 雛形が記録しない表の指標も同じく, 表の値と向きを残す (画面は
+    # テンプレートが記録しない表の指標も同じく, 表の値と向きを残す (画面は
     # METRIC_NAMES で名前を引く)
     other = None
     unrecorded = unrecorded_metric(problem)
@@ -2803,7 +2804,7 @@ def describe(
         downstream = value(problem, f"{PART}.downstream")
         sentences.append(
             f"{'予測' if predicts else '出力'}の使い道: {names[consumer]}"
-            + (f"。後段が求めるもの: {downstream}" if downstream else "")
+            + (f"。下流が求めるもの: {downstream}" if downstream else "")
         )
     decision = value(problem, "action.decision")
     if isinstance(decision, dict) and (
@@ -2860,33 +2861,33 @@ def describe(
 
 def own_texts(problem: dict) -> list[str]:
     """
-    合う雛形が無い問題の, 学習のコードをどうするかの文を作る関数
+    合うテンプレートが無い問題の, 学習のコードをどうするかの文を作る関数
 
     Parameters
     ----------
     problem: dict
-        問題の設定 (合う雛形が無いと答えたもの)
+        問題の設定 (合うテンプレートが無いと答えたもの)
 
     Returns
     ----------
     texts: list[str]
-        要約の文 (自分で用意するか, 学ばないので要らないか. 雛形に足りない
+        要約の文 (自分で用意するか, 学ばないので要らないか. テンプレートに足りない
         ものがあれば, その文も)
     """
-    # 合う雛形があっても, 自分で「合う雛形は無い」を選べる
+    # 合うテンプレートがあっても, 自分で「合うテンプレートは無い」を選べる
     support = form_support(problem)
     status = None if support is None else support["status"]
     if status == "untrained":
         texts = ["学習のコード: 学ばない課題なので、要らない"]
     elif status == "ready":
-        texts = ["学習のコード: 雛形を使わずに、自分で用意する"]
+        texts = ["学習のコード: テンプレートを使わずに、自分で用意する"]
     elif status in ("stages", "some_stages", "partial"):
-        texts = ["学習のコード: 答えの全てに合う雛形が無いので、自分で用意する"]
+        texts = ["学習のコード: 答えの全てに合うテンプレートが無いので、自分で用意する"]
     else:
-        texts = ["学習のコード: 合う雛形が無いので、自分で用意する"]
+        texts = ["学習のコード: 合うテンプレートが無いので、自分で用意する"]
     if support is not None and status not in ("untrained", "ready"):
         state = support["text"].removeprefix(NO_TEMPLATE)
-        texts.append(f"雛形の状況: {state.removeprefix(NOT_WHOLE)}")
+        texts.append(f"テンプレートの状況: {state.removeprefix(NOT_WHOLE)}")
     if status != "untrained":
         texts.append(COMPOSE_STEP)
     elif support is not None and SOLVE_STEP in support["next"]:
@@ -3177,7 +3178,7 @@ def guard_text(guard: dict) -> str:
                      + ("超えない" if guard["better"] == "lower"
                         else "下回らない"))
     elif line is not None:
-        parts.append(f"守る線 {number_text(line)}")
+        parts.append(f"しきい値 {number_text(line)}")
     if guard.get("measure"):
         parts.append(f"測り方: {guard['measure']}")
     text = f"ガードレール指標: {str(guard['name']).strip()}" + (

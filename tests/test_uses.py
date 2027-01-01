@@ -24,7 +24,7 @@ USES = [{"part": FIRST, "gives": "representation", "how": "固定して入力に
 
 def stepped_problem() -> dict:
     """
-    合う雛形の無い 2 つの段 (音声の潜在空間と, それを使う読み上げ) に分けた
+    合うテンプレートの無い 2 つの段 (音声の潜在空間と, それを使う読み上げ) に分けた
     問題の設定を作る関数
 
     Parameters
@@ -117,14 +117,14 @@ def errors_of(problem: dict) -> list[str]:
 
 def test_columns_only_problem_is_unchanged() -> None:
     """
-    全ての段に雛形がある問題では, 列のつなぎだけを問う
+    全ての段にテンプレートがある問題では, 列のつなぎだけを問う
     """
     assert link_ids(umbrella_problem()) == {"ml.parts.1.from": True}
 
 
 def test_own_parts_pass_representation() -> None:
     """
-    合う雛形の無い段は, 前の段の表現を受け取ると答えれば先へ進める
+    合うテンプレートの無い段は, 前の段の表現を受け取ると答えれば先へ進める
     """
     problem = stepped_problem()
     assert get_value(problem, "ml.parts.0.role") == OWN
@@ -139,7 +139,7 @@ def test_own_parts_pass_representation() -> None:
     assert (f"「{SECOND}」の段が受け取るもの: 「{FIRST}」の段の表現 "
             "(固定して入力に)。") in lines
 
-    # 推論の段階が, 雛形の無い段を見分けて除くための値
+    # 推論の段階が, テンプレートの無い段を見分けて除くための値
     chain = chain_of(problem)
     assert [item["own"] for item in chain["parts"]] == [True, True]
     assert chain["parts"][1]["uses"] == USES
@@ -166,7 +166,7 @@ def test_later_part_can_be_used() -> None:
 
 def test_template_part_can_use_own_part() -> None:
     """
-    雛形のある段も, 合う雛形の無い段から受け取れる. 学習のコードには入ら
+    テンプレートのある段も, 合うテンプレートの無い段から受け取れる. 学習のコードには入ら
     ないことを伝える
     """
     problem = umbrella_problem()
@@ -235,7 +235,7 @@ def test_unknown_part_is_an_error() -> None:
 
 def last_own_problem() -> dict:
     """
-    傘の問題に 3 段目を足し, 列のつなぎに答えた後で合う雛形の無い段に決めた
+    傘の問題に 3 段目を足し, 列のつなぎに答えた後で合うテンプレートの無い段に決めた
     問題の設定を作る関数
 
     Parameters
@@ -268,7 +268,7 @@ def last_own_problem() -> dict:
 
 def test_columns_answered_first_do_not_block() -> None:
     """
-    列のつなぎに先に答えた段が合う雛形の無い段に決まっても, 先へ進める.
+    列のつなぎに先に答えた段が合うテンプレートの無い段に決まっても, 先へ進める.
     つなぎの答えは消さず, 要約と受け渡しには出さない
     """
     problem = last_own_problem()
@@ -285,8 +285,8 @@ def test_columns_answered_first_do_not_block() -> None:
 
 def test_own_part_has_no_output_columns() -> None:
     """
-    雛形のある段を合う雛形の無い段に替えると出力の列は無くなり, 後ろの段の
-    つなぎは読まずに, 受け取るもので答える. 雛形に戻せばつなぎも戻る
+    テンプレートのある段を合うテンプレートの無い段に替えると出力の列は無くなり, 後ろの段の
+    つなぎは読まずに, 受け取るもので答える. テンプレートに戻せばつなぎも戻る
     """
     original = umbrella_problem()
     problem = answer(original, "ml.parts.0.role", OWN)
@@ -300,7 +300,7 @@ def test_own_part_has_no_output_columns() -> None:
     kept = answer(problem, "ml.parts.0.keeps", ["representation"])
     assert chain_of(kept)["parts"][1]["inputs"] == []
 
-    # 雛形に戻せば元の答えに戻る
+    # テンプレートに戻せば元の答えに戻る
     back = answer(problem, "ml.parts.0.role", "predict")
     assert part_outputs(back, 0) == part_outputs(original, 0)
     assert links_of(back, 1, "from") == links_of(original, 1, "from") != []
@@ -308,8 +308,8 @@ def test_own_part_has_no_output_columns() -> None:
 
 def test_link_to_own_part_is_not_an_answer() -> None:
     """
-    3 段目が 1 段目だけにつないでいるとき, 1 段目を合う雛形の無い段に替えると,
-    読まないつなぎを答えに数えずに聞き直す. 雛形に戻せば元の答えに戻る
+    3 段目が 1 段目だけにつないでいるとき, 1 段目を合うテンプレートの無い段に替えると,
+    読まないつなぎを答えに数えずに聞き直す. テンプレートに戻せば元の答えに戻る
     """
     original = add_part(umbrella_problem(), "次")
     original = answer(original, "ml.parts.2.role", "predict")
@@ -330,8 +330,8 @@ def test_link_to_own_part_is_not_an_answer() -> None:
 
 def test_part_after_columnless_part_asks_uses() -> None:
     """
-    表の列を予測しない段の後ろの段は, 雛形を決める前から, 雛形のある段に
-    決めても合う雛形の無い段に決めても, つなげる列の無いつなぎでなく受け取る
+    表の列を予測しない段の後ろの段は, テンプレートを決める前から, テンプレートのある段に
+    決めても合うテンプレートの無い段に決めても, つなげる列の無いつなぎでなく受け取る
     ものを聞き, 答えれば error が残らない (何かを決める課題では, 効果の
     見積もりは最後の段にしか置けないので, 作る課題で確認する)
     """
@@ -409,9 +409,9 @@ def test_part_without_column_inputs_asks_uses(
     role: str, kind: Optional[str], autonomous: Optional[bool]
 ) -> None:
     """
-    前の段が表の列を予測しても, 表の列を入力にしない雛形の段では, 列の
+    前の段が表の列を予測しても, 表の列を入力にしないテンプレートの段では, 列の
     つなぎを聞かずに, 受け取るものを聞く. 残っている列のつなぎは読まず,
-    表の列を入力にする雛形に戻せば戻る
+    表の列を入力にするテンプレートに戻せば戻る
     """
     problem = umbrella_problem()
     part = problem["ml"]["parts"][1]
@@ -432,14 +432,14 @@ def test_part_without_column_inputs_asks_uses(
         set_value(problem, "ml.parts.1.autonomous", False)
         assert links_of(problem, 1, "from") == links
 
-    # 表の列を入力にする雛形に戻した段
+    # 表の列を入力にするテンプレートに戻した段
     problem["ml"]["parts"][1] = part
     assert links_of(problem, 1, "from") == links
 
 
 def test_unread_uses_are_told_after_template() -> None:
     """
-    受け取るものを学習のコードが読まないことは, 雛形のある段に決まってから
+    受け取るものを学習のコードが読まないことは, テンプレートのある段に決まってから
     伝える
     """
     problem = add_part(
@@ -456,7 +456,7 @@ def test_unread_uses_are_told_after_template() -> None:
 
 def test_undecided_part_does_not_ask_empty_links() -> None:
     """
-    前の段の出力の列がまだ決まらないうちは, 足した段の雛形を決めるまで,
+    前の段の出力の列がまだ決まらないうちは, 足した段のテンプレートを決めるまで,
     選べる列の無いつなぎを問わない
     """
     problem = answer(new_problem("試し"), "issue.kind", "decide")
@@ -505,7 +505,7 @@ def test_unused_part_is_told() -> None:
 
 def test_used_part_is_not_told() -> None:
     """
-    雛形のある段の作ったものを, 合う雛形の無い段が受け取れば, 出力の列に
+    テンプレートのある段の作ったものを, 合うテンプレートの無い段が受け取れば, 出力の列に
     つないでいないことも役割も伝えない. 列を予測しない段でも同じ
     """
     problem = answer(last_own_problem(), "ml.parts.2.uses",

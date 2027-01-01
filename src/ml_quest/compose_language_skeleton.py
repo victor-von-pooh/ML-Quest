@@ -1,4 +1,4 @@
-# 役割「式で組み立てる」で, 既製の言語モデルを調整するときの, 書き出すコードの
+# 役割「式で組み立てる」で, 学習済みの言語モデルを調整するときの, 書き出すコードの
 # 部分. 文の列をモデルと同じ tokenizer で番号の並びにし, 学習の前と後に, 学習に
 # 使っていない問いへ実際に答えを書かせる
 import inspect
@@ -26,11 +26,11 @@ LANGUAGE_LIBRARY = "huggingface"
 LORA_LIBRARY = "peft"
 
 # 学習率 (LoRA の足した重みだけを学習するときと, 全ての重みを学習するとき).
-# 既製のモデルの重みは, 大きく動かすと元の能力が崩れる
+# 学習済みのモデルの重みは, 大きく動かすと元の能力が崩れる
 LORA_RATE = 2e-4
 WHOLE_RATE = 2e-5
 
-# 更新の回数の目安と, エポック数の下と上. 既製のモデルの調整は少ない回数で終わ
+# 更新の回数の目安と, エポック数の下と上. 学習済みのモデルの調整は少ない回数で終わ
 # り, 何度も同じ文を見せると, 覚えるだけになる
 LANGUAGE_UPDATES = 600
 LANGUAGE_EPOCHS = (1, 20)
@@ -220,7 +220,7 @@ def read_tokenizer(networks: dict) -> Any:
     Parameters
     ----------
     networks: dict
-        名前から, 既製のモデル
+        名前から, 学習済みのモデル
 
     Returns
     ----------
@@ -1157,7 +1157,7 @@ AutoTokenizer.from_pretrained(place).save_pretrained("tuned")
 
 def fixed_names(reading: Reading) -> list[str]:
     """
-    手本にする, 固定した既製のモデルの名前を返す関数
+    手本にする, 固定した学習済みのモデルの名前を返す関数
 
     Parameters
     ----------
@@ -1179,7 +1179,7 @@ def fixed_names(reading: Reading) -> list[str]:
 
 def language_rate(reading: Reading) -> str:
     """
-    config に書く, 既製のモデルの学習率を返す関数
+    config に書く, 学習済みのモデルの学習率を返す関数
 
     Parameters
     ----------
@@ -1320,7 +1320,7 @@ def language_changes(reading: Reading) -> list[str]:
 
 def ready_spec(row: Any, root: Path) -> dict:
     """
-    既製のモデルの定義を書く関数
+    学習済みのモデルの定義を書く関数
 
     Parameters
     ----------
@@ -1407,7 +1407,7 @@ def ready_spec(row: Any, root: Path) -> dict:
         return spec
     spec = {
         "format_version": 1, "name": "default",
-        "description": "既製の言語モデル。続きのトークンごとの点を出す。",
+        "description": "学習済みの言語モデル。続きのトークンごとの点を出す。",
         "inputs": {
             "input_ids": {"shape": [2, 16], "dtype": "int64"},
             "attention_mask": {"shape": [2, 16], "dtype": "int64",
@@ -1427,7 +1427,7 @@ def ready_spec(row: Any, root: Path) -> dict:
 
 def ready_params(spec: dict) -> dict:
     """
-    定義の中の, 既製のモデルの部品の引数を返す関数
+    定義の中の, 学習済みのモデルの部品の引数を返す関数
 
     Parameters
     ----------
@@ -1454,12 +1454,12 @@ def ready_params(spec: dict) -> dict:
 
 def replaced_params(text: str, name: str, layer: Optional[int]) -> str:
     """
-    定義の文の, 既製のモデルの名前と層の番号の所だけを書き替える関数
+    定義の文の, 学習済みのモデルの名前と層の番号の所だけを書き替える関数
 
     Parameters
     ----------
     text: str
-        定義の文 (YAML. 既製のモデルの部品が 1 つで, 名前がある)
+        定義の文 (YAML. 学習済みのモデルの部品が 1 つで, 名前がある)
     name: str
         新しい名前
     layer: Optional[int]
@@ -1506,7 +1506,7 @@ def replaced_params(text: str, name: str, layer: Optional[int]) -> str:
 
 def rename_ready(file: Path, row: dict, root: Path) -> bool:
     """
-    前に書き出した定義の, 既製のモデルの名前と層の番号だけを新しくする関数
+    前に書き出した定義の, 学習済みのモデルの名前と層の番号だけを新しくする関数
 
     定義は手で直せるので, 書き出し直しても残す. 名前と番号まで残すと, 画面で選
     んだものと違うモデルや層が使われる. モデルの種類か, 画像と音のモデルの出す
@@ -1525,7 +1525,7 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
     Returns
     ----------
     renamed: bool
-        書き替えたか (同じモデルの同じ層か, 既製のモデルの部品が 1 つに決まらな
+        書き替えたか (同じモデルの同じ層か, 学習済みのモデルの部品が 1 つに決まらな
         ければ False)
     """
     text = file.read_text(encoding="utf-8")
@@ -1565,13 +1565,13 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
 
 def turned_ready(spec: dict, fresh: dict) -> bool:
     """
-    既製のモデルの定義の, 種類か出すものか, 読める画像の大きさが替わったかを返す
+    学習済みのモデルの定義の, 種類か出すものか, 読める画像の大きさが替わったかを返す
     関数
 
     Parameters
     ----------
     spec: dict
-        前に書き出した定義 (既製のモデルの部品が 1 つ)
+        前に書き出した定義 (学習済みのモデルの部品が 1 つ)
     fresh: dict
         新しく書く定義
 
@@ -1603,7 +1603,7 @@ READY_PART = Template(
 
 def build_ready(name: str, row: Any, spec: Path) -> torch.nn.Module:
     """
-    既製のモデルを, 定義から組み立てる関数
+    学習済みのモデルを, 定義から組み立てる関数
 
     Parameters
     ----------
@@ -1654,7 +1654,7 @@ def build_ready(name: str, row: Any, spec: Path) -> torch.nn.Module:
 
 def stop_loading(name: str, place: str, error: Exception) -> None:
     """
-    既製のモデルを読み込めないときに, 直す所を伝えて終える関数
+    学習済みのモデルを読み込めないときに, 直す所を伝えて終える関数
 
     Parameters
     ----------

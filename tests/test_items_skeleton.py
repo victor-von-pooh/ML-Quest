@@ -179,7 +179,7 @@ def train(project: Path, *overrides: str) -> None:
 @pytest.mark.parametrize("kind", ["mask", "point_cloud"])
 def test_items_project(tmp_path: Path, kind: str) -> None:
     """
-    データを入れずに, ファイルの組の雛形を書き出せることを確かめる関数
+    データを入れずに, ファイルの組のテンプレートを書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -308,7 +308,7 @@ def test_items_refused() -> None:
 
 def test_items_with_data(tmp_path: Path) -> None:
     """
-    バージョン 2 のデータセットを入れ, 雛形に写して学習まで通ることを確かめる
+    バージョン 2 のデータセットを入れ, テンプレートに写して学習まで通ることを確かめる
     関数 (ML-Found と PyTorch が無ければ学習は飛ばす)
 
     Parameters
@@ -392,7 +392,7 @@ def test_items_with_data(tmp_path: Path) -> None:
 def test_items_version3(tmp_path: Path) -> None:
     """
     中身の手順をかけたバージョン 3 のデータセットをバージョン 2 と同じく入れ, 手順を見せ,
-    雛形に写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
+    テンプレートに写して学習まで通ることを確かめる関数 (ML-Found と PyTorch が
     無ければ学習は飛ばす)
 
     Parameters
@@ -811,7 +811,7 @@ def test_mask_miou(tmp_path: Path) -> None:
 def test_mask_miou_reported(tmp_path: Path) -> None:
     """
     画像の領域で mIoU を選んでも, 問題の設定から今のやり方での指標の値を
-    問い, 範囲を確かめ, 雛形が選んだ名前で並べることを確かめる関数
+    問い, 範囲を確かめ, テンプレートが選んだ名前で並べることを確かめる関数
 
     Parameters
     ----------
@@ -841,7 +841,7 @@ def test_mask_miou_reported(tmp_path: Path) -> None:
         assert not [entry for entry in check(answer(problem, key, 0.85))
                     if entry["id"] == key]
 
-        # 雛形は選んだ名前で並べ, README も同じ名前と数え方
+        # テンプレートは選んだ名前で並べ, README も同じ名前と数え方
         project = tmp_path / metric
         make_project(answer(problem, key, 0.5), project)
         script = (project / "train.py").read_text(encoding="utf-8")

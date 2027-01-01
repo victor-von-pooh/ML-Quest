@@ -296,7 +296,7 @@ def test_kinds_are_gathered(tmp_path: Path, place: str) -> None:
     texts = {item["name"]: item["text"] for item in known_names(problem)}
     assert "force" in texts["array"] and "moved" in texts["target"]
 
-    # 書き出す材料の下書きは, 正解を除いた種類
+    # 書き出す入力データの下書きは, 正解を除いた種類
     recipe = recipe_from(problem)["recipe"]
     assert [item["name"] for item in recipe["materials"]] == ["heat"]
 

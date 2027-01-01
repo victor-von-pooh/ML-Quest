@@ -1,5 +1,5 @@
 """
-残したいものの答えだけが雛形と違う課題で, 学習のコードを書き出せて, その
+成果物の答えだけがテンプレートと違う課題で, 学習のコードを書き出せて, その
 モデルを使って自分ですることを必ず伝えることを確認するテスト
 """
 
@@ -32,10 +32,10 @@ COLUMNS = ["heat", "speed", "width", "wave", "strength"]
 # モデルを使っても残せないもの (1 件ごとの正しさや出力からは得られない)
 NEVER = ("work", "behavior", "representation", "finding")
 
-# 残したいものの値から, 画面の言葉
+# 成果物の値から, 画面の言葉
 KEEP_NAMES = {item["value"]: short_label(item) for item in KEEPS}
 
-# 残したいもの, 材料, 出すものの形, 手がかりと, 注意の文
+# 成果物, 入力データ, 出すものの形, 手がかりと, 注意の文
 CASES = {
     "計算をまねて良い解を探す": (
         ("solution", "table", "series", "simulation"),
@@ -68,9 +68,9 @@ def data_problem(material: str, keep: str, root: Path) -> dict:
     Parameters
     ----------
     material: str
-        材料 (text なら文のデータを入れる)
+        入力データ (text なら文のデータを入れる)
     keep: str
-        手元に残したいもの (データを置くフォルダの名前に使う)
+        成果物 (データを置くフォルダの名前に使う)
     root: Path
         データを置く場所
 
@@ -103,7 +103,7 @@ def answered_problem(problem: dict, values: tuple) -> dict:
     problem: dict
         問題の設定 (data_problem の結果)
     values: tuple
-        手元に残したいもの, 材料, 出すものの形, 手がかりの値
+        成果物, 入力データ, 出すものの形, 手がかりの値
 
     Returns
     ----------
@@ -133,9 +133,9 @@ def answered_problem(problem: dict, values: tuple) -> dict:
 
 def test_table_has_one_place_to_edit() -> None:
     """
-    自分で求めるものは雛形の表の行だけで決まり, 残したいものと重ならず, どの
-    値にも画面の文がある. 正解か計算の結果をまねて学ぶ雛形だけが持つ (人の
-    実演をまねる雛形が残すのは動き方なので, 持たない)
+    自分で求めるものはテンプレートの表の行だけで決まり, 成果物と重ならず, どの
+    値にも画面の文がある. 正解か計算の結果をまねて学ぶテンプレートだけが持つ (人の
+    実演をまねるテンプレートが残すのは方策なので, 持たない)
     """
     found = {(row["skeleton"], row["kind"]) for row in WIDER_TEMPLATES}
     assert found == {
@@ -156,8 +156,8 @@ def test_table_has_one_place_to_edit() -> None:
 @pytest.mark.parametrize("name", CASES)
 def test_case_is_exported(name: str, tmp_path: Path) -> None:
     """
-    画面の順に答えていくと雛形が決まり, 注意が出て, 学習のコードを書き出せる.
-    コードは, 残したいものが「1 件ごとの答え」のときと同じ
+    画面の順に答えていくとテンプレートが決まり, 注意が出て, 学習のコードを書き出せる.
+    コードは, 成果物が「1 件ごとの答え」のときと同じ
     """
     values, note = CASES[name]
     problem = answered_problem(
@@ -171,12 +171,12 @@ def test_case_is_exported(name: str, tmp_path: Path) -> None:
     assert support["notes"] == [note]
     assert support["text"].endswith(f"で、学習のコードを書き出せます。{note}")
 
-    # 雛形が使わない答えがあるとは言わない
+    # テンプレートが使わない答えがあるとは言わない
     found = check(problem)
     assert not [item for item in found if item["level"] == "error"]
     assert not [item for item in found if item["id"] == ROLE]
 
-    # 学習のコードは, 残したいものを変えただけでは変わらない
+    # 学習のコードは, 成果物を変えただけでは変わらない
     plain = answer(problem, f"{PART}.keeps", ["answers"])
     assert form_support(plain)["notes"] == []
     codes = []
@@ -191,14 +191,14 @@ def test_case_is_exported(name: str, tmp_path: Path) -> None:
 def test_every_derived_answer_is_ready() -> None:
     """
     自分で求めれば残せるものは, 表のどの組でも使えて, 必ず注意に名前が出る.
-    残したいものまで合う雛形がある組では, そちらだけを使い, 注意は出さない
+    成果物まで合うテンプレートがある組では, そちらだけを使い, 注意は出さない
     """
     derived = 0
     for row in WIDER_TEMPLATES:
         for keep, material, shape, clue in product(
             row["derived"], row["materials"], row["shapes"], row["clues"]
         ):
-            # 要る材料がある雛形では, それも一緒に選ぶ
+            # 要る入力データがあるテンプレートでは, それも一緒に選ぶ
             needed = row.get("needs", {}).get("materials", ())
             materials = list(dict.fromkeys([material, *needed]))
             problem = formed_problem([keep], materials, [shape], [clue])
@@ -245,8 +245,8 @@ def test_other_templates_are_not_reused(
     material: str, shape: str, clue: str
 ) -> None:
     """
-    残したいものが変わると学ぶことも変わる雛形 (異常の検知, 並び順, グループ,
-    効果, 強化学習) は, 残したいものだけが違っても使えるとは言わない
+    成果物が変わると学ぶことも変わるテンプレート (異常の検知, 並び順, グループ,
+    効果, 強化学習) は, 成果物だけが違っても使えるとは言わない
     """
     support = form_support(shaped_problem("system", material, shape, clue))
     assert support["status"] == "partial"
@@ -255,14 +255,14 @@ def test_other_templates_are_not_reused(
 
 def test_other_answers_must_all_fit() -> None:
     """
-    残したいもののほかにも合わない答えがあれば, 使えるとは言わない
+    成果物のほかにも合わない答えがあれば, 使えるとは言わない
     """
     base = {"keeps": ["solution"], "materials": ["table"],
             "shapes": ["series"], "clues": ["simulation"]}
     for axis, values in (("clues", ["simulation", "formula"]),
                          ("materials", ["table", "graph"]),
                          ("traits", ["lawful"]),
-                         ("keeps", ["solution", "打ち手の一覧"])):
+                         ("keeps", ["solution", "施策の一覧"])):
         problem = formed_problem(**{**base, axis: values})
         support = form_support(problem)
         assert_sound(support, problem)
@@ -273,7 +273,7 @@ def test_other_answers_must_all_fit() -> None:
 @pytest.mark.parametrize("case", PLAIN)
 def test_plain_answers_get_no_note(case: tuple) -> None:
     """
-    残したいものまで合う雛形がある課題では, その雛形だけを使い, 注意を
+    成果物まで合うテンプレートがある課題では, そのテンプレートだけを使い, 注意を
     足さない
     """
     *values, role, kind = case
@@ -315,7 +315,7 @@ def test_kept_and_derived_together() -> None:
 ])
 def test_saved_choice_is_kept(kind: str, output: str) -> None:
     """
-    前に近い雛形から自分で選んだ正解の種類は, 読んでも, ほかの部品に答え
+    前に近いテンプレートから自分で選んだ正解の種類は, 読んでも, ほかの部品に答え
     直しても消えず, 選択肢にも残る
     """
     problem = formed_problem(
@@ -331,7 +331,7 @@ def test_saved_choice_is_kept(kind: str, output: str) -> None:
         choice["value"] for choice in item["choices"]
     }
 
-    # 選んだ雛形が残したいものを使わないことは, 確認が伝える
+    # 選んだテンプレートが成果物を使わないことは, 確認が伝える
     texts = [item["message"] for item in check(problem)
              if item["id"] == ROLE]
     assert len(texts) == (kind == "demand")
@@ -350,8 +350,8 @@ def test_changed_answer_replaces_the_template(
     before: tuple, axis: str, after: list
 ) -> None:
     """
-    部品を答え直すと, 自動で決まった前の雛形は残らず, 初めからその答えに
-    した問題と同じ雛形になる
+    部品を答え直すと, 自動で決まった前のテンプレートは残らず, 初めからその答えに
+    した問題と同じテンプレートになる
     """
     problem = shaped_problem(*before)
     assert form_support(problem)["status"] == "ready"
@@ -381,7 +381,7 @@ def test_parts_written_as_a_mapping_can_be_read() -> None:
 def test_forecast_does_not_recover_a_state(shape: str) -> None:
     """
     正解の無い時系列から雑音の無い信号などを取り出す課題に, 先の値を予測する
-    雛形で書き出せるとは言わない
+    テンプレートで書き出せるとは言わない
     """
     support = form_support(shaped_problem("scene", "series", shape, "self"))
     assert support["status"] == "partial"
@@ -404,7 +404,7 @@ def test_type_keeps_the_answer(keep: str) -> None:
 
 def test_own_choice_stays() -> None:
     """
-    自分で選んだ「合う雛形は無い」は, 使える雛形があっても変わらない
+    自分で選んだ「合うテンプレートは無い」は, 使えるテンプレートがあっても変わらない
     """
     problem = shaped_problem("solution", "table", "series", "simulation")
     problem = answer(problem, ROLE, OWN)
@@ -414,8 +414,8 @@ def test_own_choice_stays() -> None:
 
 def test_act_is_not_turned_into_prediction() -> None:
     """
-    観測から動作を決める役割を選び, 残したいものを答えていない課題を, 予測の
-    雛形に決めない
+    観測から動作を決める役割を選び, 成果物を答えていない課題を, 予測の
+    テンプレートに決めない
     """
     problem = answer(new_problem("試し"), "ml.use", True)
     problem = answer(problem, ROLE, "act")
@@ -428,8 +428,8 @@ def test_act_is_not_turned_into_prediction() -> None:
 
 def test_unlearned_shape_is_still_told() -> None:
     """
-    出力の形を 1 つ選んだために学ばない形は, 残したいものが違っても確認で
-    伝える. 残したいものを使わないとは言わない
+    出力の形を 1 つ選んだために学ばない形は, 成果物が違っても確認で
+    伝える. 成果物を使わないとは言わない
     """
     problem = shaped_problem("system", "image", "class", "labels")
     problem = answer(problem, f"{PART}.shapes", ["class", "value"])
@@ -443,7 +443,7 @@ def test_unlearned_shape_is_still_told() -> None:
 @pytest.mark.parametrize("keeps", [["solution"], ["answers", "solution"]])
 def test_stages_need_no_sharing(keeps: list) -> None:
     """
-    どの段の雛形も残したいものの全てを受けるなら, 段ごとに選び直させず, 自分
+    どの段のテンプレートも成果物の全てを受けるなら, 段ごとに選び直させず, 自分
     で求めることを 1 回だけ伝える
     """
     problem = formed_problem(keeps, ["image"], ["class", "dense"], ["labels"])
@@ -451,7 +451,7 @@ def test_stages_need_no_sharing(keeps: list) -> None:
     assert_sound(support, problem)
     assert support["status"] == "stages"
     assert all(stage["keeps"] == [] for stage in support["stages"])
-    assert "手元に残したいものが" not in support["text"]
+    assert "成果物が" not in support["text"]
     assert support["text"].count("自分で求めてください。") == 1
     assert "段のモデルの出力がそのまま「良い解」にならないときは" in (
         support["text"]
@@ -464,7 +464,7 @@ def test_stages_need_no_sharing(keeps: list) -> None:
 ])
 def test_stages_prefer_the_whole_fit(keeps: list, told: bool) -> None:
     """
-    段の数が同じなら, 残したいものまで合う雛形 (良い解を残す需要の予測) を
+    段の数が同じなら, 成果物まで合うテンプレート (良い解を残す需要の予測) を
     使う. その段があれば, 良い解を自分で求めるようには言わない
     """
     support = form_support(formed_problem(
@@ -479,28 +479,28 @@ def test_stages_prefer_the_whole_fit(keeps: list, told: bool) -> None:
 
 def test_derived_is_not_a_reason_to_split() -> None:
     """
-    段に分ける理由には, 雛形が使わない答えだけを挙げ, 自分で求めれば残せる
+    段に分ける理由には, テンプレートが使わない答えだけを挙げ, 自分で求めれば残せる
     ものは挙げない
     """
     text = form_support(formed_problem(
         ["model", "system"], ["table"], ["score", "distribution"],
         ["simulation", "experiment"]
     ))["text"]
-    assert "その雛形では、手がかりの「実験や介入の記録」が使えません。" in text
+    assert "そのテンプレートでは、手がかりの「実験や介入の記録」が使えません。" in text
     assert "「複数の部品をつないだシステム」は、段のモデルを部品に" in text
 
 
 @pytest.mark.parametrize("material, shape, absent", [
-    ("graph", "class", "材料の「グラフ」"),
+    ("graph", "class", "入力データの「グラフ」"),
     ("table", "latent", "出すものの形の「潜在ベクトル」"),
 ])
 def test_missing_part_is_not_blamed_on_keeps(
     material: str, shape: str, absent: str
 ) -> None:
     """
-    使えない理由がほかの答えだけなら, 残したいものの雛形が無いとは言わない
+    使えない理由がほかの答えだけなら, 成果物のテンプレートが無いとは言わない
     """
     text = form_support(formed_problem(["system"], [material], [shape],
                                        ["labels"]))["text"]
-    assert f"{absent}に対応する雛形は、まだ 1 つもありません。" in text
+    assert f"{absent}に対応するテンプレートは、まだ 1 つもありません。" in text
     assert "複数の部品をつないだシステム" not in text

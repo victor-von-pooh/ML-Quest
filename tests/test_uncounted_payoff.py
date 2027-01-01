@@ -123,7 +123,7 @@ def test_uncounted_texts() -> None:
     assert (alone.level, alone.reason) == ("unknown", f"{REASON}{ADVICE}")
 
     # 次にすることの無い理由だけの行 (前の学習のスクリプトと, 値段と発注の
-    # 雛形) は灰のまま
+    # テンプレート) は灰のまま
     old = verdict_of([rows, table("decision_test", [
         {"rows": 120, "reason": REASON}
     ])])
@@ -291,7 +291,7 @@ def test_uncounted_row_is_not_current() -> None:
 
 def test_other_forms_are_not_told() -> None:
     """
-    損得を聞かない課題 (部品を組み合わせて書き出す課題など) と, 自分の雛形で
+    損得を聞かない課題 (部品を組み合わせて書き出す課題など) と, 自分のテンプレートで
     数える課題は, 前に答えた損得が残っていても何も足さないことを確かめる関数
 
     Parameters

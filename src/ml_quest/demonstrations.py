@@ -28,7 +28,7 @@ STILL_ACTIONS = """
     # 学習用の全ての行で同じ行動 (動かさない軸) は, 標準偏差が 0 なので割らない
     scale[y_train.amax(dim=0) == y_train.amin(dim=0)] = 1.0"""
 
-# 状態の列をまとめた材料の名前 (ML-EDA の下書きと同じ)
+# 状態の列をまとめた入力データの名前 (ML-EDA の下書きと同じ)
 STATE_MATERIAL = "robot_state"
 
 # 今の状態と行動が同じ量とみなす, 差の 2 乗の平均の上限 (いつも平均の行動を答えたと
@@ -235,7 +235,7 @@ def finite_values(values: pd.Series) -> pd.Series:
 
 def rating_of(outcomes: pd.DataFrame) -> dict[str, str]:
     """
-    行動の後の結果の列から, 動き方を学ぶのに使う列を 1 つ選ぶ関数
+    行動の後の結果の列から, 方策を学ぶのに使う列を 1 つ選ぶ関数
 
     Parameters
     ----------
@@ -347,14 +347,14 @@ def without_columns(recipe: dict, names: list[str], imaged: bool) -> dict:
     names: list[str]
         使わない列
     imaged: bool
-        読み込んだデータが画像か. 画像のほかに学習に使うのは, 足した材料の列
-        だけなので, 材料から外せば足りる. 表では, 残した列の全てを学習に使う
+        読み込んだデータが画像か. 画像のほかに学習に使うのは, 足した入力データの列
+        だけなので, 入力データから外せば足りる. 表では, 残した列の全てを学習に使う
         ので, 落とす手順に入れる
 
     Returns
     ----------
     recipe: dict
-        外した後のレシピ (材料が残らなければ materials の無いレシピ)
+        外した後のレシピ (入力データが残らなければ materials の無いレシピ)
     """
     recipe = {**recipe, "materials": recipe.get("materials") or []}
     for name in names:
@@ -389,7 +389,7 @@ def with_state(recipe: dict, record: dict, known: list[str]) -> dict:
     Returns
     ----------
     recipe: dict
-        状態の材料に列を足したレシピ (足す列が無ければ同じ中身)
+        状態の入力データに列を足したレシピ (足す列が無ければ同じ中身)
     """
     # カメラの無い表では, 落とさない列の全てを学習に使う
     texts = {item["column"] for item in record["recipe"].get("materials", [])
@@ -416,7 +416,7 @@ def idle_columns(problem: dict, recipe: dict) -> set[str]:
     """
     カメラのある実演の, 学習に使わない列を返す関数
 
-    画像のデータでは, 表の列は, 足した材料に選んだものだけを学習に使う
+    画像のデータでは, 表の列は, 足した入力データに選んだものだけを学習に使う
 
     Parameters
     ----------

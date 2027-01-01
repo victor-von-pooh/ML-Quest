@@ -2,13 +2,13 @@ from typing import Optional, Sequence
 
 from ml_quest.names import ROLE_NAMES
 
-# 課題の形の部品. 課題は「予測する」などの役割でなく, 手元に残したいもの,
-# 材料, 出すものの形, 手がかり, 作り方, 確かめ方の組み合わせ. 予測はその
+# 課題の形の部品. 課題は「予測する」などの役割でなく, 成果物,
+# 入力データ, 出すものの形, 手がかり, 作り方, 確かめ方の組み合わせ. 予測はその
 # 組み合わせの 1 つ. どの部品も複数選べて, 選択肢に無いものは自分の言葉
 # (種類は出尽くさないので, 一覧は閉じない). 役割, 出力の形, 正解の種類など
-# の細かい問いは, 組み合わせが学習の雛形に合うときだけ
+# の細かい問いは, 組み合わせが学習のテンプレートに合うときだけ
 
-# 手元に残したいもの (入口. 括弧の中に, 似たものとの見分け方を書く)
+# 成果物 (入口. 括弧の中に, 似たものとの見分け方を書く)
 KEEPS = [
     {"value": "answers", "label": "1 件ごとの答え (推定、判定、先の見込み。入力ごとに答えが決まる)"},
     {"value": "work", "label": "生成物 (新しく作る文章、画像、音、形。正解が 1 つに決まらず、好みや指示への合い方で良し"
@@ -16,7 +16,7 @@ KEEPS = [
     {"value": "scene", "label": "観測の元になった状態 (場面の 3D、元の信号、直に測れない量。観測ごとに復元する)"},
     {"value": "solution", "label": "良い解 (計画、ルート、割り当て、設計、方程式の解、証明。良さを式や検査で比べられ、"
      "問題ごとに 1 回で決め切る)"},
-    {"value": "behavior", "label": "動き方 (方策や規則。状況が変わるたびに次の行動を決める)"},
+    {"value": "behavior", "label": "方策 (状況が変わるたびに次の行動を決める規則)"},
     {"value": "representation", "label": "表現 (潜在空間、埋め込み、トークン)"},
     {"value": "model", "label": "モデル (基盤モデル、ファインチューニングしたもの、蒸留や量子化で軽くしたもの)"},
     {"value": "system", "label": "複数の部品をつないだシステム (エージェント、検索拡張生成、パイプライン)"},
@@ -26,7 +26,7 @@ KEEPS = [
      "仕組み)"},
 ]
 
-# 材料 (受け取るものの種類)
+# 入力データ (受け取るものの種類)
 MATERIALS = [
     {"value": "table", "label": "表"},
     {"value": "series", "label": "時系列 (同じ間隔の記録)"},
@@ -50,7 +50,7 @@ MATERIALS = [
     {"value": "rules", "label": "数式や制約だけ (データは無い)"},
 ]
 
-# 材料の届き方と, 答えとの組
+# 入力データの届き方と, 答えとの組
 ARRIVALS = [
     {"value": "each", "label": "1 件ごとに答えがある"},
     {"value": "bag", "label": "まとまりにだけ答えがあり、中の 1 つずつには無い"},
@@ -111,7 +111,7 @@ CLUES = [
      "る)"},
     {"value": "formula", "label": "数式や観測の仕組み (方程式の残差、測定の式との整合、再描画の誤差、エネルギー)"},
     {"value": "simulation", "label": "計算の結果 (今の計算やシミュレータの出力をまねる)"},
-    {"value": "reward", "label": "報酬や目的関数 (環境の報酬、費用の式、後段の成績、自分で書いた採点の式)"},
+    {"value": "reward", "label": "報酬や目的関数 (環境の報酬、費用の式、下流の成績、自分で書いた採点の式)"},
     {"value": "human", "label": "人の実演や好み (デモンストレーション、好みの比較、訂正)"},
     {"value": "teacher", "label": "別のモデルや検証器 (教師のモデル、検査の合否、モデルの採点)"},
     {"value": "experiment", "label": "実験や介入の記録 (無作為化試験、選んだ行動の結果だけの記録、試しながら集める測"
@@ -120,16 +120,15 @@ CLUES = [
     {"value": "unlearned", "label": "学ばない (決まった手順や探索で求める)"},
 ]
 
-# 学ばずに, 良さや条件の式を解いて決めることもある, 手元に残したいもの (解と動
-# き方). 学ばない課題でも, 「式で組み立てる」で解くコードを書き出せる
+# 学ばずに, 良さや条件の式を解いて決めることもある, 成果物 (解と方策). 学ばない課題でも, 「式で組み立てる」で解くコードを書き出せる
 SOLVED_KEEPS = ("solution", "behavior")
 
 # 作り方
 BUILDS = [
-    {"value": "ready", "label": "事前の学習をしないで使う (既製のモデルをそのまま、例や検索で補う、1 件ごとに最適化する"
-     "、探索する)"},
+    {"value": "ready", "label": "事前の学習をしないで使う (学習済みのモデルを"
+     "そのまま、例や検索で補う、1 件ごとに最適化する、探索する)"},
     {"value": "scratch", "label": "一から学習する"},
-    {"value": "adapt", "label": "既製のモデルを合わせる (ヘッドだけ、一部、全体)"},
+    {"value": "adapt", "label": "学習済みのモデルを合わせる (ヘッドだけ、一部、全体)"},
     {"value": "staged", "label": "多段階で学ぶ (事前学習してからその上で学ぶ、教師から生徒へ蒸留、粗いものから細かいもの"
      "へ)"},
     {"value": "search", "label": "探索と学習を行き来する (解や実験を選び、結果で学び直す)"},
@@ -141,7 +140,7 @@ BUILDS = [
 # 確かめ方 (何が言えれば納得できるか)
 CHECKS = [
     {"value": "truth", "label": "正解と比べる"},
-    {"value": "downstream", "label": "後段のタスクで測る (表現を固定して小さなヘッドを付ける、後ろの計算やシステムで"
+    {"value": "downstream", "label": "下流のタスクで測る (表現を固定して小さなヘッドを付ける、後ろの計算やシステムで"
      "使う)"},
     {"value": "run", "label": "動かして測る (環境、実機、長く動かしたときの安定)"},
     {"value": "gap", "label": "既知の最良や下界との差を見る"},
@@ -196,43 +195,43 @@ GIVES = [
     {"value": "environment", "label": "環境やシミュレータ"},
 ]
 
-# 役割の答えのうち, 書いた式から学習のコードを組み立てることと, 合う雛形が
+# 役割の答えのうち, 書いた式から学習のコードを組み立てることと, 合うテンプレートが
 # 無いことを表す値. どちらも, 課題の形の答えに関わらず選べる
 COMPOSE = "compose"
 OWN = "own"
 FREE_ROLES = (COMPOSE, OWN)
 
-# 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる材料 (数値
+# 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる入力データ (数値
 # の配列は, 場も計測の生データも同じ読み込みで受けるので 2 つ)
 CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
                      "audio": ("wave",), "pointcloud": ("points",),
                      "array": ("field", "signal"), "graph": ("graph",)}
 
-# 表の列として学習に使う材料の答え
+# 表の列として学習に使う入力データの答え
 COLUMN_MATERIALS = ("table", "series", "events", "trajectory")
 
-# 値やクラスを当てる雛形で, 読み込んだデータの 1 件に足せる材料 (ML-EDA の
+# 値やクラスを当てるテンプレートで, 読み込んだデータの 1 件に足せる入力データ (ML-EDA の
 # レシピの materials. 時系列とイベントのログは, 表の列として足す)
 ADDED_MATERIALS = ("table", "series", "events", "image", "text")
 
-# 雛形が合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
+# テンプレートが合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
 AXES = ("keeps", "materials", "shapes", "clues")
 
-# 雛形を決めるのに要る部品 (材料は, 答えていれば見る)
+# テンプレートを決めるのに要る部品 (入力データは, 答えていれば見る)
 DECIDING = ("keeps", "shapes", "clues")
 
-# 雛形の入力と出力を決める部品 (選んだ値を 1 つも使わない雛形は, 学習の
+# テンプレートの入力と出力を決める部品 (選んだ値を 1 つも使わないテンプレートは, 学習の
 # コードの始点にもならないため)
 SHAPING = ("materials", "shapes")
 
-# 部品ごとの, 値が 1 つ合ったときに一緒に使える値を書く, 雛形の行の項目
+# 部品ごとの, 値が 1 つ合ったときに一緒に使える値を書く, テンプレートの行の項目
 BESIDE = {"materials": "added", "clues": "along"}
 
 # 課題の形の答えの, 段の中の項目の名前から短い名前 (要約の文, 受け渡しの
-# 値, 雛形が使わない答えを伝える文に使う. 要約に並べる順)
+# 値, テンプレートが使わない答えを伝える文に使う. 要約に並べる順)
 FORM_NAMES = {
-    "keeps": "手元に残したいもの", "receives": "受け取るもの",
-    "materials": "材料", "arrival": "材料と答えの届き方",
+    "keeps": "成果物", "receives": "受け取るもの",
+    "materials": "入力データ", "arrival": "入力データと答えの届き方",
     "shapes": "出すものの形", "traits": "付けたい条件",
     "clues": "手がかり", "movable": "変えてよいもの",
     "builds": "作り方", "safety": "安全のために守ること",
@@ -246,22 +245,22 @@ SHARED_NAMES = {
     "ml.upkeep": "使い始めた後の保ち方",
 }
 
-# 雛形が合うかを見る部品の選択肢
+# テンプレートが合うかを見る部品の選択肢
 AXIS_CHOICES = {"keeps": KEEPS, "materials": MATERIALS, "shapes": SHAPES,
                 "clues": CLUES, "traits": TRAITS}
 
-# 雛形に要るもの (部品の名前と値) ごとの, それが無いと学習できない理由の文の
+# テンプレートに要るもの (部品の名前と値) ごとの, それが無いと学習できない理由の文の
 # 並び
 NEED_REASONS = {
     ("materials", "environment"): (
         "行動を試し、その結果から学ぶためです。",
-        f"報酬の付いた記録だけから動き方を学ぶなら、「{ROLE_NAMES['compose']}」"
+        f"報酬の付いた記録だけから方策を学ぶなら、「{ROLE_NAMES['compose']}」"
         "に式の例があります。",
     ),
     ("materials", "capture"): (
         "画素ごとの深度をカメラの位置で 3D の点に戻し、その点を入力にする"
         "ためです。",
-        "写真だけから 3D の形を作る雛形は、まだありません。",
+        "写真だけから 3D の形を作るテンプレートは、まだありません。",
     ),
     ("clues", "human"): ("実演の行動を正解にして学ぶためです。",),
     ("keeps", "behavior"): ("実演の行動を当てるモデルを作るためです。",),
@@ -281,18 +280,18 @@ SHORT_STEP = "深度のある撮影があれば、データを入れ直してく
 # 人によって揺れるという確認を出すため, 列やファイルと分けて残す)
 HUMAN_LABELS = {"target.source": ("human",)}
 
-# 正解か計算の結果をまねて学ぶ雛形の derived. モデルの学び方は, 残したいもの
+# 正解か計算の結果をまねて学ぶテンプレートの derived. モデルの学び方は, 成果物
 # が「1 件ごとの答え」のときと変わらず, 出力の使い方だけが違うもの.
-# 次は入れない. 1. 生成物と表現は, モデルの出力からは作れない. 2. 動き方は,
+# 次は入れない. 1. 生成物と表現は, モデルの出力からは作れない. 2. 方策は,
 # 1 件ごとの正しさでは良し悪しが分からない (前の行動で次の状況が変わる).
 # 3. 分かったことは, よく当たるモデルからでも, 因果や効果とは言えない. ほかの
-# 学び方の雛形 (異常の検知, 需要, 並び順, グループ, 効果, 値段, 強化学習,
-# 生成) は, 残したいものが変わると学ぶことも変わることがあるので, derived を
+# 学び方のテンプレート (異常の検知, 需要, 並び順, グループ, 効果, 値段, 強化学習,
+# 生成) は, 成果物が変わると学ぶことも変わることがあるので, derived を
 # 持たない
 DERIVED = ("solution", "scene", "system", "foundation")
 
 # 決まった書き方の文として学ぶ, 出すものの形. どれも文字の並びで表せるので,
-# 文を出す雛形で受ける
+# 文を出すテンプレートで受ける
 WRITTEN_SHAPES = ("drawing", "program", "graph", "plan")
 
 # 続きを書く形の言語モデル (GPT や Llama の形) の調整として組み立てられる課題
@@ -310,7 +309,7 @@ LANGUAGE_FORMS = {
 LANGUAGE_KINDS = {"human": "preference", "teacher": "distill",
                   "labels": "answers", "self": "texts"}
 
-# 動き方を決める課題のうち, 式の例から組み立てられるもの (compose_motion_drafts
+# 方策を決める課題のうち, 式の例から組み立てられるもの (compose_motion_drafts
 # の MOTION_DRAFTS のキー) ごとの, 部品の値. needs は, どれも選んでいるときだけ
 # 合う値で, 先に合ったものを使う. 記録は, 1 行が 1 つの時刻の, 数値の列の表とし
 # て読む. 点群や文も見て動く課題は, 例の式を大きく書き替えることになるので入
@@ -373,11 +372,11 @@ FIELD_FORM = {
 }
 FIELD_NEEDS = ("materials", "field")
 
-# 観測の元になった状態を keeps で受ける雛形と, 状態を求めるのに使えない雛形の
+# 観測の元になった状態を keeps で受けるテンプレートと, 状態を求めるのに使えないテンプレートの
 # derived
 DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 
-# 実演をまねる雛形の, 画面の言葉と, 必ず伝える注意 (評価の値が良くても, 動かし
+# 実演をまねるテンプレートの, 画面の言葉と, 必ず伝える注意 (評価の値が良くても, 動かし
 # たときの成功は分からないため)
 IMITATION_NAME = "実演をまねる"
 IMITATION_CAUTION = (
@@ -386,21 +385,21 @@ IMITATION_CAUTION = (
     "シミュレータで動かして確認してください。"
 )
 
-# 学習の雛形ごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
-# 雛形の型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
+# 学習のテンプレートごとの, 使う部品の答えと, 組から決まる細かい答え. skeleton は
+# テンプレートの型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
 # None). answers は役割のほかに決まる答え. also は自動では入れないが選べる
-# 答え (無い行もある). traits は雛形が受け持つ条件. needs は, 材料に無いと学習
-# できないもの (無い行もある). labels は, 選択肢の言葉が雛形の中身と違うとき
+# 答え (無い行もある). traits はテンプレートが受け持つ条件. needs は, 入力データに無いと学習
+# できないもの (無い行もある). labels は, 選択肢の言葉がテンプレートの中身と違うとき
 # に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
 # derived は, 学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
 # もの (keeps とは重ねない. 無い行もある. 上の DERIVED).
-# caution は, その雛形を使うときに必ず伝える注意 (無い行もある). along は,
+# caution は, そのテンプレートを使うときに必ず伝える注意 (無い行もある). along は,
 # clues の 1 つが合うときに, 一緒に選んでもよい手がかり (無い行もある).
-# added は, materials の 1 つを読み込んだデータの 1 件に足せる材料 (無い行も
+# added は, materials の 1 つを読み込んだデータの 1 件に足せる入力データ (無い行も
 # ある. materials のどれも選んでいない課題では使わない).
-# 1 つの雛形が, 組み合わせによって受けるものを変えるときは行を分ける.
-# 手元に残したいものの「モデル」は, どの雛形も学習したモデルを残すので, 表に
+# 1 つのテンプレートが, 組み合わせによって受けるものを変えるときは行を分ける.
+# 成果物の「モデル」は, どのテンプレートも学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
 ROWS = (
     {"skeleton": "column", "role": "predict", "kind": "column",
@@ -420,8 +419,8 @@ ROWS = (
      "clues": {"self": "column", "labels": "column"},
      "answers": {}, "derived": DERIVED_BESIDE_SCENE,
      "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
-    # 読み込むデータの中身は 1 種類なので, 材料ごとに行を分ける. 点群は, 1 件
-    # ごとの表の列を持たないので, 材料を足せない
+    # 読み込むデータの中身は 1 種類なので, 入力データごとに行を分ける. 点群は, 1 件
+    # ごとの表の列を持たないので, 入力データを足せない
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("answers",), "materials": (material,),
        "shapes": {"class": "class", "value": "value", "score": "value",
@@ -491,7 +490,7 @@ ROWS = (
     # 決まった形の数値の配列から, 正解の配列を当てる. 計算の結果をまねる
     # 代理モデルは「後の開発で使うもの」でも選ぶ. 正解が 1 つに決まらない
     # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため).
-    # 時系列や波形は, 決まった長さの 1 次元の配列として受ける. 材料の表は
+    # 時系列や波形は, 決まった長さの 1 次元の配列として受ける. 入力データの表は
     # 受けない (CSV の表は配列の読み込みで読めず, 列ごとに単位の違う値を
     # 1 つの平均と標準偏差で標準化すると, 数の小さい列が消えるため)
     *({"skeleton": "assembly", "role": "predict", "kind": "array",
@@ -501,7 +500,7 @@ ROWS = (
        "clues": {"labels": "files", "simulation": "process"},
        "answers": {}, "derived": ("solution", "system"), "traits": ()}
       for material in ("field", "signal")),
-    # 生成の雛形はノイズから作り, 使うときに受け取る材料は無い. 画像を受け
+    # 生成のテンプレートはノイズから作り, 使うときに受け取る入力データは無い. 画像を受け
     # 取って別の画像にする課題に, 黙って選ばれないように空にする
     {"skeleton": "generate", "role": "generate", "kind": "image",
      "keeps": ("work", "foundation"), "materials": (),
@@ -535,8 +534,8 @@ ROWS = (
      "clues": {"experiment": "intervention"},
      "answers": {"autonomous": False, "collect": "log"}, "traits": ()},
     # 順番や割り当ても, 環境の中で 1 つずつ選ぶ行動として学べる. 観測は環境が
-    # 1 歩ごとに返す数値の並び (1 次元) だけを読むので, 材料は表と時系列まで.
-    # 画像と点群は読めない. この雛形は記録から学ばないので, 軌跡は使わない
+    # 1 歩ごとに返す数値の並び (1 次元) だけを読むので, 入力データは表と時系列まで.
+    # 画像と点群は読めない. このテンプレートは記録から学ばないので, 軌跡は使わない
     {"skeleton": "policy", "role": "effect", "kind": None,
      "keeps": ("behavior", "solution"),
      "materials": ("environment", "table", "series"),
@@ -555,7 +554,7 @@ ROWS = (
      "traits": ("streaming",)},
     # 実演の行動を, 1 時刻ごとの正解の列として当てる (behavior cloning). 先の
     # 何歩かの行動も, 複数の正解の列として一度に出す. 値やクラスは, 好みの点数
-    # や, 行動でない正解のこともあるので, 動き方を残し, 実演から学ぶときだけ
+    # や, 行動でない正解のこともあるので, 方策を残し, 実演から学ぶときだけ
     # 合う (needs と, 一緒に選んでもよいだけの「正解がある」で分ける)
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("behavior",), "materials": materials,
@@ -583,17 +582,17 @@ ROWS = (
       )),
 )
 
-# 「モデル」を足した, 雛形の表
+# 「モデル」を足した, テンプレートの表
 TEMPLATES = tuple({**row, "keeps": (*row["keeps"], "model")} for row in ROWS)
 
-# derived も手元に残したいものとして受ける, 雛形の表 (残したいものまで合う
-# 雛形が無いときだけ使う. with_derived)
+# derived も成果物として受ける, テンプレートの表 (成果物まで合う
+# テンプレートが無いときだけ使う. with_derived)
 WIDER_TEMPLATES = tuple(
     {**row, "keeps": (*row["keeps"], *row["derived"])} for row in TEMPLATES
     if row.get("derived")
 )
 
-# 役割だけがある問題 (部品の問いより前に答えた問題) の, 手元に残したいもの
+# 役割だけがある問題 (部品の問いより前に答えた問題) の, 成果物
 ROLE_KEEPS = {"predict": "answers", "generate": "work", "rank": "answers",
               "group": "finding", "effect": "finding", "act": "behavior"}
 
@@ -620,10 +619,10 @@ def short_label(choice: dict) -> str:
 
 def implied_keeps(role: object, autonomous: object = None) -> list:
     """
-    役割の答えから, 手元に残したいものを返す関数
+    役割の答えから, 成果物を返す関数
 
     部品の問いより前に答えた問題と, 役割から答える書き方のため. 続けて行動
-    を選ぶ方策は動き方とみなす
+    を選ぶ役割は方策とみなす
 
     Parameters
     ----------
@@ -635,9 +634,9 @@ def implied_keeps(role: object, autonomous: object = None) -> list:
     Returns
     ----------
     keeps: list
-        手元に残したいものの値の並び (役割が無いか, 合う雛形が無いなら空)
+        成果物の値の並び (役割が無いか, 合うテンプレートが無いなら空)
     """
-    # 強化学習の方策は, 役割が効果の見積もりでも動き方
+    # 強化学習では, 役割が効果の見積もりでも方策とみなす
     kept = ROLE_KEEPS.get(role) if isinstance(role, str) else None
     if role == "effect" and autonomous is True:
         kept = "behavior"
@@ -700,12 +699,12 @@ def own_words(axis: str, answer: object) -> list[str]:
 
 def matched_values(template: dict, axis: str, answer: object) -> list[str]:
     """
-    部品の答えのうち, 雛形が使う値を返す関数
+    部品の答えのうち, テンプレートが使う値を返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行 (TEMPLATES の 1 つ)
+        テンプレートの行 (TEMPLATES の 1 つ)
     axis: str
         部品の名前 (AXES の名前か traits)
     answer: object
@@ -714,10 +713,10 @@ def matched_values(template: dict, axis: str, answer: object) -> list[str]:
     Returns
     ----------
     matched: list[str]
-        雛形の表にある値 (材料は, 読み込むデータに当たる値があれば, 1 件に
+        テンプレートの表にある値 (入力データは, 読み込むデータに当たる値があれば, 1 件に
         足せる値も. 手がかりは, 合う値があれば, 一緒に選んでもよい値も)
     """
-    # 自分の言葉の答えは, 雛形の表に無いとみなす
+    # 自分の言葉の答えは, テンプレートの表に無いとみなす
     known = known_values(axis, answer)
     matched = [value for value in known if value in template[axis]]
     if matched and axis in BESIDE:
@@ -730,19 +729,19 @@ def matched_values(template: dict, axis: str, answer: object) -> list[str]:
 
 def joined_values(template: dict, answers: dict) -> list[str]:
     """
-    雛形が, 読み込んだデータの 1 件に材料を足して一緒に使う値を返す関数
+    テンプレートが, 読み込んだデータの 1 件に入力データを足して一緒に使う値を返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES) から答え
 
     Returns
     ----------
     values: list[str]
-        材料の値の並び (読み込んだデータだけで足りるなら空)
+        入力データの値の並び (読み込んだデータだけで足りるなら空)
     """
     values = matched_values(template, "materials", answers.get("materials"))
     if all(value in template["materials"] for value in values):
@@ -753,22 +752,22 @@ def joined_values(template: dict, answers: dict) -> list[str]:
 
 def uncovered(template: dict, answers: dict) -> dict[str, list[str]]:
     """
-    雛形が使わない答えを, 部品ごとに返す関数
+    テンプレートが使わない答えを, 部品ごとに返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES と traits) から答え
 
     Returns
     ----------
     left: dict[str, list[str]]
-        部品の名前から, 雛形が使わない値と自分の言葉の並び (無い部品は
+        部品の名前から, テンプレートが使わない値と自分の言葉の並び (無い部品は
         入れない)
     """
-    # 選択肢の値で雛形の表に無いものと, 自分の言葉
+    # 選択肢の値でテンプレートの表に無いものと, 自分の言葉
     left = {}
     for axis in (*AXES, "traits"):
         answer = answers.get(axis)
@@ -783,19 +782,19 @@ def uncovered(template: dict, answers: dict) -> dict[str, list[str]]:
 
 def missed_axes(template: dict, answers: dict) -> list[str]:
     """
-    選んだ値を雛形が 1 つも使わない部品を返す関数
+    選んだ値をテンプレートが 1 つも使わない部品を返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES) から答え
 
     Returns
     ----------
     missed: list[str]
-        部品の名前の並び (答えていない部品と, 雛形が何も受け取らない材料は
+        部品の名前の並び (答えていない部品と, テンプレートが何も受け取らない入力データは
         見ない)
     """
     missed = [axis for axis in AXES
@@ -811,7 +810,7 @@ def role_rows(
     rows: Sequence[dict] = TEMPLATES
 ) -> list[dict]:
     """
-    雛形の行のうち, 役割の答えに合うものを返す関数
+    テンプレートの行のうち, 役割の答えに合うものを返す関数
 
     効果の見積もりと方策は同じ役割の値なので, 続けて自分で行動を選ぶかの
     答えで分ける
@@ -823,7 +822,7 @@ def role_rows(
     autonomous: object = None
         続けて自分で行動を選ぶか (方策か) の答え (答える前は None)
     rows: Sequence[dict] = TEMPLATES
-        選ぶ元の雛形の行
+        選ぶ元のテンプレートの行
 
     Returns
     ----------
@@ -839,12 +838,12 @@ def role_rows(
 
 def missing_needs(template: dict, answers: dict) -> dict[str, list[str]]:
     """
-    雛形が学習するのに要るのに, 答えに無いものを, 部品ごとに返す関数
+    テンプレートが学習するのに要るのに, 答えに無いものを, 部品ごとに返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES) から答え (GIVEN に, ほかの問いの答えから分かる
         もの. SHORT に, 入れたデータに足りないもの)
@@ -872,21 +871,21 @@ def missing_needs(template: dict, answers: dict) -> dict[str, list[str]]:
 
 def is_near(template: dict, answers: dict) -> bool:
     """
-    雛形を学習のコードの始点にできるかを返す関数
+    テンプレートを学習のコードの始点にできるかを返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES) から答え
 
     Returns
     ----------
     near: bool
-        材料と出すものの形で選んだ値を 1 つは使い, 残したいものと手がかりの
-        うち全く使わないものが 1 つまでか (答えていない部品と, 雛形が何も
-        受け取らない材料は見ない). 雛形に要るものが答えに無いことも, 使わない
+        入力データと出すものの形で選んだ値を 1 つは使い, 成果物と手がかりの
+        うち全く使わないものが 1 つまでか (答えていない部品と, テンプレートが何も
+        受け取らない入力データは見ない). テンプレートに要るものが答えに無いことも, 使わない
         もの 1 つと数える
     """
     # 入力と出力が合わなければ始点にもならない
@@ -901,12 +900,12 @@ def is_near(template: dict, answers: dict) -> bool:
 
 def distance(template: dict, answers: dict) -> tuple[int, int, int, int]:
     """
-    部品の答えから雛形までの遠さを返す関数
+    部品の答えからテンプレートまでの遠さを返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES と traits) から答え
 
@@ -915,8 +914,8 @@ def distance(template: dict, answers: dict) -> tuple[int, int, int, int]:
     cost: tuple[int, int, int, int]
         使わない答えがあるか, 全く使わない部品と足りないものの数, 足りない
         ものの数, 使わない答えの数 (小さいほど近い. 足りないものがそろえば
-        答えの全てに合う雛形は, 使わない答えのある雛形より先. ほかは, 同じ
-        数なら学べる雛形が先)
+        答えの全てに合うテンプレートは, 使わない答えのあるテンプレートより先. ほかは, 同じ
+        数なら学べるテンプレートが先)
     """
     lacking = len(missing_needs(template, answers))
     unused = sum(map(len, uncovered(template, answers).values()))
@@ -930,24 +929,24 @@ def with_derived(
     answers: dict, rows: Sequence[dict], wider: Sequence[dict]
 ) -> list[dict]:
     """
-    残したいものだけが違う雛形も使えるようにした, 雛形の表を返す関数
+    成果物だけが違うテンプレートも使えるようにした, テンプレートの表を返す関数
 
     Parameters
     ----------
     answers: dict
         部品の名前 (AXES と traits) から答え
     rows: Sequence[dict]
-        雛形の行
+        テンプレートの行
     wider: Sequence[dict]
-        derived も残したいものとして受ける行 (WIDER_TEMPLATES か, それを
+        derived も成果物として受ける行 (WIDER_TEMPLATES か, それを
         分けたもの)
 
     Returns
     ----------
     table: list[dict]
         wider のうち使わない答えの無い行 (要るものが答えに無い行も, 何が
-        足りないかを伝えるために含む) と, rows の並び. 残したいものまで合う
-        雛形が rows にあれば, rows だけ (そちらを使うため)
+        足りないかを伝えるために含む) と, rows の並び. 成果物まで合う
+        テンプレートが rows にあれば, rows だけ (そちらを使うため)
     """
     # derived を選んでいない課題 (ふつうの予測など) では, 判定を増やさない
     kept = set(known_values("keeps", answers.get("keeps")))
@@ -962,20 +961,20 @@ def with_derived(
 
 def derived_values(template: dict, answers: dict) -> list[str]:
     """
-    手元に残したいもののうち, 雛形が作るモデルを使って自分で求めるものを
+    成果物のうち, テンプレートが作るモデルを使って自分で求めるものを
     返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES) から答え
 
     Returns
     ----------
     values: list[str]
-        値の並び (derived を残したいものとして受ける行 (WIDER_TEMPLATES) で
+        値の並び (derived を成果物として受ける行 (WIDER_TEMPLATES) で
         なければ空)
     """
     values = [value for value
@@ -987,7 +986,7 @@ def derived_values(template: dict, answers: dict) -> list[str]:
 
 def near_templates(answers: dict) -> list[dict]:
     """
-    部品の答えに近い雛形を返す関数
+    部品の答えに近いテンプレートを返す関数
 
     Parameters
     ----------
@@ -997,11 +996,11 @@ def near_templates(answers: dict) -> list[dict]:
     Returns
     ----------
     templates: list[dict]
-        学習のコードの始点にできる雛形の行の並び (TEMPLATES の順. 何も答えて
-        いなければ全て. 残したいものだけが違う雛形が使えるときは, それを
+        学習のコードの始点にできるテンプレートの行の並び (TEMPLATES の順. 何も答えて
+        いなければ全て. 成果物だけが違うテンプレートが使えるときは, それを
         先頭に足す. with_derived)
     """
-    # 使わない答えのある雛形も含む
+    # 使わない答えのあるテンプレートも含む
     table = with_derived(answers, TEMPLATES, WIDER_TEMPLATES)
     templates = [template for template in table
                  if is_near(template, answers)]
@@ -1011,12 +1010,12 @@ def near_templates(answers: dict) -> list[dict]:
 
 def is_exact(template: dict, answers: dict) -> bool:
     """
-    雛形が部品の答えの全てを使い, 要るものもそろっているかを返す関数
+    テンプレートが部品の答えの全てを使い, 要るものもそろっているかを返す関数
 
     Parameters
     ----------
     template: dict
-        雛形の行
+        テンプレートの行
     answers: dict
         部品の名前 (AXES と traits) から答え
 
@@ -1034,7 +1033,7 @@ def is_exact(template: dict, answers: dict) -> bool:
 
 def exact_templates(answers: dict) -> list[dict]:
     """
-    部品の答えの全てを使う雛形を返す関数
+    部品の答えの全てを使うテンプレートを返す関数
 
     Parameters
     ----------
@@ -1044,12 +1043,12 @@ def exact_templates(answers: dict) -> list[dict]:
     Returns
     ----------
     templates: list[dict]
-        雛形の行の並び (TEMPLATES の順. 何も答えていなければ全て). 残したい
-        ものまで合う雛形が無ければ, 残したいものだけが違う雛形
-        (WIDER_TEMPLATES の行). 要るものが答えに無い雛形は, 学習できないので
+        テンプレートの行の並び (TEMPLATES の順. 何も答えていなければ全て). 成果物まで合うテンプレートが無ければ,
+        成果物だけが違うテンプレート
+        (WIDER_TEMPLATES の行). 要るものが答えに無いテンプレートは, 学習できないので
         入れない
     """
-    # 使わない答えも足りないものも無い雛形だけ
+    # 使わない答えも足りないものも無いテンプレートだけ
     table = with_derived(answers, TEMPLATES, WIDER_TEMPLATES)
     templates = [template for template in table
                  if is_exact(template, answers)]
@@ -1091,8 +1090,8 @@ def tunes_language(answers: dict) -> bool:
     """
     続きを書く形の言語モデルの調整を, 先に勧める課題かを返す関数
 
-    正解の文があって, 残したいものが 1 件ごとの答えや生成物なら, 翻訳や要約の
-    雛形で足りるので, 先には勧めない
+    正解の文があって, 成果物が 1 件ごとの答えや生成物なら, 翻訳や要約の
+    テンプレートで足りるので, 先には勧めない
 
     Parameters
     ----------
@@ -1115,7 +1114,7 @@ def tunes_language(answers: dict) -> bool:
 
 def motion_kind(answers: dict) -> Optional[str]:
     """
-    動き方を決める課題のうち, 式の例から組み立てられるものの名前を返す関数
+    方策を決める課題のうち, 式の例から組み立てられるものの名前を返す関数
 
     Parameters
     ----------
@@ -1126,7 +1125,7 @@ def motion_kind(answers: dict) -> Optional[str]:
     ----------
     kind: Optional[str]
         MOTION_FORMS のキー (合うものが無いか, 自分の言葉の答えがあれば None).
-        障害物を避ける道は記録が要らないので, 材料に答えていなくても合う
+        障害物を避ける道は記録が要らないので, 入力データに答えていなくても合う
     """
     if any(own_words(axis, answers.get(axis)) for axis in AXES):
         return None
@@ -1153,7 +1152,7 @@ def forecasts_field(answers: dict) -> bool:
     Returns
     ----------
     fits: bool
-        材料に場を選び, ほかの答えも FIELD_FORM に収まるか (答えていない部品か,
+        入力データに場を選び, ほかの答えも FIELD_FORM に収まるか (答えていない部品か,
         自分の言葉の答えがあれば False)
     """
     known = {axis: known_values(axis, answers.get(axis)) for axis in AXES}
@@ -1178,7 +1177,7 @@ def makes_solid(answers: dict) -> bool:
     Returns
     ----------
     fits: bool
-        材料に画像を選び, 出すものの形が 3D の形だけなら True
+        入力データに画像を選び, 出すものの形が 3D の形だけなら True
     """
     fits = "image" in known_values("materials", answers.get("materials")) and (
         answers.get("shapes") == ["three_d"]
@@ -1219,7 +1218,7 @@ def values_points(answers: dict) -> bool:
     Returns
     ----------
     fits: bool
-        材料に点群かメッシュを選び, 出すものの形が位置ごとの値かクラスだけなら True
+        入力データに点群かメッシュを選び, 出すものの形が位置ごとの値かクラスだけなら True
     """
     materials = known_values("materials", answers.get("materials"))
     fits = bool({"points", "geometry"} & {*materials}) and (
@@ -1257,17 +1256,17 @@ def answer_names(axis: str, answer: object) -> list[str]:
 
 def unused_text(left: dict[str, list[str]]) -> str:
     """
-    雛形が使わない答えを, 画面の文にする関数
+    テンプレートが使わない答えを, 画面の文にする関数
 
     Parameters
     ----------
     left: dict[str, list[str]]
-        部品の名前から, 雛形が使わない答え (uncovered の結果)
+        部品の名前から, テンプレートが使わない答え (uncovered の結果)
 
     Returns
     ----------
     text: str
-        「材料の「文」」の形の並び (使わない答えが無ければ空の文字)
+        「入力データの「文」」の形の並び (使わない答えが無ければ空の文字)
     """
     # 部品ごとに, 答えを「」で囲んで並べる
     text = "、".join(
@@ -1283,7 +1282,7 @@ def shared_label(
     name: str, value: object, rows: list[dict]
 ) -> Optional[str]:
     """
-    選択肢の言葉の代わりに出す, 雛形の言葉を返す関数
+    選択肢の言葉の代わりに出す, テンプレートの言葉を返す関数
 
     Parameters
     ----------
@@ -1292,12 +1291,12 @@ def shared_label(
     value: object
         選択肢の値
     rows: list[dict]
-        雛形の行
+        テンプレートの行
 
     Returns
     ----------
     label: Optional[str]
-        雛形の表の labels の言葉 (全ての行が同じ言葉を持つときだけ. 他は
+        テンプレートの表の labels の言葉 (全ての行が同じ言葉を持つときだけ. 他は
         None)
     """
     labels = {row.get("labels", {}).get(name, {}).get(value) for row in rows}
@@ -1308,19 +1307,19 @@ def shared_label(
 
 def role_label(role: str, rows: list[dict]) -> str:
     """
-    役割の値から, その雛形の画面の名前を返す関数
+    役割の値から, そのテンプレートの画面の名前を返す関数
 
     Parameters
     ----------
     role: str
         役割の値
     rows: list[dict]
-        その役割の雛形の行
+        その役割のテンプレートの行
 
     Returns
     ----------
     name: str
-        名前 (方策の雛形だけなら「強化学習」. 知らない値はそのままの文字)
+        名前 (方策のテンプレートだけなら「強化学習」. 知らない値はそのままの文字)
     """
     label = shared_label("role", role, rows)
     name = (ROLE_NAMES.get(role, role) if label is None
@@ -1333,7 +1332,7 @@ def needs_sentences(
     lacking: dict[str, list[str]], answers: dict
 ) -> list[str]:
     """
-    雛形に要るのに答えに無いものを, 画面の文にする関数
+    テンプレートに要るのに答えに無いものを, 画面の文にする関数
 
     Parameters
     ----------
@@ -1345,7 +1344,7 @@ def needs_sentences(
     Returns
     ----------
     sentences: list[str]
-        「「環境やシミュレータ」が無いと、この雛形では学べません。」の形の文と
+        「「環境やシミュレータ」が無いと、このテンプレートでは学べません。」の形の文と
         理由の並び (足りないものが無ければ空)
     """
     # 足りないものごとに, 事実と理由. データを入れていれば, その中身の事実
@@ -1354,7 +1353,7 @@ def needs_sentences(
         short = answers.get(SHORT, {}).get(axis, {})
         for value, name in zip(values, answer_names(axis, values)):
             fact = short.get(value, f"「{name}」が無いと")
-            sentences += [f"{fact}、この雛形では学べません。",
+            sentences += [f"{fact}、このテンプレートでは学べません。",
                           *NEED_REASONS.get((axis, value), ())]
 
     return sentences
@@ -1362,7 +1361,7 @@ def needs_sentences(
 
 def needs_text(lacking: dict[str, list[str]], answers: dict) -> str:
     """
-    雛形に要るのに答えに無いものを, 1 続きの画面の文にする関数
+    テンプレートに要るのに答えに無いものを, 1 続きの画面の文にする関数
 
     Parameters
     ----------
@@ -1385,7 +1384,7 @@ def misfit_text(
     role: str, answers: dict, autonomous: object = None
 ) -> str:
     """
-    役割の雛形が, どの答えに合わないかを画面の文にする関数
+    役割のテンプレートが, どの答えに合わないかを画面の文にする関数
 
     Parameters
     ----------
@@ -1399,14 +1398,14 @@ def misfit_text(
     Returns
     ----------
     text: str
-        画面の文 (その役割の雛形が無ければ, まだ無いことを伝える)
+        画面の文 (その役割のテンプレートが無ければ, まだ無いことを伝える)
     """
-    # 合わない部品が最も少ない雛形. 同じ数で合わない部品が違うなら, 1 つの
+    # 合わない部品が最も少ないテンプレート. 同じ数で合わない部品が違うなら, 1 つの
     # 答えではなく組み合わせが合わない
     rows = role_rows(role, autonomous)
     misses = [missed_axes(template, answers) for template in rows]
     if not misses:
-        text = f"「{ROLE_NAMES.get(role, role)}」の雛形は、まだありません。"
+        text = f"「{ROLE_NAMES.get(role, role)}」のテンプレートは、まだありません。"
         return text
     fewest = min(map(len, misses))
     closest = [row for row, missed in zip(rows, misses)
@@ -1418,7 +1417,7 @@ def misfit_text(
     joint = "という答え" if all(missed == least[0] for missed in least) else (
         "という答えの組み合わせ"
     )
-    text = (f"「{role_label(role, closest)}」の雛形は、{unused_text(left)}"
+    text = (f"「{role_label(role, closest)}」のテンプレートは、{unused_text(left)}"
             f"{joint}に合いません。")
 
     # 合わない答えとは別の, 足りないものの文

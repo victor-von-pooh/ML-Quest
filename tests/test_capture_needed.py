@@ -1,5 +1,5 @@
 """
-3D の形を出す課題で, 今の雛形に要る撮影 (カメラの位置と深度が分かるもの) が
+3D の形を出す課題で, 今のテンプレートに要る撮影 (カメラの位置と深度が分かるもの) が
 あるかを確かめるテスト
 
 書き出すコードは, 深度をカメラの位置で 3D の点に戻して入力にするので, 写真
@@ -27,20 +27,20 @@ from test_support import assert_sound, formed_problem
 
 ROLE = f"{PART}.role"
 
-# 写真だけの課題で, 要るものとして返す材料と, 理由の文
-CAPTURE = {"axis": "materials", "axis_name": "材料", "value": "capture",
+# 写真だけの課題で, 要るものとして返す入力データと, 理由の文
+CAPTURE = {"axis": "materials", "axis_name": "入力データ", "value": "capture",
            "label": "カメラの位置と深度が分かる撮影"}
-REASON = ("「カメラの位置と深度が分かる撮影」が無いと、この雛形では学べません。"
+REASON = ("「カメラの位置と深度が分かる撮影」が無いと、このテンプレートでは学べません。"
           "画素ごとの深度をカメラの位置で 3D の点に戻し、その点を入力にする"
-          "ためです。写真だけから 3D の形を作る雛形は、まだありません。")
+          "ためです。写真だけから 3D の形を作るテンプレートは、まだありません。")
 
 
 @pytest.mark.parametrize("keep", ["work", "scene", "answers", "solution",
                                   "system", "foundation", "model"])
 def test_photo_alone_is_not_ready(keep: str) -> None:
     """
-    写真だけから 3D の形を出す課題では, 残したいものが何でも, 使えると言わず,
-    役割も自動では入れない. 要る撮影と理由は, 雛形を選ぶ前に伝える
+    写真だけから 3D の形を出す課題では, 成果物が何でも, 使えると言わず,
+    役割も自動では入れない. 要る撮影と理由は, テンプレートを選ぶ前に伝える
     """
     problem = shaped_problem(keep, "image", "three_d", "labels")
     assert get_value(problem, ROLE) is None
@@ -53,7 +53,7 @@ def test_photo_alone_is_not_ready(keep: str) -> None:
 
 def test_every_keep_is_explained() -> None:
     """
-    写真だけの課題の答えは, 残したいものが何でも, 理由の無い空の文にならない
+    写真だけの課題の答えは, 成果物が何でも, 理由の無い空の文にならない
     """
     for keep in KEEPS:
         for clue in ("labels", "simulation", "formula", "teacher"):
@@ -68,7 +68,7 @@ def test_every_keep_is_explained() -> None:
 def test_capture_is_ready(materials: list[str]) -> None:
     """
     カメラの位置と深度が分かる撮影があれば, 写真と一緒に選んでも, 今まで通り
-    点群の雛形に決まる. 写真の色は学習に使わないことも伝える
+    点群のテンプレートに決まる. 写真の色は学習に使わないことも伝える
     """
     problem = shaped_problem("scene", None, "three_d", "labels")
     problem = answer(problem, f"{PART}.materials", materials)
@@ -82,7 +82,7 @@ def test_capture_is_ready(materials: list[str]) -> None:
 
 def captured_problem(root: Path, loader: Optional[str]) -> dict:
     """
-    材料に「画像」だけを選び, 点群の雛形を選んだ問題の設定を作る関数
+    入力データに「画像」だけを選び, 点群のテンプレートを選んだ問題の設定を作る関数
 
     Parameters
     ----------
@@ -120,8 +120,8 @@ def test_attached_capture_is_enough(
     tmp_path: Path, loader: Optional[str], lacking: bool
 ) -> None:
     """
-    材料の答えに撮影が無くても, 撮影のデータを入れていれば足りる. 無いまま
-    雛形を選んだときは, 確認の warning で伝える
+    入力データの答えに撮影が無くても, 撮影のデータを入れていれば足りる. 無いまま
+    テンプレートを選んだときは, 確認の warning で伝える
     """
     problem = captured_problem(tmp_path, loader)
     support = form_support(problem)
@@ -183,7 +183,7 @@ def test_capture_without_depth_is_not_enough(
     tmp_path: Path, material: str, count: int
 ) -> None:
     """
-    深度の無い撮影が混じるデータを入れると, 材料に撮影を選んでいても, 使えると
+    深度の無い撮影が混じるデータを入れると, 入力データに撮影を選んでいても, 使えると
     は言わず, 書き出す前に確認の warning で伝える. 答えに足すのでなく, データを
     入れ直すように勧め, 深度のある撮影を入れ直せば, 使えるに戻る
     """
@@ -195,7 +195,7 @@ def test_capture_without_depth_is_not_enough(
     assert get_value(lacking, "data.missing_depth") == count
 
     # 結論と, 次にすること
-    fact = (f"入れた撮影のうち {count} 件には深度が無いので、この雛形では学べ"
+    fact = (f"入れた撮影のうち {count} 件には深度が無いので、このテンプレートでは学べ"
             "ません。")
     step = "深度のある撮影があれば、データを入れ直してください。"
     support = form_support(lacking)
@@ -227,7 +227,7 @@ def test_capture_without_depth_is_not_a_stage(tmp_path: Path) -> None:
     とは言わない
     """
     folder = write_raw(tmp_path / "raw", "point_cloud")["inputs"]
-    ready = "「3D の形」を出す段のモデルは、今ある雛形で学習できます"
+    ready = "「3D の形」を出す段のモデルは、今あるテンプレートで学習できます"
     problem = formed_problem(["work"], ["capture"], ["three_d", "text"],
                              ["labels"])
     assert ready in form_support(attach_data(problem, str(folder)))["text"]
@@ -266,7 +266,7 @@ def test_capture_choice_tells_what_to_prepare() -> None:
 
 def test_own_is_still_offered() -> None:
     """
-    写真だけの課題では「合う雛形は無い」も選べて, 選ぶと error にならない
+    写真だけの課題では「合うテンプレートは無い」も選べて, 選ぶと error にならない
     """
     problem = answer(shaped_problem("work", "image", "three_d", "labels"),
                      ROLE, OWN)

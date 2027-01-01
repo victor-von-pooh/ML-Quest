@@ -1,6 +1,6 @@
 # 式で組み立てる課題で, 件と種類の違う相手 (写真の件の音声など) だけにかける, 1 件ごと
 # の前処理の下書きと, その案内. 件の側の手順は種類の違う相手にはかからない. 画面では
-# 材料に手順を足せず, 下書きに入れた手順の数だけを変えられるので, 要る手順は全て入れる
+# 入力データに手順を足せず, 下書きに入れた手順の数だけを変えられるので, 要る手順は全て入れる
 from typing import Optional, Sequence
 
 from ml_quest.compose_lines import Reading
@@ -42,7 +42,7 @@ def partner_steps(
     problem: dict, reading: Reading, names: Sequence[str]
 ) -> dict[str, list[dict]]:
     """
-    件と種類の違う相手ごとに, その材料だけにかける手順の下書きを返す関数
+    件と種類の違う相手ごとに, その入力データだけにかける手順の下書きを返す関数
 
     Parameters
     ----------
@@ -535,7 +535,7 @@ def partners_text(
             )
         texts.append(
             f"組にした{FILE_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"
-            "す。この手順は、データの分析の「書き出す材料」の下書きに入れてありま"
+            "す。この手順は、データの分析の「書き出す入力データ」の下書きに入れてありま"
             f"す。{''.join(reasons)}"
         )
     text = "".join(texts)

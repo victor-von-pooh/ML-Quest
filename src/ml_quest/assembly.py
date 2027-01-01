@@ -69,7 +69,7 @@ HEAD = '''"""
 スクリプト
 
 共通の骨に, 出力の部品「$output_name」と作り方の部品「$method_name」を
-差したもの. 雛形なので, 問題に合わせて書き足す
+差したもの. テンプレートなので, 問題に合わせて書き足す
 """
 from pathlib import Path
 import shutil
@@ -860,7 +860,7 @@ def main() -> None:
         print("\\n".join(f"- {message}" for message in errors))
         sys.exit(1)
 
-    # 作り方の部品の確認 (既製の重みと定義の組など. 出力先を作る前)
+    # 作り方の部品の確認 (学習済みの重みと定義の組など. 出力先を作る前)
     problem = check_method(spec, path, cfg)
     if problem is not None:
         print(problem)
@@ -868,7 +868,7 @@ def main() -> None:
     dataset = load_dataset(path)
     inputs = model_inputs(path)
 
-    # 1 件の配列の行をモデルの入力に分けるか (既製のモデルの tokenizer で
+    # 1 件の配列の行をモデルの入力に分けるか (学習済みのモデルの tokenizer で
     # 番号にした文は input_ids と attention_mask の 2 つ) と, 入力の名前
     INPUT_ROWS[:] = [int(item["row"]) for item in inputs["inputs"]
                      if item.get("row") is not None]
@@ -880,7 +880,7 @@ def main() -> None:
 
     # 学習用と検証用 (正解は出力の部品が loss に渡す形の並び)
     # 部品がデータセットやモデルに合わないときの止める文 (ValueError) は,
-    # 今の雛形と同じく直し方の文だけを出して止める
+    # 今のテンプレートと同じく直し方の文だけを出して止める
     x_train, y_train = dataset.tensors("train")
     try:
         state = target_state(dataset, y_train,
@@ -1258,7 +1258,7 @@ def assembly_readme(
     lines = [
         f"# {problem.get('name', '')}", "",
         ("ML-Quest で問題 (`problem.yaml`) から書き出した, ML-Found の学習の"
-         "プロジェクトの雛形. 共通の骨に, 出力の部品"
+         "プロジェクトのテンプレート. 共通の骨に, 出力の部品"
          f"「{output_name}」(`{output['id']}`) と作り方の部品"
          f"「{method_label(method)}」(`{method_key}`) を差して組み立てた."),
         "",

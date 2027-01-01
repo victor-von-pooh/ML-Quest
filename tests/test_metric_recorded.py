@@ -1,10 +1,10 @@
 """
-雛形の型ごとに, 最良を選ぶ指標と代わりの指標を雛形が記録するかを確認する
+テンプレートの型ごとに, 最良を選ぶ指標と代わりの指標をテンプレートが記録するかを確認する
 テスト
 
 指標の表 (METRICS) に行を足したときに, 次の 2 つを見つけるためのテスト
 
-- 選べるのに雛形が記録せず, 記録しない目印 (recorded: False) も無い
+- 選べるのにテンプレートが記録せず, 記録しない目印 (recorded: False) も無い
   指標
 - 指標の名前で分かれる所 (REPORTED_BASELINE, METRIC_TITLES, 代わりの
   指標) の食い違い
@@ -32,7 +32,7 @@ from test_other_metric import CASES, with_other
 # 役割の場所
 PART = "ml.parts.0"
 
-# 学習する雛形の型ごとの, 検証で記録する名前 (valid/<名前>. RMSE は
+# 学習するテンプレートの型ごとの, 検証で記録する名前 (valid/<名前>. RMSE は
 # 二乗誤差の mse で監視する)
 RECORDED = {
     "column": {"loss", "accuracy", "mae", "mse", "position_error",
@@ -63,22 +63,22 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
     ("array", lambda: array_problem(), "rmse"),
 ]
 
-# 書き出せる雛形が無い組 (役割と正解の種類) と, その理由. 指標の表で
-# この組に合う行は, 確かめる組 (TYPE_CASES) に無くてよい. 雛形の無い組
+# 書き出せるテンプレートが無い組 (役割と正解の種類) と, その理由. 指標の表で
+# この組に合う行は, 確かめる組 (TYPE_CASES) に無くてよい. テンプレートの無い組
 # に合う行がここに無ければ, テストが落ちる
 NO_SKELETON = {
-    ("predict", "point_labels"): "点ごとのクラスを予測する雛形が無い",
-    ("predict", "boxes"): "バウンディングボックスを予測する雛形が無い",
-    ("predict", "position"): "座標を予測する雛形が無い",
-    ("predict", "structured"): "構造化された生成物を予測する雛形が無い",
-    ("generate", "text"): "文を生成する雛形が無い",
-    ("generate", "point_cloud"): "点群を生成する雛形が無い",
-    ("generate", "structured"): "構造化された生成物を生成する雛形が無い",
-    ("act", "action"): "観測から動作を決める雛形が無い",
+    ("predict", "point_labels"): "点ごとのクラスを予測するテンプレートが無い",
+    ("predict", "boxes"): "バウンディングボックスを予測するテンプレートが無い",
+    ("predict", "position"): "座標を予測するテンプレートが無い",
+    ("predict", "structured"): "構造化された生成物を予測するテンプレートが無い",
+    ("generate", "text"): "文を生成するテンプレートが無い",
+    ("generate", "point_cloud"): "点群を生成するテンプレートが無い",
+    ("generate", "structured"): "構造化された生成物を生成するテンプレートが無い",
+    ("act", "action"): "観測から動作を決めるテンプレートが無い",
 }
 
 # 学習のスクリプトで検証の値を記録する辞書と, その鍵を取る正規表現
-# (雛形の記録の書き方を変えたら, 正規表現も直す)
+# (テンプレートの記録の書き方を変えたら, 正規表現も直す)
 RECORD_DICT = re.compile(r"\b(?:outputs|metrics) = \{(.*?)\}", re.S)
 RECORD_KEY = re.compile(r'"(\w+)":')
 RECORD_ITEM = re.compile(r'\boutputs\["(\w+)"\] =')
@@ -278,7 +278,7 @@ def metric_pairs() -> list:
     pairs: list
         pytest.param (型の名前, 問題を作る関数, 指標)
     """
-    # 雛形が記録しない組の指標は, 代わりの指標で選ぶので除く
+    # テンプレートが記録しない組の指標は, 代わりの指標で選ぶので除く
     pairs = []
     for label, make, _ in TYPE_CASES:
         problem = make()
@@ -333,7 +333,7 @@ def assert_recorded(problem: dict, project: Path) -> str:
     name: str
         監視する名前 (valid/ を除いたもの)
     """
-    # 方策は ML-Found の方策の学習が記録するので, 雛形の監視の名前の
+    # 方策は ML-Found の方策の学習が記録するので, テンプレートの監視の名前の
     # 表と照合する
     kind = skeleton_type(problem)
     monitor = training_of(problem)["monitor"]
@@ -353,7 +353,7 @@ def test_metric_recorded(
     tmp_path: Path, label: str, make: Callable[[], dict], metric: str
 ) -> None:
     """
-    型ごとに, 選べる指標のそれぞれで書き出し, 雛形が記録することを
+    型ごとに, 選べる指標のそれぞれで書き出し, テンプレートが記録することを
     確かめる関数
 
     Parameters
@@ -386,7 +386,7 @@ def test_stand_in_recorded(
 ) -> None:
     """
     型ごとに, その他の指標の代わりの指標が, 同じ問題で選べる指標であり,
-    雛形が記録することを確かめる関数
+    テンプレートが記録することを確かめる関数
 
     Parameters
     ----------
@@ -415,7 +415,7 @@ def test_stand_in_recorded(
 
 def test_metric_types_covered() -> None:
     """
-    全ての雛形の型を確かめていることと, 異常の検知の距離に基づく度合い
+    全てのテンプレートの型を確かめていることと, 異常の検知の距離に基づく度合い
     では指標を問わないことを確かめる関数
 
     Parameters
@@ -475,8 +475,8 @@ def test_reported_metrics_fixed() -> None:
     assert all(METRIC_TITLES[metric] == METRIC_NAMES[metric]
                for metric in reported)
 
-    # 6 つの指標は, 今のやり方と比べる型 (列の予測の雛形と, 画像の領域
-    # と点群の雛形) で選べる
+    # 6 つの指標は, 今のやり方と比べる型 (列の予測のテンプレートと, 画像の領域
+    # と点群のテンプレート) で選べる
     selectable = {metric for label, make, _ in TYPE_CASES
                   if skeleton_type(make()) in ("column", "items")
                   for metric in fitting_metrics(make())}
@@ -485,7 +485,7 @@ def test_reported_metrics_fixed() -> None:
 
 def test_metric_rows_covered() -> None:
     """
-    指標の表の行が合う役割と正解の種類の組が, 確かめる組か, 雛形が無い
+    指標の表の行が合う役割と正解の種類の組が, 確かめる組か, テンプレートが無い
     組の一覧 (NO_SKELETON) のどちらかに入ることを確かめる関数
 
     Parameters
@@ -517,7 +517,7 @@ def test_metric_rows_covered() -> None:
         assert found != ((role, kind) in NO_SKELETON), (role, kind)
     assert set(NO_SKELETON) <= rows
 
-    # 雛形が無い組では, loss (代わりの指標) の他の指標は記録しない目印
+    # テンプレートが無い組では, loss (代わりの指標) の他の指標は記録しない目印
     # (recorded: False) を持つ. 付け忘れると, 記録されない指標で監視する
     # 受け渡しになり, 確認の warning も出ないため
     for item in METRICS:
@@ -530,7 +530,7 @@ def test_metric_rows_covered() -> None:
 
 def unrecorded_fits() -> list:
     """
-    指標の表で雛形が記録しない組 (recorded: False) を並べる関数
+    指標の表でテンプレートが記録しない組 (recorded: False) を並べる関数
 
     Parameters
     ----------
@@ -554,7 +554,7 @@ def unrecorded_fits() -> list:
 def test_unrecorded_metric_stands_in(metric: str, role: str,
                                      kind: str) -> None:
     """
-    雛形が記録しない指標を選ぶと, 選択肢には出て, 代わりの指標で最良を
+    テンプレートが記録しない指標を選ぶと, 選択肢には出て, 代わりの指標で最良を
     選び, 記録されないことを受け渡しと確認で伝えることを確かめる関数
 
     Parameters
@@ -570,7 +570,7 @@ def test_unrecorded_metric_stands_in(metric: str, role: str,
     ----------
     None
     """
-    # 役割と正解の種類を直に書いた問題 (雛形の無い組も含むので, 答えの
+    # 役割と正解の種類を直に書いた問題 (テンプレートの無い組も含むので, 答えの
     # 組を断らない書き方)
     problem = example_problem("総菜を作る量")
     for key, value in ((f"{PART}.role", role),
@@ -580,7 +580,7 @@ def test_unrecorded_metric_stands_in(metric: str, role: str,
     assert metric in fitting_metrics(problem)
     assert not metric_recorded(problem, metric)
 
-    # 代わりの指標は, 今の答えに合い雛形が記録する先頭の指標. 受け渡し
+    # 代わりの指標は, 今の答えに合いテンプレートが記録する先頭の指標. 受け渡し
     # の other に表の値と向きを残す
     stand_in = stand_in_metric(problem)
     assert stand_in == "loss"
@@ -638,8 +638,8 @@ def test_qini_not_for_policy() -> None:
 
 def test_unrecorded_metric_readme() -> None:
     """
-    雛形が記録しない表の指標は, 書き出したプロジェクトの README と config
-    で「雛形が記録しない指標」と呼ぶことを確かめる関数
+    テンプレートが記録しない表の指標は, 書き出したプロジェクトの README と config
+    で「テンプレートが記録しない指標」と呼ぶことを確かめる関数
 
     Parameters
     ----------
@@ -655,9 +655,9 @@ def test_unrecorded_metric_readme() -> None:
     training = {"metric": "loss", "monitor": "valid/loss", "mode": "min",
                 "other": {"name": "miou", "better": "higher"}}
     written = with_other_metric(files, training)
-    assert "## 雛形が記録しない指標" in written["README.md"]
+    assert "## テンプレートが記録しない指標" in written["README.md"]
     assert "その他の指標" not in written["README.md"]
-    assert "# 問題で選んだ雛形が記録しない指標 miou (大きいほど良い)" in (
+    assert "# 問題で選んだテンプレートが記録しない指標 miou (大きいほど良い)" in (
         written["configs/default/train.yaml"]
     )
 

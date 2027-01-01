@@ -1,7 +1,7 @@
 """
-学習のスクリプトの雛形が書く評価 (evaluations/<名前>.json) の名前と列の名前
+学習のスクリプトのテンプレートが書く評価 (evaluations/<名前>.json) の名前と列の名前
 
-評価の名前と列の名前は, このライブラリが書き出す雛形が決める. search は
+評価の名前と列の名前は, このライブラリが書き出すテンプレートが決める. search は
 ML-Inference の検索の推論パッケージが持つ評価 (推論の段階が名前に使う).
 画面 (学習・評価の段階など) は写さずにここから読む. 列の説明の文は画面が
 持つ
@@ -314,7 +314,7 @@ EVALUATION_COLUMN_NAMES = {
         "wasserstein": "Wasserstein 距離",
         "train_distance": "学習用の本物との分布の距離",
     },
-    # ファイルの組の雛形のテスト用の評価 (画像の領域と点群)
+    # ファイルの組のテンプレートのテスト用の評価 (画像の領域と点群)
     "test_iou": {
         "class": "クラス",
         "iou": METRIC_NAMES["iou"],
@@ -323,7 +323,7 @@ EVALUATION_COLUMN_NAMES = {
         "answer": "答え",
         "chamfer": METRIC_NAMES["chamfer"],
     },
-    # 画像の生成の雛形のテスト用の評価
+    # 画像の生成のテンプレートのテスト用の評価
     "test_loss": {
         "loss": METRIC_NAMES["loss"],
         "rows": "数えた件の数",
@@ -388,7 +388,7 @@ def target_error_unit(rows: list[dict[str, Any]]) -> str:
     Returns
     ----------
     unit: str
-        value_unit の列の値 (今の雛形は ORIGINAL_UNIT か REBUILT_UNIT. 正解の
+        value_unit の列の値 (今のテンプレートは ORIGINAL_UNIT か REBUILT_UNIT. 正解の
         列で違えば REBUILT_UNIT). 列が無い表は EXPORTED_UNIT
     """
     units = [row["value_unit"] for row in rows if row.get("value_unit")]

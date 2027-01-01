@@ -111,7 +111,7 @@ def write_rows(root: Path, labeled: bool = True) -> Path:
 
 def export_rows(problem: dict, project: Path) -> Path:
     """
-    データを入れた問題の設定のレシピの雛形で, 雛形の場所に異常の検知の表
+    データを入れた問題の設定のレシピのテンプレートで, テンプレートの場所に異常の検知の表
     を書き出す関数
 
     Parameters
@@ -142,7 +142,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -350,7 +350,7 @@ def test_anomaly_handoff() -> None:
 
 def test_anomaly_recipe() -> None:
     """
-    異常の検知のレシピの雛形と反映を確かめる関数
+    異常の検知のレシピのテンプレートと反映を確かめる関数
 
     Parameters
     ----------
@@ -360,7 +360,7 @@ def test_anomaly_recipe() -> None:
     ----------
     None
     """
-    # 雛形: task: anomaly, 正解の列, 行の id, 正解の欠けた行は正常
+    # テンプレート: task: anomaly, 正解の列, 行の id, 正解の欠けた行は正常
     problem = answer(anomaly_problem(), "information.columns",
                      [*COLUMNS, "memo"])
     start = recipe_from(problem)
@@ -400,7 +400,7 @@ def test_anomaly_recipe() -> None:
 
 def test_anomaly_project(tmp_path: Path) -> None:
     """
-    データを入れない異常の検知の問題の設定から雛形を書き出し, config,
+    データを入れない異常の検知の問題の設定からテンプレートを書き出し, config,
     README, スクリプトを確かめ, データセットが無ければ案内して止まることを
     確かめる関数
 
@@ -488,7 +488,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
 
 def test_anomaly_training(tmp_path: Path) -> None:
     """
-    正解が少しある異常の検知の雛形を, オートエンコーダーの仮のモデルと距離に
+    正解が少しある異常の検知のテンプレートを, オートエンコーダーの仮のモデルと距離に
     基づく異常スコアで書き換えずに動かし, Precision@K と PR-AUC, 行ごとの
     異常スコア, 異常スコアの決め方の成果物を確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
@@ -502,7 +502,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 入れた表をレシピの雛形で書き出し, 仮のモデルで 3 エポック
+    # 入れた表をレシピのテンプレートで書き出し, 仮のモデルで 3 エポック
     for name in ("torch", "ml_eda", "ml_found"):
         pytest.importorskip(name)
     source = write_rows(tmp_path / "raw")
@@ -633,7 +633,7 @@ def test_anomaly_distance_without_valid(tmp_path: Path) -> None:
     ----------
     None
     """
-    # レシピの雛形の検証用の割合を 0 にして書き出し
+    # レシピのテンプレートの検証用の割合を 0 にして書き出し
     for name in ("torch", "ml_eda", "ml_found"):
         pytest.importorskip(name)
     eda = pytest.importorskip("ml_eda")
@@ -740,7 +740,7 @@ def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
 
 def test_anomaly_unlabeled(tmp_path: Path) -> None:
     """
-    正解の無い異常の検知の雛形が, 異常スコアの分布と上位の行の要約を書く
+    正解の無い異常の検知のテンプレートが, 異常スコアの分布と上位の行の要約を書く
     ことと, ML-ModelControl の同梱の例の大きさを合わせた定義で学ぶことを
     確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 

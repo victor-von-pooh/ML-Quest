@@ -102,8 +102,8 @@ jobs:
       # ML-Inference の依存の ML-EDA はバージョンを固定しない git の main で, data の
       # 固定と同じ名前を 2 つの場所から入れられないので, 依存は入れずに入れる.
       # torchvision は torch と同じ場所から入れる (別の場所の版が混ざると,
-      # 既製の重みの雛形の学習で torchvision の演算が読めないため).
-      # transformers は, 文の分類で BERT を読む雛形と, 言語モデルを調整する課題
+      # 学習済みの重みのテンプレートの学習で torchvision の演算が読めないため).
+      # transformers は, 文の分類で BERT を読むテンプレートと, 言語モデルを調整する課題
       # の学習のテストに, peft は, その調整の LoRA に, diffusers は, 公開の VAE の潜在
       # 表現の中で学ぶ課題の学習のテストに要る
       - run: |

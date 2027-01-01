@@ -57,7 +57,7 @@ def audio_problem(root: Path, method: str) -> dict:
 def save_tiny_whisper(root: Path, transformers: object) -> Path:
     """
     小さな Whisper と, Whisper の feature extractor を一時ディレクトリに
-    保存する関数 (ネットワークを使わないため. 既製の重みの代わり)
+    保存する関数 (ネットワークを使わないため. 学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -91,19 +91,19 @@ def save_tiny_whisper(root: Path, transformers: object) -> Path:
 
 def nodes_model(nn: object, backbone: object) -> object:
     """
-    既製のモデルを, 組み立てたモデルと同じ nodes.<ノード> の名前に置く関数
+    学習済みのモデルを, 組み立てたモデルと同じ nodes.<ノード> の名前に置く関数
 
     Parameters
     ----------
     nn: object
         torch.nn のモジュール
     backbone: object
-        既製のモデル
+        学習済みのモデル
 
     Returns
     ----------
     model: object
-        nodes.backbone に既製のモデルを持つモジュール
+        nodes.backbone に学習済みのモデルを持つモジュール
     """
     model = nn.Module()  # type: ignore
     model.nodes = nn.ModuleDict({"backbone": backbone})  # type: ignore
@@ -130,7 +130,7 @@ def missing_version(name: str) -> str:
 
 def test_audio_based_recipe(tmp_path: Path) -> None:
     """
-    音声の分類を既製の重みを元に学ぶと, 勧める例が
+    音声の分類を学習済みの重みを元に学ぶと, 勧める例が
     pretrained_audio_classifier になり, レシピの下書きに Whisper の特徴の
     抽出とその前の手順が入り, config の requires に huggingface が入ることを
     確かめる関数
@@ -144,7 +144,7 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 既製の重みを元に学ぶ作り方では, 3 つとも同じ勧め方と下書き (書き出す
+    # 学習済みの重みを元に学ぶ作り方では, 3 つとも同じ勧め方と下書き (書き出す
     # のは最後の一部の微調整)
     for method in ("head", "finetune", "partial"):
         problem = audio_problem(tmp_path / method, method)
@@ -178,7 +178,7 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
     assert "pretrained_feature_extractor" not in readme
     assert "whisper" not in readme.lower()
 
-    # 反映したレシピに既製のモデルの手順が無ければ, requires に足さない
+    # 反映したレシピに学習済みのモデルの手順が無ければ, requires に足さない
     reflected = apply_recipe(problem, {
         **recipe_from(problem)["recipe"],
         "item_steps": [{"op": "fix_length", "seconds": 1.0}],
@@ -192,7 +192,7 @@ def test_audio_based_recipe(tmp_path: Path) -> None:
 
 def test_partial_opens_last_layer(tmp_path: Path) -> None:
     """
-    一部を微調整するときの既定の範囲が, 層の並びを持つ既製のモデルでは
+    一部を微調整するときの既定の範囲が, 層の並びを持つ学習済みのモデルでは
     最後の層とその後ろの子になり, resnet18 では今までどおり layer4 と fc の
     ままであることを確かめる関数 (PyTorch, transformers, torchvision が
     無ければ飛ばす. 重みは読まない)
@@ -307,8 +307,8 @@ def test_partial_opens_last_layer(tmp_path: Path) -> None:
 @pytest.mark.parametrize("case", ["same", "name", "commit", "branch"])
 def test_feature_extractor_check(tmp_path: Path, case: str) -> None:
     """
-    列の予測の雛形が, データセットのレシピの pretrained_feature_extractor の
-    名前とバージョンを入力につながる既製の重みを読むノードと比べ, 名前と
+    列の予測のテンプレートが, データセットのレシピの pretrained_feature_extractor の
+    名前とバージョンを入力につながる学習済みの重みを読むノードと比べ, 名前と
     違うハッシュで止まり, 比べられないバージョンでは警告だけを残すことを
     確かめる関数
 
@@ -371,7 +371,7 @@ def test_feature_extractor_check(tmp_path: Path, case: str) -> None:
         assert problem is not None
         assert "pretrained_feature_extractor" in problem
         assert "facebook/wav2vec2-base" in problem
-        assert "音声から特徴を取り出す手順と既製の重みをそろえる" in problem
+        assert "音声から特徴を取り出す手順と学習済みの重みをそろえる" in problem
     elif case == "commit":
         assert problem is not None and other in problem and commit in problem
     else:

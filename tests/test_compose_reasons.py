@@ -49,7 +49,7 @@ SINGLE = {"graph": {"per": "node", "shape": [], "points_to": "graph",
 # 問いへの答え方を調整しながら, 数の列から点も学ぶ課題の, 式で使うものと, 小さくす
 # るものと, データの形
 TALKS = ("qa: 文 question に続けて answer\n"
-         "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8\n"
+         "policy: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8\n"
          "R: モデル length -> 1\n見積もり = R(length)\n"
          "書きやすさ = logp(policy(qa, qa_mask), qa_labels)",
          "a: ce(policy(qa, qa_mask), qa_labels) + mean(R(length)^2)",
@@ -169,7 +169,7 @@ def test_values_of_public_models_are_usable(option: str, feature: str) -> None:
     """
     data = {"image": [3, 224, 224]}
     reading = read_compose(
-        f"E: 既製のモデル facebook/dinov2-small{option}\nP: モデル f -> 2\n"
+        f"E: 学習済みのモデル facebook/dinov2-small{option}\nP: モデル f -> 2\n"
         f"f = {feature}", "a: mean(P(f)^2)", None, data, uses="点: P(f)"
     )
     assert reading.faults == []

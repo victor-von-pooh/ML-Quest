@@ -4,7 +4,7 @@
 
 小さな ViT と GPT-2 を組んだ VisionEncoderDecoder を手元に保存し (ネット
 ワークを使わない), 画像を 1 ファイル 1 枚で置いたフォルダと正解の文の表
-metadata.csv でデータセットを書き出して, 既製の重みを全体で微調整する.
+metadata.csv でデータセットを書き出して, 学習済みの重みを全体で微調整する.
 判定の表に微調整の前のモデルの行があることと, 推論パッケージで新しい画像
 の説明文を出すところまでを見る
 """
@@ -47,14 +47,14 @@ SIZE = 32
 # 正解の文の列の名前 (metadata.csv の列)
 TARGET = "caption"
 
-# 勧める同梱の例の既製のモデル
+# 勧める同梱の例の学習済みのモデル
 EXAMPLE_MODEL = "nlpconnect/vit-gpt2-image-captioning"
 
 
 def save_tiny_captioner(root: Path, transformers: object) -> Path:
     """
     ViT と GPT-2 を組んだ小さな VisionEncoderDecoder と, 画像の前処理と
-    tokenizer を保存する関数 (既製の重みの代わり)
+    tokenizer を保存する関数 (学習済みの重みの代わり)
 
     tokenizer は GPT-2 と同じくバイトごとの語彙で, 始まり, 終わり, 詰め物を
     1 つの番号 (<|endoftext|>) が兼ねる. 生成の始まりの番号はモデルの設定
@@ -205,7 +205,7 @@ def caption_problem(root: Path) -> dict:
 def test_caption_problem_is_assembly(tmp_path: Path) -> None:
     """
     画像から説明文を出す問題が型 assembly になり, 目的変数の問い, 受け
-    渡し, 雛形の約束, レシピの下書き, 書き出したファイルが画像の入力に
+    渡し, テンプレートの約束, レシピの下書き, 書き出したファイルが画像の入力に
     合うことを確かめる関数
 
     Parameters
@@ -235,7 +235,7 @@ def test_caption_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["training"]["monitor"] == "valid/loss"
     assert stages["data"]["target"] == TARGET
 
-    # 雛形の約束 (画像の入力は名前を問わない 1 つ)
+    # テンプレートの約束 (画像の入力は名前を問わない 1 つ)
     contract = model_contract(problem)
     assert contract is not None
     assert [(item["name"], item["dtype"]) for item in contract["inputs"]] == [
@@ -367,7 +367,7 @@ def test_caption_finetune_trains(
     assert {(None, "constant"), (None, "before"), ("cer", "constant"),
             ("cer", "before")} <= kinds
     before = next(row for row in rows if row["trivial_kind"] == "before")
-    assert before["trivial_name"].startswith("微調整の前の既製のモデル")
+    assert before["trivial_name"].startswith("微調整の前の学習済みのモデル")
     log = runs[0].read_text(encoding="utf-8")
     assert "テスト用の CER" in log
 

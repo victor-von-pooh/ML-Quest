@@ -4,7 +4,7 @@
 
 小さな Marian を手元に保存し (ネットワークを使わない), 元の文を 1 ファイル
 1 文で置いたフォルダと正解の文の表 metadata.csv か, 元の文と正解の文を
-並べた 1 つの表でデータセットを書き出して, 既製の重みを全体で微調整する.
+並べた 1 つの表でデータセットを書き出して, 学習済みの重みを全体で微調整する.
 判定の表に微調整の前のモデルの行があることと, 推論パッケージの確認までを
 見る
 """
@@ -60,7 +60,7 @@ SOURCE = "source"
 def save_tiny_marian(root: Path, transformers: object) -> Path:
     """
     1 文字 1 語の語彙を持つ小さな Marian と tokenizer を保存する関数
-    (既製の重みの代わり)
+    (学習済みの重みの代わり)
 
     tokenizer は文の先頭に番号を付けないので, 生成の始まりの番号はモデルの
     設定 (decoder_start_token_id) だけが持つ
@@ -236,7 +236,7 @@ def target_asked(problem: dict) -> bool:
 
 def test_translate_problem_is_assembly(tmp_path: Path) -> None:
     """
-    文から文を出す問題が型 assembly になり, 目的変数の問い, 受け渡し, 雛形
+    文から文を出す問題が型 assembly になり, 目的変数の問い, 受け渡し, テンプレート
     の約束, レシピの下書き, 書き出したファイルが文の入力に合うことを
     確かめる関数
 
@@ -264,7 +264,7 @@ def test_translate_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["training"]["monitor"] == "valid/loss"
     assert stages["data"]["target"] == TARGET
 
-    # 雛形の約束 (文の入力は input_ids と attention_mask の名前で決まる)
+    # テンプレートの約束 (文の入力は input_ids と attention_mask の名前で決まる)
     contract = model_contract(problem)
     assert contract is not None
     assert [(item["name"], item["dtype"]) for item in contract["inputs"]] == [
@@ -428,7 +428,7 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
 def test_pairs_settle_text_template() -> None:
     """
     訳や要約を対訳のようなデータで学ぶ課題が, 部品の答えだけで「予測する」の
-    文の雛形に決まることを確かめる関数 (「生成する」では文の雛形を書き出せ
+    文のテンプレートに決まることを確かめる関数 (「生成する」では文のテンプレートを書き出せ
     ない)
 
     Parameters
@@ -439,7 +439,7 @@ def test_pairs_settle_text_template() -> None:
     ----------
     None
     """
-    # 手元に残したいものを「生成物」と答えても同じ
+    # 成果物を「生成物」と答えても同じ
     for kept in ("work", "answers"):
         problem = answer(new_problem("要約"), "issue.kind", "build")
         problem = answer(problem, "ml.use", True)
@@ -702,7 +702,7 @@ def test_translate_finetune_trains(
     assert {(None, "constant"), (None, "before"), ("cer", "constant"),
             ("cer", "before")} <= kinds
     before = next(row for row in rows if row["trivial_kind"] == "before")
-    assert before["trivial_name"].startswith("微調整の前の既製のモデル")
+    assert before["trivial_name"].startswith("微調整の前の学習済みのモデル")
     log = runs[0].read_text(encoding="utf-8")
     assert "テスト用の CER" in log
     if method == "partial":

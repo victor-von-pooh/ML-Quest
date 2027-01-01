@@ -35,7 +35,7 @@ DEMAND_HEAD = '''"""
 比から決まる水準 τ の分位点から在庫の数を引いた数を, 上限の中で商品ごとに
 発注して, その評価 (0.5 の分位点の誤差, pinball loss, 発注の損と, 前の
 期間と同じ数の発注の損の比べ), 推論の段階が読む成果物と推論パッケージを残す
-雛形なので, 目印 (TODO) の所を書き足す
+テンプレートなので, 目印 (TODO) の所を書き足す
 """
 from decimal import Decimal
 import json
@@ -1538,7 +1538,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-DEMAND_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+DEMAND_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1731,7 +1731,7 @@ def demand_readme(
     decision = stages["inference"]["decision"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (商品ごとの日ごとの販売数の"
+             "ML-Found の学習のプロジェクトのテンプレート (商品ごとの日ごとの販売数の"
              "記録で, 予測期間の需要の分位点を学び, 品切れの損と売れ残りの損"
              "の比から決まる水準の分位点から在庫を引いて商品ごとの発注の数を"
              "決め, その評価と推論の段階が読む成果物を残す).", "",
@@ -1752,7 +1752,7 @@ def demand_readme(
         "1. **データの分析** (ML-EDA): ML-EDA の需要の記録の表 "
         "(バージョン 1 の `task: demand`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
-        "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
+        "ML-Quest の `recipe_from` のレシピのテンプレートで ML-EDA の "
         f"`export_dataset` を使う. 商品の id の列は `{demand['product']}`, "
         f"日付の列は `{demand['date']}`, 日ごとの販売数の列は "
         f"`{demand['units']}`, {stock}, 商品の特徴の列は {columns}, 予測期間"
@@ -1761,7 +1761,7 @@ def demand_readme(
         "合計 (`demand_previous`). 過去の販売数は `lag` でずらした列にし,"
         " 曜日は `datetime_parts` で列にする (ML-EDA の `describe_demand` "
         "で, 商品ごとの記録の日数, 欠損の日と在庫が 0 の日を確かめる). 分割"
-        "は発注を決める日の順の `time`. 雛形は数の列だけを読むので, 欠損した"
+        "は発注を決める日の順の `time`. テンプレートは数の列だけを読むので, 欠損した"
         "値は `impute` か `drop_missing` で無くし, 種類の列は `one_hot` に"
         "する"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw

@@ -3,7 +3,7 @@
 テスト
 
 小さな Whisper を手元に保存し (ネットワークを使わない), 合成の音声と文で
-データセットを書き出して, 既製の重みを全体で微調整する. 判定の表に微調整の
+データセットを書き出して, 学習済みの重みを全体で微調整する. 判定の表に微調整の
 前のモデルの行があることと, 推論パッケージの確認までを見る
 """
 
@@ -56,7 +56,7 @@ SECONDS = 0.25
 def save_tiny_whisper(root: Path, transformers: object) -> Path:
     """
     1 バイト 1 語の語彙を持つ小さな Whisper と, tokenizer と feature
-    extractor を保存する関数 (既製の重みの代わり)
+    extractor を保存する関数 (学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -178,7 +178,7 @@ def speech_problem(root: Path, method: str = "finetune") -> dict:
 
 def test_text_problem_is_assembly(tmp_path: Path) -> None:
     """
-    音声から文を出す問題が型 assembly になり, 受け渡し, 雛形の約束, レシピ
+    音声から文を出す問題が型 assembly になり, 受け渡し, テンプレートの約束, レシピ
     の下書き, 書き出したファイルが部品の組に合うことを確かめる関数
 
     Parameters
@@ -204,7 +204,7 @@ def test_text_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["training"]["monitor"] == "valid/loss"
     assert stages["data"]["target"] == "text"
 
-    # 雛形の約束 (データの入力と decoder_input_ids, 出力は logits)
+    # テンプレートの約束 (データの入力と decoder_input_ids, 出力は logits)
     contract = model_contract(problem)
     assert contract is not None
     assert (contract["frame"], contract["form"],
@@ -270,7 +270,7 @@ def test_text_role_and_input_stop(tmp_path: Path) -> None:
     assert skeleton_type(generate) == "column"
     message = project_error(generate)
     assert message is not None
-    assert message.startswith("出力の形が文の雛形を書き出せるのは、")
+    assert message.startswith("出力の形が文のテンプレートを書き出せるのは、")
 
 
 def test_text_finetune_trains(
@@ -359,7 +359,7 @@ def test_text_finetune_trains(
     # WER の行は足さない (判定と同じく CER だけ)
     assert {metric for metric, _ in kinds} == {None, "cer"}
     before = next(row for row in rows if row["trivial_kind"] == "before")
-    assert before["trivial_name"].startswith("微調整の前の既製のモデル")
+    assert before["trivial_name"].startswith("微調整の前の学習済みのモデル")
     assert (run / "evaluations/text_examples_test.json").is_file()
 
     # 判定の文は件と誤った文字の数で数える. 微調整の前のモデルは, 差の
@@ -539,7 +539,7 @@ def test_assembly_takes_only_its_pair() -> None:
 
 def test_text_recipe_without_skeleton() -> None:
     """
-    雛形の無い文の問題 (生成するで文, データを入れていない) でも, レシピの
+    テンプレートの無い文の問題 (生成するで文, データを入れていない) でも, レシピの
     下書きと反映が止まらず, 確認の error を通知にすることを確かめる関数
 
     Parameters

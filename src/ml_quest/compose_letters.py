@@ -114,14 +114,14 @@ def letter_shapes(reading: Reading) -> dict[str, list]:
 
 def reads_text(reading: Reading, name: str) -> bool:
     """
-    既製のモデルの行が, 文のモデルかを返す関数
+    学習済みのモデルの行が, 文のモデルかを返す関数
 
     Parameters
     ----------
     reading: Reading
         読んだ行 (letters に文字の列がある)
     name: str
-        既製のモデルの名前
+        学習済みのモデルの名前
 
     Returns
     ----------
@@ -224,7 +224,7 @@ def tokens_text(reading: Reading, names: list[str]) -> str:
             continue
         item, step = reading.encoded[mark], token_step(reading, mark)
         parts.append(
-            f"文の列 {item['column']} は、「既製のモデルの tokenizer でトークン"
+            f"文の列 {item['column']} は、「学習済みのモデルの tokenizer でトークン"
             f"化」で、{item['model']} が読める番号の並びにします。並びの長さは "
             f"{step['length']} です。長すぎる文は後ろを切り、切った件数を、書き"
             "出した結果に出します。"

@@ -1,5 +1,5 @@
 """
-動き方を決める課題で, 課題の形の答えから入れる式の例と, その案内を確認するテス
+方策を決める課題で, 課題の形の答えから入れる式の例と, その案内を確認するテス
 ト. 例の列の名前のままの表なら, 欄に何も書かずに学習まで通る
 """
 
@@ -27,7 +27,7 @@ from test_compose_rows import train
 
 def shaped(**form: list) -> dict:
     """
-    動かした記録から動き方を決める課題の形に答えた, 問題の設定を作る関数
+    動かした記録から方策を決める課題の形に答えた, 問題の設定を作る関数
 
     Parameters
     ----------
@@ -83,7 +83,7 @@ def finished(problem: dict) -> dict:
         必須の問いに全て答えた問題の設定
     """
     for key, value in (
-        ("issue.pain", "動き方を決めたい。"), (f"{PART}.what", "動き方"),
+        ("issue.pain", "方策を決めたい。"), (f"{PART}.what", "方策"),
         (f"{PART}.baseline", "今の動かし方"),
         ("verification.success", "今の動かし方より良い")
     ):
@@ -141,8 +141,8 @@ def test_success_reward_is_told() -> None:
 ])
 def test_motion_is_guided_to_formulas(kind: str, form: dict) -> None:
     """
-    合う雛形の無い動きの課題は, 式で組み立てる役割と, 答えに合う例になる. 実演
-    をまねる課題は雛形が合うので, 式で組み立てることを選んだときだけ例が入る
+    合うテンプレートの無い動きの課題は, 式で組み立てる役割と, 答えに合う例になる. 実演
+    をまねる課題はテンプレートが合うので, 式で組み立てることを選んだときだけ例が入る
     """
     problem = shaped(**form)
     told = {"imitation": "動きのモデルも学び",
@@ -209,7 +209,7 @@ def test_draft_follows_answers() -> None:
 
 def test_records_without_environment_are_told() -> None:
     """
-    環境の要る雛形に近い課題でも, 記録だけから学ぶなら式の例があると伝える
+    環境の要るテンプレートに近い課題でも, 記録だけから学ぶなら式の例があると伝える
     """
     support = form_support(shaped(clues=["reward"], shapes=["order"],
                                   materials=["table"]))

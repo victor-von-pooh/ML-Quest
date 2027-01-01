@@ -88,7 +88,7 @@ SHAPE_NOTE = ("問題の設定のファイルで「{title}」の答えの書き�
 FILE_NOTE = ("問題の設定のファイルの書き方が崩れています。問題の設定の段階で"
              "開き直して、答えを確かめてください。")
 
-TEXT_STEP_NOTE = ("正解の文は、文を出す既製のモデルの tokenizer で番号の並び"
+TEXT_STEP_NOTE = ("正解の文は、文を出す学習済みのモデルの tokenizer で番号の並び"
                   "にします。データの分析の段階で、正解の文の手順 "
                   "(pretrained_tokenizer) を足してください。")
 
@@ -355,7 +355,7 @@ GRAPH_PARTS = {"nodes": "頂点", "edges": "辺", "graphs": "グラフ"}
 # 出さないため
 LENGTH_STEP_NAMES = {
     "fix_length": "長さの統一",
-    "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
+    "pretrained_feature_extractor": "学習済みのモデルの特徴の抽出",
 }
 SECONDS_PARAM_NAME = "長さの秒数"
 
@@ -363,7 +363,7 @@ SECONDS_PARAM_NAME = "長さの秒数"
 STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
 
 # 学習の環境に transformers (ML-Found の必要な機能 huggingface) が要る,
-# 既製のモデルの 1 件ごとの前処理の手順 (ML-EDA の op)
+# 学習済みのモデルの 1 件ごとの前処理の手順 (ML-EDA の op)
 HUGGINGFACE_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor",
                      "pretrained_image_processor")
 
@@ -405,10 +405,10 @@ STEP_ENTRIES = {
     "export_capture_clouds": ("capture", "cloud"),
 }
 
-# 欠損値と種類の列は雛形が読めない. その列を直す手順を勧める通知. 手順
+# 欠損値と種類の列はテンプレートが読めない. その列を直す手順を勧める通知. 手順
 # の名前は ML-Fathom の画面と同じ日本語 (ユーザーはデータの分析の画面で
 # 読み, その名前で手順の一覧を探す)
-MISSING_NOTE = ("雛形は数の列だけを読むので、欠損値を読めません。欠損値は"
+MISSING_NOTE = ("テンプレートは数の列だけを読むので、欠損値を読めません。欠損値は"
                 "「欠損の補完」か「欠損のある行の削除」の手順で無くして"
                 "ください。種類の列は「ワンホットエンコード」の手順で数の列"
                 "にしてください。")
@@ -480,8 +480,8 @@ def is_text_target(problem: dict) -> bool:
     """
     正解が文の問題 (役割が予測か生成で, 正解の種類が文) かを返す関数
 
-    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
-    段階は, 雛形の無い組でも正解の文の手順を組めるため
+    書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
+    段階は, テンプレートの無い組でも正解の文の手順を組めるため
 
     Parameters
     ----------
@@ -506,7 +506,7 @@ def is_segments_target(problem: dict) -> bool:
     正解が時間の区間の問題 (役割が予測で, 正解の種類が時間の区間) かを
     返す関数
 
-    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
     段階は, 音声でない組でも止める文を出せるため
 
     Parameters
@@ -532,7 +532,7 @@ def is_audio_target(problem: dict) -> bool:
     正解が音声の問題 (役割が予測で, 正解の種類が音声. 雑音の除去) かを
     返す関数
 
-    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
     段階は, 音声でない組でも止める文を出せるため
 
     Parameters
@@ -558,7 +558,7 @@ def is_array_target(problem: dict) -> bool:
     正解が数値の配列の問題 (役割が予測で, 正解の種類が数値の配列) かを
     返す関数
 
-    書き出せる雛形があるか (型 assembly か) は問わない. データの分析の
+    書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
     段階は, 入力が数値の配列でない組でも止める文を出せるため
 
     Parameters
@@ -629,7 +629,7 @@ def text_stages(problem: dict) -> tuple[dict, list[str]]:
 
 def recipe_from(problem: dict) -> dict:
     """
-    問題の設定から, ML-EDA のレシピの雛形とデータの読み方を作る関数
+    問題の設定から, ML-EDA のレシピのテンプレートとデータの読み方を作る関数
 
     データの分析の段階で決めたレシピを反映していれば, それを返す
 
@@ -679,7 +679,7 @@ def recipe_from(problem: dict) -> dict:
         return start
     notes = remaining
 
-    # 反映したレシピがあればそれ. 無ければ雛形 (除く列, 系列ごとの決める
+    # 反映したレシピがあればそれ. 無ければテンプレート (除く列, 系列ごとの決める
     # 時点で分かる最も新しい期の値, 分割)
     saved = get_value(problem, "data.recipe")
     if isinstance(saved, dict):
@@ -889,7 +889,7 @@ def origin_of(problem: dict) -> dict:
 
 def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     """
-    受け渡しの値からレシピの雛形を作る関数
+    受け渡しの値からレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -948,7 +948,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         steps.append({"op": "drop_missing"})
 
     # 数の列の標準化 (目的変数は ML-EDA が選ばない. 桁の大きい列を
-    # そのまま入れると, 雛形のモデルがうまく学習できないため)
+    # そのまま入れると, テンプレートのモデルがうまく学習できないため)
     if data["task"] in STANDARDIZED_TASKS:
         steps.append({"op": "standardize", "columns": "auto"})
 
@@ -960,7 +960,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         # 正解の列が複数 (ML-EDA の targets)
         recipe["targets"] = list(data["targets"])
 
-    # 勧める同梱の例に合う 1 件ごとの前処理 (既製の音声のモデルの特徴の
+    # 勧める同梱の例に合う 1 件ごとの前処理 (学習済みの音声のモデルの特徴の
     # 抽出など)
     example = column_model_example(problem, data.get("content_kind"))
     base = used_base(problem, data.get("content_kind"))
@@ -1029,7 +1029,7 @@ def text_recipe(
     writer: Optional[str] = None
 ) -> dict:
     """
-    正解が文の問題のレシピの雛形を作る関数
+    正解が文の問題のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1038,12 +1038,12 @@ def text_recipe(
     example: Optional[str]
         勧める同梱の例 (受け渡しの model.example. 無ければ None)
     drafted: bool
-        書き出せる雛形の組か (正解の文の手順は, この組で勧める例に
+        書き出せるテンプレートの組か (正解の文の手順は, この組で勧める例に
         EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる)
     notes: list
         通知の文の並び (書き足す)
     writer: Optional[str] = None
-        勧める例のモデルの代わりに書く, 改行や字下げが残る既製のモデル
+        勧める例のモデルの代わりに書く, 改行や字下げが残る学習済みのモデル
         (writer_of の値. None なら例のモデルのまま)
 
     Returns
@@ -1077,7 +1077,7 @@ def text_recipe(
     if example in EXAMPLE_ITEM_STEPS:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
 
-    # 改行や字下げが残る既製のモデルに替えるなら, 元の文と正解の文の両方
+    # 改行や字下げが残る学習済みのモデルに替えるなら, 元の文と正解の文の両方
     if writer is not None:
         for name in ("item_steps", "target_steps"):
             recipe[name][-1]["model"] = writer
@@ -1103,7 +1103,7 @@ def segments_recipe(
     data: dict, example: Optional[str], notes: list
 ) -> dict:
     """
-    正解が時間の区間の問題のレシピの雛形を作る関数
+    正解が時間の区間の問題のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1119,7 +1119,7 @@ def segments_recipe(
     recipe: dict
         ML-EDA のレシピ (区間の列, task: none, 除く列, 無作為の分割, 区間を
         刻みごとのクラスにする手順と, 音声を先頭から決まった秒にそろえる
-        1 件ごとの前処理. 勧める例があれば, その既製のモデルの特徴の
+        1 件ごとの前処理. 勧める例があれば, その学習済みのモデルの特徴の
         抽出で長さをそろえる). 区間の列が決まっていなければ target を
         書かない
     """
@@ -1138,7 +1138,7 @@ def segments_recipe(
         notes.append(SEGMENTS_TARGET_NOTE)
 
     # 区間を刻みにする手順と, 長さをそろえる 1 件ごとの前処理 (勧める例の
-    # 既製のモデルの特徴の抽出か, 一から学ぶなら波形の長さをそろえる手順)
+    # 学習済みのモデルの特徴の抽出か, 一から学ぶなら波形の長さをそろえる手順)
     recipe["target_steps"] = copy.deepcopy(
         EXAMPLE_TARGET_STEPS.get(example or "")
         or [{"op": "segment_frames"}]
@@ -1161,7 +1161,7 @@ def segments_recipe(
 
 def denoise_recipe(data: dict, notes: list) -> dict:
     """
-    正解が音声の問題 (雑音の除去) のレシピの雛形を作る関数
+    正解が音声の問題 (雑音の除去) のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1241,7 +1241,7 @@ def part_runs(problem: dict, split: dict, notes: list) -> None:
 
 def array_recipe(problem: dict, data: dict, notes: list) -> dict:
     """
-    正解が数値の配列の問題のレシピの雛形を作る関数
+    正解が数値の配列の問題のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1284,7 +1284,7 @@ def recipe_features(recipe: Optional[dict]) -> list[str]:
     Returns
     ----------
     names: list[str]
-        1 件ごとの前処理 (足した材料のものも) か正解の文の手順に既製の
+        1 件ごとの前処理 (足した入力データのものも) か正解の文の手順に学習済みの
         モデルの手順 (HUGGINGFACE_STEPS) があれば huggingface (ML-Found の
         登録簿の名前). 無ければ空
     """
@@ -1305,7 +1305,7 @@ def recipe_features(recipe: Optional[dict]) -> list[str]:
 
 def generate_recipe(kind: str, notes: list) -> dict:
     """
-    画像か表の生成の役割のレシピの雛形を作る関数
+    画像か表の生成の役割のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1319,14 +1319,14 @@ def generate_recipe(kind: str, notes: list) -> dict:
     recipe: dict
         ML-EDA のレシピ (目的の列の無い task: none と, 無作為の分割)
     """
-    # 雛形は条件の無い生成なので目的の列もタスクも無い (画像はクラスを
+    # テンプレートは条件の無い生成なので目的の列もタスクも無い (画像はクラスを
     # 目的変数にすると条件になる). 画像の大きさと, 表の落とす列と欠損の
     # 扱いはデータの分析で決める
     if kind == "table":
         notes.append("書き出した列を全て作ります。ID のような列と作らない列"
                      "は「列の削除」の手順で消し、欠損は「欠損の補完」か"
                      "「欠損のある行の削除」の手順で無くしてください (標準化"
-                     "とワンホットエンコードは雛形がするので足しません)。")
+                     "とワンホットエンコードはテンプレートがするので足しません)。")
     else:
         notes.append("画像の大きさがそろわないなら、1 件ごとの前処理に"
                      "「画像のリサイズ」を足して幅と高さを決めてください。")
@@ -1376,7 +1376,7 @@ def camera_steps(
 
 def compose_recipe(problem: dict, notes: list) -> dict:
     """
-    書いた式で学ぶ問題のレシピの雛形を作る関数
+    書いた式で学ぶ問題のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1392,7 +1392,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         を番号にする課題は, 問いの列でまとめて分ける. まとめて分ける列を答えて
         いれば, その列. モデルの無い課題は分割しない). 式で使わない列は削除す
         る. 正解の配列を使うときだけ目的変数があり, 画像や音声と組にした配列か,
-        一緒に置いた表の列を使うときだけ, それを材料に足す. 公開のモデルに渡す
+        一緒に置いた表の列を使うときだけ, それを入力データに足す. 公開のモデルに渡す
         画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに合わせ
         る. 行の組か順に頼る式のある課題も分割しない
     """
@@ -1431,7 +1431,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe = graph_recipe(problem, names, split)
     elif kind is None:
         # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
-        # と, 書き出しで止まる. 文のモデルに渡す列は, 落としても材料に入る)
+        # と, 書き出しで止まる. 文のモデルに渡す列は, 落としても入力データに入る)
         columns = data_columns(problem)
         used = [columns[name] for name in names
                 if name not in (*near, *reading.encoded)]
@@ -1870,8 +1870,8 @@ def token_conflicts(
         ):
             conflicts.append(finding(
                 "error", "data.recipe",
-                f"式で文のモデルに渡す列 {column} が、書き出す材料「"
-                f"{item['name']}」にありません。データの分析の「書き出す材料」で"
+                f"式で文のモデルに渡す列 {column} が、書き出す入力データ「"
+                f"{item['name']}」にありません。データの分析の「書き出す入力データ」で"
                 f"、文の列「{item['column']}」を選んでください。"
             ))
         elif (last.get("op"), last.get("model")) != (
@@ -1880,7 +1880,7 @@ def token_conflicts(
             conflicts.append(finding(
                 "error", "data.recipe",
                 f"文の列 {column} を番号の並びにする手順が、式の文のモデルと合い"
-                "ません。「既製のモデルの tokenizer でトークン化」で、モデルに "
+                "ません。「学習済みのモデルの tokenizer でトークン化」で、モデルに "
                 f"{step['model']} を選んでください。"
             ))
 
@@ -1889,7 +1889,7 @@ def token_conflicts(
 
 def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
     """
-    グラフのデータのレシピの雛形を作る関数
+    グラフのデータのレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1971,7 +1971,7 @@ def graph_arrays(
 
 def anomaly_recipe(data: dict, notes: list) -> dict:
     """
-    異常の検知のレシピの雛形を作る関数
+    異常の検知のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -2009,7 +2009,7 @@ def anomaly_recipe(data: dict, notes: list) -> dict:
 
 def uplift_recipe(data: dict, notes: list) -> dict:
     """
-    効果の見積もりのレシピの雛形を作る関数
+    効果の見積もりのレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -2049,7 +2049,7 @@ def uplift_recipe(data: dict, notes: list) -> dict:
 
 def price_recipe(data: dict, notes: list) -> dict:
     """
-    価格の最適化のレシピの雛形を作る関数
+    価格の最適化のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -2090,7 +2090,7 @@ def price_recipe(data: dict, notes: list) -> dict:
 
 def demand_recipe(data: dict, notes: list) -> dict:
     """
-    需要の予測と発注のレシピの雛形を作る関数
+    需要の予測と発注のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -2175,7 +2175,7 @@ def recipe_columns(recipe: dict) -> tuple[set[str], int]:
 
 def unused_columns(problem: dict, recipe: dict) -> set[str]:
     """
-    レシピで落とし, 足した材料にも選んでいない列を返す関数
+    レシピで落とし, 足した入力データにも選んでいない列を返す関数
 
     Parameters
     ----------
@@ -2187,8 +2187,8 @@ def unused_columns(problem: dict, recipe: dict) -> set[str]:
     Returns
     ----------
     unused: set[str]
-        学習に使わない列 (材料に選んだ列は, 手順で落としても中身が学習に入る
-        ので含めない. カメラのある実演では, 材料に選んでいない列も)
+        学習に使わない列 (入力データに選んだ列は, 手順で落としても中身が学習に入る
+        ので含めない. カメラのある実演では, 入力データに選んでいない列も)
     """
     unused = (recipe_columns(recipe)[0] - material_columns(recipe)
               ) | idle_columns(problem, recipe)
@@ -2347,7 +2347,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     if split.get("method", "random") == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません。雛形の学習は最も良いモデルを選べず"
+            "検証用の分割がありません。テンプレートの学習は最も良いモデルを選べず"
             "止まるので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -2425,8 +2425,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     conflicts += [
         finding(
             "error", "data.recipe",
-            f"式で使う {name} が、書き出す材料にありません。データの分析の「書き"
-            f"出す材料」で、「{part}」を選んでください。"
+            f"式で使う {name} が、書き出す入力データにありません。データの分析の「書き"
+            f"出す入力データ」で、「{part}」を選んでください。"
         ) for name, part in paired_names(problem, names).items()
         if part not in given
     ]
@@ -2436,8 +2436,8 @@ def apply_composed(problem: dict, recipe: dict) -> dict:
     conflicts += [
         finding(
             "error", "data.recipe",
-            f"式で使う {name} が、書き出す材料にありません。データの分析の「書き"
-            f"出す材料」で、表の列「{column}」を選んでください。"
+            f"式で使う {name} が、書き出す入力データにありません。データの分析の「書き"
+            f"出す入力データ」で、表の列「{column}」を選んでください。"
         ) for name, columns in beside_columns(problem, names).items()
         for column in columns if column not in listed
     ]
@@ -2862,7 +2862,7 @@ def apply_anomaly(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません。オートエンコーダーの雛形は最も良いモデル"
+            "検証用の分割がありません。オートエンコーダーのテンプレートは最も良いモデル"
             "を選べず止まるので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -2923,7 +2923,7 @@ def apply_uplift(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "検証用の分割がありません。テンプレートは最も良いモデルを選べず止まる"
             "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -2985,7 +2985,7 @@ def apply_price(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "検証用の分割がありません。テンプレートは最も良いモデルを選べず止まる"
             "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -3056,7 +3056,7 @@ def apply_demand(problem: dict, recipe: dict) -> dict:
     if split.get("valid", SPLIT_DEFAULTS["valid"]) == 0:
         conflicts.append(finding(
             "warning", "data.recipe",
-            "検証用の分割がありません。雛形は最も良いモデルを選べず止まる"
+            "検証用の分割がありません。テンプレートは最も良いモデルを選べず止まる"
             "ので、検証用の割合を 0 より大きくしてください"
         ))
     set_value(problem, "data.recipe", copy.deepcopy(recipe))
@@ -3307,7 +3307,7 @@ def export_conflicts(problem: dict, settings: dict) -> list[dict]:
     if method == "none" or split.get("valid", 1) == 0:
         conflicts.append(finding(
             "warning", "data.export",
-            "検証用の分割がありません。雛形の学習は検証用の分割が無いと"
+            "検証用の分割がありません。テンプレートの学習は検証用の分割が無いと"
             "止まります。検証用の割合を 0 より大きくしてください"
         ))
     if method == "group" and not settings["groups"]:
@@ -3355,8 +3355,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"レシピが使ってはいけない列 {'、'.join(forbidden)} を使って"
             "います。レシピで削除するか、問題で使ってよいと決め直して"
             "ください"
-            + (f"。{'、'.join(chosen)} は足した材料にも選んでいるので、削除"
-               "するときは材料からも外してください" if chosen else "")
+            + (f"。{'、'.join(chosen)} は足した入力データにも選んでいるので、削除"
+               "するときは入力データからも外してください" if chosen else "")
         ))
 
     # 分からない列を使う (分かる列に移すか, レシピで落とすかを選ぶ)
@@ -3477,7 +3477,7 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
     column: str
         列
     option: str
-        known (分かる列に移す) か drop (レシピで落とす. 足した材料からも
+        known (分かる列に移す) か drop (レシピで落とす. 足した入力データからも
         外す)
 
     Returns
@@ -3513,7 +3513,7 @@ def resolve_choice(problem: dict, column: str, option: str) -> dict:
             steps.append(last)
         last["columns"] = [*(last.get("columns") or []), column]
 
-    # 足した材料からも外す (材料が残らなければ, 材料が 1 つのレシピに)
+    # 足した入力データからも外す (入力データが残らなければ, 入力データが 1 つのレシピに)
     if column in material_columns(recipe):
         recipe["materials"] = without_material(recipe["materials"], column)
         if not recipe["materials"]:
@@ -3591,7 +3591,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     # 書き出した学習のプロジェクトの config は変わらないので書き出し直しの案内
     if changes and project_of(updated)["path"]:
         changes.append("書き出した学習のプロジェクトの config の group は変わらない"
-                       "ので、雛形を書き出し直してください")
+                       "ので、テンプレートを書き出し直してください")
     result = {"problem": updated, "changes": changes, "conflicts": [],
               "choices": []}
 

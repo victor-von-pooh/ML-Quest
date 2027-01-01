@@ -375,7 +375,7 @@ def is_flat(
     Returns
     ----------
     flat: bool
-        当てはまれば True. 既製のモデルと, 学習した重みを読むモデルと, 形が分からない
+        当てはまれば True. 学習済みのモデルと, 学習した重みを読むモデルと, 形が分からない
         ものがあるモデルは False
     """
     if "inputs" not in row or "weights" in row:

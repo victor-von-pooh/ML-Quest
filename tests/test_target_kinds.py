@@ -1,6 +1,6 @@
 """
 正解の種類と出力の形の選択肢 (物体検出, 点群のセグメンテーション, 座標,
-構造を持つファイル), 入れたデータの種類による絞り方, 雛形の無い組を書き
+構造を持つファイル), 入れたデータの種類による絞り方, テンプレートの無い組を書き
 出すときの文を確認するテスト
 """
 
@@ -18,7 +18,7 @@ PART = "ml.parts.0"
 # 足した正解の種類と出力の形と, 合う役割
 NEW_KINDS = {"boxes": ["predict"], "point_labels": ["predict"],
              "position": ["predict"], "structured": ["predict", "generate"]}
-# 回り道のテストの最初の出力の形 (正解の種類ごとに, 雛形の無い組)
+# 回り道のテストの最初の出力の形 (正解の種類ごとに, テンプレートの無い組)
 STARTS = {"boxes": "boxes", "point_labels": "region",
           "position": "position", "structured": "structured"}
 NEW_OUTPUTS = {"boxes": ["predict"], "position": ["predict"],
@@ -172,7 +172,7 @@ def test_column_position_needs_regression() -> None:
     assert message is not None
     assert ("出力の形を「座標」にするなら、タスクは「回帰」にしてください "
             "(今は「時系列の予測」)") in message
-    assert "雛形はまだありません" not in message
+    assert "テンプレートはまだありません" not in message
     problem = with_answers("総菜を作る量", {
         f"{PART}.output": "position", f"{PART}.task": "regression",
         f"{PART}.target.frame": "robot",
@@ -183,27 +183,27 @@ def test_column_position_needs_regression() -> None:
 @pytest.mark.parametrize("name, answers, start, detour", [
     ("図形の写真の仕分け (自前の学習)",
      {f"{PART}.target.kind": "boxes", f"{PART}.output": "boxes"},
-     "正解の種類が「バウンディングボックス」の雛形はまだありません。",
-     "出力の形を「領域」にすると、セグメンテーションの雛形"),
+     "正解の種類が「バウンディングボックス」のテンプレートはまだありません。",
+     "出力の形を「領域」にすると、セグメンテーションのテンプレート"),
     ("総菜を作る量",
      {f"{PART}.target.kind": "point_labels", f"{PART}.output": "region"},
-     "正解の種類が「点ごとのクラス」の雛形はまだありません。",
-     "出力の形を「クラス」にすると、分類の雛形を書き出せます"),
+     "正解の種類が「点ごとのクラス」のテンプレートはまだありません。",
+     "出力の形を「クラス」にすると、分類のテンプレートを書き出せます"),
     ("総菜を作る量",
      {f"{PART}.target.kind": "position", f"{PART}.output": "position"},
-     "正解の種類が「座標」の雛形はまだありません。",
-     "出力の形を「値」にすると、回帰の雛形を書き出せます"),
+     "正解の種類が「座標」のテンプレートはまだありません。",
+     "出力の形を「値」にすると、回帰のテンプレートを書き出せます"),
     ("総菜を作る量",
      {f"{PART}.role": "generate", f"{PART}.target.kind": "structured",
       f"{PART}.output": "structured"},
-     "正解の種類が「構造化された生成物」の雛形はまだありません。",
-     "数なら「値」にすると、列を当てる雛形"),
+     "正解の種類が「構造化された生成物」のテンプレートはまだありません。",
+     "数なら「値」にすると、列を当てるテンプレート"),
 ])
 def test_unwritten_reason(
     name: str, answers: dict, start: str, detour: str
 ) -> None:
     """
-    雛形の無い正解の種類と出力の形は, 書き出すときに理由と回り道を返す
+    テンプレートの無い正解の種類と出力の形は, 書き出すときに理由と回り道を返す
     """
     message = project_error(with_answers(name, answers))
     assert message is not None
@@ -228,7 +228,7 @@ def test_detour_text_names_all_answers(
 ) -> None:
     """
     回り道の文は変える答えを全て書き, その答えにすると書き出せる (最初の
-    問題は正解の種類と出力の形の両方を雛形の無い値にする. 構造化された
+    問題は正解の種類と出力の形の両方をテンプレートの無い値にする. 構造化された
     生成物の出力の形は列がカテゴリならクラスで, クラスで確認する)
     """
     from ml_quest.questions import ROLES

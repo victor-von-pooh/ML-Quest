@@ -55,7 +55,7 @@ ITEMS = 120
 # データセットの説明に書かれる, 複素数の入力の型
 WAVE_DTYPE = "complex64"
 
-# 学習まで通す組. 名前ごとに, 入力と正解が複素数か, 材料, 出すものの形, 正解
+# 学習まで通す組. 名前ごとに, 入力と正解が複素数か, 入力データ, 出すものの形, 正解
 # の列 (配列なら None), 最良を選ぶ指標, 勧める例 (無ければ None)
 TRAINED_CASES = {
     "channel": ((True, True), "wave", "series", None, "rmse",
@@ -115,7 +115,7 @@ def write_waves(path: Path, case: str) -> Path:
     ----------
     path: Path
         書いたファイル (x が入力, y が正解の配列, angle と turn が正解の列,
-        spacing が材料に足す列)
+        spacing が入力データに足す列)
     """
     np = pytest.importorskip("numpy")
     generator = np.random.default_rng(0)
@@ -1042,7 +1042,7 @@ def test_complex_with_columns(tmp_path: Path, split: bool) -> None:
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)
 
-    # 学習の前の確認に渡すのは, 材料ごとの初めの 2 件
+    # 学習の前の確認に渡すのは, 入力データごとの初めの 2 件
     script = (project / "train.py").read_text(encoding="utf-8")
     assert "[value[:2] for value in x_train]" in script
     dataset = project / "outputs/dataset"

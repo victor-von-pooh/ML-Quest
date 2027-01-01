@@ -96,7 +96,7 @@ def test_value_has_no_distribution(tmp_path: Path) -> None:
 
 def test_distribution_training(tmp_path: Path) -> None:
     """
-    分布の雛形で短く学び, 区間の割合を記録し, 分位点を出す推論パッケージ
+    分布のテンプレートで短く学び, 区間の割合を記録し, 分位点を出す推論パッケージ
     ができることを確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
     Parameters
@@ -197,4 +197,4 @@ def test_distribution_needs_one_target(tmp_path: Path) -> None:
         problem = answer(problem, key, value)
     message = project_error(problem)
     assert message is not None
-    assert message.startswith("出力の形が分布の雛形を書き出せるのは")
+    assert message.startswith("出力の形が分布のテンプレートを書き出せるのは")

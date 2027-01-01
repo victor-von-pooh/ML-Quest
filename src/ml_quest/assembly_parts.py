@@ -74,7 +74,7 @@ OUTPUT_PORTS = (
 #   (dataset.tensors の 2 つ目). 時間の区間は分割の表の区間の秒を数える
 #   (学習の正解は刻みにした tensor で, 数える正解とは違うため)
 # - bundle_decision(dataset, decision): 推論パッケージに渡す意思決定. 既定は
-#   問題の設定のまま. クラスは, 当たりのクラスを推論パッケージのクラスで
+#   問題の設定のまま. クラスは, 陽性クラスを推論パッケージのクラスで
 #   書き直す
 # - column_names(dataset, count): 判定の表の列の名前. 既定はデータセットの
 #   正解の列の名前. 数値の配列は正解の列が 1 つで, 判定はチャンネルごと
@@ -89,7 +89,7 @@ OPTIONAL_PORTS = ("count_target", "bundle_decision", "column_names",
                   "log_test", "marked_rows")
 
 # 作り方の部品が書き出すコードで定める決まった口
-# - check_method(spec, path, cfg): 出力先を作る前の確認 (既製の重みを読む
+# - check_method(spec, path, cfg): 出力先を作る前の確認 (学習済みの重みを読む
 #   ノードの有無, 名前とバージョンの比べ). 止める文か None
 # - apply_method(model, spec, base_dir, cfg, experiment, dataset, state):
 #   学習するパラメータの範囲と初期値の決め方. spec は実験にコピーした定義,
@@ -111,11 +111,11 @@ CLASS_CODE = '''
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
 
-# 当たりのクラス (問題の設定の答え. データに書いてある値で, 答えていなければ
+# 陽性クラス (問題の設定の答え. データに書いてある値で, 答えていなければ
 # None)
 POSITIVE_CLASS = $positive
 
-# 問題の損得から決めた, 当たりのクラスの確率の境目 (ML-Quest の
+# 問題の損得から決めた, 陽性クラスの確率の境目 (ML-Quest の
 # decision_threshold. 推論の段階が行動を決める境目と同じ). 境目と同じ確率で
 # 行動するか. 境目が決まらなければ None (予測が最も大きいクラスで判定)
 THRESHOLD = $threshold
@@ -176,9 +176,9 @@ def target_state(
     Raises
     ----------
     ValueError
-        当たりのクラスがどのクラスかを決められない場合
+        陽性クラスがどのクラスかを決められない場合
     """
-    # 当たりのクラスは, 推測で数えずに学習の前に止める
+    # 陽性クラスは, 推測で数えずに学習の前に止める
     reason = read_positive(dataset)[2]
     if reason is not None:
         raise ValueError(reason)
@@ -603,10 +603,10 @@ def save_tables(
     state: dict
 ) -> None:
     """
-    2 クラスで当たりのクラスが分かるとき, 正解と答えの組ごとの行の数を,
+    2 クラスで陽性クラスが分かるとき, 正解と答えの組ごとの行の数を,
     見逃しと空振りの表 (evaluations/outcomes_<分割>.json. 1 行) に書く関数
 
-    答えは, 問題の損得から決めた境目 (THRESHOLD) があれば当たりのクラスの
+    答えは, 問題の損得から決めた境目 (THRESHOLD) があれば陽性クラスの
     確率と境目で決め, 無ければ予測が最も大きいクラスにする
 
     Parameters
@@ -626,7 +626,7 @@ def save_tables(
     ----------
     None
     """
-    # 2 クラスで当たりのクラスを答えていて, 行がある場合だけ書き出し
+    # 2 クラスで陽性クラスを答えていて, 行がある場合だけ書き出し
     _, y = dataset.tensors(split)
     number, name = positive_number(dataset), read_positive(dataset)[1]
     if number is None or y.shape[0] == 0:
@@ -643,12 +643,12 @@ def save_tables(
         chosen = positive >= THRESHOLD if THRESHOLD_INCLUSIVE else (
             positive > THRESHOLD
         )
-        rule = (f"当たりのクラスの確率が {THRESHOLD:.1%} "
+        rule = (f"陽性クラスの確率が {THRESHOLD:.1%} "
                 f"{'以上' if THRESHOLD_INCLUSIVE else 'より大きい'}行を"
-                "当たりのクラスと答えた (問題の損得から決めた境目)")
+                "陽性クラスと答えた (問題の損得から決めた境目)")
 
-    # 正解と答えが当たりのクラスかの 4 つの組の数 (positive は問題の答えの
-    # まま. 表を読む側が, 今の問題と同じ当たりのクラスかを照らすため)
+    # 正解と答えが陽性クラスかの 4 つの組の数 (positive は問題の答えの
+    # まま. 表を読む側が, 今の問題と同じ陽性クラスかを照らすため)
     row = {
         "rows": int(y.shape[0]), "hit": int((actual & chosen).sum()),
         "miss": int((actual & ~chosen).sum()),
@@ -658,11 +658,11 @@ def save_tables(
     }
     save_evaluation(
         experiment, f"outcomes_{split}", [row], split,
-        description=f"{TRIVIAL_SPLITS[split]}の分割で、当たりのクラス "
+        description=f"{TRIVIAL_SPLITS[split]}の分割で、陽性クラス "
         f"({name}) について、正解と答えの組み合わせごとに数えた"
-        f"行の数。{rule}。hit は正解も答えも当たりのクラス、miss は正解だけ"
-        "が当たりのクラス (見逃し)、false_alarm は答えだけが当たりのクラス "
-        "(空振り)、pass はどちらも当たりのクラスでない行。threshold は答え"
+        f"行の数。{rule}。hit は正解も答えも陽性クラス、miss は正解だけ"
+        "が陽性クラス (見逃し)、false_alarm は答えだけが陽性クラス "
+        "(空振り)、pass はどちらも陽性クラスでない行。threshold は答え"
         "を決めた確率の境目 (無ければ null)。"
     )
 
@@ -1336,7 +1336,7 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
-# 出力の部品: 文. 1 語ずつ生成する文 (戻し方 autoregressive). 正解は既製の
+# 出力の部品: 文. 1 語ずつ生成する文 (戻し方 autoregressive). 正解は学習済みの
 # モデルの tokenizer で番号にした文と注意のマスク, 出力は語彙ごとの logits
 TEXT_CODE = '''
 
@@ -1434,7 +1434,7 @@ def text_logits(
     データセットの入力と番号の並びを名前でモデルに渡し, logits を返す関数
 
     定義の入力の順は定義の書き方で変わるので, 位置でなく名前で渡す.
-    データの入力が 2 つ以上 (既製のモデルの tokenizer で番号にした文の
+    データの入力が 2 つ以上 (学習済みのモデルの tokenizer で番号にした文の
     input_ids と attention_mask など) なら, ML-EDA の model_inputs の名前
     (INPUT_NAMES) で定義の入力に当てる. 1 つ (音声の特徴など) なら名前を
     問わず, 定義の入力から教師の並びを除いた 1 つに当てる
@@ -1529,7 +1529,7 @@ def unwritten_tokens(
     numbers: list, y_train: torch.Tensor, start: int
 ) -> list:
     """
-    既製のモデルが選ばない番号から, 学習用の正解の文に出てくるものを除く関数
+    学習済みのモデルが選ばない番号から, 学習用の正解の文に出てくるものを除く関数
 
     Whisper は, 話した言葉を書くときに要らない記号 (かっこ, 引用符, 等号など)
     を選ばない番号に入れている. 除かないと, プログラムや SVG のように記号を
@@ -1538,7 +1538,7 @@ def unwritten_tokens(
     Parameters
     ----------
     numbers: list
-        既製のモデルの生成の設定の, 選ばない番号の並び
+        学習済みのモデルの生成の設定の, 選ばない番号の並び
     y_train: torch.Tensor
         学習用の分割の正解 (件数, 2, 並びの長さ). 番号の並びと注意のマスク
     start: int
@@ -1558,13 +1558,13 @@ def unwritten_tokens(
 
 def suppressed_tokens(model: str, revision: Optional[str]) -> tuple:
     """
-    既製のモデルの生成の設定から, 選ばない番号と最初の 1 語でだけ選ばない
+    学習済みのモデルの生成の設定から, 選ばない番号と最初の 1 語でだけ選ばない
     番号を読む関数
 
     Parameters
     ----------
     model: str
-        既製のモデルの名前か保存したディレクトリ
+        学習済みのモデルの名前か保存したディレクトリ
     revision: Optional[str]
         バージョン (None は既定)
 
@@ -1646,7 +1646,7 @@ def target_state(
     if decoding not in DECODINGS:
         raise ValueError(
             f"データセットのレシピの正解の文の戻し方 (decoding) が "
-            f"{decoding} です. 今の雛形が書き出せる戻し方は "
+            f"{decoding} です. 今のテンプレートが書き出せる戻し方は "
             f"{', '.join(DECODINGS)} なので, 新しいバージョンの ML-EDA で"
             "データセットを書き出し直してください"
         )
@@ -1694,15 +1694,15 @@ def ctc_state(found: dict, dataset: Dataset) -> dict:
         データセットの入力に注意のマスクがある場合と, 空白の番号が無い
         場合
     """
-    # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
+    # テンプレートの約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
     # 注意のマスクも返すモデルはまだ使えない
     if MASK_INPUT in INPUT_NAMES:
         raise ValueError(
             "データセットの入力に, 音声の特徴の他に注意のマスク "
-            f"({MASK_INPUT}) があります. 今の雛形は音声の入力を 1 つだけ"
-            "受けるので, 特徴の抽出が注意のマスクを返す既製のモデル "
+            f"({MASK_INPUT}) があります. 今のテンプレートは音声の入力を 1 つだけ"
+            "受けるので, 特徴の抽出が注意のマスクを返す学習済みのモデル "
             "(wav2vec2-large-lv60 など) はまだ使えません. データの分析の"
-            "段階で, 注意のマスクを返さない既製のモデル "
+            "段階で, 注意のマスクを返さない学習済みのモデル "
             "(facebook/wav2vec2-base-960h など) を選んでください"
         )
 
@@ -1782,7 +1782,7 @@ def generation_state(
         raise ValueError(
             f"正解の文を番号にした tokenizer ({model}) も, そのモデルの設定 "
             "(decoder_start_token_id) も, 生成の始まりの番号を持ちません. "
-            "1 語ずつ生成するモデルなら, どちらかが始まりの番号を持つ既製の"
+            "1 語ずつ生成するモデルなら, どちらかが始まりの番号を持つ学習済みの"
             "モデルを選んでください. CTC で文を出すモデルなら, 設定の "
             "architectures が ForCTC で終わる (CTC の頭を持つ) モデルを"
             "選んでください"
@@ -2323,7 +2323,7 @@ def decoding_of(cfg: Any) -> Any:
     Returns
     ----------
     decoding: Any
-        戻し方 (書いていなければ None. 今の雛形は書かない)
+        戻し方 (書いていなければ None. 今のテンプレートは書かない)
     """
     output = cfg.get("output") if hasattr(cfg, "get") else None
     decoding = output.get("decoding") if hasattr(output, "get") else None
@@ -2333,7 +2333,7 @@ def decoding_of(cfg: Any) -> Any:
 
 def text_node(spec: Path) -> Optional[dict]:
     """
-    定義の最初の出力を出すノードの, 部品と既製のモデルの名前とバージョンを
+    定義の最初の出力を出すノードの, 部品と学習済みのモデルの名前とバージョンを
     返す関数
 
     Parameters
@@ -2402,7 +2402,7 @@ def check_output(
         problem = (f"config の output.decoding が {written} ですが, "
                    "データセットのレシピの正解の文の戻し方は "
                    f"{decoding} です. 戻し方はレシピ (正解の文を番号にした"
-                   "既製のモデル) で決まるので, config から "
+                   "学習済みのモデル) で決まるので, config から "
                    "output.decoding の行を消してください")
         return problem, {}
 
@@ -2421,7 +2421,7 @@ def check_output(
             return problem, {}
 
     # 文を出すノードの部品は戻し方に合うもの. 正解の tokenizer はノードの
-    # 既製のモデルと同じもの
+    # 学習済みのモデルと同じもの
     node = text_node(spec)
     problem = None if node is None else unit_problem(decoding, node)
     if problem is None and node is not None and node["model"] is not None:
@@ -2499,7 +2499,7 @@ def unit_problem(decoding: str, node: dict) -> Optional[str]:
     problem = None
     if decoding == "ctc" and node["unit"] != CTC_UNIT:
         problem = (f"データセットのレシピの正解の文の戻し方は ctc (CTC で"
-                   f"文を出す既製のモデル) ですが, 文を出すノード "
+                   f"文を出す学習済みのモデル) ですが, 文を出すノード "
                    f"{node['name']} の部品は {node['unit']} です. ノードの"
                    f"部品を {CTC_UNIT} にしてください")
     elif decoding != "ctc" and node["unit"] == CTC_UNIT:
@@ -2507,14 +2507,14 @@ def unit_problem(decoding: str, node: dict) -> Optional[str]:
                    "ですが, データセットのレシピの正解の文の戻し方は "
                    f"{decoding} (1 語ずつ生成する) です. 正解の文を番号に"
                    "する手順のモデルを, 設定の architectures が ForCTC で"
-                   "終わる (CTC の頭を持つ) 既製のモデルにしてください")
+                   "終わる (CTC の頭を持つ) 学習済みのモデルにしてください")
 
     return problem
 
 
 def same_model(left: str, right: str) -> bool:
     """
-    既製のモデルの名前が同じかを返す関数 (保存したディレクトリは場所で
+    学習済みのモデルの名前が同じかを返す関数 (保存したディレクトリは場所で
     比べる)
 
     Parameters
@@ -2542,7 +2542,7 @@ def model_problem(
     model: str, revision: Optional[str], node: dict
 ) -> tuple[Optional[str], Optional[str]]:
     """
-    正解の文の tokenizer の名前とバージョンを, 文を出すノードの既製の
+    正解の文の tokenizer の名前とバージョンを, 文を出すノードの学習済みの
     モデルと比べる関数
 
     Parameters
@@ -2564,7 +2564,7 @@ def model_problem(
     # ときだけ比べる (作り方の部品の recipe_problem と同じ決まり)
     if not same_model(model, node["model"]):
         problem = (f"正解の文を番号にした tokenizer ({model}) と, 文を出す"
-                   f"ノード {node['name']} の既製のモデル ({node['model']})"
+                   f"ノード {node['name']} の学習済みのモデル ({node['model']})"
                    " が違います. 正解の文の手順か, ノードの model_name の"
                    "どちらかを直してください")
         return problem, None
@@ -2743,14 +2743,14 @@ def target_state(
             "してください"
         )
 
-    # 雛形の約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
+    # テンプレートの約束は音声の入力を名前を問わない 1 つとするので, 特徴の抽出が
     # 注意のマスクも返すモデルはまだ使えない
     if MASK_INPUT in INPUT_NAMES:
         raise ValueError(
             "データセットの入力に, 音声の特徴の他に注意のマスク "
-            f"({MASK_INPUT}) があります. 今の雛形は音声の入力を 1 つだけ"
-            "受けるので, 特徴の抽出が注意のマスクを返す既製のモデルはまだ"
-            "使えません. データの分析の段階で, 注意のマスクを返さない既製の"
+            f"({MASK_INPUT}) があります. 今のテンプレートは音声の入力を 1 つだけ"
+            "受けるので, 特徴の抽出が注意のマスクを返す学習済みのモデルはまだ"
+            "使えません. データの分析の段階で, 注意のマスクを返さない学習済みの"
             "モデル (facebook/wav2vec2-base など) を選んでください"
         )
     state = {
@@ -4995,17 +4995,17 @@ def apply_method(
     return added
 '''
 
-# 作り方の部品: 既製の重みを元に学ぶ. 今の雛形の作り方の関数 (skeleton.py の
+# 作り方の部品: 学習済みの重みを元に学ぶ. 今のテンプレートの作り方の関数 (skeleton.py の
 # BASED_STEP) に続けて書く, 決まった口と微調整の前のモデルを数える関数
 BASED_PORTS = '''
 
-# 作り方の部品: 既製の重みを元に学ぶ (今の雛形と同じ関数で学習する範囲を
+# 作り方の部品: 学習済みの重みを元に学ぶ (今のテンプレートと同じ関数で学習する範囲を
 # 決め, 微調整の前のモデルを比べる相手にする部品)
 
 def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
     """
-    出力先を作る前に, 既製の重みを読むノードがあるかと, データセットの
-    既製のモデルの手順が定義と合うかを確かめる関数
+    出力先を作る前に, 学習済みの重みを読むノードがあるかと, データセットの
+    学習済みのモデルの手順が定義と合うかを確かめる関数
 
     Parameters
     ----------
@@ -5019,23 +5019,23 @@ def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
     Returns
     ----------
     problem: Optional[str]
-        止める文 (合えば None. バージョンを比べられないときの文は今の雛形の
+        止める文 (合えば None. バージョンを比べられないときの文は今のテンプレートの
         METHOD_NOTES に足して, 止めない)
     """
-    # 既製の重みを読むノード (無ければ作り方に合わない)
+    # 学習済みの重みを読むノード (無ければ作り方に合わない)
     based = based_nodes(spec)
     if not based:
         problem: Optional[str] = (
-            f"{spec} に既製の重みを読むノードがありません. 作り方が"
-            f"「{METHOD_LABEL}」なので, 既製の重みを使わないなら, 問題の"
+            f"{spec} に学習済みの重みを読むノードがありません. 作り方が"
+            f"「{METHOD_LABEL}」なので, 学習済みの重みを使わないなら, 問題の"
             "設定の段階で作り方を「一から学習」に変えてください. 使うなら, "
-            "モデルの作成・選定の段階で既製の重みを読むノードを定義に置いて"
+            "モデルの作成・選定の段階で学習済みの重みを読むノードを定義に置いて"
             "ください"
         )
         return problem
 
-    # データセットの既製のモデルの手順と, 入力に線でつながるノードの比べ
-    # (今の雛形と同じ関数)
+    # データセットの学習済みのモデルの手順と, 入力に線でつながるノードの比べ
+    # (今のテンプレートと同じ関数)
     problem = recipe_problems(spec, path, based)
 
     return problem
@@ -5052,7 +5052,7 @@ def apply_method(
     Parameters
     ----------
     model: nn.Module
-        組み立てて既製の重みを読んだモデル
+        組み立てて学習済みの重みを読んだモデル
     spec: Path
         実験にコピーしたモデルの定義
     base_dir: Optional[Path]
@@ -5099,11 +5099,11 @@ def apply_method(
     for note in result["notes"]:
         experiment.logger.warning(note)
     if not result["trainable"]:
-        print("学習するパラメータがありません. 頭だけ学習するなら, 既製の重み"
+        print("学習するパラメータがありません. 頭だけ学習するなら, 学習済みの重み"
               "を読むノードの後ろに頭 (nn.Linear など) を置いてください")
         raise SystemExit(1)
     experiment.logger.info(
-        f"作り方: {METHOD_LABEL}. 既製の重みを読むノード: "
+        f"作り方: {METHOD_LABEL}. 学習済みの重みを読むノード: "
         f"{', '.join(based)}. 学習するパラメータ {result['trainable']:,} 個, "
         f"止めたパラメータ {result['frozen']:,} 個"
         + (f". 学習する所: {', '.join(result['opened'])}"
@@ -5135,7 +5135,7 @@ def head_added(
     spec: Path
         実験にコピーしたモデルの定義
     based: list[str]
-        既製の重みを読むノードの名前
+        学習済みの重みを読むノードの名前
     cfg: Any
         config
     experiment: Experiment
@@ -5181,11 +5181,11 @@ def before_rival(
     Parameters
     ----------
     model: nn.Module
-        既製の重みを読み, 学習を始める前のモデル
+        学習済みの重みを読み, 学習を始める前のモデル
     spec: Path
         実験にコピーしたモデルの定義
     based: list[str]
-        既製の重みを読むノードの名前
+        学習済みの重みを読むノードの名前
     cfg: Any
         config (数えるときに 1 度に渡す件数)
     experiment: Experiment
@@ -5207,7 +5207,7 @@ def before_rival(
     reason = rival_reason(model, spec, based, dataset, state)
     if reason is not None:
         experiment.logger.info(
-            f"微調整の前の既製のモデルとは比べません: {reason}"
+            f"微調整の前の学習済みのモデルとは比べません: {reason}"
         )
         return added
 
@@ -5217,10 +5217,10 @@ def before_rival(
                          cfg.data.batch_size)
     saved = SavedCaller(caller, dataset, verdict_split(dataset))
     names = weights_names(spec, based)
-    added = [{"name": f"微調整の前の既製のモデル ({names})",
+    added = [{"name": f"微調整の前の学習済みのモデル ({names})",
               "caller": saved, "column": None, "kind": "before"}]
     experiment.logger.info(
-        f"微調整の前の既製のモデル ({names}) を比べる相手にします"
+        f"微調整の前の学習済みのモデル ({names}) を比べる相手にします"
     )
 
     return added
@@ -5233,19 +5233,19 @@ def rival_reason(
     """
     微調整の前のモデルを相手にしない理由を返す関数
 
-    微調整の前の出力が正解と対応しない次の 3 つの場合に理由を返す. 既製の
+    微調整の前の出力が正解と対応しない次の 3 つの場合に理由を返す. 学習済みの
     重みを読むノードの外にパラメータがある (新しい頭を置いた分類など),
-    読むときに作り直した層がある, クラスのある課題で既製のモデルのラベルと
+    読むときに作り直した層がある, クラスのある課題で学習済みのモデルのラベルと
     クラスの対応が取れない
 
     Parameters
     ----------
     model: nn.Module
-        既製の重みを読んだモデル
+        学習済みの重みを読んだモデル
     spec: Path
         実験にコピーしたモデルの定義
     based: list[str]
-        既製の重みを読むノードの名前
+        学習済みの重みを読むノードの名前
     dataset: Dataset
         ML-EDA のデータセット (クラスの名前)
     state: dict
@@ -5257,7 +5257,7 @@ def rival_reason(
     reason: Optional[str]
         相手にしない理由 (相手にするなら None)
     """
-    # 既製の重みを読むノードの外のパラメータ (ノードの名前で示す)
+    # 学習済みの重みを読むノードの外のパラメータ (ノードの名前で示す)
     inside = tuple(f"nodes.{name}." for name in based)
     outside = list(dict.fromkeys(
         key.split(".")[1] if key.startswith("nodes.") else key
@@ -5265,7 +5265,7 @@ def rival_reason(
     ))
     if outside:
         reason: Optional[str] = (
-            f"既製の重みを読むノード ({', '.join(based)}) の外にパラメータを"
+            f"学習済みの重みを読むノード ({', '.join(based)}) の外にパラメータを"
             f"持つノード ({', '.join(outside)}) があり, 微調整の前の出力が"
             "正解と対応しないため"
         )
@@ -5287,12 +5287,12 @@ def rival_reason(
         for name, missing, mismatched, _ in counts if missing or mismatched
     ]
     if rebuilt:
-        reason = (f"既製の重みを読むときに作り直したパラメータがあり "
+        reason = (f"学習済みの重みを読むときに作り直したパラメータがあり "
                   f"({', '.join(rebuilt)}), 微調整の前の出力が正解と対応"
                   "しないため")
         return reason
 
-    # 既製のモデルのラベルとクラスの, 名前と順の比べ. クラスは出力の部品の
+    # 学習済みのモデルのラベルとクラスの, 名前と順の比べ. クラスは出力の部品の
     # state のもの (時間の区間の区間のラベルはデータセットのクラスに無い)
     reason = None
     classes = [
@@ -5304,10 +5304,10 @@ def rival_reason(
         return reason
     labels = model_labels(model, nodes, based)
     if labels is None:
-        reason = ("既製のモデルのラベル (id2label) が分からず, データセットの"
+        reason = ("学習済みのモデルのラベル (id2label) が分からず, データセットの"
                   "クラスとの対応が取れないため")
     elif labels != classes:
-        reason = (f"既製のモデルのラベル {labels} が, データセットのクラス "
+        reason = (f"学習済みのモデルのラベル {labels} が, データセットのクラス "
                   f"{classes} と同じ順で同じでなく, 対応が取れないため")
 
     return reason
@@ -5317,7 +5317,7 @@ def rebuilt_counts(
     model: nn.Module, nodes: dict, based: list[str]
 ) -> list[tuple[str, Optional[int], Optional[int], Optional[str]]]:
     """
-    既製の重みを読むノードごとに, 読むときに作り直したパラメータの数を返す
+    学習済みの重みを読むノードごとに, 読むときに作り直したパラメータの数を返す
     関数
 
     外部の重みは ML-ModelControl の読み込みの報告 (weights_report の new と
@@ -5328,11 +5328,11 @@ def rebuilt_counts(
     Parameters
     ----------
     model: nn.Module
-        既製の重みを読んだモデル
+        学習済みの重みを読んだモデル
     nodes: dict
         定義のノード
     based: list[str]
-        既製の重みを読むノードの名前
+        学習済みの重みを読むノードの名前
 
     Returns
     ----------
@@ -5605,16 +5605,16 @@ def model_labels(
     model: nn.Module, nodes: dict, based: list[str]
 ) -> Optional[list[str]]:
     """
-    既製の重みを読む分類のノードの, 出力の番号の順のラベルを返す関数
+    学習済みの重みを読む分類のノードの, 出力の番号の順のラベルを返す関数
 
     Parameters
     ----------
     model: nn.Module
-        既製の重みを読んだモデル
+        学習済みの重みを読んだモデル
     nodes: dict
         定義のノード
     based: list[str]
-        既製の重みを読むノードの名前
+        学習済みの重みを読むノードの名前
 
     Returns
     ----------
@@ -5643,7 +5643,7 @@ def class_code(problem: dict, stages: dict) -> str:
     Parameters
     ----------
     problem: dict
-        問題の設定 (当たりのクラス)
+        問題の設定 (陽性クラス)
     stages: dict
         受け渡し (推論の意思決定から確率の境目)
 
@@ -5832,20 +5832,20 @@ def scratch_code(problem: dict, output: str) -> str:
 
 
 # 作り方が一部か全体の微調整のとき, 本体を止めて頭だけ学習したモデルを
-# 比べる相手にする出力の部品の識別子. 既製の本体の後ろに新しい頭を置く
-# 部品 (クラスと時間の区間) で, 文は既製のモデルをそのまま微調整するので
+# 比べる相手にする出力の部品の識別子. 学習済みの本体の後ろに新しい頭を置く
+# 部品 (クラスと時間の区間) で, 文は学習済みのモデルをそのまま微調整するので
 # 作らない
 HEAD_RIVAL_OUTPUTS = ("class", "segments")
 
 
 def based_code(problem: dict, output: str) -> str:
     """
-    作り方の部品「既製の重みを元に学ぶ」の, 学習のスクリプトに書くコードを
+    作り方の部品「学習済みの重みを元に学ぶ」の, 学習のスクリプトに書くコードを
     作る関数
 
-    学習する範囲を決める関数は今の雛形 (skeleton.py の BASED_STEP) と同じ
+    学習する範囲を決める関数は今のテンプレート (skeleton.py の BASED_STEP) と同じ
     ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける. 頭だけ
-    学習したモデルは, 既製の本体の後ろに新しい頭を置く出力の部品
+    学習したモデルは, 学習済みの本体の後ろに新しい頭を置く出力の部品
     (HEAD_RIVAL_OUTPUTS) で, 作り方が一部か全体の微調整のときだけ作る
 
     Parameters
@@ -5920,7 +5920,7 @@ def text_size(stages: dict) -> str:
         出力の大きさの文
     """
     text = ("位置ごとの語彙の数 (正解の文を番号にした tokenizer の語彙の数. "
-            "その tokenizer と同じ既製のモデルをそのまま置けば合う)")
+            "その tokenizer と同じ学習済みのモデルをそのまま置けば合う)")
 
     return text
 
@@ -5996,7 +5996,7 @@ def segments_data_lines(stages: dict) -> list[str]:
         ("    - 1 件ごとの前処理 (`item_steps`): 音声を先頭から決まった秒に"
          "そろえる (区間は先頭から数えるため). "
          + (f"`pretrained_feature_extractor` に `seconds` を書き, 頭を置く"
-            "既製のモデルと同じ特徴の抽出にする (例 `[{op: resample, rate: "
+            "学習済みのモデルと同じ特徴の抽出にする (例 `[{op: resample, rate: "
             "16000}, {op: mix_channels, channels: 1}, {op: "
             "pretrained_feature_extractor, model: facebook/wav2vec2-base, "
             f"seconds: {SEGMENT_SECONDS}}}]`)" if based
@@ -6029,10 +6029,10 @@ def segments_model_text(stages: dict) -> str:
             "刻みごとのクラスの logits (件数 × 刻みの数 × クラスの数) にした"
             "モデルを組み, `models/model.yaml` に置く")
     if example:
-        text += (f". 同梱の例 `{example}` から始められる (既製の "
+        text += (f". 同梱の例 `{example}` から始められる (学習済みの "
                  "wav2vec2-base が出す刻みごとの隠れ状態を, 特徴ごとに "
                  "`nn.BatchNorm1d` でそろえてから刻みごとの `nn.Linear` に"
-                 "通す. 頭は既製の重みを読むノードの外にあるので, どの作り方"
+                 "通す. 頭は学習済みの重みを読むノードの外にあるので, どの作り方"
                  "でも学べる. モデルの作成・選定の段階の「データセットから"
                  "入力と出力を作る」で, 頭の `out_features` がクラスの数に"
                  "なる)")
@@ -6448,12 +6448,12 @@ def array_model_text(stages: dict) -> str:
     return text
 
 
-# 出力の部品「文」の README の「次にすること」の 1 に, 既製の重みを元に
+# 出力の部品「文」の README の「次にすること」の 1 に, 学習済みの重みを元に
 # 学ぶときだけ足す 1 件ごとの前処理の案内 (入力の種類ごと). 列の予測の
-# 画像の雛形は tv.Model の resnet18 を勧めて前処理が違うので, 列の予測の
+# 画像のテンプレートは tv.Model の resnet18 を勧めて前処理が違うので, 列の予測の
 # 案内 (skeleton.py の BASED_CONTENT_DATA) とは分ける
 TEXT_ITEM_LINES = {
-    "image": ("`pretrained_image_processor` で, 文を出すノードと同じ既製の"
+    "image": ("`pretrained_image_processor` で, 文を出すノードと同じ学習済みの"
               "モデルの画像の前処理をかける (例 `[{op: "
               "pretrained_image_processor, model: "
               "nlpconnect/vit-gpt2-image-captioning}]`). 大きさ, 色の形式, "
@@ -6477,7 +6477,7 @@ def text_data_lines(stages: dict) -> list[str]:
     ----------
     lines: list[str]
         字下げした箇条の行 (正解の文の列, タスク, 正解の文の手順. 表の
-        1 列を文として読むなら, 先頭にその列も. 既製の重みを元に学ぶなら,
+        1 列を文として読むなら, 先頭にその列も. 学習済みの重みを元に学ぶなら,
         入力の種類ごとの 1 件ごとの前処理も)
     """
     # 表の 1 列を文として読む設定は, レシピでなく読み込みに渡す
@@ -6491,15 +6491,15 @@ def text_data_lines(stages: dict) -> list[str]:
         f"    - 目的変数 (正解の文): `{stages['data']['target']}`, タスク: "
         "`none`",
         ("    - 正解の文の手順 (`target_steps`): `pretrained_tokenizer` で, "
-         "文を出すノードと同じ既製のモデルの tokenizer にする. tokenizer が"
+         "文を出すノードと同じ学習済みのモデルの tokenizer にする. tokenizer が"
          "言語や課題を受けるモデルなら `language` と `task` も書ける"),
     ]
 
-    # 決まった書き方の文を出すなら, 改行と字下げが残る既製のモデル
+    # 決まった書き方の文を出すなら, 改行と字下げが残る学習済みのモデル
     writer = writer_of(stages)
     if writer is not None:
         lines.append(
-            "    - 文を番号にする既製のモデル: 元の文と正解の文の両方の手順の"
+            "    - 文を番号にする学習済みのモデル: 元の文と正解の文の両方の手順の"
             f" `model` を `{writer}` にする (翻訳のモデルや日本語の T5 は, "
             "改行と字下げを空白に変えるので向かない). 元の文が日本語なら "
             f"`{MULTILINGUAL_WRITER}` にし, 並びの長さ `length` を増やす "
@@ -6510,14 +6510,14 @@ def text_data_lines(stages: dict) -> list[str]:
     # 戻し方 ctc の例があれば, 戻し方がモデルで決まることと特徴の抽出の秒
     if (stages["model"]["example"], "ctc") in DECODING_EXAMPLES:
         lines.append(
-            "    - 文の戻し方: 既製のモデルの設定の `architectures` が "
+            "    - 文の戻し方: 学習済みのモデルの設定の `architectures` が "
             "`ForCTC` で終わる (CTC の頭を持つ) モデルなら, 正解の文の手順が"
             "レシピに `decoding: ctc` を残し, train.py は CTC で学ぶ. 波形を"
             "受けるモデル (wav2vec2 など) の特徴の抽出には `seconds` "
             "(そろえる秒) を書く"
         )
 
-    # 既製の重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる
+    # 学習済みの重みを元に学ぶなら, 入力も同じモデルの前処理にそろえる
     kind = stages["data"].get("content_kind")
     if stages["assembly"]["method_part"] == "based" and (
         kind in TEXT_ITEM_LINES
@@ -6555,10 +6555,10 @@ def text_model_text(stages: dict) -> str:
             + (". 例の `model_name` は, 正解の文の手順の `model` と同じ名前に"
                "替える" if writer_of(stages) is not None else ""))
 
-    # 戻し方 ctc の例があれば, CTC の頭を持つ既製のモデルの組み方も
+    # 戻し方 ctc の例があれば, CTC の頭を持つ学習済みのモデルの組み方も
     ctc = DECODING_EXAMPLES.get((example, "ctc"))
     if ctc is not None:
-        text += (". CTC で文を出す既製のモデル (レシピの正解の文の手順の"
+        text += (". CTC で文を出す学習済みのモデル (レシピの正解の文の手順の"
                  "戻し方 `decoding` が `ctc`) なら, 入力をデータセットの入力"
                  "だけにし, 出力を刻みごとの語彙の logits にする. 文を出す"
                  f"ノードは `{TEXT_DECODINGS['ctc']['unit']}` で, 同梱の例 "

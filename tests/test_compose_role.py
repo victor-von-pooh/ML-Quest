@@ -70,7 +70,7 @@ def table(root: Path) -> Path:
 
 def test_formulas_are_asked_only_when_composed() -> None:
     """
-    式の問いは, この役割を選んだときだけ聞き, 雛形のための問いは聞かない
+    式の問いは, この役割を選んだときだけ聞き, テンプレートのための問いは聞かない
     """
     problem = answer(answer(new_problem("x"), "issue.kind", "build"),
                      "ml.use", True)
@@ -146,7 +146,7 @@ def test_wrong_formula_stops_before_export(tmp_path: Path) -> None:
 
 def test_own_role_points_to_formulas() -> None:
     """
-    合う雛形は無いを選んだ問題では, 式で組み立てる道を伝える
+    合うテンプレートは無いを選んだ問題では, 式で組み立てる道を伝える
     """
     problem = answer(composed("heat"), f"{PART}.role", OWN)
     message = project_error(problem)
@@ -155,7 +155,7 @@ def test_own_role_points_to_formulas() -> None:
 
 def test_way_to_formulas_is_told() -> None:
     """
-    最適化や方程式の課題を持つ人が, 機械学習を使うかの問いで止まらず, 雛形が無い
+    最適化や方程式の課題を持つ人が, 機械学習を使うかの問いで止まらず, テンプレートが無い
     と言われた後も, 式を書けばよいと分かる
     """
     for kind in ("decide", "build", "learn"):
@@ -897,7 +897,7 @@ def test_epochs_follow_rows() -> None:
 
 def test_templates_do_not_change() -> None:
     """
-    雛形で書き出す問題は, 式の道に入らない
+    テンプレートで書き出す問題は, 式の道に入らない
     """
     problem = example_problem("総菜を作る量")
     assert not is_composed(problem)

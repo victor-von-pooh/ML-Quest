@@ -35,7 +35,7 @@ COLUMNS = {name: [1] for name in (
 
 # 問いと答えの文と, 学習するモデルと, 正解の答えを書かせる式
 TALK = "qa: 文 question に続けて answer"
-POLICY = "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8"
+POLICY = "policy: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8"
 LOSS = "a: ce(policy(qa, qa_mask), qa_labels)"
 
 # 式の 3 つの欄
@@ -101,19 +101,19 @@ def test_talk_line(line: str) -> None:
 
 
 @pytest.mark.parametrize(("line", "place", "model"), [
-    ("policy: 既製のモデル Qwen/Q, LoRA 16", "Qwen/Q",
+    ("policy: 学習済みのモデル Qwen/Q, LoRA 16", "Qwen/Q",
      {"lora": 16, "checkpointing": True}),
-    ("policy: 既製のモデル Qwen/Q、LoRA", "Qwen/Q",
+    ("policy: 学習済みのモデル Qwen/Q、LoRA", "Qwen/Q",
      {"lora": 8, "checkpointing": True}),
-    ("policy: 既製のモデル Qwen/Q", "Qwen/Q", {"checkpointing": True}),
-    ("policy: 既製のモデル https://huggingface.co/Qwen/Q, LoRA 8", "Qwen/Q",
+    ("policy: 学習済みのモデル Qwen/Q", "Qwen/Q", {"checkpointing": True}),
+    ("policy: 学習済みのモデル https://huggingface.co/Qwen/Q, LoRA 8", "Qwen/Q",
      {"lora": 8, "checkpointing": True}),
-    ("policy: 既製のモデル ../my model, LoRA 8", "../my model",
+    ("policy: 学習済みのモデル ../my model, LoRA 8", "../my model",
      {"lora": 8, "checkpointing": True}),
 ])
 def test_ready_model_line(line: str, place: str, model: dict) -> None:
     """
-    既製のモデルは, Hugging Face の名前かフォルダで書き, LoRA で学習するか全
+    学習済みのモデルは, Hugging Face の名前かフォルダで書き, LoRA で学習するか全
     ての重みを学習するかを続けて書く
     """
     reading = read_compose(f"{TALK}\n{line}", LOSS, None, COLUMNS)
@@ -124,7 +124,7 @@ def test_ready_model_line(line: str, place: str, model: dict) -> None:
 
 @pytest.mark.parametrize(("policy", "models", "networks"), [
     (POLICY, {"lora": False, "of": "policy"}, {"of": "policy"}),
-    ("policy: 既製のモデル Qwen/Q", {"frozen": True}, {"copies": "policy"}),
+    ("policy: 学習済みのモデル Qwen/Q", {"frozen": True}, {"copies": "policy"}),
 ])
 def test_model_before_tuning(
     policy: str, models: dict, networks: dict
@@ -144,19 +144,19 @@ def test_model_before_tuning(
 
 @pytest.mark.parametrize(("names", "terms", "field", "line", "words"), [
     ("qa: 文", LOSS, "names", 1, "「qa: 文 question に続けて answer」"),
-    ("policy: 既製のモデル LoRA 8", LOSS, "names", 1,
-     "既製のモデルの名前がありません"),
-    (f"{TALK}\npolicy: 既製のモデル Qwen/Q, 幅 8", LOSS, "names", 2,
+    ("policy: 学習済みのモデル LoRA 8", LOSS, "names", 1,
+     "学習済みのモデルの名前がありません"),
+    (f"{TALK}\npolicy: 学習済みのモデル Qwen/Q, 幅 8", LOSS, "names", 2,
      "「幅 8」を読めません"),
-    (f"{TALK}\npolicy: 既製のモデル Qwen/Q LoRA 8", LOSS, "names", 2,
-     "「policy: 既製のモデル Qwen/Q, LoRA 8」"),
-    (f"{TALK}\npolicy: 既製のモデル Qwen/Q 固定", LOSS, "names", 2,
-     "「policy: 既製のモデル Qwen/Q, 固定」"),
+    (f"{TALK}\npolicy: 学習済みのモデル Qwen/Q LoRA 8", LOSS, "names", 2,
+     "「policy: 学習済みのモデル Qwen/Q, LoRA 8」"),
+    (f"{TALK}\npolicy: 学習済みのモデル Qwen/Q 固定", LOSS, "names", 2,
+     "「policy: 学習済みのモデル Qwen/Q, 固定」"),
     (f"{TALK}\npolicy: Qwen/Q, LoRA 8", LOSS, "names", 2,
-     "「policy: 既製のモデル Qwen/Q, LoRA 8」"),
+     "「policy: 学習済みのモデル Qwen/Q, LoRA 8」"),
     ("qa: 文 quesiton に続けて answer\n" + POLICY, LOSS, "names", 1,
      "近い名前: question"),
-    (TALK, "a: mean(length)", "names", 1, "既製のモデルが要ります"),
+    (TALK, "a: mean(length)", "names", 1, "学習済みのモデルが要ります"),
     (f"{TALK}\ndoc: 文 answer\n{POLICY}",
      f"{LOSS}\nb: ce(policy(doc, doc_mask), doc_labels)", "names", 2,
      "答えとしても、文の全体としても使っています"),
@@ -164,11 +164,11 @@ def test_model_before_tuning(
      "文 qa から決まる名前です"),
     (f"{TALK}\n{POLICY}\nbase: polcy の調整の前", LOSS, "names", 3,
      "モデルの名前: policy"),
-    (f"{TALK}\n{POLICY}\nt: 既製のモデル Qwen/B, 固定\nbase: t の調整の前",
+    (f"{TALK}\n{POLICY}\nt: 学習済みのモデル Qwen/B, 固定\nbase: t の調整の前",
      LOSS, "names", 4, "t をそのまま使ってください"),
     (f"{TALK}\n{POLICY}\nbase: policy の調整の前", LOSS, "names", 3,
      "base を使う式がありません"),
-    (f"{TALK}\npolicy: 既製のモデル Qwen/Q, 固定", LOSS, "names", 0,
+    (f"{TALK}\npolicy: 学習済みのモデル Qwen/Q, 固定", LOSS, "names", 0,
      "学ぶものがありません"),
     (f"{TALK}\n{POLICY}", "a: ce(policy(question), qa_labels)", "terms", 1,
      "列 question をそのまま渡しています"),
@@ -203,7 +203,7 @@ def test_language_models_are_accepted(place: str) -> None:
     """
     続きを書く言語モデルの名前は, 画像や音のモデルの名前と取り違えない
     """
-    names = f"{TALK}\npolicy: 既製のモデル {place}, LoRA 8"
+    names = f"{TALK}\npolicy: 学習済みのモデル {place}, LoRA 8"
     assert read_compose(names, LOSS, None, COLUMNS).faults == []
 
 
@@ -222,13 +222,13 @@ def test_moving_teacher_is_told(
     """
     student = "student(qa, qa_mask)"
     reading = read_compose(
-        f"{TALK}\nteacher: 既製のモデル Qwen/B{teacher}\n"
-        "student: 既製のモデル Qwen/Q, LoRA 8",
+        f"{TALK}\nteacher: 学習済みのモデル Qwen/B{teacher}\n"
+        "student: 学習済みのモデル Qwen/Q, LoRA 8",
         f"near: kl({value}, {student}, qa_labels >= 0)", None, COLUMNS
     )
     assert reading.faults == []
     sentences = [note.sentence for note in reading.notes]
-    assert any("「teacher: 既製のモデル Qwen/B, 固定」" in sentence
+    assert any("「teacher: 学習済みのモデル Qwen/B, 固定」" in sentence
                for sentence in sentences) is warned
 
 
@@ -300,7 +300,7 @@ def test_tuning_is_guided_to_formulas(form: dict, kind: str) -> None:
 def test_other_forms_keep_templates(form: dict) -> None:
     """
     翻訳や要約, 画像の説明, 書き起こし, 報酬から学ぶ課題, 表の予測は, 式の例を
-    入れず, 今までの雛形のまま
+    入れず, 今までのテンプレートのまま
     """
     problem = shaped(**form)
     assert get_value(problem, f"{PART}.role") != COMPOSE
@@ -309,7 +309,7 @@ def test_other_forms_keep_templates(form: dict) -> None:
 
 def test_translation_tells_other_way() -> None:
     """
-    文を出す雛形が合う課題では, 続きを書く形のモデルの選び方も伝え, 選べば例が
+    文を出すテンプレートが合う課題では, 続きを書く形のモデルの選び方も伝え, 選べば例が
     入る
     """
     problem = shaped(clues=["labels"], keeps=["answers"])
@@ -379,7 +379,7 @@ def test_project_files(kind: str, tmp_path: Path) -> None:
     assert "- `inference/`: 学習した言語モデル" in readme
     assert "inference" in config["requires"]
 
-    # 既製のモデルだけの課題では, モデルの段階ですることは無い
+    # 学習済みのモデルだけの課題では, モデルの段階ですることは無い
     steps = next_steps(problem)
     assert steps is not None
     assert [step["stage"] for step in steps] == ["data", "train", "infer"]
@@ -550,7 +550,7 @@ def test_spaced_column_is_named(tmp_path: Path) -> None:
 
 def test_model_step_beside_ready_model(tmp_path: Path) -> None:
     """
-    既製のモデルのほかに自分で形を決めるモデルがあれば, 問題を選ぶと, 自分で決
+    学習済みのモデルのほかに自分で形を決めるモデルがあれば, 問題を選ぶと, 自分で決
     めるモデルの定義が開く
     """
     problem = tuned("answers", write_talks(tmp_path, count=60),
@@ -563,7 +563,7 @@ def test_model_step_beside_ready_model(tmp_path: Path) -> None:
     assert steps is not None
     texts = {step["stage"]: step["text"] for step in steps}
     assert texts["model"].startswith(
-        "既製のモデル (models/policy.yaml) は、既製の重みを読んで学習します。"
+        "学習済みのモデル (models/policy.yaml) は、学習済みの重みを読んで学習します。"
         "何もしなければ、標準の定義 (models/g.yaml) で学習します。"
     )
     assert "定義 (models/g.yaml) が開く" in texts["model"]
@@ -575,7 +575,7 @@ def test_model_step_beside_ready_model(tmp_path: Path) -> None:
 
 def test_model_definitions_are_written(tmp_path: Path) -> None:
     """
-    既製のモデルの定義は, 学習する前でもモデルの作成の段階で開けるように, 先に
+    学習済みのモデルの定義は, 学習する前でもモデルの作成の段階で開けるように, 先に
     書く
     """
     pytest.importorskip("ml_modelcontrol")
@@ -633,7 +633,7 @@ def test_new_name_reaches_definition(
 ])
 def test_other_definition_is_left(text: str, tmp_path: Path) -> None:
     """
-    既製のモデルの名前が読めない定義は, 書き替えない (直す所は, 学習のコード
+    学習済みのモデルの名前が読めない定義は, 書き替えない (直す所は, 学習のコード
     が伝える)
     """
     spec = tmp_path / "policy.yaml"

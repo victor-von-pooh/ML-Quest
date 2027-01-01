@@ -32,7 +32,7 @@ QUICK = ("experiment.device=cpu", "optimizer.params.lr=0.003",
 @pytest.fixture(scope="module")
 def speaker(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """
-    既製のモデルの代わりの, 小さなモデルを 1 回だけ作る関数
+    学習済みのモデルの代わりの, 小さなモデルを 1 回だけ作る関数
 
     Parameters
     ----------
@@ -343,7 +343,7 @@ def test_other_vocabulary_stops(speaker: Path, tmp_path: Path) -> None:
 
 def test_unreadable_model_is_told(speaker: Path, tmp_path: Path) -> None:
     """
-    既製のモデルを読み込めないときは, 直す行と, ネットワークにつながらないと
+    学習済みのモデルを読み込めないときは, 直す行と, ネットワークにつながらないと
     きのことを伝えて, 学習の前に止まる
     """
     problem = tuned("answers", write_talks(tmp_path, count=60),

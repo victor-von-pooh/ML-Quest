@@ -23,7 +23,7 @@ from test_content_skeleton import (  # noqa: E402
 from test_examples_train import SHAPES  # noqa: E402
 from test_trivial_skeleton import trained_model  # noqa: E402
 
-# 図形の画像の大きさと, 小さな既製の画像の分類のモデル (ViT) の大きさ
+# 図形の画像の大きさと, 小さな学習済みの画像の分類のモデル (ViT) の大きさ
 IMAGE_SIZE = 28
 PATCH_SIZE = 7
 HIDDEN_SIZE = 8
@@ -32,10 +32,10 @@ HIDDEN_SIZE = 8
 SHAPE_CLASSES = {0: "circle", 1: "square"}
 
 # 相手にしないときの train.log の行の始まり
-NOT_RIVAL = "微調整の前の既製のモデルとは比べません: "
+NOT_RIVAL = "微調整の前の学習済みのモデルとは比べません: "
 
 # 微調整の前のモデルの相手の名前の始まり
-BEFORE_NAME = "微調整の前の既製のモデル ("
+BEFORE_NAME = "微調整の前の学習済みのモデル ("
 
 
 def single_run(project: Path) -> Path:
@@ -61,20 +61,20 @@ def single_run(project: Path) -> Path:
 
 def trained_pair(column_dir: Path, assembly_dir: Path) -> Path:
     """
-    今の雛形と部品の組の学習のプロジェクトを, 別のプロセスで 2 エポック
+    今のテンプレートと部品の組の学習のプロジェクトを, 別のプロセスで 2 エポック
     学習する関数
 
     Parameters
     ----------
     column_dir: Path
-        今の雛形のプロジェクト
+        今のテンプレートのプロジェクト
     assembly_dir: Path
         部品の組のプロジェクト (データセットと定義は同じもの)
 
     Returns
     ----------
     run: Path
-        今の雛形の実験のディレクトリ (両方とも最後まで動いたもの)
+        今のテンプレートの実験のディレクトリ (両方とも最後まで動いたもの)
     """
     for project in (column_dir, assembly_dir):
         done = run_train(project)
@@ -89,7 +89,7 @@ def compare_verdicts(
     root: Path, column_dir: Path, assembly_dir: Path, model: Any
 ) -> list[dict]:
     """
-    同じ重みのモデルで, 今の雛形と部品の組が書く判定の表と見逃しと空振りの
+    同じ重みのモデルで, 今のテンプレートと部品の組が書く判定の表と見逃しと空振りの
     表を比べる関数
 
     Parameters
@@ -97,7 +97,7 @@ def compare_verdicts(
     root: Path
         表を書く場所
     column_dir: Path
-        今の雛形のプロジェクト
+        今のテンプレートのプロジェクト
     assembly_dir: Path
         部品の組のプロジェクト
     model: Any
@@ -108,7 +108,7 @@ def compare_verdicts(
     rows: list[dict]
         部品の組の判定の表の行
     """
-    # 今の雛形の判定の表 (分類なので標準化は無し. 今のやり方とは比べない)
+    # 今のテンプレートの判定の表 (分類なので標準化は無し. 今のやり方とは比べない)
     column = load_script(column_dir, f"column_{root.name}")
     assembly = load_script(assembly_dir, f"assembly_{root.name}")
     dataset = column.load_dataset(column_dir / "outputs" / "dataset")
@@ -143,7 +143,7 @@ def compare_verdicts(
 
 def shapes_pair(tmp_path: Path, method: str) -> tuple[Path, Path, dict]:
     """
-    図形の見本で, 今の雛形と部品の組の 2 つの学習のプロジェクトを書き出し,
+    図形の見本で, 今のテンプレートと部品の組の 2 つの学習のプロジェクトを書き出し,
     同じデータセットを置く関数
 
     Parameters
@@ -156,10 +156,10 @@ def shapes_pair(tmp_path: Path, method: str) -> tuple[Path, Path, dict]:
     Returns
     ----------
     found: tuple[Path, Path, dict]
-        今の雛形のプロジェクト, 部品の組のプロジェクト, データセットの形と
+        今のテンプレートのプロジェクト, 部品の組のプロジェクト, データセットの形と
         クラスの数に合わせた重みを読まない定義
     """
-    # 今の雛形は今の雛形のテストと同じ書き出し方
+    # 今のテンプレートは今のテンプレートのテストと同じ書き出し方
     column_dir, spec = shapes_project(tmp_path, method)
     problem = example_problem(SHAPES)
     problem["ml"]["parts"][0]["method"] = method
@@ -198,8 +198,8 @@ def save_spec(spec: dict, *projects: Path) -> None:
 
 def tiny_vit(place: Path, labels: dict, head: bool = True) -> Path:
     """
-    小さな既製の画像の分類のモデル (ViT) を作り, 手元のディレクトリに保存
-    する関数 (配布元から重みを取らずに, 既製のモデルの代わりにするため)
+    小さな学習済みの画像の分類のモデル (ViT) を作り, 手元のディレクトリに保存
+    する関数 (配布元から重みを取らずに, 学習済みのモデルの代わりにするため)
 
     Parameters
     ----------
@@ -233,12 +233,12 @@ def tiny_vit(place: Path, labels: dict, head: bool = True) -> Path:
 
 def vit_spec(place: Path, classes: int, rebuild: bool = False) -> dict:
     """
-    手元の既製の画像の分類のモデルを, 頭を作り直さずに読む定義を作る関数
+    手元の学習済みの画像の分類のモデルを, 頭を作り直さずに読む定義を作る関数
 
     Parameters
     ----------
     place: Path
-        保存した既製のモデルのディレクトリ
+        保存した学習済みのモデルのディレクトリ
     classes: int
         分類のクラスの数 (num_labels)
     rebuild: bool = False
@@ -311,7 +311,7 @@ def method_inputs(
 
 def test_audio_same_as_column(tmp_path: Path) -> None:
     """
-    音声の分類 (一から学習) で, 部品の組が今の column の雛形と同じ判定の表
+    音声の分類 (一から学習) で, 部品の組が今の column のテンプレートと同じ判定の表
     を書き, 1 件の中身で学ぶ入力と長さをそろえた音声を同じに扱うことを
     確かめる関数
 
@@ -345,7 +345,7 @@ def test_audio_same_as_column(tmp_path: Path) -> None:
     assert line in log and "作り方: 一から学習" in log
     assert NOT_RIVAL not in log
 
-    # 今の雛形で学んだ重みで, 2 つの判定の表が同じ
+    # 今のテンプレートで学んだ重みで, 2 つの判定の表が同じ
     rows = compare_verdicts(tmp_path, column_dir, assembly_dir,
                             trained_model(run))
     assert not any(str(row.get("trivial_name")).startswith(BEFORE_NAME)
@@ -356,7 +356,7 @@ def test_head_same_as_column(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """
-    画像の分類の頭だけ学習で, 部品の組が今の column の雛形と同じ範囲を
+    画像の分類の頭だけ学習で, 部品の組が今の column のテンプレートと同じ範囲を
     学び (requires_grad と学習率), 同じ判定の表を書き, 新しい頭を置いた
     定義では微調整の前のモデルを相手にしないことを確かめる関数
 
@@ -371,7 +371,7 @@ def test_head_same_as_column(
     ----------
     None
     """
-    # 既製の重みの代わりに, 畳み込みの重みを保存して定義で読む
+    # 学習済みの重みの代わりに, 畳み込みの重みを保存して定義で読む
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -415,7 +415,7 @@ def test_head_same_as_column(
         for key, value in old_model.named_parameters()
     }
     assert not new_model.nodes["conv"].weight.requires_grad
-    assert (f"{NOT_RIVAL}既製の重みを読むノード (conv) の外にパラメータを"
+    assert (f"{NOT_RIVAL}学習済みの重みを読むノード (conv) の外にパラメータを"
             "持つノード (head) があり") in caplog.text
 
     # どちらも最後まで学習し, 部品の組も畳み込みは読んだ重みのまま
@@ -424,11 +424,11 @@ def test_head_same_as_column(
     final = torch.load(assembly_run / "final_model.pt", weights_only=True)
     assert torch.equal(final["nodes.conv.weight"], base["weight"])
     log = (assembly_run / "train.log").read_text(encoding="utf-8")
-    assert "作り方: 既製の特徴の上に頭だけ学習" in log
-    assert "既製の重みを読むノード: conv" in log and NOT_RIVAL in log
+    assert "作り方: 学習済みの特徴の上に頭だけ学習" in log
+    assert "学習済みの重みを読むノード: conv" in log and NOT_RIVAL in log
     assert (assembly_run / "inference" / "inference.yaml").is_file()
 
-    # 今の雛形で学んだ重みで, 2 つの判定の表が同じ (相手の行は足さない.
+    # 今のテンプレートで学んだ重みで, 2 つの判定の表が同じ (相手の行は足さない.
     # 外部の重みの相対の参照はプロジェクトの定義から)
     model = build_model(column_dir / "models" / "model.yaml")
     model.load_state_dict(torch.load(run / "final_model.pt",
@@ -440,12 +440,12 @@ def test_head_same_as_column(
 
 def test_new_head_example_not_rival(tmp_path: Path) -> None:
     """
-    既製の画像の分類の雛形 (ML-ModelControl の同梱の例
-    pretrained_image_classifier. 既製の resnet18 の後ろに新しい頭を置く)
+    学習済みの画像の分類のテンプレート (ML-ModelControl の同梱の例
+    pretrained_image_classifier. 学習済みの resnet18 の後ろに新しい頭を置く)
     では, 微調整の前のモデルを相手にせず, 頭だけ学習したモデルを相手にする
     ことを確かめる関数
 
-    既製の重みは配布元から取らず, 同じ形の重みを手元で保存して外部の重み
+    学習済みの重みは配布元から取らず, 同じ形の重みを手元で保存して外部の重み
     として読む
 
     Parameters
@@ -475,7 +475,7 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     path = assembly_dir / "models" / "model.yaml"
     torch.save(models.resnet18().state_dict(), path.parent / "resnet18.pt")
 
-    # 既製の重みを読むノードの外に頭があるので, 相手にしない. 代わりに
+    # 学習済みの重みを読むノードの外に頭があるので, 相手にしない. 代わりに
     # 頭だけ学習したモデルを相手にする
     assembly = load_script(assembly_dir, "assembly_new_head")
     dataset, cfg, experiment, state = method_inputs(
@@ -489,13 +489,13 @@ def test_new_head_example_not_rival(tmp_path: Path) -> None:
     added = assembly.apply_method(model, path, None, cfg, experiment,
                                   dataset, state)
     assert [item["name"] for item in added] == [
-        "既製の特徴の上に頭だけ学習したモデル (backbone: resnet18.pt)"
+        "学習済みの特徴の上に頭だけ学習したモデル (backbone: resnet18.pt)"
     ]
 
 
 def test_before_model_rival(tmp_path: Path) -> None:
     """
-    頭を作り直さない既製の画像の分類のモデルを微調整するとき, 微調整の前の
+    頭を作り直さない学習済みの画像の分類のモデルを微調整するとき, 微調整の前の
     モデルを数えて判定の表の相手に加え, ラベルの対応が取れない場合と作り
     直した層がある場合は相手にしないことを確かめる関数
 
@@ -508,7 +508,7 @@ def test_before_model_rival(tmp_path: Path) -> None:
     ----------
     None
     """
-    # データセットのクラスと同じラベルの小さな既製のモデル
+    # データセットのクラスと同じラベルの小さな学習済みのモデル
     for name in (*TRAINING, "transformers"):
         pytest.importorskip(name)
     from ml_modelcontrol import build_model
@@ -557,7 +557,7 @@ def test_before_model_rival(tmp_path: Path) -> None:
     assert scored[0]["trivial_value"] == pytest.approx(scored[0]["value"])
     assert scored[0]["diff_mean"] == pytest.approx(0.0)
 
-    # 既製のモデルのラベルがクラスと違う (既定のラベル) と相手にしない
+    # 学習済みのモデルのラベルがクラスと違う (既定のラベル) と相手にしない
     other = tiny_vit(tmp_path / "labels", {0: "LABEL_0", 1: "LABEL_1"})
     save_spec(vit_spec(other, 2), assembly_dir)
     reason = assembly.rival_reason(build_model(path, seed=0), path, ["vit"],
@@ -601,7 +601,7 @@ def test_before_model_rival(tmp_path: Path) -> None:
 
 def test_before_model_trains(tmp_path: Path) -> None:
     """
-    部品の組で書き出した既製の重みを元に学ぶ学習のプロジェクトが, 学習,
+    部品の組で書き出した学習済みの重みを元に学ぶ学習のプロジェクトが, 学習,
     微調整の前のモデルを相手にした判定の表, 推論パッケージまで最後まで
     動くことを確かめる関数
 
@@ -614,7 +614,7 @@ def test_before_model_trains(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 頭を作り直さない小さな既製のモデルを全体の微調整で学ぶ
+    # 頭を作り直さない小さな学習済みのモデルを全体の微調整で学ぶ
     for name in (*TRAINING, "transformers"):
         pytest.importorskip(name)
     from ml_quest.verdict_files import read_verdict
@@ -645,7 +645,7 @@ def test_before_model_trains(tmp_path: Path) -> None:
 def test_tokenizer_check(tmp_path: Path, case: str) -> None:
     """
     データセットのレシピの pretrained_tokenizer の名前とバージョンを, 入力に線で
-    つながる既製の重みを読むノードと比べ, 名前と違うハッシュで止まり, 比べ
+    つながる学習済みの重みを読むノードと比べ, 名前と違うハッシュで止まり, 比べ
     られないバージョンでは警告だけを残すことを確かめる関数
 
     Parameters
@@ -656,13 +656,13 @@ def test_tokenizer_check(tmp_path: Path, case: str) -> None:
         比べる組 (same はどちらも同じハッシュ, name は名前が違う, commit は
         ハッシュが違う, branch はレシピのバージョンが枝の名前, directory は
         保存したディレクトリ, slash は同じディレクトリを末尾の / の有無で
-        書いたもの, image は既製のモデルの手順の無い画像のデータセット)
+        書いたもの, image は学習済みのモデルの手順の無い画像のデータセット)
 
     Returns
     ----------
     None
     """
-    # 文の分類の既製のモデルの定義 (重みは読まない)
+    # 文の分類の学習済みのモデルの定義 (重みは読まない)
     for name in TRAINING:
         pytest.importorskip(name)
     _, assembly_dir, _ = shapes_pair(tmp_path, "finetune")
@@ -722,7 +722,7 @@ def test_rebuilt_keeps_random_state(
     """
     分類の層を新しく作る (missing のある) transformers の定義で,
     apply_method が見出しで作り直した層を見分け, 全体の torch の乱数を
-    進めないことを確かめる関数 (学習の結果を今の雛形と変えないため)
+    進めないことを確かめる関数 (学習の結果を今のテンプレートと変えないため)
 
     Parameters
     ----------
@@ -763,7 +763,7 @@ def test_rebuilt_keeps_random_state(
 
 def test_bin_weights_counted(tmp_path: Path) -> None:
     """
-    safetensors が無く pytorch_model.bin だけを持つ既製のモデルでも,
+    safetensors が無く pytorch_model.bin だけを持つ学習済みのモデルでも,
     作り直した層を数えられることを確かめる関数
 
     opus-mt-ja-en のように, main に pytorch_model.bin しか無いモデルが

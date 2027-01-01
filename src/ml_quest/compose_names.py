@@ -30,7 +30,7 @@ PARTNER_KINDS = {"image": ("image", "audio", "pointcloud"),
 # 正解の配列もあるデータの, 正解の名前
 TARGET_NAME = "target"
 
-# 画像や音声と一緒に置いた表の列をまとめた材料の, データセットの中の名前 (組にした
+# 画像や音声と一緒に置いた表の列をまとめた入力データの, データセットの中の名前 (組にした
 # ものと重なるときは, compose_role の beside_name が番号を付ける)
 BESIDE_NAME = "columns"
 
@@ -38,7 +38,7 @@ BESIDE_NAME = "columns"
 # 場所の記録 (packed の値. .npz なら True)
 STACKED_PLACE = "folder"
 
-# 文のモデルに渡す文字の列の材料の, データセットの中の名前 (重なるときは番号を付け
+# 文のモデルに渡す文字の列の入力データの, データセットの中の名前 (重なるときは番号を付け
 # る)
 TEXT_NAME = "text"
 

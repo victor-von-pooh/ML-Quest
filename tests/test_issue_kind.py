@@ -9,7 +9,7 @@ from ml_quest import (
 from ml_quest.check import unknown_choices
 from ml_quest.questions import BY_ID, PART
 
-# 使って何かを決める課題だけで聞く問い (守る線の細かい問いは, 名前を
+# 使って何かを決める課題だけで聞く問い (しきい値の細かい問いは, 名前を
 # 答えた後に出るので含めない)
 DECIDE_ONLY = {
     "issue.owner", "issue.current", "issue.kpi.name", "issue.kpi.unit",
@@ -172,7 +172,7 @@ def test_old_answers_are_not_used(kind: str) -> None:
     ----------
     None
     """
-    # 守る線まで答えた例の種類を変える. 前半の答えは要約に出さない
+    # しきい値まで答えた例の種類を変える. 前半の答えは要約に出さない
     base = example_problem("解約の引き止め")
     problem = answer(base, "issue.kind", kind)
     text = describe(problem)[0]
@@ -276,7 +276,7 @@ def test_table_shows_every_title() -> None:
     lag = rows["ml.parts.N.available_lag"]["title"]
     assert lag.count(" / ") == 1
     assert BY_ID[f"{PART}.available_lag"]["title"] in lag
-    # 合う雛形の無い問題で替わる題も同じ
+    # 合うテンプレートの無い問題で替わる題も同じ
     assert rows["ml.parts.N.baseline"]["title"] == (
         "機械学習を使わない比べる相手は何ですか / 比べる相手は何ですか"
     )

@@ -174,7 +174,7 @@ def test_count_fits_tuned_pictures(
     画像のモデルの重みも学習するときは, 入れた画像を渡すだけでも, モデルが読む画
     像の大きさから件数を決めることを確かめる関数
     """
-    names = f"E: 既製のモデル {place}, 全体, LoRA 4\nG: モデル f -> 3\nf = E(image)"
+    names = f"E: 学習済みのモデル {place}, 全体, LoRA 4\nG: モデル f -> 3\nf = E(image)"
     problem = latent_problem(tmp_path, names, "当てる: mean(G(f)^2)", None)
     assert written(problem, tmp_path)[0] == count
 

@@ -15,7 +15,7 @@ from ml_quest.content_shapes import FIXED_SIZES, SIZE_COLUMNS
 from ml_quest.mixed_pairs import drafted_shape
 from ml_quest.problem import content_kind_of
 
-# 焦点距離と主点の, ML-EDA が付ける材料の名前. 元の写真の画素の位置で書かれている
+# 焦点距離と主点の, ML-EDA が付ける入力データの名前. 元の写真の画素の位置で書かれている
 LENS = "camera_intrinsics"
 
 # 形の種類がこれより多ければ, 形ごとの件の数を残さず, 下書きのそろえ方で変わる件の数

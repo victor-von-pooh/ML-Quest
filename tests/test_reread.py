@@ -201,7 +201,7 @@ def test_records_are_overlaid(
     cameras: tuple
         カメラの名前
     materials: list[str]
-        材料
+        入力データ
     first: str
         data なら, 形に答える前に記録を入れる
 
@@ -228,7 +228,7 @@ def test_records_are_overlaid(
 
 def test_reading_is_not_repeated(start: dict, tmp_path: Path) -> None:
     """
-    読み方が変わらない答え (推定と同じ時刻の列, 表のファイルでの材料) と,
+    読み方が変わらない答え (推定と同じ時刻の列, 表のファイルでの入力データ) と,
     配列として読めないファイルでは, 読み直しを求め続けない
 
     Parameters
@@ -513,7 +513,7 @@ def test_steps_are_asked(
     cameras: tuple
         カメラの名前
     materials: list[str]
-        材料
+        入力データ
 
     Returns
     ----------
@@ -687,7 +687,7 @@ def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
         "「x1」「x2」「x3」など 4 個は、データに無くなりました。",
     ]
 
-    # 材料を答え直せば, 表に戻る
+    # 入力データを答え直せば, 表に戻る
     back = reread_data(answered(again, {"materials": ["table"]}))
     assert get_value(back, "data.loader") == "npy"
 

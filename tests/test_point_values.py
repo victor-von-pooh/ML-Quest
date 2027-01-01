@@ -570,7 +570,7 @@ def test_two_goals_share_a_model(tmp_path: Path) -> None:
 
 def test_columns_of_the_table_are_given(tmp_path: Path) -> None:
     """
-    材料に表も選べば, 一緒に置いた表の数の列もモデルに渡す. 使う列は選べる. 表を選ん
+    入力データに表も選べば, 一緒に置いた表の数の列もモデルに渡す. 使う列は選べる. 表を選ん
     でいなければ渡さない
     """
     source = write_values(tmp_path / "data", "pressure", speed=True)
@@ -589,7 +589,7 @@ def test_columns_of_the_table_are_given(tmp_path: Path) -> None:
 
 def test_draft_follows_changed_answers(tmp_path: Path) -> None:
     """
-    データを入れた後に材料か出すものの形を選び直すと, 手を入れていない例は今の答えに
+    データを入れた後に入力データか出すものの形を選び直すと, 手を入れていない例は今の答えに
     合わせて変わり, 合う例が無ければ消える. 手を入れた例は変えない
     """
     source = write_values(tmp_path / "data", "pressure", speed=True)

@@ -75,7 +75,7 @@ def started(
     role: Optional[str] = "compose"
         役割 (None なら答えない)
     materials: tuple = ("trajectory",)
-        材料の答え (空なら答えない)
+        入力データの答え (空なら答えない)
 
     Returns
     ----------
@@ -260,7 +260,7 @@ def trained(problem: dict, folder: Path, name: str) -> "np.ndarray":
 ])
 def test_every_array_is_usable(tmp_path: Path, materials: tuple) -> None:
     """
-    材料に何を答えても, 1 つの .npz に入れた全ての配列を式で使え, どれを使えるかと, 初
+    入力データに何を答えても, 1 つの .npz に入れた全ての配列を式で使え, どれを使えるかと, 初
     めの配列だけの表に選び直す所を伝える
     """
     source = write_log(tmp_path / "arm.npz", ARM)

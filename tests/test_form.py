@@ -1,6 +1,6 @@
 """
-課題の形 (手元に残したいもの, 材料, 出すものの形, 手がかりなど) から雛形を
-決め, 合う雛形が無い課題では学習のコードを書き出さないことを確認するテスト
+課題の形 (成果物, 入力データ, 出すものの形, 手がかりなど) からテンプレートを
+決め, 合うテンプレートが無い課題では学習のコードを書き出さないことを確認するテスト
 """
 
 import copy
@@ -33,7 +33,7 @@ from test_parts import umbrella_problem
 
 ROLE = f"{PART}.role"
 
-# 雛形ごとの, ふつうの答え方 (手元に残したいもの, 材料, 出すものの形,
+# テンプレートごとの, ふつうの答え方 (成果物, 入力データ, 出すものの形,
 # 手がかり) と, 自動で入る役割と正解の種類
 PLAIN = [
     ("answers", "table", "class", "labels", "predict", "column"),
@@ -66,7 +66,7 @@ PLAIN = [
     ("behavior", "environment", "motion", "reward", "effect", None),
 ]
 
-# 合う雛形も近い雛形も無い課題
+# 合うテンプレートも近いテンプレートも無い課題
 UNIQUE = {
     "音声の潜在空間": ("representation", "wave", "latent", "self"),
     "写真から深度": ("answers", "image", "map", "labels"),
@@ -85,7 +85,7 @@ def shaped_problem(*values: Optional[str], kind: str = "build") -> dict:
     Parameters
     ----------
     *values: Optional[str]
-        手元に残したいもの, 材料, 出すものの形, 手がかりの値 (None は答え
+        成果物, 入力データ, 出すものの形, 手がかりの値 (None は答え
         ない)
     kind: str = "build"
         課題の種類
@@ -106,7 +106,7 @@ def shaped_problem(*values: Optional[str], kind: str = "build") -> dict:
 
 def finished(problem: dict) -> dict:
     """
-    合う雛形の無い問題の, 残りの必須の問いに答えた問題の設定を作る関数
+    合うテンプレートの無い問題の, 残りの必須の問いに答えた問題の設定を作る関数
 
     Parameters
     ----------
@@ -148,7 +148,7 @@ def by_id(problem: dict) -> dict:
 
 def test_templates_use_known_values() -> None:
     """
-    雛形の表の値が, 問いの選択肢にあり, 書き出せる型の全てに行がある
+    テンプレートの表の値が, 問いの選択肢にあり, 書き出せる型の全てに行がある
     """
     allowed = {axis: {item["value"] for item in choices}
                for axis, choices in AXIS_CHOICES.items()}
@@ -168,7 +168,7 @@ def test_templates_use_known_values() -> None:
         }
         assert template["kind"] in kinds and template["role"] in roles
 
-        # 要るものは雛形が使う値で, 画面の言葉を替えるのは雛形の答えの値だけ
+        # 要るものはテンプレートが使う値で, 画面の言葉を替えるのはテンプレートの答えの値だけ
         for axis, needed in template.get("needs", {}).items():
             assert set(needed) <= set(template[axis]), template
         labels = template.get("labels", {})
@@ -177,7 +177,7 @@ def test_templates_use_known_values() -> None:
         assert set(labels.get("output", ())) <= set(
             template["shapes"].values()
         )
-    # 式で組み立てる型は雛形を使わないので, 雛形の表に無い
+    # 式で組み立てる型はテンプレートを使わないので, テンプレートの表に無い
     assert {item["skeleton"] for item in TEMPLATES} == (
         set(SKELETON_TYPES) - {"compose"}
     )
@@ -204,8 +204,8 @@ def test_plain_answers_settle(case: tuple) -> None:
 @pytest.mark.parametrize("name", UNIQUE)
 def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
     """
-    近い雛形も無い課題では, 式で組み立てるか, 合う雛形は無いかを選んでもら
-    う. 合う雛形は無いを選んだ課題では, 雛形向けの細かい問いを出さず, 学習
+    近いテンプレートも無い課題では, 式で組み立てるか, 合うテンプレートは無いかを選んでもら
+    う. 合うテンプレートは無いを選んだ課題では, テンプレート向けの細かい問いを出さず, 学習
     のコードを書き出さず, 後ろの段階を要らないとする. 直す所としても伝えない
     """
     problem = shaped_problem(*UNIQUE[name])
@@ -218,7 +218,7 @@ def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
                 "evaluation.metric"):
         assert f"{PART}.{key}" not in items, key
 
-    # 何を出し, 何と比べ, どうなれば成功かは, 雛形が無くても必須
+    # 何を出し, 何と比べ, どうなれば成功かは, テンプレートが無くても必須
     for key in (f"{PART}.what", f"{PART}.baseline", "verification.success"):
         assert items[key]["required"], key
     assert items[f"{PART}.baseline"]["title"] == "比べる相手は何ですか"
@@ -228,20 +228,20 @@ def test_unique_problem_has_no_code(name: str, tmp_path: Path) -> None:
     # 必須の問いに答えれば, 残る error は無い
     problem = finished(problem)
     assert not [item for item in check(problem) if item["level"] == "error"]
-    assert "合う雛形が無い" in str(project_error(problem))
+    assert "合うテンプレートが無い" in str(project_error(problem))
     assert project_finding(problem) is None
     assert skeleton_type(problem) is None
     needs = stage_needs(problem).values()
     assert not any(item["needed"] for item in needs)
     assert all("自分で用意する" in item["reason"] for item in needs)
-    with pytest.raises(ValueError, match="合う雛形が無い"):
+    with pytest.raises(ValueError, match="合うテンプレートが無い"):
         make_project(problem, tmp_path / "project")
     assert not (tmp_path / "project").exists()
 
 
 def test_unique_handoff_keeps_form() -> None:
     """
-    合う雛形の無い課題の受け渡しは, 課題の形の答えを画面の言葉と一緒に
+    合うテンプレートの無い課題の受け渡しは, 課題の形の答えを画面の言葉と一緒に
     持ち, 学習と意思決定の値は空
     """
     problem = answer(shaped_problem(*UNIQUE["音声の潜在空間"]), ROLE, OWN)
@@ -256,7 +256,7 @@ def test_unique_handoff_keeps_form() -> None:
     assert stages["training"]["monitor"] is None
     assert stages["inference"]["decision"] is None
     lines = describe(problem)
-    assert "手元に残したいもの: 表現。" in lines
+    assert "成果物: 表現。" in lines
     assert "隠して確かめるもの: 「人や個体」「方言」。" in lines
     assert "比べる相手: 試しの答え。" in lines
     assert any(line.startswith("学習のコード: ") for line in lines)
@@ -264,10 +264,10 @@ def test_unique_handoff_keeps_form() -> None:
 
 def test_unused_answers_are_shown() -> None:
     """
-    近い雛形が使わない答えを含むときは, 役割を自動で入れず, 使わない答えを
+    近いテンプレートが使わない答えを含むときは, 役割を自動で入れず, 使わない答えを
     選択肢に添える. 選んだ後は確認の warning で伝える
     """
-    # 再描画の誤差で学ぶ 3D (点群の雛形は正解の点群と比べて学ぶ)
+    # 再描画の誤差で学ぶ 3D (点群のテンプレートは正解の点群と比べて学ぶ)
     problem = shaped_problem("model", "capture", "three_d", "formula")
     assert get_value(problem, ROLE) is None
     role = by_id(problem)[ROLE]
@@ -292,12 +292,12 @@ def test_own_words_are_not_ignored() -> None:
     assert get_value(problem, ROLE) is None
     notes = [item.get("note") for item in by_id(problem)[ROLE]["choices"]
              if item["value"] == "predict"]
-    assert notes == ["この雛形が使わない答え: 手がかりの「専門家の口伝」"]
+    assert notes == ["このテンプレートが使わない答え: 手がかりの「専門家の口伝」"]
 
 
 def test_role_follows_changed_answers() -> None:
     """
-    課題の形の答えを直すと, 選べなくなった役割と細かい答えは消え, 近い雛形
+    課題の形の答えを直すと, 選べなくなった役割と細かい答えは消え, 近いテンプレート
     が出てくれば決まり直す
     """
     problem = shaped_problem("answers", "table", "class", "labels")
@@ -313,7 +313,7 @@ def test_role_follows_changed_answers() -> None:
 
 def test_own_can_be_chosen_and_kept() -> None:
     """
-    合う雛形があっても「合う雛形は無い」を選べて, 他の答えを直しても残る
+    合うテンプレートがあっても「合うテンプレートは無い」を選べて, 他の答えを直しても残る
     """
     problem = shaped_problem("answers", "table", "class", "labels")
     problem = answer(problem, ROLE, OWN)
@@ -333,7 +333,7 @@ def test_cleared_answer_clears_settled_role(axis: str) -> None:
     assert get_value(problem, ROLE) is None
     assert get_value(answer(problem, key, value), ROLE) == "predict"
 
-    # 「合う雛形は無い」も, 空に戻してから別の形を選べば残らない
+    # 「合うテンプレートは無い」も, 空に戻してから別の形を選べば残らない
     own = shaped_problem("answers", "table", "latent", "labels")
     own = answer(own, f"{PART}.shapes", None)
     assert get_value(answer(own, f"{PART}.shapes", ["class"]),
@@ -342,7 +342,7 @@ def test_cleared_answer_clears_settled_role(axis: str) -> None:
 
 def test_order_of_answers_does_not_matter() -> None:
     """
-    材料を最後に答えても, 先に答えたときと同じ役割になる
+    入力データを最後に答えても, 先に答えたときと同じ役割になる
     """
     first = shaped_problem("answers", "table", "value", "self")
     last = answer(shaped_problem("answers", None, "value", "self"),
@@ -358,7 +358,7 @@ def test_order_of_answers_does_not_matter() -> None:
 ])
 def test_old_role_without_template_is_kept(case: tuple) -> None:
     """
-    雛形の表に無い役割を選んだ前からの問題に, 出すものの形と手がかりを
+    テンプレートの表に無い役割を選んだ前からの問題に, 出すものの形と手がかりを
     足しても, 役割は消えず, 食い違いとも言わない
     """
     saved, shape, clue = case
@@ -418,7 +418,7 @@ def test_chosen_role_is_not_automatic() -> None:
 def test_joined_materials_settle(materials: list, shape: str) -> None:
     """
     画像, 文, 表の列は 1 件に一緒に使えるので, 値やクラスを当てる課題では
-    役割が決まり, 使わない材料があるとは伝えない
+    役割が決まり, 使わない入力データがあるとは伝えない
     """
     problem = answer(shaped_problem("answers", None, None, "labels"),
                      f"{PART}.materials", materials)
@@ -437,8 +437,8 @@ def test_joined_materials_settle(materials: list, shape: str) -> None:
 ])
 def test_two_contents_do_not_settle(materials: list, shape: str) -> None:
     """
-    一緒には使えない 2 つの材料を受け取る課題には, 片方だけを読む雛形を自動で
-    入れず, 使わない材料を選択肢に添える
+    一緒には使えない 2 つの入力データを受け取る課題には, 片方だけを読むテンプレートを自動で
+    入れず, 使わない入力データを選択肢に添える
     """
     problem = answer(shaped_problem("answers", None, None, "labels"),
                      f"{PART}.materials", materials)
@@ -447,19 +447,19 @@ def test_two_contents_do_not_settle(materials: list, shape: str) -> None:
     role = next(item for item in questions(problem) if item["id"] == ROLE)
     notes = {choice["value"]: choice.get("note")
              for choice in role["choices"]}
-    assert "材料の" in notes["predict"]
+    assert "入力データの" in notes["predict"]
 
 
 def test_image_input_does_not_settle_generation() -> None:
     """
-    画像を受け取って画像を出す課題に, 何も受け取らない生成の雛形を自動では
-    選ばない. 近い雛形として, 使わない答えと一緒に見せる
+    画像を受け取って画像を出す課題に, 何も受け取らない生成のテンプレートを自動では
+    選ばない. 近いテンプレートとして, 使わない答えと一緒に見せる
     """
     problem = shaped_problem("work", "image", "image", "self")
     assert get_value(problem, ROLE) is None
     notes = {choice["value"]: choice.get("note")
              for choice in by_id(problem)[ROLE]["choices"]}
-    assert "材料の「画像」" in str(notes["generate"])
+    assert "入力データの「画像」" in str(notes["generate"])
 
 
 def test_human_labels_are_kept() -> None:
@@ -487,8 +487,8 @@ def test_waiting_material_follows_data(
     data: dict, read: str, material: str, waiting: str
 ) -> None:
     """
-    一緒に使う材料を 2 種類選んだとき, レシピに足すように伝えるのは, 入れた
-    データでないほうの材料. 足したレシピを反映すれば伝えない
+    一緒に使う入力データを 2 種類選んだとき, レシピに足すように伝えるのは, 入れた
+    データでないほうの入力データ. 足したレシピを反映すれば伝えない
     """
     problem = example_problem("解約の引き止め")
     for name, value in data.items():
@@ -500,7 +500,7 @@ def test_waiting_material_follows_data(
 
     def told(recipe: Optional[dict]) -> list[str]:
         """
-        レシピを入れたときに, 材料と役割の問いに出る確認の重さを返す関数
+        レシピを入れたときに, 入力データと役割の問いに出る確認の重さを返す関数
 
         Parameters
         ----------
@@ -515,7 +515,7 @@ def test_waiting_material_follows_data(
         set_value(problem, "data.recipe", recipe)
         found = [item for item in check(problem)
                  if item["id"] in (ROLE, f"{PART}.materials")]
-        assert all(f"材料の「{waiting}」" in item["message"]
+        assert all(f"入力データの「{waiting}」" in item["message"]
                    and "レシピ" in item["message"] for item in found)
         levels = [item["level"] for item in found]
 
@@ -553,10 +553,10 @@ def test_unfit_role_is_refused() -> None:
     with pytest.raises(ValueError, match="答えに合いません") as error:
         answer(problem, ROLE, "generate")
     assert "出すものの形の「クラス」" in str(error.value)
-    assert "材料" not in str(error.value)
+    assert "入力データ" not in str(error.value)
 
-    # 雛形が 1 つも無い役割
-    with pytest.raises(ValueError, match="雛形は、まだありません"):
+    # テンプレートが 1 つも無い役割
+    with pytest.raises(ValueError, match="テンプレートは、まだありません"):
         answer(problem, ROLE, "act")
 
 
@@ -603,7 +603,7 @@ def test_saved_problems_are_unchanged(name: str) -> None:
     assert not any(items[f"{PART}.{axis}"]["ask"] for axis in AXES)
     assert get_value(problem, f"{PART}.keeps") is None
     assert handoff(problem)["form"] is None
-    assert not any(line.startswith("手元に残したいもの")
+    assert not any(line.startswith("成果物")
                    for line in describe(problem))
 
 
@@ -624,7 +624,7 @@ def test_form_answers_keep_dataset_version() -> None:
 
 def test_implied_keeps_keep_version() -> None:
     """
-    役割から決まる, 手元に残したいものを書き足しても, 答えのバージョンは
+    役割から決まる, 成果物を書き足しても, 答えのバージョンは
     替わらない
     """
     problem = example_problem("総菜を作る量")
@@ -664,7 +664,7 @@ def test_written_answers_are_checked() -> None:
 
 def test_distant_template_is_an_error() -> None:
     """
-    手で書いたファイルで, 課題の形に近くない雛形の役割を選ぶと, どの答えに
+    手で書いたファイルで, 課題の形に近くないテンプレートの役割を選ぶと, どの答えに
     合わないかを伝える error になる
     """
     problem = shaped_problem(*UNIQUE["音声の潜在空間"])
@@ -677,13 +677,13 @@ def test_distant_template_is_an_error() -> None:
     problem = shaped_problem(*UNIQUE["写真から深度"])
     set_value(problem, ROLE, "predict")
     found = [item for item in check(problem) if item["id"] == ROLE]
-    assert "材料の「画像」、出すものの形の「位置ごとの値」という答えの組み合"\
+    assert "入力データの「画像」、出すものの形の「位置ごとの値」という答えの組み合"\
         "わせに合いません" in found[0]["message"]
 
 
 def test_shape_outside_output_is_told() -> None:
     """
-    1 つの雛形が受ける 2 つの形を選んだとき, 出力の形に選ばなかったほうは
+    1 つのテンプレートが受ける 2 つの形を選んだとき, 出力の形に選ばなかったほうは
     学ばないことを, 確認の warning で伝える
     """
     problem = answer(shaped_problem("answers", "table", None, "labels"),
@@ -706,11 +706,11 @@ def test_shape_outside_output_is_told() -> None:
 
 def test_unread_answers_are_told() -> None:
     """
-    雛形の表では受けるが, 書き出す学習のコードが使わない答え (画像から文を
+    テンプレートの表では受けるが, 書き出す学習のコードが使わない答え (画像から文を
     出すときの表の列, 座標の不確かさ) を, 確認の warning で伝える
     """
     for materials, shape, traits, word in (
-        (["image", "table"], "text", None, "材料の「表」"),
+        (["image", "table"], "text", None, "入力データの「表」"),
         (["table"], "located", ["uncertainty"], "「不確かさを付ける」"),
     ):
         problem = answer(shaped_problem("answers", None, shape, "labels"),
@@ -731,7 +731,7 @@ def test_unread_answers_are_told() -> None:
 
 def test_text_in_table_is_read(tmp_path: Path) -> None:
     """
-    文の列が 1 つの CSV でクラスを当てる課題は, 材料を「表」と答えても, その
+    文の列が 1 つの CSV でクラスを当てる課題は, 入力データを「表」と答えても, その
     文を読むので, 「表」を使わないとは伝えない
     """
     source = tmp_path / "reviews.csv"
@@ -778,8 +778,8 @@ def test_unmatched_source_has_no_code(source: str) -> None:
 
 def test_moving_problem_asks_safety() -> None:
     """
-    動き方を残す課題では, 合う雛形が無くても安全のために守ることを聞く.
-    人の実演をまねる課題でも聞き, 動かせるものは, 雛形が決めるので聞かない
+    方策を残す課題では, 合うテンプレートが無くても安全のために守ることを聞く.
+    人の実演をまねる課題でも聞き, 動かせるものは, テンプレートが決めるので聞かない
     """
     key = f"{PART}.safety"
     moving = by_id(answer(shaped_problem(
@@ -795,7 +795,7 @@ def test_moving_problem_asks_safety() -> None:
 
 def test_policy_asks_how_to_collect() -> None:
     """
-    環境の中で学ぶ動き方は方策になり, 行動の結果の集め方を流れで聞く
+    環境の中で学ぶ役割は方策になり, 行動の結果の集め方を流れで聞く
     """
     problem = shaped_problem("behavior", "environment", "motion", "reward")
     assert get_value(problem, f"{PART}.autonomous") is True
@@ -804,7 +804,7 @@ def test_policy_asks_how_to_collect() -> None:
 
 def policy_choice(problem: dict) -> Optional[dict]:
     """
-    強化学習の雛形の選択肢を返す関数
+    強化学習のテンプレートの選択肢を返す関数
 
     Parameters
     ----------
@@ -829,7 +829,7 @@ def policy_choice(problem: dict) -> Optional[dict]:
 ])
 def test_policy_uses_observations(materials: list[str]) -> None:
     """
-    環境のほかに観測の数値を材料に選んでも, 答えの全てを使う雛形として
+    環境のほかに観測の数値を入力データに選んでも, 答えの全てを使うテンプレートとして
     強化学習に決まる. 保存する値は変わらず, 画面の名前だけが変わる
     """
     problem = shaped_problem("behavior", None, "motion", "reward")
@@ -852,16 +852,16 @@ def test_policy_uses_observations(materials: list[str]) -> None:
 def test_policy_needs_environment(materials: list[str]) -> None:
     """
     観測の数値だけで環境を答えていない課題は, 式の例から組み立てる役割になる.
-    強化学習も近い雛形として出し, 環境が無いと学べないことを伝える
+    強化学習も近いテンプレートとして出し, 環境が無いと学べないことを伝える
     """
     problem = shaped_problem("behavior", None, "motion", "reward")
     problem = answer(problem, f"{PART}.materials", materials)
     assert get_value(problem, ROLE) == COMPOSE
     note = policy_choice(problem)["note"]
     assert note.startswith(
-        "「環境やシミュレータ」が無いと、この雛形では学べません。"
+        "「環境やシミュレータ」が無いと、このテンプレートでは学べません。"
     )
-    assert note.endswith("報酬の付いた記録だけから動き方を学ぶなら、「式で組"
+    assert note.endswith("報酬の付いた記録だけから方策を学ぶなら、「式で組"
                          "み立てる」に式の例があります。")
 
     # 選んでも同じことを確認で伝える. 環境で試して集めると答えれば消える
@@ -882,8 +882,8 @@ def test_policy_needs_environment(materials: list[str]) -> None:
 
 def test_policy_does_not_take_unread_materials() -> None:
     """
-    強化学習の雛形が読めない材料は, 環境があっても使わない答えとして伝え,
-    環境も無ければ雛形を出さない
+    強化学習のテンプレートが読めない入力データは, 環境があっても使わない答えとして伝え,
+    環境も無ければテンプレートを出さない
     """
     for material, name in (("image", "画像"), ("points", "点群"),
                            ("trajectory", "軌跡")):
@@ -892,7 +892,7 @@ def test_policy_does_not_take_unread_materials() -> None:
                          [material, "environment"])
         assert get_value(problem, ROLE) is None
         assert policy_choice(problem)["note"] == (
-            f"この雛形が使わない答え: 材料の「{name}」"
+            f"このテンプレートが使わない答え: 入力データの「{name}」"
         )
         problem = answer(problem, f"{PART}.materials", [material])
         assert policy_choice(problem) is None
@@ -900,12 +900,12 @@ def test_policy_does_not_take_unread_materials() -> None:
 
 def test_unfit_policy_is_named() -> None:
     """
-    課題の形に合わない強化学習の雛形を選んだときも, 雛形の名前で, 合わない
+    課題の形に合わない強化学習のテンプレートを選んだときも, テンプレートの名前で, 合わない
     答えと足りないものを伝える
     """
     problem = shaped_problem("behavior", "image", "motion", "reward")
-    told = ("「強化学習」の雛形は、材料の「画像」という答えに合いません。"
-            "「環境やシミュレータ」が無いと、この雛形では学べません。")
+    told = ("「強化学習」のテンプレートは、入力データの「画像」という答えに合いません。"
+            "「環境やシミュレータ」が無いと、このテンプレートでは学べません。")
     with pytest.raises(ValueError) as error:
         answer(problem, ROLE, "effect")
     assert str(error.value).startswith(told)
@@ -937,14 +937,14 @@ def test_unfit_effect_is_not_called_policy() -> None:
             if item["id"] == ROLE and item["level"] == "error":
                 told[names[chosen]] += 1
                 assert item["message"].startswith(
-                    f"「{names[chosen]}」の雛形は、"
+                    f"「{names[chosen]}」のテンプレートは、"
                 ), problem
     assert min(told.values()) > 5
 
 
 def test_effect_tells_unused_reward() -> None:
     """
-    効果の見積もりと答えた問題では, 強化学習の雛形なら使う答え (報酬) も,
+    効果の見積もりと答えた問題では, 強化学習のテンプレートなら使う答え (報酬) も,
     使わない答えとして伝え続ける
     """
     problem = answer(new_problem("値引きの効果"), "ml.use", True)
@@ -956,7 +956,7 @@ def test_effect_tells_unused_reward() -> None:
         set_value(problem, f"{PART}.{key}", value)
     told = [item["message"] for item in check(problem) if item["id"] == ROLE]
     assert len(told) == 1 and told[0].startswith(
-        "「効果を見積もる」の雛形は、手がかりの「報酬や目的関数」を使いません。"
+        "「効果を見積もる」のテンプレートは、手がかりの「報酬や目的関数」を使いません。"
     )
 
 
@@ -970,7 +970,7 @@ def test_effect_tells_unused_reward() -> None:
 def test_picking_policy_answers_it(steps: list[tuple]) -> None:
     """
     画面に「強化学習」と出した選択肢を選べば, 続けて自分で行動を選ぶことも
-    答えになり, 名前が効果の見積もりに戻らない. 動き方は, 答えていなければ
+    答えになり, 名前が効果の見積もりに戻らない. 方策は, 答えていなければ
     書き込まず, 役割から補う
     """
     problem = answer(new_problem("歩く動き"), "ml.use", True)
@@ -991,7 +991,7 @@ def test_picking_policy_answers_it(steps: list[tuple]) -> None:
     assert any(item["id"] == f"{PART}.env_id" for item in check(problem))
 
 
-# 役割の選択肢を出す前の答え (材料, 出すものの形, 手がかり. 空は答えない)
+# 役割の選択肢を出す前の答え (入力データ, 出すものの形, 手がかり. 空は答えない)
 SHAPES_BEFORE_ROLE = [
     ([], [], []), (["series"], ["motion"], ["labels"]),
     (["series"], ["motion"], ["reward"]),
@@ -1044,7 +1044,7 @@ def test_shown_role_stays_after_picking(
 def test_policy_leaves_no_behavior() -> None:
     """
     観測から動作を決める役割, 強化学習, ランキングの順に選び直した人に,
-    答えていない動き方が残らず, 初めからランキングを選んだ人と同じになる
+    答えていない方策が残らず, 初めからランキングを選んだ人と同じになる
     """
     found = []
     for roles in (["act", "effect", "rank"], ["rank"]):
@@ -1094,7 +1094,7 @@ def test_act_comes_back(axis: str, other: list[str]) -> None:
 def test_effect_answers_with_both_clues(shape: str, first: bool) -> None:
     """
     値段を変えた記録と報酬の両方がある課題で「効果を見積もる」を選ぶと,
-    役割を先に選んでも後に選んでも, その雛形の答えが入る
+    役割を先に選んでも後に選んでも, そのテンプレートの答えが入る
     """
     steps = [(f"{PART}.keeps", ["solution"]),
              (f"{PART}.materials", ["table"]), (f"{PART}.shapes", [shape]),
@@ -1117,7 +1117,7 @@ def test_effect_answers_with_both_clues(shape: str, first: bool) -> None:
 def test_picking_effect_adds_nothing(steps: list[tuple]) -> None:
     """
     画面に「効果を見積もる」と出した選択肢を選んだ人の答えは, 今までどおり
-    で, 方策とも動き方とも書き足さない
+    で, 方策とも書き足さない
     """
     problem = answer(new_problem("だれに送るか"), "ml.use", True)
     for name, value in steps:
@@ -1132,7 +1132,7 @@ def test_picking_effect_adds_nothing(steps: list[tuple]) -> None:
 
 def test_missing_needs_waits_for_answer() -> None:
     """
-    材料に答える前は, 環境が無いとは決めない. 要るものの無い雛形は, 何を
+    入力データに答える前は, 環境が無いとは決めない. 要るものの無いテンプレートは, 何を
     答えても足りないものが無い
     """
     policy = next(item for item in TEMPLATES
@@ -1166,8 +1166,8 @@ def test_effect_keeps_its_name() -> None:
 ])
 def test_saved_policy_problems_open(role: str, materials: list[str]) -> None:
     """
-    前に保存した動き方の課題は, 開いても, 課題の形ではない問いに答えても,
-    雛形の答えが変わらない
+    前に保存した方策の課題は, 開いても, 課題の形ではない問いに答えても,
+    テンプレートの答えが変わらない
     """
     problem = answer(new_problem("歩く動き"), "ml.use", True)
     for key, value in (
@@ -1184,7 +1184,7 @@ def test_saved_policy_problems_open(role: str, materials: list[str]) -> None:
     for item in (opened, edited):
         assert get_value(item, ROLE) == role and describe(item)
         assert by_id(item)[ROLE]["value"] == role
-        # 観測から動作を決める役割は, 課題の形に合う雛形が無いので選び直す
+        # 観測から動作を決める役割は, 課題の形に合うテンプレートが無いので選び直す
         assert (role == "act") == any(
             found["level"] == "error" and found["id"] == ROLE
             for found in check(item)
@@ -1193,7 +1193,7 @@ def test_saved_policy_problems_open(role: str, materials: list[str]) -> None:
 
 def test_types_follow_form() -> None:
     """
-    型の一覧は, 課題の形に近い雛形の型だけになる (手がかりだけが違う型は
+    型の一覧は, 課題の形に近いテンプレートの型だけになる (手がかりだけが違う型は
     残す)
     """
     fitting = shaped_problem("answers", "table", "class", "labels")
@@ -1214,7 +1214,7 @@ def test_types_follow_form() -> None:
 
 def test_type_replaces_unfit_keeps() -> None:
     """
-    手元に残したいものだけに答えた後で型を選ぶと, 合わない答えは型の役割の
+    成果物だけに答えた後で型を選ぶと, 合わない答えは型の役割の
     ものに替わり, 合う答えは残る
     """
     for kept, left in (("work", None), ("answers", ["answers"]),
@@ -1228,8 +1228,8 @@ def test_type_replaces_unfit_keeps() -> None:
 
 def test_type_never_drops_written_form() -> None:
     """
-    型を選んでも, 自分の言葉で書いた手元に残したいものと, ほかの部品にも
-    答えた後の手元に残したいものは消さない. 雛形が使わない値は確認が伝える
+    型を選んでも, 自分の言葉で書いた成果物と, ほかの部品にも
+    答えた後の成果物は消さない. テンプレートが使わない値は確認が伝える
     """
     # 自分の言葉 (選択肢の値と混ざっていても)
     for kept in (["話者ごとの潜在空間"], ["scene", "話者ごとの潜在空間"]):
@@ -1249,7 +1249,7 @@ def test_type_never_drops_written_form() -> None:
 
 def test_unanswered_keeps_is_not_told_unused() -> None:
     """
-    型の役割から補った手元に残したいものは, 使う人の答えではないので, 雛形が
+    型の役割から補った成果物は, 使う人の答えではないので, テンプレートが
     使わないとは伝えない. 自分で選んだ手がかりは伝える
     """
     typed = apply_type(shaped_problem(), 0, "uplift")
@@ -1259,12 +1259,12 @@ def test_unanswered_keeps_is_not_told_unused() -> None:
     problem = answer(typed, f"{PART}.clues", ["reward"])
     told = [item["message"] for item in check(problem)
             if item["id"] == ROLE]
-    assert len(told) == 1 and "手元に残したいもの" not in told[0]
+    assert len(told) == 1 and "成果物" not in told[0]
 
 
 def test_second_part_settles_by_itself() -> None:
     """
-    段に分けた問題では, 答えた段の役割だけが決まる (学ばない段は「合う雛形は
+    段に分けた問題では, 答えた段の役割だけが決まる (学ばない段は「合うテンプレートは
     無い」)
     """
     problem = umbrella_problem()
@@ -1280,7 +1280,7 @@ def test_second_part_settles_by_itself() -> None:
 
 def test_near_needs_input_and_output() -> None:
     """
-    材料か出すものの形で選んだ値を 1 つも使わない雛形は, 近いとみなさない
+    入力データか出すものの形で選んだ値を 1 つも使わないテンプレートは, 近いとみなさない
     """
     answers = {"keeps": ["answers"], "materials": ["graph"],
                "shapes": ["class"], "clues": ["labels"]}

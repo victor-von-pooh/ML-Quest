@@ -84,7 +84,7 @@ def test_memory_of_rivals_is_kept(tmp_path: Path) -> None:
 
 def test_memory_of_language_models_is_kept(tmp_path: Path) -> None:
     """
-    既製の言語モデルを調整する課題では変えない
+    学習済みの言語モデルを調整する課題では変えない
     """
     problem = tuned("answers", write_talks(tmp_path, count=60),
                     tmp_path / "copies", "Qwen/Small")
@@ -95,7 +95,7 @@ def test_memory_of_language_models_is_kept(tmp_path: Path) -> None:
     # モデルと値を一緒に求める課題. 学習しないモデルだけなら, 値を求める課題
     (FORMULAS["spring"][0].replace("正解", "k: 求める 1\n正解"),
      "揺れ: d(u, t, t) = -k * u\n始め: u(0) = 1", True),
-    ("z: 求める 1 x 3 x 224 x 224\nE: 既製のモデル facebook/dinov2-small",
+    ("z: 求める 1 x 3 x 224 x 224\nE: 学習済みのモデル facebook/dinov2-small",
      "特徴: mean(E(z)^2)", False),
 
     # 引いた手の良し悪しで学ぶ課題と, 手を引かずに報酬の平均を直に大きくする課題
