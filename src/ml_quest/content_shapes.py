@@ -1,6 +1,6 @@
-# 入れたデータの 1 件の形. 役割「式で組み立てる」の式で, データを見れば分かる数
-# を書かなくてよいように, データを入れたときに問題の設定の data.shapes に残す.
-# 画像の一覧の表は件数が多いと読むのに時間がかかるので, 式を直すたびには読まない
+# 入れたデータの 1 件の形. 役割「式で組み立てる」の式で, データを見れば分かる数を
+# 書かなくてよいように, データを入れたときに data.shapes に残す. 画像の一覧の表は
+# 読むのに時間がかかるので, 式を直すたびには読まない
 import copy
 import importlib
 import keyword
@@ -60,17 +60,14 @@ NAME_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # 日時かもしれない数の書き方. 欠けた値のある表では, 数字だけの日時の後に .0 が付く
 DIGITS = r"\d+(?:\.0+)?"
 
-# 値の大きさが件ごとに大きく違う正解とみなす条件. 大きい方の 1 割の件が 2 乗の合
-# 計に占める割合の下限, 真ん中の件の, 大きい方から 1 割の所の件に対する比の下限,
-# 小さい方から 1 割の所の件の, 真ん中の件に対する比の下限, 件数の下限. 比が小さい
-# のは 0 に近い件の多い正解で (まれにだけ起きる出来事など), 件ごとの大きさで割る
-# と, 大きい件が合わなくなる. 測った課題のうち, 割ると件ごとの誤差も全体の誤差も
-# 小さくなったものだけが当てはまる値にしている
+# 値の大きさが件ごとに大きく違う正解とみなす条件. 大きい方の 1 割の件が 2 乗の
+# 合計に占める割合, 件どうしの比 2 つ, 件数の, それぞれの下限. 比が小さいのは 0 に
+# 近い件の多い正解で, 件ごとの大きさで割ると大きい件が合わなくなる. 測った課題の
+# うち, 割ると誤差が小さくなったものだけが当てはまる値にしている
 VARIED_SHARE, VARIED_MIDDLE, VARIED_LOW, VARIED_COUNT = 0.6, 0.1, 0.2, 20
 
 # グラフの頂点か辺の文字の列を, 番号にして使える種類の数の上限と, 1 枚を 1 行に
-# した表のうち, ML-EDA が数えて作る列 (どちらも ML-EDA の書き出しと同じ. 食い違
-# いはテストで確かめる)
+# した表のうち ML-EDA が数えて作る列 (食い違いはテストで確かめる)
 MAX_KINDS = 50
 COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 
@@ -102,38 +99,24 @@ def content_shapes(
     Returns
     ----------
     shapes: Optional[dict[str, dict]]
-        式で使う名前から, shape (1 件の形), uneven (件ごとに違うときだけ. 多い
-        順に 2 つまでの形), complex (複素数なら True), padded (長さの違う件の後ろ
-        を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
-        きさが件ごとに大きく違えば True), integers (正解の配列が 0 から始まる整数だ
-        けなら target_integers の結果. 点ごとの値では point_integers の結果), along
-        (点群の 1 点ずつの値なら points. 点の数はそろえる前の, 最も多い件のもの),
-        value_shape (1 点の値が行列なら, 並べる前の形), whole (組にした配列が全て
-        ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
-        んだ画像か音声なら, そのフォルダの名前), origin (入力と正解の組として読ん
-        だ配列の, side_names の名前). 画像や音声や配列と組にしたものでは,
-        さらに material (データセットの中の名前), column (場所を持つ列), lacking
-        (相手の無い件があれば True), few (2 種類以上の配列を集めた 1 件の, 半分よ
-        り少ない件にしか無い種類なら few_items の結果). 組にしたのが画像か音声なら
-        kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
-        さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
-        違う件があれば rates (その件の数) と, 点群では cloud_marks の値, 長さがほとん
-        どそろわない音声では sound_marks の値. 件と種類の違う相手は形が件ごとに違
-        っても, レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形
-        を shape に入れる. 一緒に置いた表の列では,
-        beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字
-        として読んだ列なら cast (数の型の名前), 数でない文字の列なら text
-        (True. 種類ごとの番号を付けるなら, column_kinds が kinds と names に替え
-        る), 半分より少ない件にしか無ければ few (few_values の結果), 件の番号に見
-        えれば serial (True), 1 つの .npy に並べた時刻ごとに分けて付けた列なら
-        framed (True). 表でなく配列のファイルに入っていた 1 件に 1 つの値なら, さ
-        らに packed (.npz なら True, フォルダなら STACKED_PLACE), 種類の名前が列
-        の名前と違えば origin. 値が同じ件の中でファイルの名前の順が時刻の順に
-        見えなければ jumps (mark_jumps の記録). 長さの違う配列をそろえたときの, 元
-        の長さの列では lengths (そろえた配列の元の名前の並び). カメラのあるロボット
-        の実演の記録では recorded_traits の記録. 形の分からないものは空の辞書. グ
-        ラフでは graph_traits の記録. 表と文では None (表の列はどれも 1 つの値, 文の長さは
-        語彙の手順で決まる)
+        式で使う名前から, 次の印への辞書. 表と文では None
+
+        - shape: 1 件の形
+        - uneven: 件ごとに形が違うときの, 多い順に 2 つまでの形
+        - complex: 複素数なら True
+        - padded, varied, integers: そろえ方と値の性質
+        - along, value_shape, whole: 点群の 1 点ずつの値と, 組にした配列の形
+        - material, column, kind: 組にした相手の出どころ
+        - lacking, few, steps: 相手の欠けと, そろえる手順
+        - main_kind, rate, rates: 件と種類の違う相手
+        - beside, cast, text, serial, framed: 一緒に置いた表の列
+        - packed, origin, lengths, folder: 配列のファイルの入れ物と元の名前
+        - jumps: ファイルの名前の順が時刻の順に見えないとき (mark_jumps)
+        - cloud_marks, sound_marks, graph_traits: 種類ごとの印
+
+        件と種類の違う相手は, 形が件ごとに違ってもレシピの下書きが 1 つの形に
+        そろえるので, uneven のほかに最も多い形を shape に入れる. 形の分から
+        ないものは空の辞書
     """
     if data.kind == "graph":
         shapes = graph_traits(data, splits)
@@ -194,9 +177,9 @@ def content_shapes(
         if integers:
             held["integers"] = integers
 
-    # 撮影のフォルダには, 小さくした写真など, カメラの位置の無い画像も並ぶ. 組の
-    # 相手の無い件を除くと形がそろうなら, その形を残す. 式で使わない相手の無い件ま
-    # で除かないように, 見る列はそろう所まで 1 つずつ足す
+    # 撮影のフォルダには, カメラの位置の無い画像も並ぶ. 組の相手の無い件を除くと
+    # 形がそろうなら, その形を残す. 式で使わない件まで除かないように, 見る列は
+    # そろう所まで 1 つずつ足す
     for count in range(1, len(partial) + 1):
         if "uneven" not in shapes.get(name, {}):
             break
@@ -700,13 +683,14 @@ def recorded_traits(data: Any, record: dict) -> dict[str, dict]:
     Returns
     ----------
     traits: dict[str, dict]
-        式で使う名前から, カメラの画像では shape (縮めた後の形), steps (縮める手
-        順), camera (列の名前) と, 2 台目からは組にした画像と同じ material,
-        column, kind. 測った距離で使う深度のカメラでは depth (True) も, 目標の写
-        真では, goal (その写真を撮ったカメラの列の名前) も.
-        状態と操作では shape (数の個数), columns (列の並び. 操作は 1 歩目の全て,
-        2 歩目の全て, の順), group (STATE か ACTION), beside (True) と, 測れなか
-        った値があれば lacking (その列の並び). ほかの列では beside_traits の記録
+        式で使う名前から, 次の記録への辞書
+
+        - カメラの画像: shape (縮めた後の形), steps (縮める手順), camera
+          (列の名前). 2 台目からは組にした画像と同じ material, column, kind.
+          深度のカメラは depth, 目標の写真は goal も
+        - 状態と操作: shape (数の個数), columns (列の並び), group (STATE か
+          ACTION), beside. 測れなかった値があれば lacking も
+        - ほかの列: beside_traits の記録
     """
     recipe = record["recipe"]
     drafts = {item["column"]: item["item_steps"]
@@ -811,12 +795,10 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
     Returns
     ----------
     traits: dict[str, dict]
-        式で使う名前から, text (True), column (列の名前), beside (True), classes
-        (True) と, 表から付けたクラスなら written (表に書いてあった列の名前), ク
-        ラスの無い件があれば lacking, クラスの中のファイルの名前の順が数字の大き
-        さの順と違えば jumps (mark_jumps の記録). フォルダを, 同じ種類の組の片方
-        として読んだデータ, クラスの無いデータ, 1 種類だけのクラス, どの件も違うクラス, 式で
-        使える数の列から付けたクラスでは空
+        式で使う名前から, text, column (列の名前), beside, classes と, 表から
+        付けたクラスなら written (表に書いてあった列の名前), クラスの無い件が
+        あれば lacking, 名前の順が数字の大きさの順と違えば jumps への辞書.
+        クラスで分かれていないフォルダでは空
     """
     source = data.source or {}
     written = (source.get("label_table") or {}).get("label_column")
@@ -859,9 +841,7 @@ def mark_jumps(
     Parameters
     ----------
     traits: dict[str, dict]
-        式で使う名前ごとの記録. 表の列の記録に jumps を足す. files は続けて読む
-        2 つのファイルの名前で, by は数字の大きさの順と違えば number, 表の順と
-        違えば table
+        式で使う名前ごとの記録. 表の列の記録に jumps を足す
     frame: pd.DataFrame
         ML-EDA が読んだ表 (path がファイルの場所)
     table: Optional[pd.DataFrame] = None
@@ -932,11 +912,10 @@ def read_clock(
     """
     文字のまま読んだ列を, 時刻としてどう読むかの記録を作る関数
 
-    数のまま比べると, 20261130 と 20261201 の間が空いたように見えて, 月が替わる所
-    で回が分かれてしまうので, 数字だけの日時の列も見る. 負の数や小数の列は測った
-    値なので日時とみなさない (-3 は紀元前の年, 1013.5 は 1013 年 5 月とも読めてし
-    まう). 日時の中に混ざった数字だけの値も, 年とも読めてしまうので (1201 は 1201
-    年), 読めない値に数える
+    数のまま比べると, 20261130 と 20261201 の間が空いたように見えて月が替わる所で
+    回が分かれてしまうので, 数字だけの日時の列も見る. 負の数や小数の列は測った値
+    なので日時とみなさない. 日時の中に混ざった数字だけの値も, 年とも読めてしまう
+    ので読めない値に数える
 
     Parameters
     ----------

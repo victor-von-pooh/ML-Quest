@@ -108,15 +108,12 @@ CLASS_UNIQUE = 20
 TEXT_TYPES = ("text", "categorical", "id")
 
 # 時刻の列の候補の理由に出す, 読み込みの設定 time_column の名前. 持ち主は
-# ML-EDA の OPTION_NAMES. ML-Quest の中心は ML-EDA に依存しないのでコピーを
-# 置き, ML-EDA を入れた環境のテスト (tests/test_names.py) で同じことを
-# 確かめる
+# ML-EDA の OPTION_NAMES. ML-EDA に依存しないのでコピーを置き, テストで同じ
+# ことを確かめる
 TIME_COLUMN_NAME = "日時の列"
 
-# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま. 数値の配列は,
-# 正解の配列が無い, 正解にした配列が推定, モデルの例が無い, 似た件がある
-# か, 何回目の記録かを終わりの印などから数えたかの 5 つ. 軸の読み方などはデータの分
-# 析の段階が伝える)
+# 問題の設定に関わる ML-EDA の気付き (重大度はそのまま). 軸の読み方などは,
+# データの分析の段階が伝える
 RELEVANT_FINDINGS = {
     "target_missing", "class_imbalance", "high_missing", "duplicate_rows",
     "irregular_interval", "no_target_array", "guessed_arrays", "space_3d",
@@ -124,9 +121,9 @@ RELEVANT_FINDINGS = {
     "counted_runs",
 }
 
-# 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. カメラの座標系の
-# 向きを知らないと光線の式を書けないので, 式で組み立てる課題で伝える. ロボットの記録
-# の深度のカメラの気付きも, 式の値の単位を決めているので, 同じに伝える
+# 写真と組にしたカメラの位置の, ML-EDA の気付きの名前の始まり. 座標系の向きを
+# 知らないと光線の式を書けないので, 式で組み立てる課題で伝える. 深度のカメラの
+# 気付きも, 式の値の単位を決めているので同じに伝える
 CAMERA_FINDINGS = ("camera", "depth_camera")
 
 # 組にした画像や音声の相手が欠けたり, 大きさや周波数が違ったりすることの, ML-EDA
@@ -167,10 +164,9 @@ ZEROS_TEXT = (
     "me})) / count({name} > 0)」と書けます。"
 )
 
-# 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と,
-# 例が受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため). 定義
-# 元は ML-ModelControl. ML-Quest 本体は ML-ModelControl に依存しないので
-# コピーを置き, ML-ModelControl を入れた環境のテストで同じことを確かめる
+# 数値の配列の同梱のモデルの例 (ML-ModelControl) がある空間の軸の数と, 例が
+# 受け付ける入力の空間の軸の長さの下限 (例は 1/4 まで縮めるため).
+# ML-ModelControl に依存しないのでコピーを置き, テストで同じことを確かめる
 ARRAY_EXAMPLE_SPACES = (1, 2)
 MIN_ARRAY_SIZE = 4
 
@@ -207,8 +203,8 @@ HDF5_MESSAGE = (
     "を選んでください。"
 )
 
-# ML-EDA のファイルの組のデータセットの読み方の名前と, 読めるバージョンの組 (ML-EDA
-# の ITEMS_FORMAT_VERSIONS のコピー. バージョン 3 はバージョン 2 に中身の手順を足したバージョン)
+# ML-EDA のファイルの組のデータセットの読み方の名前と, 読めるバージョンの組
+# (ML-EDA の ITEMS_FORMAT_VERSIONS のコピー)
 ITEMS_LOADER = "items"
 ITEMS_VERSIONS = (2, 3)
 
@@ -217,9 +213,8 @@ ITEMS_VERSIONS = (2, 3)
 CAPTURE_LOADER = "capture"
 PHOTO_LOADER = "image_folder"
 
-# データを読んだ結果で決まる data の項目 (put_reading が入れる. レシピと書き出し
-# の設定のような, 読んだ結果でない項目は入れない). reading は読み方に効いた
-# 答え (reading_of)
+# データを読んだ結果で決まる data の項目 (put_reading が入れる). レシピと書き
+# 出しの設定のような, 読んだ結果でない項目は入れない
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
                 "missing_depth", "shapes", "levels", "split",
@@ -824,9 +819,8 @@ def missing_depth_of(data: Any) -> Optional[int]:
         深度の無い撮影の数 (撮影でないか, 全てに深度があるか, 深度を読めない
         環境で分からなければ None)
     """
-    # 撮影の表の depth_source は, 位置の分かる枚に深度の画像が無ければ空. 読め
-    # なかった撮影と, 位置の分かる枚が無い撮影は深度の有無が分からないので
-    # 数えない
+    # 撮影の表の depth_source は, 位置の分かる枚に深度の画像が無ければ空. 深度の
+    # 有無が分からない撮影は数えない
     source = data.source or {}
     if source.get("loader") != "capture" or not source.get("depth_read"):
         return None
@@ -1579,12 +1573,11 @@ def attach_data(
     path: Union[str, Path]
         データの場所 (絶対パス)
     copy_to: Optional[Union[str, Path]] = None
-        コピー先のディレクトリ (絶対パス. None なら写さない). コピーごとに
-        名前が COPY_NAME の形のサブディレクトリを作り, その中に写す
+        コピー先のディレクトリ (絶対パス). コピーごとに名前が COPY_NAME の形の
+        サブディレクトリを作り, その中に写す
     options: Optional[dict] = None
-        ML-EDA の load_data に渡す読み方の設定 (区切り文字 sep, 文字
-        コード encoding, Excel のシート sheet など. None なら ML-EDA の
-        推定のまま)
+        ML-EDA の load_data に渡す読み方の設定 (sep, encoding, sheet など).
+        None なら ML-EDA の推定のまま
 
     Returns
     ----------
@@ -1592,10 +1585,8 @@ def attach_data(
         data (source, origin, loader, options, size, modified,
         interval_seconds, text_columns, talk_columns, continued_columns,
         missing_depth, shapes, levels, split, unused_split, scenes, opened) と
-        information.columns を入れた問題の設定. ロボットの実演の記録なら,
-        data.demonstrations と, 記録から決まる答え (正解にする行動, 学習に
-        使う列, 実演ごとの分割) も. 場面のフォルダを並べたデータなら, 場面ごと
-        にまとめて分ける答えも
+        information.columns を入れた問題の設定. ロボットの実演の記録と, 場面の
+        フォルダを並べたデータでは, 記録から決まる答えも入れる
 
     Raises
     ----------
@@ -1604,9 +1595,7 @@ def attach_data(
         エラー (読めた読み込みに無い名前など) の場合
     """
     # 絶対パスだけ. コピーの前に読める読み込みがあるかを判定し, コピーしてから
-    # 1 回だけ読み, 読めなければ新しいコピーを消す.
-    # バージョン 1 は先にバージョン 2 へ移行
-    # まとめる歩数を渡したら, 歩数の問いの答えにする
+    # 1 回だけ読み, 読めなければ新しいコピーを消す
     problem = upgrade_problem(problem)
     require_single(problem, "データの読み込み")
     given = given_options(options)
@@ -2014,8 +2003,8 @@ def read_values(
     reading |= record_counters(problem, sets, data, known, shapes)
     reading |= named_value(data, sets)
 
-    # 長い録音は値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
-    # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
+    # 長い録音は値の列が無いと分かってから, 区間に分けて読み直す. 区間の表や
+    # 数値の配列を添えたデータは, 分けて読めない
     sounds = sounds_record(
         problem, data, with_kinds(problem, data, shapes), options
     )
@@ -3302,9 +3291,8 @@ def binary_message(
     message: Optional[str]
         エラーメッセージ (食い違いが無ければ None)
     """
-    # 推論の段階 (ML-Inference) は, 分類で答える意思決定を 2 クラスの分類の
-    # 推論パッケージにだけ使う. 学習の後まで分からないので, データで先に通知する.
-    # 意思決定しない (none) は推論の段階に渡らない
+    # 推論の段階は, 分類で答える意思決定を 2 クラスの分類の推論パッケージに
+    # だけ使う. 学習の後まで分からないので, データで先に通知する
     message: Optional[str] = None
     decision = active_value(problem, "action.decision")
     kind = decision.get("type") if isinstance(decision, dict) else None
