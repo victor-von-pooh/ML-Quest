@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     answer, apply_recipe, get_value, make_project, project_error, questions,
     recipe_from, record_project
@@ -24,7 +24,8 @@ from ml_quest.compose_role import (
 from ml_quest.compose_rows import (
     far_rows, held_text, offset_columns, place_steps, row_faults, row_steps
 )
-from test_compose_training import TRAINING, export_dataset
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 
 # 台車を何回も走らせた記録の, 列の式での名前から 1 件の形
 DRIVES = {name: [1] for name in ("回", "時刻", "位置", "速さ", "力")}

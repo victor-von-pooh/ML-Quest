@@ -10,12 +10,12 @@ from typing import Mapping
 import numpy as np
 import pytest
 
-from composed import FORMULAS, PART, composed, read_dxf, read_stl
+from composed import FORMULAS, composed, read_dxf, read_stl
 from ml_quest import make_project
 from ml_quest.compose import Reading, compose_config
 from ml_quest.compose_sure import read_written
-from ml_quest.questions import QUESTIONS
-from test_compose_training import export_dataset
+from ml_quest.questions import PART, QUESTIONS
+from shared import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_eda", "ml_found.compose.voxels",

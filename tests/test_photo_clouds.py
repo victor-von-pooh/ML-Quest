@@ -24,8 +24,7 @@ from ml_quest.compose_skeleton import network_rows
 from ml_quest.form import makes_solid
 from ml_quest.mixed_pairs import points_reason
 from ml_quest.problem import get_value
-from test_compose_images import TRAINING
-from test_compose_training import export_dataset
+from shared import TUNING, export_dataset
 from test_folder_pairs import NAMES, PART, exported, started, written
 from test_mixed_pairs import write_picture
 
@@ -379,7 +378,7 @@ def test_train_on_photo_clouds(tmp_path: Path) -> None:
     点の数のそろわないデータの例が, 書き出したまま学習の終わりまで通り, 写真を見ずに出
     せる答えと比べる値が並ぶ. 新しい写真だけを渡すと, 点の位置が返る
     """
-    for module in (*TRAINING, "ml_inference"):
+    for module in (*TUNING, "ml_inference"):
         pytest.importorskip(module)
     problem = asked(write_solids(tmp_path / "data", counts=COUNTS))
     project = tmp_path / "project"

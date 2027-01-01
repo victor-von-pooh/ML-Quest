@@ -9,10 +9,11 @@ from typing import Optional
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, make_project
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_skeleton import compose_readme
+from ml_quest.questions import PART
 
 # 装置の置き場所, 時間ごとの出力, 計算をそろえるために長さ 1 の軸を足した表
 NAMES = """

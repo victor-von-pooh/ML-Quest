@@ -14,7 +14,6 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import PART
 from ml_quest import (
     answer, apply_recipe, check, make_project, next_steps, project_error,
     questions, recipe_from, record_project
@@ -23,7 +22,9 @@ from ml_quest.compose_guide import own_samples
 from ml_quest.compose_role import (
     compose_faults, compose_notes, read_composed
 )
-from test_compose_graphs import TRAINING, graph_problem, loaded, names_help
+from ml_quest.questions import PART
+from shared import loaded
+from test_compose_graphs import TRAINING, graph_problem, names_help
 
 pytest.importorskip("ml_eda.graphset")
 

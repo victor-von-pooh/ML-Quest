@@ -14,7 +14,7 @@ from ml_quest import (
 )
 from ml_quest.long_sounds import SECONDS_NAME, SECONDS_OPTION, WHOLE_SAMPLES
 from ml_quest.questions import PART, TOGETHER
-from test_compose_photos import exported
+from shared import exported_config
 from test_folder_pairs import messages, started, written
 
 eda = pytest.importorskip("ml_eda")
@@ -107,7 +107,7 @@ def test_long_recordings_are_split(
 
     # 分けた後は軽いので, 長い音の注意は出さず, 6 件ずつ渡す
     assert "モデルが丸ごと計算するので" not in "".join(start["notes"])
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 6
 
 

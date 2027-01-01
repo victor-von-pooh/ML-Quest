@@ -18,7 +18,7 @@ from ml_quest.array_sets import FILE_LOADER, KINDS_WAY, TABLE_WAY
 from ml_quest.array_tables import PACKS, TABLE_LOADER
 from ml_quest.problem import get_value
 from ml_quest.questions import MATERIALS, SETS, SETS_TITLE, SOUGHT
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 np = pytest.importorskip("numpy")
 eda = pytest.importorskip("ml_eda")

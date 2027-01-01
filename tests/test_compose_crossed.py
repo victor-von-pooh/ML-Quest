@@ -10,16 +10,17 @@ import sys
 
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project, project_error
 from ml_quest.compose import read_compose
 from ml_quest.compose_language_drafts import DRAFTS
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_role import compose_notes
+from ml_quest.questions import PART
+from shared import TRAINING
 from test_compose_draws import SCENE
 from test_compose_examples import SHAPES
 from test_compose_language import COLUMNS
-from test_compose_training import TRAINING
 from test_compose_uses import TASKS
 
 # 運ぶ元と行き先の数が同じ表, 数の違う表, 点どうしの近さの表

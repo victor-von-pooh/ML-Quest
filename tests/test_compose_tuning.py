@@ -15,9 +15,9 @@ import pandas as pd
 import pytest
 
 from ml_quest import answer, get_value, make_project, stage_needs
+from shared import export_dataset
 from speaking import PART, save_speaker, tuned, write_talks
 from test_assembly import load_script
-from test_compose_training import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "transformers", "tokenizers", "peft",

@@ -13,13 +13,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, check, make_project, stage_needs
 from ml_quest.compose import read_compose
 from ml_quest.compose_reasons import unbundled_reasons
 from ml_quest.compose_role import bundled_uses, read_composed
 from ml_quest.compose_uses import DATA, use_kinds
-from test_compose_training import TRAINING, export_dataset
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 
 # 理由の文に続く, 値を見る場所
 SEE = "値は、学習・評価の段階の結果で見てください。"

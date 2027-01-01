@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 import pytest
-import yaml
 
-from ml_quest import attach_data, make_project, next_steps, recipe_from
+from ml_quest import attach_data, recipe_from
 from ml_quest.compose_length import BATCH_SIZE, EPOCH_LIMITS
 from ml_quest.compose_photos import AMOUNTS, LONG_SIDE
+from shared import exported_config
 from test_folder_pairs import started, write_arrays, write_pictures, written
 
 # 写真から同じ大きさの画像を出す課題と, 2 枚をつないで渡す課題
@@ -55,32 +55,6 @@ def photo_problem(
     return written(problem, texts)
 
 
-def exported(problem: dict, root: Path) -> tuple[dict, str]:
-    """
-    プロジェクトを書き出し, 学習の設定と, 学習の段階の手順の文を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    root: Path
-        書き出す場所
-
-    Returns
-    ----------
-    config: dict
-        学習の設定
-    told: str
-        手順の文
-    """
-    make_project(problem, root / "project", accept_errors=True)
-    text = (root / "project/configs/default/train.yaml").read_text("utf-8")
-    told = next(step["text"] for step in next_steps(problem)
-                if step["stage"] == "train")
-
-    return yaml.safe_load(text), told
-
-
 def learning_tools() -> tuple[Any, Any]:
     """
     書き出した学習のコードを読み込むのに要る部品があるかを見る関数 (無ければ飛ばす)
@@ -99,12 +73,12 @@ def learning_tools() -> tuple[Any, Any]:
 
 def written_script(root: Path) -> Any:
     """
-    exported が書き出した学習のコードを読み込む関数
+    exported_config が書き出した学習のコードを読み込む関数
 
     Parameters
     ----------
     root: Path
-        exported に渡した場所
+        exported_config に渡した場所
 
     Returns
     ----------
@@ -127,9 +101,9 @@ def refitted(root: Path, config: dict, sizes: dict[str, tuple]) -> int:
     Parameters
     ----------
     root: Path
-        exported に渡した場所
+        exported_config に渡した場所
     config: dict
-        exported が返した学習の設定
+        exported_config が返した学習の設定
     sizes: dict[str, tuple]
         データの名前から, 1 件の形
 
@@ -178,7 +152,7 @@ def test_large_photos_are_drafted_small(
     if small:
         assert (f"写真が {size[1]:,} x {size[0]:,} と大きいので" in notes
                 and f"で {small[1]} x {small[0]} に縮める" in notes)
-    config, told = exported(problem, tmp_path)
+    config, told = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == count
     assert (f"モデル D が丸ごと計算する 1 件が大きいので、1 回に渡す件数は、{count}"
             " 件にしてあります" in told) is (count < BATCH_SIZE)
@@ -208,7 +182,7 @@ def test_photos_shrink_to_coarse_depth(tmp_path: Path) -> None:
     assert recipe_from(problem)["recipe"]["item_steps"] == [
         {"op": "resize", "width": SMALL[1], "height": SMALL[0]}
     ]
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 8
 
 
@@ -235,7 +209,7 @@ def test_photos_tied_to_pixels_are_kept(
     notes = "".join(start["notes"])
     assert "モデルが丸ごと計算するので、学習に多くのメモリと時間が要ります" in notes
     assert "縮める手順を入れてあります" not in notes
-    config, told = exported(problem, tmp_path)
+    config, told = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 1
     assert "データの分析で画像を小さくすると、メモリを減らせます" in told
 
@@ -263,7 +237,7 @@ def test_joined_photos_get_small_models(tmp_path: Path) -> None:
     assert recipe_from(problem)["recipe"]["item_steps"] == [
         {"op": "resize", "width": SMALL[1], "height": SMALL[0]}
     ]
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["networks"]["D"]["inputs"]["in1"]["shape"] == [6, *SMALL]
     assert config["data"]["shapes"] == {"image": [3, *SMALL],
                                         "depth": [3, *SMALL]}
@@ -286,7 +260,7 @@ def test_count_follows_exported_photos(
     """
     torch, omegaconf = learning_tools()
     problem = photo_problem(tmp_path)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_room"] == dict.fromkeys(
         ("image", "depth"), AMOUNTS[2, True]
     )
@@ -329,12 +303,13 @@ def test_photos_giving_numbers_are_light(tmp_path: Path) -> None:
     texts = ("P: モデル image -> 2", "平均の差: mean((P(image) - mean(depth))^2)")
     problem = photo_problem(tmp_path, texts)
     assert recipe_from(problem)["recipe"]["item_steps"][0]["width"] == 256
-    config, told = exported(problem, tmp_path / "light")
+    config, told = exported_config(problem, tmp_path / "light")
     assert config["data"]["batch_size"] == BATCH_SIZE
     assert config["data"]["batch_room"] == {"image": AMOUNTS[2, False]}
     assert "件にしてあります" not in told
     both = [f"{line}\n{other}" for line, other in zip(texts, PLAIN)]
-    config, _ = exported(written(problem, tuple(both)), tmp_path / "both")
+    config, _ = exported_config(written(problem, tuple(both)),
+                                tmp_path / "both")
     assert config["data"]["batch_size"] == 8
     assert config["data"]["batch_room"] == dict.fromkeys(
         ("image", "depth"), AMOUNTS[2, True]
@@ -362,7 +337,7 @@ def test_written_sizes_hold_the_count(
         "平均の差: mean((P(image) - mean(depth))^2)\n"
         f"大きさ: mean(G({made.split()[0]})^2)"
     ), size=SMALL)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == (6 if made[0] == "z" else 8)
     assert refitted(tmp_path, config, dict.fromkeys(
         config["data"]["batch_room"], (3, *size)
@@ -374,7 +349,7 @@ def test_small_photos_keep_their_count(tmp_path: Path) -> None:
     小さい写真の課題では, 件数を決め直す行を学習のコードに書かない
     """
     problem = photo_problem(tmp_path, size=(48, 64))
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert "batch_room" not in config["data"] and 64 < LONG_SIDE
     script = (tmp_path / "project/train.py").read_text("utf-8")
     assert "fit_batch" not in script

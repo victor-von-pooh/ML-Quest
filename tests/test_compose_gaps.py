@@ -20,7 +20,7 @@ from ml_quest.compose_samples import (
     PATH_MEASURE_SAMPLES, PATH_NAME_SAMPLES, PATH_TERM_SAMPLES,
     PATH_USE_SAMPLES
 )
-from test_compose_training import TRAINING
+from shared import TRAINING
 
 # 柱を避けて進む道と, その道が時刻の順に並ぶと分かる式, 1 歩の大きさの上限
 PATH = "柱: [[1, 0], [2, 0.1]]\np: 求める 8 x 2, -1..5\n"

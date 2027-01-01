@@ -23,7 +23,7 @@ from ml_quest.folder_pairs import (
     EVERY_WAY, FOLDER_KINDS, FOLDERS_OPTION, PAIR_WAY
 )
 from ml_quest.reread import OPTION_VALUES
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 PART = "ml.parts.0"
 ROLE, NAMES = f"{PART}.role", f"{PART}.compose.names"

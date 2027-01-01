@@ -11,7 +11,6 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, attach_data, check, get_value, make_project, questions,
     recipe_from
@@ -23,14 +22,12 @@ from ml_quest.compose_motion_drafts import (
     MOTION_DRAFTS, Pictures, picture_draft
 )
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import (
-    AHEAD, AHEAD_TITLE, FRAMES_TITLE, TOGETHER
-)
+from ml_quest.questions import AHEAD, AHEAD_TITLE, FRAMES_TITLE, PART, TOGETHER
 from ml_quest.support import form_support
-from test_compose_motion import FORMS, finished, shaped, written_of
+from shared import FORMS, TRAINING
+from test_compose_motion import finished, shaped, written_of
 from test_compose_robot import attached
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 状態と, 1 歩の操作の列
 STATE = ["state_x", "state_y"]

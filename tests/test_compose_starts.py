@@ -10,11 +10,12 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, check, make_project
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_role import compose_faults
 from ml_quest.compose_skeleton import compose_readme
+from ml_quest.questions import PART
 from ml_quest.start_rows import start_rows
 from ml_quest.verdict_files import read_verdict
 

@@ -23,8 +23,8 @@ from ml_quest.problem import get_value
 from ml_quest.questions import (
     BY_ID, JOINED_COLUMNS, SETS, SOUGHT, SOUGHT_COLUMN
 )
+from shared import TRAINING, export_dataset
 from test_array_sets import NAMES, PART, answered, formed, notes, started
-from test_compose_training import TRAINING, export_dataset
 
 TERMS, MEASURES = f"{PART}.compose.terms", f"{PART}.compose.measures"
 

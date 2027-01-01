@@ -8,13 +8,14 @@ import sys
 import numpy as np
 import pytest
 
-from composed import FORMULAS, PART, composed, read_dxf
+from composed import FORMULAS, composed, read_dxf
 from ml_quest import make_project, questions
 from ml_quest.compose import Reading, compose_config, read_compose
 from ml_quest.compose_skeleton import SPREAD_NOTE
 from ml_quest.compose_spread_names import SPREAD, is_short
 from ml_quest.formula_syntax import parse_formula
-from test_compose_training import export_dataset
+from ml_quest.questions import PART
+from shared import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_eda", "ml_found.compose.voxels",

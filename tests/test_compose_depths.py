@@ -11,17 +11,16 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, attach_data, inspect_data, recipe_from, reread_data
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import FRAMES, GOAL
+from ml_quest.questions import FRAMES, GOAL, PART
 from ml_quest.support import form_support
-from test_compose_motion import FORMS, finished, shaped, written_of
+from shared import FORMS, TRAINING
+from test_compose_motion import finished, shaped, written_of
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 深度の画像の, 測れなかった画素の割合と, 測れた距離の範囲 (ミリメートル)
 LOST, NEAREST, FARTHEST = 0.2, 700, 1500

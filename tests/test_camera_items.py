@@ -14,13 +14,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     answer, answer_version, apply_recipe, attach_data, check, get_value,
     inspect_data, make_project, new_problem, recipe_from, reread_data,
     stale_message, stale_reading
 )
 from ml_quest.given_split import given_split, unused_text
+from ml_quest.questions import PART
 
 # カメラの位置から写真を描く式
 VIEW = ("F: モデル camera_pose -> image と同じ",

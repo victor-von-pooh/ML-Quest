@@ -10,7 +10,8 @@ import pytest
 from ml_quest import attach_data, recipe_from
 from ml_quest.compose_length import BATCH_SIZE
 from ml_quest.compose_photos import AMOUNTS, LONG_WAVE
-from test_compose_photos import exported, refitted
+from shared import exported_config
+from test_compose_photos import refitted
 from test_folder_pairs import started, write_sounds, written
 
 # 音から同じ長さの音を取り出す課題と, 音から 2 つの数を求める課題
@@ -70,7 +71,7 @@ def test_count_fits_sound_length(
         over
     )
     assert "式の audio は、-1 から 1 の波形の値になります" in notes
-    config, told = exported(problem, tmp_path)
+    config, told = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == count
     assert (f"丸ごと計算する 1 件が大きいので、1 回に渡す件数は、{count} 件"
             in told) is (count < BATCH_SIZE)
@@ -85,7 +86,7 @@ def test_large_pictures_do_not_blame_sounds(tmp_path: Path) -> None:
     """
     texts = ("P: モデル audio -> 1 x 400 x 500", "大きさ: mean(P(audio)^2)")
     problem = sound_problem(tmp_path, texts, 16_000)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 1
     assert "サンプルと長く" not in "".join(recipe_from(problem)["notes"])
 
@@ -98,7 +99,7 @@ def test_steps_giving_pairs_are_light(tmp_path: Path) -> None:
     texts = ("P: モデル audio -> 16 x 2",
              "平均の差: mean((P(audio) - mean(low))^2)")
     problem = sound_problem(tmp_path, texts, 44_100 * 10)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 16
 
 
@@ -114,7 +115,7 @@ def test_count_follows_exported_sounds(
     め直す
     """
     problem = sound_problem(tmp_path, PULLED, SONG)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_room"] == dict.fromkeys(
         ("audio", "low"), AMOUNTS[1, True]
     )
@@ -128,7 +129,7 @@ def test_short_sounds_keep_their_count(tmp_path: Path) -> None:
     短い音の課題では, 件数を決め直す行を学習のコードに書かない
     """
     problem = sound_problem(tmp_path, PULLED, LONG_WAVE - 1)
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert "batch_room" not in config["data"]
     script = (tmp_path / "project/train.py").read_text("utf-8")
     assert "fit_batch" not in script

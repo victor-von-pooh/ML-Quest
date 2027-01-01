@@ -8,14 +8,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any, Optional
+from typing import Optional
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
 
-from composed import PART
 from ml_quest import (
     answer, apply_recipe, attach_data, check, form_support, make_project,
     new_problem, next_steps, project_error, questions, recipe_from,
@@ -25,6 +24,8 @@ from ml_quest.bridge import graph_recipe
 from ml_quest.compose_guide import own_samples
 from ml_quest.compose_role import compose_faults
 from ml_quest.content_shapes import COUNTED_COLUMNS, MAX_KINDS
+from ml_quest.questions import PART
+from shared import loaded
 
 pytest.importorskip("ml_eda.graphset")
 
@@ -205,29 +206,6 @@ def names_help(problem: dict) -> str:
                 if item["id"] == f"{PART}.compose.names")
 
     return text
-
-
-def loaded(problem: dict) -> Any:
-    """
-    レシピの下書きに書いた読み方で, データを読む関数
-
-    Parameters
-    ----------
-    problem: dict
-        データを入れた問題の設定
-
-    Returns
-    ----------
-    data: Any
-        ML-EDA の Data
-    """
-    import ml_eda
-
-    load = recipe_from(problem)["load"]
-    data = ml_eda.load_data(load["path"], loader=load["loader"],
-                            **(load["options"] or {}))
-
-    return data
 
 
 def test_names_match_dataset(tmp_path: Path) -> None:

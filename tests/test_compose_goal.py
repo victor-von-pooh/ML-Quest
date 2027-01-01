@@ -11,20 +11,19 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, attach_data, check, data_changes, get_value,
     inspect_data, questions, reread_data, stale_reading
 )
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import AHEAD, FRAMES, GOAL, GOAL_TITLE, STACKED
+from ml_quest.questions import AHEAD, FRAMES, GOAL, GOAL_TITLE, PART, STACKED
+from shared import FORMS, TRAINING
 from test_array_times import flow_problem
 from test_compose_camera import pictured
 from test_compose_frames import told_of
-from test_compose_motion import FORMS, finished, shaped, written_of
+from test_compose_motion import finished, shaped, written_of
 from test_compose_robot import attached
 from test_compose_rows import train
-from test_compose_training import TRAINING
 from test_demonstrations import LENGTH
 
 # 使うときに渡す写真を伝える文

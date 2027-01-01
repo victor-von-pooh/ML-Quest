@@ -18,7 +18,7 @@ from ml_quest.bridge import apply_recipe
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_names import BESIDE_NAME, names_text
 from ml_quest.compose_role import PART
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 from test_folder_pairs import (
     ITEMS, exported, started, write_arrays, write_pictures, write_sounds,
     written

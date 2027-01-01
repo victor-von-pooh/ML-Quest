@@ -6,7 +6,6 @@ from typing import Optional
 
 import pytest
 
-from composed import PART
 from looking import write_sounds
 from ml_quest import (
     COMPOSE, answer, attach_data, check, new_problem, reread_data,
@@ -15,12 +14,12 @@ from ml_quest import (
 from ml_quest.compose_motion_drafts import MOTION_DRAFTS
 from ml_quest.form import motion_kind
 from ml_quest.problem import form_answers, get_value
-from ml_quest.questions import SOUGHT_COLUMN
+from ml_quest.questions import PART, SOUGHT_COLUMN
 from ml_quest.support import form_support
+from shared import FORMS, TRAINING, write_records, write_shots
 from test_array_actions import LOG, drafted, origins, placed
 from test_array_tables import trained
-from test_compose_motion import FORMS, write_records, write_shots, written_of
-from test_compose_training import TRAINING
+from test_compose_motion import written_of
 
 np = pytest.importorskip("numpy")
 

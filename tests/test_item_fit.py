@@ -18,8 +18,7 @@ from ml_quest.compose_grids import fitted_problem
 from ml_quest.item_fit import item_fit
 from ml_quest.item_forms import MOST_FORMS, sound_form
 from ml_quest.long_sounds import WHOLE_SAMPLES
-from test_compose_images import TRAINING
-from test_compose_training import export_dataset
+from shared import TUNING, export_dataset
 from test_folder_pairs import PART, exported, messages, started, written
 from test_mixed_pairs import ITEMS, write_pairs, write_picture, write_sound
 
@@ -590,7 +589,7 @@ def test_new_items_are_evened(tmp_path: Path, kind: str) -> None:
     そろわないデータで, 下書きのまま学習が終わりまで通り, 学習のときには無かった形の
     新しいデータにも, 同じ手順がかかって, 決めた大きさの答えが出る
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     inference = pytest.importorskip("ml_inference")
     if kind == "image":

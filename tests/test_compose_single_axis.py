@@ -13,14 +13,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project, project_error
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_role import compose_notes, read_composed
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 from test_compose_draws import SCENE
 from test_compose_examples import SHAPES
-from test_compose_training import TRAINING, export_dataset
 from test_compose_uses import TASKS
 
 # 1 列の番号と点, 6 列の状態, 白黒の画像

@@ -15,8 +15,8 @@ from ml_quest import (
     reread_data
 )
 from ml_quest.questions import INTEGERS, SOUGHT
+from shared import TRAINING, export_dataset
 from test_array_sets import packed_kinds, started
-from test_compose_training import TRAINING, export_dataset
 from test_set_values import ITEMS
 
 # 1 つの .npz, まとめた配列, 学習用とテスト用に分けてまとめた配列, 1 件ずつのファイル

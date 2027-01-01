@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     answer, attach_data, inspect_data, make_project, recipe_from,
     record_project
@@ -24,9 +24,10 @@ from ml_quest.compose_guide import own_samples
 from ml_quest.compose_lines import LAW_BUDGET, LAW_SIZE
 from ml_quest.compose_role import compose_texts, read_composed, takes_all_rows
 from ml_quest.handoff import stage_needs
+from ml_quest.questions import PART
 from ml_quest.verdict import Evaluation, Verdict, verdict_of
 from ml_quest.verdict_files import read_verdict
-from test_compose_training import export_dataset
+from shared import export_dataset
 
 # 測った値の表の列の, 1 件の形
 TABLE = {"x": [1], "z": [1], "y": [1]}

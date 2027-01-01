@@ -25,8 +25,7 @@ from ml_quest.form import values_points
 from ml_quest.place_kinds import AMOUNTS, CLASSES
 from ml_quest.problem import applies, get_value, worded
 from ml_quest.questions import BY_ID, JOINED_COLUMNS, POINT_GOALS
-from test_compose_images import TRAINING
-from test_compose_training import export_dataset
+from shared import TUNING, export_dataset
 from test_folder_pairs import NAMES, PART, exported
 from test_photo_clouds import compose_of, notes_of
 
@@ -785,7 +784,7 @@ def test_train_on_point_values(
     点の数のそろわないデータの例が, 書き出したまま学習の終わりまで通り, 比べる相手の
     値と一緒に指標が並ぶ
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     problem = asked(write_values(tmp_path / "data", *names), shapes=shapes)
     if goals:

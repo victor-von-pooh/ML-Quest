@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     add_part, answer, attach_data, formula_functions, new_problem, questions
 )
@@ -42,6 +42,7 @@ from ml_quest.compose_samples import (
     WAVE_USE_SAMPLES
 )
 from ml_quest.formula_syntax import FUNCTIONS, parse_formula
+from ml_quest.questions import PART
 
 # 撮っていない向きの写真を描く見本が使う, カメラの位置の付いた写真の値
 VIEWED = {"image": [3, 32, 32], "camera_pose": [3, 4],

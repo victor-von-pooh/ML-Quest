@@ -7,12 +7,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from composed import PART
 from ml_quest import (
     COMPOSE, add_part, answer, attach_data, check, new_problem, questions
 )
 from ml_quest.compose_drafts import example_of
 from ml_quest.compose_role import compose_faults
+from ml_quest.questions import PART
 
 # データが要る例の名前から, 入れるデータの名前
 MOVED = ["位置", "回", "速さ"]

@@ -11,16 +11,15 @@ import sys
 import pytest
 import yaml
 
-from composed import PART
 from ml_quest import answer, make_project
 from ml_quest.compose_imitated import action_names, keeps_last
 from ml_quest.compose_role import compose_faults, read_composed
-from ml_quest.questions import PAST
+from ml_quest.questions import PART, PAST
+from shared import TRAINING
 from test_compose_camera import pictured
 from test_compose_motion import finished
 from test_compose_past import imitated
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 写真と状態から操作を出すモデルと, それを使う式
 MODEL = "P: モデル image, state -> 4"

@@ -14,7 +14,8 @@ from ml_quest import attach_data, next_steps, recipe_from
 from ml_quest.compose_grids import LEAST_POINTS, coarse_cells, rounded
 from ml_quest.compose_length import TRAIN_RATIO
 from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK
-from test_compose_photos import exported, refitted
+from shared import exported_config
+from test_compose_photos import refitted
 from test_folder_pairs import (
     started, write_arrays, write_pictures, written
 )
@@ -143,7 +144,7 @@ def test_fine_grids_are_drafted_coarse(
     ])
     assert ("手順を入れてあります" in told) is (cells is not None)
     assert f"で {after} にする手順を入れてあります" in told or cells is None
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == count
 
     # 書き出しの手順の画面と同じ文を, 次にすることでも伝える
@@ -244,7 +245,7 @@ def test_told_updates_match_the_settings(
     problem = grid_problem(tmp_path, texts, (64, 64, 64))
     rows = problem["data"]["rows"]
     assert rows == len([*(tmp_path / "data").rglob("*.npy")])
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     batches = math.ceil(
         math.ceil(rows * TRAIN_RATIO) / config["data"]["batch_size"]
     )
@@ -354,7 +355,7 @@ def test_formulas_tied_to_the_grid_are_told(
         assert text in told
 
     # 粗くしないので, 上限を 1 件で超えても, 1 件は渡す
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 1
 
 
@@ -453,7 +454,7 @@ def test_export_coarsens_the_grid(tmp_path: Path) -> None:
 
     # 1 回に渡す件数も, 書き出した大きさから決めてある. 手順を外すと, 学習の始めに減
     # らす
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     count = KEPT_ITEMS
     assert config["data"]["batch_size"] == count
     assert refitted(tmp_path, config, {"array": (1, 40, 40, 40)}) == count

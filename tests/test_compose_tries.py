@@ -10,10 +10,11 @@ from typing import Any, Optional, Union
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, make_project
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_search import more_tries, tries_example
+from ml_quest.questions import PART
 from ml_quest.verdict_files import read_verdict
 
 # 谷の多い式と, 範囲の中に谷が 1 つだけの式

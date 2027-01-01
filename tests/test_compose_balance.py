@@ -8,14 +8,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from composed import PART
 from ml_quest import make_project
 from ml_quest.compose import (
     balanced_names, compose_config, is_held, read_compose
 )
 from ml_quest.compose_samples import TERM_SAMPLES
 from ml_quest.compose_skeleton import compose_readme
-from ml_quest.questions import BY_ID
+from ml_quest.questions import BY_ID, PART
 from test_compose_role import KEYS, answer, composed
 from test_composed import aim, condition, judge
 

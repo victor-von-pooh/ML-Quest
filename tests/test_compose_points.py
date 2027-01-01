@@ -8,7 +8,7 @@ import pytest
 
 from composed import FORMULAS, composed
 from ml_quest.compose_photos import AMOUNTS, CHECK_TIMES, POINTS, QUICK
-from test_compose_photos import exported
+from shared import exported_config
 from test_compose_volumes import MAPS, volume_problem
 
 # 2 つの座標から立体を作る課題と, 点ごとに数だけを答える, 方程式を満たす課題
@@ -63,7 +63,7 @@ def test_points_follow_what_is_made(
     most = QUICK.get((axes, True), AMOUNTS[axes, True])
     count, checks = most // size, most * CHECK_TIMES[axes] // size
     monkeypatch.setitem(FORMULAS, "作る", (*texts, "", ""))
-    config, told = exported(composed("作る"), tmp_path)
+    config, told = exported_config(composed("作る"), tmp_path)
     assert config["compose"]["points"] == count < POINTS
     assert config["compose"]["check_points"] == checks
     assert ("モデル G が丸ごと計算する 1 件が大きいので、範囲から 1 回に引く点の数は"
@@ -87,7 +87,7 @@ def test_other_points_are_kept(
     範囲の座標から大きいものを作らない課題では, 点の数を変えない
     """
     monkeypatch.setitem(FORMULAS, "解く", (*texts, "", ""))
-    config, told = exported(composed("解く"), tmp_path)
+    config, told = exported_config(composed("解く"), tmp_path)
     assert config["compose"]["points"] == POINTS
     assert "check_points" not in config["compose"]
     assert "1 回に引く点の数" not in told
@@ -98,7 +98,7 @@ def test_data_and_points_are_counted_apart(tmp_path: Path) -> None:
     データの立体を計算するモデルがあっても, 数だけを答える点の数は減らさない
     """
     problem = volume_problem(tmp_path, lines_of(FIELD, MAPS), (32, 32, 32))
-    config, told = exported(problem, tmp_path)
+    config, told = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == QUICK[3, True] // 32 ** 3
     assert config["compose"]["points"] == POINTS
     assert "1 回に引く点の数" not in told

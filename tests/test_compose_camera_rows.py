@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, apply_recipe, attach_data, recipe_from
 )
@@ -17,12 +16,13 @@ from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Pictures, picture_world
 from ml_quest.compose_role import compose_faults, compose_notes
 from ml_quest.content_shapes import mark_jumps
+from ml_quest.questions import PART
 from ml_quest.support import form_support
+from shared import FORMS, TRAINING
 from test_compose_camera import FIRST, STATE
-from test_compose_motion import FORMS, finished, shaped, written_of
+from test_compose_motion import finished, shaped, written_of
 from test_compose_robot import attached
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 続けて撮った回の数と, 1 回の枚数
 RUNS, LENGTH = 6, 6

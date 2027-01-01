@@ -9,13 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     answer, apply_recipe, attach_data, check, example_problem, get_value,
     inspect_data, new_problem, questions, recipe_from, reread_data
 )
 from ml_quest.data import together_text
-from ml_quest.questions import TOGETHER
+from ml_quest.questions import PART, TOGETHER
+from shared import exported_frames
 from test_array_values import value_problem
 from test_camera_items import view_problem, write_scene
 from test_compose_rows import moving
@@ -44,33 +45,6 @@ def write_scenes(root: Path, count: int = 8) -> Path:
     return root
 
 
-def exported(problem: dict, root: Path) -> dict[str, pd.DataFrame]:
-    """
-    レシピの下書きのとおりに書き出し, 分割ごとの元の行を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    root: Path
-        書き出す場所
-
-    Returns
-    ----------
-    frames: dict[str, pd.DataFrame]
-        分割の名前から表
-    """
-    eda = pytest.importorskip("ml_eda")
-    data = eda.load_data(
-        problem["data"]["source"], loader=problem["data"]["loader"],
-        **(problem["data"].get("options") or {})
-    )
-    eda.export_dataset(data, recipe_from(problem)["recipe"], root)
-    frames = eda.load_dataset(root).frames
-
-    return frames
-
-
 def test_scenes_are_kept_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,7 +61,7 @@ def test_scenes_are_kept_together(
     assert made["recipe"]["split"]["column"] == "scene"
     assert any("列「scene」の値が同じ件がいつも同じ側" in note
                for note in made["notes"])
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     held = [set(frame["scene"]) for frame in frames.values()]
     assert set(frames) == {"train", "valid", "test"}
     assert sum(map(len, held)) == len(set.union(*held)) == 8
@@ -169,7 +143,7 @@ def test_runs_in_folders_are_kept_together(tmp_path: Path) -> None:
     assert get_value(problem, TOGETHER) == "label"
     made = recipe_from(problem)
     assert made["recipe"]["split"]["column"] == "label"
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     runs = [{Path(place).parent.name for place in frame["path"]}
             for frame in frames.values()]
     assert set(frames) == {"train", "valid", "test"}
@@ -241,7 +215,7 @@ def test_runs_with_target_arrays_are_kept_together(tmp_path: Path) -> None:
     told = apply_recipe(problem, made["recipe"])
     assert not any("相手をまとめる列" in item["message"]
                    for item in told["conflicts"])
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     runs = [{Path(place).parent.name for place in frame["path"]}
             for frame in frames.values()]
     assert sum(map(len, runs)) == len(set.union(*runs)) == 8
@@ -318,7 +292,7 @@ def test_rows_of_a_table_stay_together(
     assert not [note for note in made["notes"] if "同じ回の行" in note]
 
     # 値から元の行の回を引き, 1 つの回が 2 つの分割に入らないことを見る
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     assert set(frames) == {"train", "valid", "test"}
     table = pd.read_csv(problem["data"]["source"])
     owners = dict(zip(table[value].round(9), table["回"]))

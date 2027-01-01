@@ -10,7 +10,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from looking import save_eyes, save_vae, write_pictures
 from ml_quest import answer, make_project, next_steps, recipe_from
 from ml_quest.compose import read_compose
@@ -18,7 +18,9 @@ from ml_quest.compose_language_skeleton import ready_spec, rename_ready
 from ml_quest.compose_public import latent_size, own_sides
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import compose_libraries, network_rows
-from test_compose_images import TRAINING, train
+from ml_quest.questions import PART
+from shared import TUNING
+from test_compose_images import train
 
 # 小さい公開の VAE と, 画像, 画像と組にした配列, 列のデータ
 TAESD = "madebyollin/taesd"
@@ -315,7 +317,7 @@ def vae(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path: Path
         モデルのフォルダ
     """
-    for module in (*TRAINING, "diffusers", "ml_modelcontrol.latents"):
+    for module in (*TUNING, "diffusers", "ml_modelcontrol.latents"):
         pytest.importorskip(module)
     path = save_vae(tmp_path_factory.mktemp("vae"))
 
@@ -371,7 +373,7 @@ def test_train_repairs_small_pictures(tmp_path: Path) -> None:
     学習するモデルが作った画像の特徴を近づける課題は, 入れた画像と同じ大きさのま
     ま, 終わりまで通る
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     eyes = save_eyes(tmp_path / "eyes")
     problem = latent_problem(

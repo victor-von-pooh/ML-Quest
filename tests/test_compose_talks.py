@@ -22,6 +22,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_language_drafts import draft_of
 from ml_quest.compose_role import compose_faults
 from ml_quest.support import form_support
+from shared import export_dataset
 from speaking import (
     AGAIN, ANSWERS, CHAT, END, PART, questions_of, save_speaker, spoken,
     tuned, write_dialogues, write_rows, write_talks
@@ -29,7 +30,6 @@ from speaking import (
 from test_assembly import load_script
 from test_compose_graphs import write_roads
 from test_compose_language import POLICY, shaped
-from test_compose_training import export_dataset
 from test_compose_tuning import TRAINING, bundle_of, results_of, train
 
 # 式で使うものの欄

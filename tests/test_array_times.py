@@ -8,13 +8,12 @@ from typing import Optional
 import numpy as np
 import pytest
 
-from composed import PART
 from ml_quest import (
     answer, attach_data, data_changes, get_value, inspect_data, new_problem,
     questions, reread_data, stale_message, stale_reading
 )
 from ml_quest.array_times import TIMES_OPTION, field_shapes
-from ml_quest.questions import STACKED, TOGETHER
+from ml_quest.questions import PART, STACKED, TOGETHER
 
 
 def flow_problem(

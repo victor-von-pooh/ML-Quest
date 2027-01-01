@@ -18,7 +18,7 @@ from ml_quest.compose_lines import Reading
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import network_rows
 from ml_quest.questions import PART
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 from test_folder_pairs import started, written
 
 # 点群と, 点群ごとの数の列のあるデータの, 1 件の形

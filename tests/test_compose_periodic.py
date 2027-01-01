@@ -12,7 +12,7 @@ import pytest
 from composed import FORMULAS, composed
 from ml_quest import make_project
 from ml_quest.compose import read_compose
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 FIELDS = {"array": [1, 64], "target": [1, 64]}
 ROW = "G: モデル array -> target と同じ, 端がつながる"

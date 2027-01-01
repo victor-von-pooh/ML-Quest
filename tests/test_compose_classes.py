@@ -13,14 +13,14 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import PART
 from ml_quest import (
     answer, apply_recipe, attach_data, check, load_problem, make_project,
     recipe_from, reread_data, save_problem, stale_message, stale_reading
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_names import names_text
-from test_compose_training import TRAINING, export_dataset
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 from test_folder_pairs import exported, started, write_pictures, written
 
 # フォルダの名前と件の数. 1 件だけのフォルダと, 文字の順と違う並びを混ぜる

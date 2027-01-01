@@ -20,8 +20,7 @@ from ml_quest.compose_cloud_drafts import Clouds, cloud_draft
 from ml_quest.folder_pairs import EVERY_WAY, FOLDERS_OPTION, PAIR_WAY
 from ml_quest.problem import get_value
 from ml_quest.reread import OPTION_VALUES
-from test_compose_images import TRAINING
-from test_compose_training import export_dataset
+from shared import TUNING, export_dataset
 from test_folder_pairs import NAMES, PART, ROLE, exported, messages, started
 from test_mixed_pairs import write_picture, write_sound
 from test_photo_clouds import asked, compose_of, write_solid
@@ -226,7 +225,7 @@ def test_train_on_two_views_and_clouds(tmp_path: Path) -> None:
     入れただけで入った例が, 書き出したまま学習の終わりまで通り, 新しい左右の写真だけを
     渡すと, 点の位置が返る
     """
-    for module in (*TRAINING, "ml_inference"):
+    for module in (*TUNING, "ml_inference"):
         pytest.importorskip(module)
     problem = asked(write_views(tmp_path / "data"))
     project = tmp_path / "project"

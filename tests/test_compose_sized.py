@@ -16,7 +16,7 @@ import pytest
 from ml_quest import answer, attach_data, make_project, new_problem
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_sure import read_written
-from test_compose_training import export_dataset
+from shared import export_dataset
 
 # 入れたデータの名前から 1 件の形と, 求める値
 DATA = {"P": [6], "Q": [5, 3], "I": [1, 8, 8], "x": [1]}

@@ -13,7 +13,7 @@ import pytest
 from composed import FORMULAS, composed
 from ml_quest import make_project
 from ml_quest.compose import read_compose
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 FIELDS = {"array": [1, 16, 16], "target": [1, 16, 16], "k": [1]}
 ERROR = "誤差: mean((G(array) - target)^2)"

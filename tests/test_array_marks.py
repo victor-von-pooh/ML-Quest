@@ -14,9 +14,9 @@ from ml_quest.place_kinds import (
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import INTEGERS
+from shared import TRAINING
 from test_array_actions import WAYS, placed
 from test_array_tables import NAMES, STEPS, started, trained
-from test_compose_training import TRAINING
 from test_place_kinds import compose_of, faults, shapes_of
 
 np = pytest.importorskip("numpy")

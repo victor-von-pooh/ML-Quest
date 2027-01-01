@@ -13,8 +13,8 @@ from ml_quest import (
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import SOUGHT
+from shared import TRAINING
 from test_array_tables import NAMES, started, trained
-from test_compose_training import TRAINING
 
 np = pytest.importorskip("numpy")
 eda = pytest.importorskip("ml_eda")

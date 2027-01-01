@@ -14,7 +14,7 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from looking import PULL, WIDTH, linked, save_eyes, write_pictures
 from ml_quest import answer, get_value, make_project, next_steps, recipe_from
 from ml_quest.compose import compose_config, read_compose
@@ -23,12 +23,9 @@ from ml_quest.compose_public import family_of, image_side
 from ml_quest.compose_public_skeleton import feeding_first
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import network_rows
+from ml_quest.questions import PART
+from shared import TUNING, export_dataset
 from test_assembly import load_script
-from test_compose_training import export_dataset
-
-# 学習まで通すのに要るもの (CI の train のジョブで入れる)
-TRAINING = ("torch", "transformers", "peft", "PIL.Image", "ml_eda",
-            "ml_found.compose", "ml_modelcontrol")
 
 # 画像のモデルと, 画像と組にした画像のデータ
 DINO = "facebook/dinov2-small"
@@ -357,7 +354,7 @@ def eyes(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path: Path
         モデルのフォルダ
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     path = save_eyes(tmp_path_factory.mktemp("eyes"))
 

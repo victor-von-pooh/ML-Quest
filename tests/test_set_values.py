@@ -22,10 +22,10 @@ from ml_quest.compose_set_drafts import set_draft
 from ml_quest.content_shapes import content_shapes
 from ml_quest.problem import set_names
 from ml_quest.questions import SETS, SOUGHT
+from shared import TRAINING, export_dataset
 from test_array_sets import (
     ITEMS, answered, packed_kinds, reading, started, write_sets
 )
-from test_compose_training import TRAINING, export_dataset
 
 # 1 件ずつのファイルの場所と, 全ての件をまとめた 2 つの置き方
 # (1 件ずつのファイルの値は, それを表の列として読む ML-EDA があるときだけ確かめる.

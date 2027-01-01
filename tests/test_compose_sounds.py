@@ -11,12 +11,14 @@ from typing import Any, Optional
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from looking import PULL, WIDTH, linked, save_ears, write_sounds
 from ml_quest import answer, make_project, next_steps, recipe_from
 from ml_quest.compose import read_compose
+from ml_quest.questions import PART
+from shared import TUNING
 from test_assembly import load_script
-from test_compose_images import TRAINING, train
+from test_compose_images import train
 
 # 音のモデルと, 音声と組にした波形, 2 チャンネルの波形, 列のデータ
 BERT = "ntu-spml/distilhubert"
@@ -259,7 +261,7 @@ def ears(tmp_path_factory: pytest.TempPathFactory) -> Path:
     path: Path
         モデルのフォルダ
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     path = save_ears(tmp_path_factory.mktemp("ears"))
 
