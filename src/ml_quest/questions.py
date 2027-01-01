@@ -33,9 +33,8 @@ SECTIONS = {
     10: "使い始めた後",
 }
 
-# テンプレートを使わない問題での, 8 の節の名前 (学習で見る指標は選ばず, 何が言えれば
-# 納得できるかを問う. 式で組み立てる課題では, 結果を確かめる値を 5 の節で式と
-# 一緒に問うので, この節に問いは無い)
+# テンプレートを使わない問題での, 8 の節の名前 (学習で見る指標は選ばず, 何が
+# 言えれば納得できるかを問う)
 SECTION_CHECKED = "確かめ方"
 
 # 損得を聞かない課題での, 7 の節の名前 (今のやり方をデータで書く問いが
@@ -67,9 +66,8 @@ ISSUE_KINDS = [
 KINDS_WITHOUT_DECISION = ("build", "learn")
 
 # 作る課題と知る課題だけの問い (BUILDS_OR_LEARNS) と, 出力を使って何かを
-# 決める課題だけの問い (DECIDES). 種類を答えていない問題も, 決める課題と
-# して聞く (種類の問いを足す前に作った問題の答えが, 聞かない問いの答えに
-# なって使われなくなるのを防ぐため)
+# 決める課題だけの問い (DECIDES). 前に作った問題の答えが使われなくなるのを
+# 防ぐため, 種類を答えていない問題も決める課題として聞く
 BUILDS_OR_LEARNS = {"id": "issue.kind", "in": list(KINDS_WITHOUT_DECISION)}
 DECIDES = [{"none": [BUILDS_OR_LEARNS]}]
 
@@ -113,9 +111,9 @@ FREE_ROLE = {"id": f"{PART}.role", "in": list(FREE_ROLES)}
 # 答えなので, テンプレートを使わない問題には問わない
 TEMPLATED = [USES_ML, {"none": [FREE_ROLE]}]
 
-# テンプレートがまだ決まらないか, 合うテンプレートが無い問題. 部品の問い (入力データ, 出すものの
-# 形, 手がかり) はテンプレートが決まった後は流れで問わない. 観測から動作を決める
-# 役割はその値を持つテンプレートが無く, 部品の答えで強化学習のテンプレートに行き着くので問う
+# テンプレートがまだ決まらないか, 合うテンプレートが無い問題. 部品の問い
+# (入力データ, 出すものの形, 手がかり) は, テンプレートが決まった後は流れで
+# 問わない
 UNSETTLED = [{"any": [OWN_ROLE, {"id": f"{PART}.role", "filled": False},
                       {"id": f"{PART}.role", "equals": "act"}]}]
 
@@ -157,9 +155,8 @@ CONTENT_LOADERS = {"image_folder": "image", "text_lines": "text",
                    "array_file": "array", "array_folder": "array",
                    "graph": "graph"}
 
-# 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類
-# (1 件の中身で学ぶ種類は CONTENT_LOADERS から決まる. npy と書き出した
-# データセットは中身が決まらないので絞らない)
+# 選択肢を入力の種類で絞るときの, 読み込みの名前から決まる入力の種類.
+# npy と書き出したデータセットは中身が決まらないので絞らない
 INPUT_LOADERS = {"csv": "table", "json": "table", "parquet": "table",
                  "excel": "table", "capture": "capture"}
 
@@ -187,25 +184,23 @@ GOAL_TITLE = "目標の写真にするカメラはどれですか"
 STACKED = f"{PART}.stacked"
 STACKED_TITLE = "1 つのファイルに、1 回の計算の全ての時刻が並んでいますか"
 
-# 配列のフォルダで, どのファイルを集めて 1 件にするかの問いと, 集めた配列のうち求め
-# たい配列の問いの, 識別子と題 (組に見える配列のフォルダを入れて, 式で組み立てる課
-# 題だけの問い. 画面では, 選択肢に種類の名前と件の数を入れる)
+# 配列のフォルダで, どのファイルを集めて 1 件にするかの問いと, 集めた配列の
+# うち求めたい配列の問いの, 識別子と題
 SETS = f"{PART}.sets"
 SETS_TITLE = "どの配列を集めて 1 件のデータにしますか"
 SOUGHT = f"{PART}.sought"
 SOUGHT_TITLE = "求めたい配列はどれですか"
 
-# 正解の配列に入った整数が, 種類の番号か, 大きさに意味のある数かの問いの識別子と題
-# (0 から始まる整数だけの正解を入れて, 式で組み立てる課題だけの問い. 選択肢の値は,
-# place_kinds の見分けた結果と同じ)
+# 正解の配列に入った整数が, 種類の番号か, 大きさに意味のある数かの問いの
+# 識別子と題. 選択肢の値は place_kinds の見分けた結果と同じ
 INTEGERS = f"{PART}.compose.integers"
 INTEGERS_TITLE = "正解の整数は何を表しますか"
 
 # 出すものの形の問いの題 (点ごとの値の例の覚え書きにも書く)
 SHAPES_TITLE = "どんな形で出しますか"
 
-# 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に使う列の
-# 問いの識別子 (入力データに, 画像などと表の両方を選んだ, 式で組み立てる課題だけの問い)
+# 画像などと一緒に置いた表の列のうち, 求めたい列の問いの識別子と題と, 一緒に
+# 使う列の問いの識別子
 SOUGHT_COLUMN = f"{PART}.compose.sought"
 SOUGHT_COLUMN_TITLE = "求めたい列はどれですか"
 JOINED_COLUMNS = f"{PART}.compose.joined"
@@ -225,11 +220,9 @@ MAX_ACTIONS = 2000
 TABLE_FILE_LOADERS = [loader for loader, kind in INPUT_LOADERS.items()
                       if kind == "table"]
 
-# 型 assembly の文の部品が受ける入力の種類になるデータ (読み込みの名前.
-# 文を受けるなら, 表のファイルと, 表の中の文の列を文として読む設定と, 文の
-# 列を持つ表も). 表のファイルは入力の文の列 (TEXT_COLUMN) に答えると
-# 文として読む. その列は文の長さで見分けられない (翻訳の短い文は, ML-EDA
-# の型の推定で文と見なされない) ので, 表なら文の列があるかを見ずに問う
+# 型 assembly の文の部品が受ける入力の種類になるデータ (読み込みの名前).
+# 表のファイルは入力の文の列 (TEXT_COLUMN) に答えると文として読む. その列は
+# 文の長さで見分けられないので, 表なら文の列があるかを見ずに問う
 TEXT_PAIR_DATA = [
     {"id": "data.loader",
      "in": [loader for loader, kind in CONTENT_LOADERS.items()
@@ -272,12 +265,9 @@ DENOISE_DATA = [
             if kind in ASSEMBLY_PAIRS["雑音の除去"]["inputs"]]},
 ]
 
-# 予測で, 正解が表の 1 列にある場合 (表の列と, 型 assembly の文と時間の
-# 区間と雑音の除去の部品が受ける組) だけの問い. 部品の組は frames.py の
-# ASSEMBLY_PAIRS (予測する, 出力の形, 正解の種類, 部品が受ける入力の
-# 種類) と同じ. 時間の区間の正解は読み込みが区間の表から作る列. 雑音の
-# 除去の正解は正解の音声のファイルの場所を書いた列. 数値の配列は入力と
-# 正解の組を読み込みが決め, 正解の列の名前がいつも同じなので問わない
+# 予測で, 正解が表の 1 列にある場合だけの問い. 部品の組は frames.py の
+# ASSEMBLY_PAIRS と同じ. 数値の配列は入力と正解の組を読み込みが決め, 正解の
+# 列の名前がいつも同じなので問わない
 ONE_COLUMN_TARGET = [
     USES_ML, {"id": f"{PART}.role", "equals": "predict"},
     {"any": [{"id": f"{PART}.target.kind", "equals": "column"},
@@ -304,9 +294,8 @@ POSITION_TARGET = [
                       {"id": "action.decision.type", "equals": "move"}]}]},
 ]
 
-# 作る課題と知る課題で, 表の列の座標を回帰で当てる場合の条件. 損得を
-# 聞かないので, 位置の指標は行動の型 (位置を決めて動かす) でなく, 出力の
-# 形の答えで出す
+# 作る課題と知る課題で, 表の列の座標を回帰で当てる場合の条件. 損得を聞か
+# ないので, 位置の指標は行動の型でなく出力の形の答えで出す
 COORDINATES = [BUILDS_OR_LEARNS,
                {"id": f"{PART}.output", "equals": "position"}]
 
@@ -400,9 +389,7 @@ UPLIFT_LEARNERS = [
 UPLIFT_ASSIGNED = ("split", "effect", "treated", "control", "treatment",
                    "outcome")
 
-# 読み方だけで 1 件の中身で学ぶと決まるデータ (画像, 文, 音声, 点群, 数値の
-# 配列, グラフの読み込みと, 表の中の文の列を文として読む設定). 学習に使ってよい
-# 列は問わない
+# 読み方だけで 1 件の中身で学ぶと決まるデータ. 学習に使ってよい列は問わない
 CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
                 {"id": "data.options.text_column", "filled": True}]
 
@@ -410,9 +397,8 @@ CONTENT_DATA = [{"id": "data.loader", "in": list(CONTENT_LOADERS)},
 # 表の中の文の列を文として読む設定は, 表の列があるので含めない
 CONTENT_FILES = [{"id": "data.loader", "in": list(CONTENT_LOADERS)}]
 
-# ファイル一覧にある, ID のような列 (ファイルの場所と中身のハッシュ.
-# ML-EDA が読み込むときの列の名前). 使ってはいけない列を問わない代わりに,
-# 受け渡しの drop に自動で入れる
+# ファイル一覧にある, ID のような列 (ファイルの場所と中身のハッシュ).
+# 使ってはいけない列を問わない代わりに, 受け渡しの drop に自動で入れる
 FILE_ID_COLUMNS = ("path", "file", "digest")
 
 # 今のやり方での指標の値と並べられる指標 (画像の領域の miou は iou と同じ
@@ -420,9 +406,8 @@ FILE_ID_COLUMNS = ("path", "file", "digest")
 REPORTED_METRIC_NAMES = ("accuracy", "mae", "rmse", "iou", "miou", "chamfer")
 
 # 骨組みが今のやり方の結果を 1 件ずつ並べられない場合 (入力の種類が決まる
-# 列の予測と, 画像の領域と点群). 入力の種類は problem.content_kind_of が
-# 決め, 表の中の文の列 1 つだけを学習に使う場合も含む. 正解が数値の配列なら,
-# 書き出すスクリプトがこの値を使わないので問わない
+# 列の予測と, 画像の領域と点群). 正解が数値の配列なら, 書き出すスクリプトが
+# この値を使わないので問わない
 REPORTED_BASELINE = [
     *TRAINED, {"id": f"{PART}.role", "equals": "predict"},
     {"none": [{"id": f"{PART}.target.kind", "equals": "array"}]},
@@ -446,8 +431,7 @@ GUARD_ASKED = [*DECIDES,
 # 守る指標を書いた場合だけの問い
 HAS_GUARD = [*GUARD_ASKED, {"id": "issue.guard.name", "filled": True}]
 
-# たどり直しで数えられる守る指標の量 (意思決定の型ごと. 名前から説明と
-# 向き. lower は小さいほど良い. 割合は名前が _rate で終わり, 0 から 1).
+# たどり直しで数えられる守る指標の量 (意思決定の型ごと. 名前から説明と向き).
 # ML-Inference の GUARD_COUNTS を写す (食い違いはテストで確かめる)
 GUARD_COUNTS = {
     "quantity": {
@@ -609,9 +593,8 @@ TARGET_SOURCES = [
     {"value": "instruction", "label": "指示 (プロンプト) と例"},
 ]
 
-# 座標系 (座標を当てる課題で問う. inputs は出力の形と同じく合う入力の
-# 種類. 中身のデータ (画像か点群) を直に入れて重ねる先が決まるときだけ
-# 絞る. 表は画素や点群の座標を列に持ちうるので, 全てを出す)
+# 座標系 (座標を当てる課題で問う. inputs は出力の形と同じく合う入力の種類).
+# 表は画素や点群の座標を列に持ちうるので, 全てを出す
 COORDINATE_FRAMES = [
     {"value": "pixel",
      "label": f"{COORDINATE_FRAME_NAMES['pixel']} (左上が原点。右と下が"
@@ -699,19 +682,16 @@ COLUMNS_ASKED = [{"any": [
 ]}]
 
 # 意思決定の型と損得を問う場合 (列の予測と, 効果の見積もりと, 価格の最適化
-# と, 需要の予測と発注). 作る課題と知る課題で問うのは価格の最適化と,
-# 需要の予測と発注だけ (値が無いと学習も推論もできないため). 列の予測は
-# 意思決定しない問題と同じように動き (IMPLIED), 効果の見積もりの配る数の
-# 上限は推論の段階で後から書ける
+# と, 需要の予測と発注). 値が無いと学習も推論もできないので, 作る課題と知る
+# 課題で問うのは価格の最適化と, 需要の予測と発注だけ
 DECIDED = [{"any": [
     {"all": [*DECIDES, {"any": [{"all": COLUMN_TARGET}, {"all": LOGGED}]}]},
     {"all": [*LOGGED, PRICED]}, {"all": DEMAND},
 ]}]
 
-# 聞かない問いの代わりの答え (when を満たす問題で, 問いを聞かないときに
-# 使う値). 作る課題と知る課題の列の予測は前に答えた損得が残っていても
-# 「意思決定しない」と答えた問題と同じように動く. ファイルには書かない
-# ので, 課題の種類を戻せば前の答えを使える
+# 聞かない問いの代わりの答え. 作る課題と知る課題の列の予測は, 前に答えた
+# 損得が残っていても「意思決定しない」と答えた問題と同じように動く. ファイル
+# には書かないので, 課題の種類を戻せば前の答えを使える
 IMPLIED = {"action.decision": {"when": [BUILDS_OR_LEARNS, *COLUMN_TARGET],
                                "value": {"type": "none"}}}
 
@@ -761,10 +741,9 @@ SIMULATORS = [
      "他のツール)"},
 ]
 
-# 方策が守りを外れたときの動きの名前 (値は ML-Found の make_guards の
-# fallback). 持ち主は ML-Inference の FALLBACK_NAMES. ML-Quest は
-# ML-Inference に依存できないのでコピーを置き, 両方を入れた環境のテストで
-# 同じことを確かめる
+# 方策が守りを外れたときの動きの名前. 持ち主は ML-Inference の
+# FALLBACK_NAMES. ML-Quest は ML-Inference に依存できないのでコピーを置き,
+# 両方を入れた環境のテストで同じことを確かめる
 FALLBACK_NAMES = {
     "stop": "止める",
     "handover": "元の制御に戻す",
@@ -780,9 +759,8 @@ FALLBACKS = [
 ]
 
 # 意思決定の型と, 型ごとの欄 (画面はこれだけで描く. 項目は ML-Inference の
-# 形. required は要る欄, choices は選んで書く欄, unset は選ばないときの意味,
-# when は他の欄の値で要るかが決まる欄. fits は合う役割 (方策でない効果の
-# 見積もりは配る判断だけ))
+# 形). required は要る欄, choices は選んで書く欄, unset は選ばないときの
+# 意味, when は他の欄の値で要るかが決まる欄, fits は合う役割
 DECISION_TYPES = [
     {"value": "quantity",
      "label": f"{DECISION_TYPE_NAMES['quantity']} (仕入れ、補充、人員)",
@@ -921,27 +899,21 @@ def metric_label(metric: str, note: str) -> str:
     return f"{METRIC_NAMES[metric]} ({note})"
 
 
-# 最良のモデルを選ぶ指標. fits は合う役割, 正解の種類, タスク, 正解の
-# 出どころの組の並び (kinds, tasks, sources が無ければ問わない). better は大きいほど良いか小さい
-# ほど良いか. note は問題の設定と結果を読む画面に出す指標の意味の文 (何を
-# 数えるか. range の両端が決まる行は「0 から 1」のように範囲も書く. 良い
-# 向きは better で画面が添えるので書かない). tasks はバージョン 1 の
-# 形 (列の予測のタスク). policy は強化学習 (方策かの答え) だけに合う目印.
-# decisions は行動の損得と制約の型がこの中のときだけ合う目印 (型を答える
-# 前は合わない. 位置を決めて動かす型の回帰だけに位置の指標を出すため).
-# when は問いの when と同じ形の条件を満たすときだけ合う目印.
-# recorded: False は, 書き出すテンプレートがその組でこの指標を記録しない目印 (テンプレート
-# の無い組も含む. 選択肢には出し, 選ぶと代わりの指標で最良を選ぶ.
-# stand_in_metric).
-# range は指標の取りうる範囲 (low と high. 無ければ None). 今のやり方で
-# の指標の値の確認と, 結果を読む画面が使う. ceiling はデータによって
-# は high に届かない指標の, そのことを伝える文 (画面の文. metric_note が
-# 意味の文の後ろに添える). figures は
-# 評価で出す図の名前の並び (FIGURE_NAMES のキー. 図を出さなければ空).
-# 同じ値の行 (loss) は行ごとに違ってよい (metric_range, metric_figures
-# は問題の設定に合う行から引く).
-# loss は 3 つ (分類の交差エントロピーと, 他の役割の loss と, 評価の
-# エピソードの報酬の和の平均の符号を反転した値. 監視する名前は同じ
+# 最良のモデルを選ぶ指標. 同じ値の行 (loss) は行ごとに違ってよく,
+# metric_range と metric_figures が問題の設定に合う行から引く
+#
+# - fits: 合う役割, 正解の種類, タスク, 正解の出どころの組の並び
+# - better: 大きいほど良いか小さいほど良いか
+# - note: 問題の設定と結果を読む画面に出す, 指標の意味の文
+# - tasks: バージョン 1 の形 (列の予測のタスク)
+# - policy: 強化学習だけに合う目印
+# - decisions: 行動の損得と制約の型がこの中のときだけ合う目印
+# - when: 問いの when と同じ形の条件を満たすときだけ合う目印
+# - recorded: False なら, 書き出すテンプレートがこの指標を記録しない.
+#   選択肢には出し, 選ぶと代わりの指標で最良を選ぶ (stand_in_metric)
+# - range: 指標の取りうる範囲 (low と high)
+# - ceiling: データによっては high に届かない指標の, そのことを伝える文
+# - figures: 評価で出す図の名前の並び (FIGURE_NAMES のキー)
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
 # の choices (今の答えで絞り, 同じ値は 1 つ) の利用. reward は方策の既定
 # なので, 方策の選択肢の先頭. si_sdr は雑音の除去の既定なので, 雑音の

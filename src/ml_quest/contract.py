@@ -19,16 +19,15 @@ from ml_quest.skeleton import skeleton_type
 # 入力が雑音を加えた行か画像)
 TIME_DTYPE = "int64"
 
-# 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵は
-# ML-ModelControl の同梱の例の書き換える引数 (example_args) と同じ名前で,
-# 名前は ML-ModelControl の ARG_NAMES の名前と同じ (ML-Quest は
-# ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる).
-# condition は画像の生成の条件の次元で, 約束の項目には使わない (データセット
-# から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため).
-# vocabulary は型 assembly の文の語彙の数で, 学習済みの重みで決まるので
-# ML-ModelControl の書き換える引数には無い. classes は型 assembly の時間の
-# 区間のクラスの数, channels は雑音の除去の音声と数値の配列のチャンネルの
-# 数 (数値の配列は出力の最後の次元でなく, 件数の次の次元)
+# 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵の名前は
+# ML-ModelControl の ARG_NAMES と同じで, 両方を入れた環境のテストで確かめる
+#
+# - condition: 画像の生成の条件の次元. 学習のスクリプトが確かめるので, 約束の
+#   項目には使わない
+# - vocabulary: 型 assembly の文の語彙の数. 学習済みの重みで決まる
+# - classes: 型 assembly の時間の区間のクラスの数
+# - channels: 雑音の除去の音声と数値の配列のチャンネルの数 (数値の配列は
+#   件数の次の次元)
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
     "users": "学習用のユーザーの数",
@@ -42,16 +41,13 @@ WIDTH_LABELS = {
     "channels": "チャンネル数",
 }
 
-# 型 assembly の出力の部品ごとの約束. 出力の説明, 推論パッケージの出力の
-# 形, 1 件の出力の大きさと, 戻し方ごとの, 出力の部品が足す名前の決まった
-# 入力 (1 語ずつ生成する文の教師の並び). 文は出力が入力にそろうかと推論
-# の手順も戻し方で決まる (frames.py の TEXT_DECODINGS). 戻し方はデータ
-# セットのレシピで決まるので, 渡されなければ DEFAULT_DECODING で約束を
-# 作る. 戻し方の無い部品 (時間の区間, 雑音の除去, 数値の配列) は足す入力
-# (inputs), 入力にそろうか (aligned), 推論の手順 (procedure) を 1 つずつ
-# 持つ. data は入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) の
-# 代わりの項目で, 部品が学習済みのモデルの前処理でなく波形や配列をそのまま
-# 受ける場合に持つ
+# 型 assembly の出力の部品ごとの約束. 出力の説明, 推論パッケージの出力の形,
+# 1 件の出力の大きさと, 戻し方ごとの, 出力の部品が足す名前の決まった入力.
+# 文は出力が入力にそろうかと推論の手順も戻し方で決まる (frames.py の
+# TEXT_DECODINGS). 渡されなければ DEFAULT_DECODING で約束を作る. 戻し方の
+# 無い部品は inputs, aligned, procedure を 1 つずつ持つ. data は
+# ASSEMBLY_DATA_INPUTS の代わりの項目で, 部品が波形や配列をそのまま受ける
+# 場合に持つ
 ASSEMBLY_CONTRACTS: dict[str, dict] = {
     "text": {
         "output": "語彙ごとの logits (件数 × 並びの長さか刻み × 語彙の数)",
@@ -92,10 +88,9 @@ ASSEMBLY_CONTRACTS: dict[str, dict] = {
 }
 
 # 型 assembly のデータの入力の項目 (入力の種類ごと). 項目は名前, 説明, 型.
-# 音声と画像は前処理で名前が決まる 1 つなので名前を問わない (Whisper の
-# 特徴の抽出なら input_features, ViT の画像の前処理なら pixel_values).
-# 文は学習済みのモデルの tokenizer で番号にした input_ids と attention_mask の
-# 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
+# 音声と画像は前処理で名前が決まる 1 つなので名前を問わない. 文は input_ids と
+# attention_mask の 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前
+# で渡す
 ASSEMBLY_DATA_INPUTS = {
     "audio": [(None, "データセットの入力 (音声の特徴. 注意のマスクを返す学習済みの"
                "モデルはまだ使えない)", None)],
@@ -123,17 +118,17 @@ def entry(
     text: str
         項目の説明
     width: Optional[str] = None
-        形の最後の大きさの鍵 (WIDTH_LABELS の鍵. 決まらなければ None)
+        形の最後の大きさの鍵 (WIDTH_LABELS の鍵)
     size: Optional[int] = None
-        問題の設定か骨組みで決まる最後の大きさ (決まらなければ None)
+        問題の設定か骨組みで決まる最後の大きさ
     label: Optional[str] = None
-        最後の大きさの説明 (None なら鍵の説明. 鍵が無ければ None)
+        最後の大きさの説明 (None なら鍵の説明)
     dtype: Optional[str] = None
-        骨組みが型で入力を見分ける場合の型 (他は None)
+        骨組みが型で入力を見分ける場合の型
     offset: int = 0
-        渡した鍵の数に足す数 (効果の見積もりの s_learner の処置の列の 1)
+        渡した鍵の数に足す数
     optional: bool = False
-        定義に無くてもよい入力か (画像の生成の条件)
+        定義に無くてもよい入力か
 
     Returns
     ----------
@@ -241,27 +236,23 @@ def assembly_contract(
     """
     型 assembly の約束を返す関数
 
-    入力は入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS. 部品の
-    約束が data を持てばその項目) に, 出力の部品が戻し方ごとに足す名前の
-    決まった入力を加えたもの. 出力は
-    出力の部品の 1 つと, 文では無くてもよい lengths (件ごとの有効な出力の
-    長さ)
+    入力は, 入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) に, 出力の部品
+    が戻し方ごとに足す名前の決まった入力を加えたもの. 出力は出力の部品の 1 つと,
+    文では無くてもよい lengths
 
     Parameters
     ----------
     problem: dict
         問題の設定 (バージョン 3)
     decoding: Optional[str] = None
-        データセットのレシピの文の戻し方 (recipe_decoding の値. None は
-        DEFAULT_DECODING). 戻し方の無い部品 (時間の区間, 雑音の除去,
-        数値の配列) では使わない
+        データセットのレシピの文の戻し方 (recipe_decoding の値). 戻し方の無い
+        部品では使わない
 
     Returns
     ----------
     contract: Optional[dict]
-        約束 (contract_of の形に frame, form, per_item, procedure,
-        decoding を足し, 出力の項目に shape と aligned を足したもの.
-        戻し方の無い部品の decoding は None. 型 assembly でなければ None)
+        contract_of の形に frame, form, per_item, procedure, decoding を足し,
+        出力の項目に shape と aligned を足した約束. 型 assembly でなければ None
 
     Raises
     ----------
@@ -328,9 +319,8 @@ def free_contract(kind: str) -> Optional[dict]:
     contract: Optional[dict]
         骨組みの約束 (名前を問わない骨組みでなければ None)
     """
-    # 生成は時刻を型で見分け, 方策は観測と行動を 1 つずつ (他の出力は
-    # 持てない). 画像の生成はデータセットに目的の値があれば名前の決まった
-    # 条件の入力も受ける
+    # 生成は時刻を型で見分け, 方策は観測と行動を 1 つずつ. 画像の生成は, データ
+    # セットに目的の値があれば名前の決まった条件の入力も受ける
     time = entry(None, "時刻", dtype=TIME_DTYPE)
     encoded = "エンコード後の列数"
     if kind == "table":
@@ -366,18 +356,20 @@ def model_contract(
         問題の設定 (バージョン 1 はバージョン 2 に移して見る)
     decoding: Optional[str] = None
         型 assembly の文の, データセットのレシピの戻し方 (recipe_decoding
-        の値). None は既定の戻し方. 他の型では使わない
+        の値). 他の型では使わない
 
     Returns
     ----------
     contract: Optional[dict]
-        skeleton (骨組みの型), inputs と outputs (name, dtype, width, size,
-        label, text, offset, optional の項目の並び), extra_outputs (約束に無い出力を持って
-        よいか), frame (枠の名前), form (推論パッケージの出力の形),
-        per_item (1 件の出力の大きさの説明). 型 assembly は procedure と
-        decoding も. 約束の無い骨組み (定義を持たないか, 入力の形をデータ
-        セットの model_inputs で決める) と
-        機械学習を使わない場合は None
+        次の項目を持つ約束. 約束の無い骨組みと, 機械学習を使わない場合は None
+
+        - skeleton: 骨組みの型
+        - inputs, outputs: entry の項目の並び
+        - extra_outputs: 約束に無い出力を持ってよいか
+        - frame: 枠の名前
+        - form: 推論パッケージの出力の形
+        - per_item: 1 件の出力の大きさの説明
+        - procedure, decoding: 型 assembly だけ
     """
     # 機械学習を使わない場合と, 定義の無い距離に基づく度合いの除外
     upgraded = upgrade_problem(problem)
@@ -621,20 +613,17 @@ def check_model_contract(
         問題の設定 (バージョン 1 はバージョン 2 に移して見る)
     spec: Any
         ML-ModelControl の定義を読んだもの (辞書でなければ入力と出力が無い
-        とみなす. inputs は名前から shape と
-        dtype, outputs は名前から出どころ)
+        とみなす)
     widths: Optional[dict] = None
-        最後の大きさの鍵 (features, users, items, levels, observations,
-        actions) から数 (無い鍵は約束の size だけで見る)
+        最後の大きさの鍵から数 (無い鍵は約束の size だけで見る)
     decoding: Optional[str] = None
         型 assembly の文の, データセットのレシピの戻し方 (recipe_decoding
-        の値. None は既定の戻し方)
+        の値)
 
     Returns
     ----------
     found: list[dict]
-        確認 (level, id, message. level は error, id は直す場所. 約束が
-        無ければ空)
+        確認 (level, id, message). 約束が無ければ空
     """
     # 約束の無い骨組みは確認無し
     contract = model_contract(problem, decoding)
