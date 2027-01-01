@@ -668,7 +668,7 @@ def noise_inputs(spec: Optional[Path], conditional: bool) -> tuple:
              if isinstance(entry, dict) and entry.get("dtype") == "int64"]
     if len(rest) != 2 or len(times) != 1:
         raise ValueError(
-            f"定義の入力は, {COND_INPUT} を除くと, ノイズを加えた画像と時刻 "
+            f"定義の入力は {COND_INPUT} を除くと, ノイズを加えた画像と時刻 "
             f"(dtype: int64) の 2 つにしてください (今は {list(entries)})"
         )
     names = (next(name for name in rest if name != times[0]), times[0],
@@ -1169,7 +1169,7 @@ def main() -> None:
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
-    # 結果の表示. 学習した後の重みは, 最良のモデルに戻した場合だけ最良の
+    # 結果の表示. 学習した後の重みは最良のモデルに戻した場合だけ最良の
     # エポック (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch

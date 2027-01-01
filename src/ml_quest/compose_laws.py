@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 測った値に合う式を形から探す課題. ML-Found が探せるの
-# は「f(x, z) = y」の形だけなので, ほかの形で書いた式は, 書き出す前に, この形への
+# は「f(x, z) = y」の形だけなので, ほかの形で書いた式は書き出す前に, この形への
 # 書き直し方を伝える. 計算はしないので PyTorch を読まない
 import ast
 from math import prod
@@ -28,7 +28,7 @@ ORDERED_CALLS = ("roll", "diff", "cumsum", "cumprod", "sort", "fft", "ifft",
 # 学習の前に伝える, かかる時間と, 見つけた式の選び方
 LAW_STEP = (
     "式を探すのに、1〜2 分ほどかかります。長さごとに一番良かった式が表に残るの"
-    "で、誤差が同じくらいなら短い式を選べます。長い式は、見つからないことがあり"
+    "で、誤差が同じくらいなら短い式を選べます。長い式は見つからないことがあり"
     "ます。"
 )
 
@@ -89,16 +89,16 @@ def law_message(
     if wrong is not None:
         return (
             f"求める式 {law} に渡す値の数が合いません ({wrong} つ)。受け取るの"
-            f"は、{'、'.join(inputs)} の {len(inputs)} つです。"
+            f"は {'、'.join(inputs)} の {len(inputs)} つです。"
         )
 
-    # 括弧なしの f は, 受け取る値の名前をそのまま渡す書き方
+    # 括弧なしの f は受け取る値の名前をそのまま渡す書き方
     heads = {id(node.func) for node in called}
     bare = any(isinstance(node, ast.Name) and node.id == law
                and id(node) not in heads for node in ast.walk(tree))
     missing = [name for name in inputs if name not in names]
     message = (
-        f"括弧なしの {law} は、{law}({', '.join(inputs)}) と同じ意味です。"
+        f"括弧なしの {law} は {law}({', '.join(inputs)}) と同じ意味です。"
         f"{'、'.join(missing)} という名前が無いので、{law}(…) のように、渡す値"
         "を括弧の中に書いてください。"
     ) if bare and missing else ""
@@ -135,7 +135,7 @@ def check_given(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
     sides = [value, *(inner.args if isinstance(inner, ast.Call) else [
         ast.Name(id=source) for source in reading.models[law]["inputs"]
     ])]
-    # y[:, 0] のように件だけが並ぶ値と, 表の列は, 広げると全ての組の計算になる
+    # y[:, 0] のように件だけが並ぶ値と, 表の列は広げると全ての組の計算になる
     sizes = {ast.unparse(side): shapes.tree(side) or [] for side in sides[1:]}
     wide = [text for text, axes in sizes.items() if len(axes) == 2]
     flat = [text for text, axes in sizes.items()
@@ -191,7 +191,7 @@ def beside_faults(
     for name, item in reading.models.items():
         if "formula" in item and name != law:
             faults.append(("names", name, (
-                f"求める式は、1 つの問題に 1 つだけ書けます (今は {law} と {name}"
+                f"求める式は 1 つの問題に 1 つだけ書けます (今は {law} と {name}"
                 ")。別の問題に分けて、1 つずつ探してください。"
             ), ""))
         elif name != law and not item.get("frozen"):
@@ -201,7 +201,7 @@ def beside_faults(
                 "さい。"
             ), ""))
     faults += [("names", name, (
-        f"求める値 {name} と、求める式 {law} は一緒に使えません。式の中の数は、"
+        f"求める値 {name} と、求める式 {law} は一緒に使えません。式の中の数は"
         f"式の形と一緒に探します。{name} の行を消してください。" + (
             "" if item.get("shape") or {"order", "each"} & set(item) else
             f"分かっている値なら、「{name}: 0.5」のように数で書きます。"
@@ -309,11 +309,11 @@ def form_faults(
             moved = "" if row or sum(
                 reaches(book, side, law) for side in sides
             ) != 1 else (
-                f"{law} に掛けた数や、{law} を包んだ log などは、もう片方に移せ"
+                f"{law} に掛けた数や、{law} を包んだ log などはもう片方に移せ"
                 f"ます (例: 「2 * {form}」なら「{form} / 2」)。"
             )
             faults.append(("terms", name, (
-                f"求める式 {law} は、「{form}」の形の式で探します。片方を {law}("
+                f"求める式 {law} は「{form}」の形の式で探します。片方を {law}("
                 f"…) だけにし、もう片方には {law} を使わないでください。{moved}"
             ), titled(reading, "terms", name, row.replace("**", "^"))
                 if row else ""))
@@ -573,7 +573,7 @@ def splits_rows(reading: Reading, data: Collection[str]) -> bool:
         どの式も, 行の並びを使わなければ True
     """
     # 合わせる式で使う量と, ほかの量に分ける. 確認に使う値で全ての行の平均を取る
-    # のは, 分割ごとに計算してよい
+    # のは分割ごとに計算してよい
     book = law_book(reading)
     fitted, shown = ([
         parse_formula(item["formula"], reading.models, mixed=True)
@@ -677,7 +677,7 @@ def law_samples(reading: Reading) -> list[dict]:
     samples = [{
         "write": f"{law} の値{note}: "
                  + ast.unparse(called).replace("**", "^"),
-        "means": f"見つけた式 {law} の値です。名前は、中身の分かるものに替えら"
+        "means": f"見つけた式 {law} の値です。名前は中身の分かるものに替えら"
                  "れます。"
     }]
 
@@ -701,12 +701,12 @@ def law_results(law: str) -> list[str]:
     lines = [
         f"- `laws`: 長さごとに一番良かった `{law}` の式. まずここを見る. `chos"
         "en` の付いた式が, ほかの表と図に使った式",
-        "  - `error` は, ずれを合わせる値の標準偏差で割った誤差. 0 なら全ての"
+        "  - `error` はずれを合わせる値の標準偏差で割った誤差. 0 なら全ての"
         "行に合い, 1 ならいつも平均を答えるのと同じ. 測ったときの誤差と同じく"
         "らいなら, 十分に合っている",
         "  - 短い式でも `error` が同じくらいなら, 短い方が元の式に近いことが多"
         "い. 長い式には, 余分な項が付いていることがある",
-        "  - 長い式は, 見つからないことがある. 見つからなかったことは, 式が無い"
+        "  - 長い式は見つからないことがある. 見つからなかったことは, 式が無い"
         "ことを意味しない"
     ]
 

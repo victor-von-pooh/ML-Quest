@@ -22,7 +22,7 @@ from ml_quest.formula_syntax import (
 # 1 回に計算する件数の軸 (数は設定で決まるので, ここでは決めない)
 ROWS = "件数"
 
-# グラフのデータの値の, 件数の軸 (頂点と辺とグラフは, 数が違う)
+# グラフのデータの値の, 件数の軸 (頂点と辺とグラフは数が違う)
 PER_ROWS = {per: f"{word}の数" for per, word in PER_NAMES.items()}
 
 # 件数の軸から, 並ぶもの 1 つの呼び名
@@ -39,7 +39,7 @@ OUTSIDE = ""
 
 # 軸の数とチャンネルの数を比べられる種類ごとの, チャンネルか列の軸の場所と, 1 件
 # の形に書く軸の数の下限と上限. 点の集まりのほかは, チャンネルか列が 1 つなら, そ
-# の軸を省いて書ける (下限は, 省いたときの数)
+# の軸を省いて書ける (下限は省いたときの数)
 CHANNEL_PLACES = {
     "image": (0, 2, 3), "wave": (0, 1, 2), "grid": (0, 1, 4),
     "series": (-1, 1, 2), "points": (-1, 2, 2)
@@ -163,7 +163,7 @@ class Shapes:
             # 文の長さは, 1 回に渡す組ごとに変わる
             sizes = [ROWS, None]
         elif name in reading.unknowns:
-            # 順番は, 並べる数が最後の軸になる
+            # 順番は並べる数が最後の軸になる
             item = reading.unknowns[name]
             sizes = [*self.count_axis(item), *(item.get("shape") or []),
                      *([item["order"]] if "order" in item else [])]
@@ -224,7 +224,7 @@ class Shapes:
         ----------
         axis: list[Size]
             データの 1 件ごとに求める値なら, 件数の軸 1 つ (グラフのデータの 1
-            件は, 1 枚のグラフ). ほかの値では空
+            件は 1 枚のグラフ). ほかの値では空
         """
         rows = PER_ROWS["graph"] if self.reading.graph else ROWS
 
@@ -298,8 +298,8 @@ class Shapes:
         kept, held = dict(self.found), self.busy
 
         # 一緒に進む状態は互いを使うので, 始めの値の大きさから, 変わらなくな
-        # るまで進める. 1 つの状態の大きさは, 状態の数だけ進めれば全てに伝わ
-        # る. 状態を使う途中の量は, 進めるたびに求め直し
+        # るまで進める. 1 つの状態の大きさは状態の数だけ進めれば全てに伝わ
+        # る. 状態を使う途中の量は進めるたびに求め直し
         before, after = {}, starts
         for _ in range(2 * len(starts) + 1):
             if after == before:
@@ -334,13 +334,13 @@ class Shapes:
         sizes: Sizes
             大きさ (分からなければ None)
         """
-        # 形から探す式は, 受け取った値を位置ごとに計算する
+        # 形から探す式は受け取った値を位置ごとに計算する
         if model == self.reading.law:
             return spread(*given)
         network = followed(self.reading, model)
         if "reads" in network:
-            # 位置と特徴の数, 潜在表現の大きさは, 公開のモデルを読むまで分からな
-            # い. 潜在表現から戻した画像は, 3 つの色を持つ. 文は 1 つに 1 本の特
+            # 位置と特徴の数, 潜在表現の大きさは公開のモデルを読むまで分からな
+            # い. 潜在表現から戻した画像は 3 つの色を持つ. 文は 1 つに 1 本の特
             # 徴になる
             rows = given[0][:1] if given and given[0] else [ROWS]
             sizes = [*rows, *(
@@ -350,7 +350,7 @@ class Shapes:
                 ) else 2)
             )]
             return sizes
-        # 式で使う名前は, 定義の出力の名前と違うことがある (日本語の名前など)
+        # 式で使う名前は定義の出力の名前と違うことがある (日本語の名前など)
         outputs = dict(network.get("outputs") or {})
         ports = list(outputs.values())
         outputs.update(zip(
@@ -367,7 +367,7 @@ class Shapes:
         if given and not any(item is None or item for item in given):
             return [None, *shape]
 
-        # 件数の軸は, 渡した値と同じ
+        # 件数の軸は渡した値と同じ
         first = given[0] if given else None
         if first and len(first) == 1 and first != [1]:
             single = self.is_single(model)
@@ -384,7 +384,7 @@ class Shapes:
             first[:len(first) - width] or [ROWS]
         )
         # 画像や波形のモデルは, 書いた大きさ (データをそのまま受け取るなら, 今
-        # のデータの形) と違う大きさでも使える. data は, 行を読み終えるまでは
+        # のデータの形) と違う大きさでも使える. data は行を読み終えるまでは
         # source に入っている
         wanted = received.get("shape", self.data.get(
             received.get("data", received.get("source"))
@@ -413,7 +413,7 @@ class Shapes:
         sizes: Sizes
             大きさ (分からなければ None)
         """
-        # 入れたデータは, 形が分からなくても 1 件ずつ並ぶ. 計算した値は, 軸の
+        # 入れたデータは形が分からなくても 1 件ずつ並ぶ. 計算した値は軸の
         # 数が分からなければ, 出す値の軸の数も分からない
         given = [self.tree(item) for item in node.args]
         read = [isinstance(item, ast.Name) and item.id in self.data
@@ -763,7 +763,7 @@ class Shapes:
         if len(parts) > 1 and not any(
             isinstance(part, ast.Slice) for part in parts
         ):
-            # 全ての軸を番号で選ぶ費用[人, 仕事] は, 番号どうしをそろえた大き
+            # 全ての軸を番号で選ぶ費用[人, 仕事] は番号どうしをそろえた大き
             # さになる (1 つの番号は, どの大きさにもそろう)
             picked = spread(*(
                 [] if self.count(part, signed=True) is not None
@@ -870,7 +870,7 @@ def one_row(sizes: Sizes) -> Sizes:
     ----------
     shape: Sizes
         1 件の形 (分からない軸があるか, 8 個の数のように, 8 件か 8 列かを
-        決められなければ None). 1 つの数は, ML-Found が件数の分だけ並べて
+        決められなければ None). 1 つの数は ML-Found が件数の分だけ並べて
         渡すので 1 列
     """
     shape = None
@@ -1311,7 +1311,7 @@ def mixes_channels(sizes: list, kernel: list) -> bool:
     """
     conv に渡す重みが, フィルタでなくチャンネルを混ぜる重みかを返す関数
 
-    3 つの軸の重みは, 値の軸が 3 つなら長さの並びのチャンネルを混ぜる重み, 4 つ
+    3 つの軸の重みは値の軸が 3 つなら長さの並びのチャンネルを混ぜる重み, 4 つ
     以上なら立体のフィルタになる
 
     Parameters
@@ -1800,7 +1800,7 @@ def drawn_numbers(counts: list[Optional[int]]) -> Sizes:
     Returns
     ----------
     sizes: Sizes
-        大きさ (初めの軸は, 引く件数)
+        大きさ (初めの軸は引く件数)
     """
     sizes = [ROWS, *counts[2:]]
 
@@ -2009,7 +2009,7 @@ def opened(
     """
     データの 1 件の形から, 変わりうるものを外す関数
 
-    表の列は, どれも 1 件に 1 つの値のまま変わらない
+    表の列はどれも 1 件に 1 つの値のまま変わらない
 
     Parameters
     ----------
@@ -2339,7 +2339,7 @@ def joined_message(
     if first:
         way = ("件数が増える向きに値をつなぎます。" if call.func.id == "cat"
                else "先頭に新しい軸を作るので、値が 1 件ごとに並びません。")
-        message = (f"モデル {name} に渡している {shown} は、{way}「{better}」と"
+        message = (f"モデル {name} に渡している {shown} は{way}「{better}」と"
                    "書くと、1 件ごとに並びます。")
     elif shape:
         message = (
@@ -2468,7 +2468,7 @@ def is_readable(sizes: list[Size], written: list, kind: str) -> bool:
     渡している値を, 画像, 波形, 時系列, 格子, 点の集まりを読むモデルが受け取れる
     かを返す関数
 
-    縦と横, 長さ, 点の数は, 書いた大きさと違っていても使えることがある. 軸の数
+    縦と横, 長さ, 点の数は書いた大きさと違っていても使えることがある. 軸の数
     と, チャンネルか列の数だけを比べる
 
     Parameters
@@ -2496,7 +2496,7 @@ def is_readable(sizes: list[Size], written: list, kind: str) -> bool:
             sizes[extra:][place] == written[place]
         )
     else:
-        # 軸の数が違う値. ほかの軸も並べた値は, どこまでが 1 件かを決められない
+        # 軸の数が違う値. ほかの軸も並べた値はどこまでが 1 件かを決められない
         readable = extra > 1 and len(sizes) - 1 > most
 
     return readable

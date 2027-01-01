@@ -117,7 +117,7 @@ def test_other_names_are_told(tmp_path: Path, kind: str) -> None:
     table.to_csv(root / "shots.csv", index=False)
     told, names = read(root)
     assert told == [("warning", (
-        f"フォルダの中の表 shots.csv は、読み込んでいません。{NOUNS[kind]}ごとの"
+        f"フォルダの中の表 shots.csv は読み込んでいません。{NOUNS[kind]}ごとの"
         "値として使うなら、表の名前を metadata.csv に、列 写真 の名前を file_name "
         "に変えて、フォルダごと入れ直してください。"
     ))]
@@ -168,7 +168,7 @@ def test_ways_depend_on_tables(
     )
     (_, text), = read(root)[0]
     assert text == (
-        f"フォルダの中の表 {place} は、読み込んでいません。画像ごとの値として使う"
+        f"フォルダの中の表 {place} は読み込んでいません。画像ごとの値として使う"
         f"なら、{way}フォルダごと入れ直してください。"
     )
 
@@ -242,7 +242,7 @@ def test_places_from_inner_folders(tmp_path: Path, parts: tuple) -> None:
         "表を metadata.csv"
     )
     assert read(root)[0] == [("warning", (
-        f"フォルダの中の表 {shown} は、読み込んでいません。画像ごとの値として使う"
+        f"フォルダの中の表 {shown} は読み込んでいません。画像ごとの値として使う"
         f"なら、{way} という名前のカンマ区切りの CSV で選んだフォルダの直下に置き、"
         "フォルダごと入れ直してください。列 file_name には、選んだフォルダから見た"
         "画像の場所 "
@@ -290,13 +290,13 @@ def test_unmatched_tables_are_told_softly(tmp_path: Path) -> None:
     table.to_csv(root / "angles.csv", index=False)
     (root / "memo.xlsx").write_bytes(b"")
     assert read(root)[0] == [("info", (
-        "フォルダの中の表 angles.csv、memo.xlsx は、読み込んでいません。画像ごとの"
+        "フォルダの中の表 angles.csv、memo.xlsx は読み込んでいません。画像ごとの"
         "値を書いた表なら、どの画像の行かを書いた列 file_name (例: "
         f"{places[0]}) を付け、metadata.csv という名前のカンマ区切りの CSV で選んだ"
         "フォルダの直下に置いて、フォルダごと入れ直してください。"
     ))]
 
-    # セミコロンで区切った表は, 名前と列が合っていても読まれない
+    # セミコロンで区切った表は名前と列が合っていても読まれない
     (root / "angles.csv").unlink()
     (root / "memo.xlsx").unlink()
     table_of(places, "file_name").to_csv(root / "metadata.csv", index=False,
@@ -320,7 +320,7 @@ def test_several_tables_become_one(tmp_path: Path) -> None:
     for name in ("a.csv", "b.csv"):
         table_of(places).to_csv(root / name, index=False)
     (_, text), = read(root)[0]
-    assert "表 a.csv、b.csv は、" in text
+    assert "表 a.csv、b.csv は" in text
     assert ("1 つの表にまとめて metadata.csv という名前のカンマ区切りの CSV で"
             in text)
     table_of(places, "file_name").rename(columns={"角度": "高さ"}).to_csv(
@@ -359,7 +359,7 @@ def test_tables_of_items_are_quiet(tmp_path: Path) -> None:
 
 def test_segments_are_quiet(tmp_path: Path) -> None:
     """
-    音声の区間の表は, ML-EDA が別の決まりで読むので, 何も伝えない
+    音声の区間の表は ML-EDA が別の決まりで読むので, 何も伝えない
     """
     segments = pytest.importorskip("ml_eda.segments")
     assert SEGMENTS_TABLE == segments.SEGMENTS_TABLE

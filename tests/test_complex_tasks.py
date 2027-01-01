@@ -199,7 +199,7 @@ def complex_problem(root: Path, case: str = "channel") -> dict:
         if value:
             problem = answer(problem, f"{PART}.{key}", value)
 
-    # 残りの必須の問いは, 自分の言葉で書くものだけ
+    # 残りの必須の問いは自分の言葉で書くものだけ
     for item in questions(problem):
         if item["applies"] and item["required"] and not item["answered"]:
             assert item["kind"] == "text", item["id"]
@@ -255,7 +255,7 @@ def fitted_model(found: dict, sides: tuple, guide: str) -> dict:
     spec["nodes"] = {"changed": {"unit": unit[1], "inputs": key},
                      **spec["nodes"]}
 
-    # 2 倍にするのは, 案内に名前のある層だけ. 名前が無ければ, 入力の次の層
+    # 2 倍にするのは案内に名前のある層だけ. 名前が無ければ, 入力の次の層
     if "in_channels を全て 2 倍に" in guide:
         layers = re.search(r"の例では (.+) の (\d+) つです", guide)
         labels = after if layers is None else layers[1].split(" と ")
@@ -390,7 +390,7 @@ def test_complex_trains(tmp_path: Path, case: str) -> None:
         assert result["summary"]["predicted"] == len(index)
         return
 
-    # 予測の型は正解と同じ. 誤差は, 虚部まで入れて学習のスクリプトと同じ
+    # 予測の型は正解と同じ. 誤差は虚部まで入れて学習のスクリプトと同じ
     outputs = np.stack(result["frame"]["output"])
     assert outputs.dtype == ("complex64" if target else "float32")
     assert not target or np.abs(outputs.imag).max() > 0
@@ -1042,14 +1042,14 @@ def test_complex_with_columns(tmp_path: Path, split: bool) -> None:
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)
 
-    # 学習の前の確認に渡すのは, 入力データごとの初めの 2 件
+    # 学習の前の確認に渡すのは入力データごとの初めの 2 件
     script = (project / "train.py").read_text(encoding="utf-8")
     assert "[value[:2] for value in x_train]" in script
     dataset = project / "outputs/dataset"
     data = eda.load_data(tmp_path / "waves.npz", loader="array_file")
     eda.export_dataset(data, recipe, dataset)
 
-    # 入力の順は, 複素数の波と表の列
+    # 入力の順は複素数の波と表の列
     unit = "complex.ToChannels" if split else "nn.Identity"
     spec = {
         "format_version": 1,

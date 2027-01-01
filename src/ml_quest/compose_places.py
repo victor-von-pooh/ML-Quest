@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 範囲から取る座標とデータの行を 1 つずつの組にしている
-# 式を伝える部分. 座標は, データとは別に何百個も引くので, 行と数がそろわず, 学習の
+# 式を伝える部分. 座標はデータとは別に何百個も引くので, 行と数がそろわず, 学習の
 # 始めで止まる. 行ごとに座標を 1 つずつ引けば, 設計ごとに違う答えになるモデルを,
 # どの場所でも学習できる
 import ast
@@ -14,7 +14,7 @@ from ml_quest.formula_syntax import formula_names, parse_formula
 # 範囲から引いた座標の並ぶ軸 (データの件数と見分けるための大きさ)
 POINTS = "座標の数"
 
-# モデルのほかに, 渡した値を同じ位置どうしで組にする関数. cat と stack は, 先頭で
+# モデルのほかに, 渡した値を同じ位置どうしで組にする関数. cat と stack は先頭で
 # ない軸につなぐときだけ
 PAIRED = (*SAME_SIZE, "max", "min", "mse", "mae", "huber", "ce", "bce", "kl",
           "gauss_kl", "logp", "cat", "stack")
@@ -55,7 +55,7 @@ def place_faults(
                 for name in names]
         faults.append(Fault(
             "names", number, shown,
-            f"{'、'.join(names)} は、データの行とは別に、範囲から 1 回に何百個"
+            f"{'、'.join(names)} はデータの行とは別に、範囲から 1 回に何百個"
             f"も引く座標です。データの {given} とは数がそろわないので、組にして"
             "計算できません。行ごとに 1 つずつ引くと、組にできます。" + (
                 "この書き方では、上下する回数は書けません。"
@@ -119,7 +119,7 @@ def mixed_places(
                     if data[column] is not None and column not in given
                 ]
 
-    # 残した座標は, 行ごとに引く座標とも数がそろわないので, 全て一緒に直す
+    # 残した座標は行ごとに引く座標とも数がそろわないので, 全て一緒に直す
     found = [column for given in mixed.values() for column in given]
     mixed = {name: mixed.get(name) or found for name in reading.places
              if found}
@@ -267,7 +267,7 @@ def use_faults(
             taken = ", ".join([*kept, *used_in(tree, book, data)])
             faults.append(Fault(
                 "uses", number, shown,
-                f"学習の後は、{'、'.join(kept)} も、データと同じ表の列で渡しま"
+                f"学習の後は {'、'.join(kept)} も、データと同じ表の列で渡しま"
                 "す。",
                 "" if "(" in title or not sign else
                 f"{title.strip()} ({taken} を渡す): {formula.strip()}"

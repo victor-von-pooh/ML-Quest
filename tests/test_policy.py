@@ -714,7 +714,7 @@ def test_model_answer_version_changes_with_shape() -> None:
                        "行動の下限: -0.2, -0.3\n行動の上限: 0.2, 0.3")
     assert model_answer_version(tightened) == own_base
 
-    # 番号で選ぶ行動は, 選んでよい番号を変えても替わらない
+    # 番号で選ぶ行動は選んでよい番号を変えても替わらない
     picked = answer(own, f"{PART}.policy.action_limits",
                     "選んでよい行動の番号: 0, 1")
     more = answer(own, f"{PART}.policy.action_limits",

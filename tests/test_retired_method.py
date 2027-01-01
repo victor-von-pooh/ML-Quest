@@ -331,7 +331,7 @@ def test_retired_method_reads(tmp_path: Path, method: str) -> None:
     assert describe(loaded)
     assert skeleton_type(loaded) == "column"
 
-    # 書き出しと受け渡しは, 確認と同じ案内で止める
+    # 書き出しと受け渡しは確認と同じ案内で止める
     message = project_error(loaded)
     assert message is not None and "選び直して" in message
     with pytest.raises(ValueError) as raised:

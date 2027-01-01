@@ -297,7 +297,7 @@ def read_trivial(run: Path, split: str) -> dict:
         evaluations/trivial_<分割>.json の中身から, 選んだ指標で比べる行
         (metric のある行) を除き, その行だけが持つ列を除いた表 (1 行以上)
     """
-    # 選んだ指標で比べる行は, 今の行より後ろに置く
+    # 選んだ指標で比べる行は今の行より後ろに置く
     table = read_saved_trivial(run, split)
     old = [row for row in table["rows"] if row.get("metric") is None]
     added = table["rows"][len(old):]
@@ -404,7 +404,7 @@ def read_outcomes(run: Path, split: str) -> dict:
     return table["rows"][0]
 
 
-# 損の差の表の列 (量を決める型は, 後ろに相手が常に答える値の列が付く)
+# 損の差の表の列 (量を決める型は後ろに相手が常に答える値の列が付く)
 DECISION_COLUMNS = [
     "rows", "value", "trivial_name", "trivial_kind", "trivial_value",
     "diff_mean", "diff_sd", "diff_counts", "better", "unit",
@@ -869,7 +869,7 @@ def test_trivial_regression_valid(tmp_path: Path) -> None:
     assert untested["rows"][0]["reason"].endswith("、action.current)。")
     text = read_verdict(run).text
     assert text is not None and (
-        "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+        "この判定は学習用のデータから作った、常に同じ値を返すモデルとだけ"
         "比べています。問題の設定で答えた比べる相手「"
         f"{untested['rows'][0]['name']}」とは比べていません。その相手とも"
         "比べるには、「今のやり方をデータでどう書きますか」に答えて学習し"
@@ -1214,7 +1214,7 @@ def test_baseline_with_shaped_rows(
 
     # 整えた表の行で比べ, 計画は売れた数と同じなので誤差は 0 (元の伝票の
     # 行の値を使うと, 行の数が合わないか, ずれた値になる). 0 で埋めない
-    # 計画は, 答えの日が足した日曜の行を外す (前の日の値で比べない. 分割
+    # 計画は答えの日が足した日曜の行を外す (前の日の値で比べない. 分割
     # によっては無い)
     filled = "記録の無い日の 0 埋めで足した"
     assert (filled in log) == (unshaped == "fill_dates")
@@ -1226,7 +1226,7 @@ def test_baseline_with_shaped_rows(
         assert baseline["mae_baseline"] == 0
         counts.append(baseline["split_rows"] - baseline["rows"])
     assert (sum(counts) > 0) == (unshaped == "fill_dates")
-    left = "行は、記録が無く、0 で埋めて足した日の行です。"
+    left = "行は記録が無く、0 で埋めて足した日の行です。"
     assert (left in read_verdict(run).text) == (counts[1] > 0)
 
     # 今のやり方の行のある表の説明は, 列をどの行から読んだかを言う
@@ -1398,7 +1398,7 @@ def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
     )
 
     # 問題の設定で選んだ accuracy の行は, 今の 2 行と同じ行で数えた値.
-    # 行ごとの差は, 当たりを 1, 外れを 0 にした差 (1, 0, -1) で, 平均は
+    # 行ごとの差は当たりを 1, 外れを 0 にした差 (1, 0, -1) で, 平均は
     # accuracy の差
     added = read_metric_rows(run, "test")
     assert [item["trivial_name"] for item in added] == [
@@ -1596,7 +1596,7 @@ def test_trivial_forecast_multi_current(
     assert low <= baseline["mae_baseline"] <= high
 
     # 問題の設定で選んだ MAE の行は, 正解の列ごとに, 常に同じ値を返す
-    # 相手の後に今のやり方. 今のやり方の MAE の列の平均は, 今のやり方と
+    # 相手の後に今のやり方. 今のやり方の MAE の列の平均は今のやり方と
     # 比べた表 (baseline_test.json) の値と同じ
     added = read_metric_rows(run, "test")
     columns = list(dict.fromkeys(item["column"] for item in added))

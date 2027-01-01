@@ -185,7 +185,7 @@ def values_draft(values: Values) -> dict[str, str]:
     told = f"点の位置と {others} から" if others else "点の位置から"
     called = f"{model}({', '.join([given, *values.columns])})"
     lines = [
-        f"# 入れたデータに合わせてあります。{model} は、{told}、点ごとの "
+        f"# 入れたデータに合わせてあります。{model} は{told}、点ごとの "
         f"{'、'.join(goal.name for goal in goals)} を求めるモデルです", *made,
         f"{model}: モデル {', '.join([port, *values.columns])} -> {results}"
     ]

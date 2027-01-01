@@ -12,7 +12,7 @@ from ml_quest.formula_syntax import FormulaError, clean_text, parse_formula
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
 
-# 括弧と, 1 つだけの =. ( は, 関数の括弧だけ名前の終わりから読む
+# 括弧と, 1 つだけの =. ( は関数の括弧だけ名前の終わりから読む
 SIGNS = re.compile(r"\w\s*\(|[()\[\]]|(?<![<>=!])=(?!=)")
 
 # 列を 1 つ選んで, 軸を 1 つ減らす添字. 例: 笑顔[:, 0]
@@ -36,7 +36,7 @@ def spelled_equals(text: str) -> str:
     """
     [ ] の中に 1 つだけ書いた = を, == に替える関数
 
-    関数の括弧の中の = は, 引数の名前に付けるものなので替えない
+    関数の括弧の中の = は引数の名前に付けるものなので替えない
 
     Parameters
     ----------
@@ -322,7 +322,7 @@ def is_widened(asked: str) -> bool:
     """
     選んだ列の軸を残しても, 条件の値が変わらない式かを返す関数
 
-    sort(z[:, 0]) や cumsum(z[:, 0], dim=-1) は, 列の軸を残すと, 件の並ぶ軸でなく長
+    sort(z[:, 0]) や cumsum(z[:, 0], dim=-1) は列の軸を残すと, 件の並ぶ軸でなく長
     さ 1 の軸に沿った計算になる
 
     Parameters
@@ -422,7 +422,7 @@ def chosen_message(
         f"[ ] の中の条件「{asked}」では、成り立つ所だけを取り出せません。成り立"
         f"つ所の{extreme}平均は{average}、成り立たない所を 0 にした値は "
         f"where({used}, {value}, 0) と書いてください。" + (
-            "" if fit else f"条件の軸の数は、{value} とそろえてください。"
+            "" if fit else f"条件の軸の数は {value} とそろえてください。"
         )
     ).replace("**", "^")
 

@@ -116,7 +116,7 @@ from ml_quest.uplift_skeleton import (
 from ml_quest.verdict import spaced
 
 # 学習のスクリプトの頭 (読み込みと, 問題の設定から決まる既定値). 答えの
-# 文字は, コードを壊さないように JSON の文字列か 1 行のコメントで埋め込み
+# 文字はコードを壊さないように JSON の文字列か 1 行のコメントで埋め込み
 HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
@@ -367,7 +367,7 @@ def attempt(
     except Exception as error:
         found = None
         experiment.logger.exception(
-            f"評価「{name}」は, 途中でエラーが出たのでやめました"
+            f"評価「{name}」は途中でエラーが出たのでやめました"
         )
         MISSING["rows"].append({
             "name": name, "reason": f"{type(error).__name__}: {error}",
@@ -379,7 +379,7 @@ def attempt(
 '''
 
 # 回帰と予測: 対数などに変えた目的変数の値を, 元の単位に戻す部分 (手順が目的の
-# 列にかかるかを見る関数は, 後ろで足す)
+# 列にかかるかを見る関数は後ろで足す)
 REGRESSION_UNIT = '''
 
 # 目的変数の値の単位を変える手順 (ML-EDA). 予測と正解を比べるときは, 逆の
@@ -387,7 +387,7 @@ REGRESSION_UNIT = '''
 UNIT_STEPS = ("log", "standardize", "minmax")
 
 # 目的変数にかけても値の単位が変わらない手順. ここにも UNIT_STEPS にも無い
-# 手順は, 値を作り直すか, 値をどう変えるかが分からないので, 前の値に戻さない
+# 手順は値を作り直すか, 値をどう変えるかが分からないので, 前の値に戻さない
 # (推論パッケージと同じ決まり)
 SAME_UNIT_STEPS = (
     "aggregate_rows", "fill_dates", "drop_columns", "drop_missing",
@@ -670,7 +670,7 @@ def save_trivial(
     小さい行と大きい行の数を, 結果の良し悪しの判定の表 (evaluations/
     trivial_<分割>.json. 1 行が 1 つの相手) に書く関数
 
-    相手は, 学習用の平均値, 中央値, 最頻値 (学習用の 1 割以上を占める
+    相手は学習用の平均値, 中央値, 最頻値 (学習用の 1 割以上を占める
     場合. 0 の多い値では 0) を常に返すモデルと, 問題の今のやり方
     (比べられる場合). 0 の多い偏った値では平均と比べると良く見えるので,
     手強い相手も並べる (ML-Dashboard は最も手強い相手で判定する)
@@ -756,7 +756,7 @@ def save_trivial(
             description=f"{TRIVIAL_SPLITS[split]}の分割で、モデルの絶対誤差"
             "の行ごとの列の平均が、比べる相手 (学習用の列ごとの平均値を常に"
             "返すモデルと、今のやり方) より小さい行と大きい行の数。指標の無い"
-            f"行は、1 行が 1 つの相手です。{METRIC_NOTE}"
+            f"行は 1 行が 1 つの相手です。{METRIC_NOTE}"
             f"{current_note(rows, current)}"
         )
         return
@@ -812,8 +812,8 @@ def save_trivial(
         experiment, f"trivial_{split}", rows, split,
         description=f"{label}の分割で、モデルの絶対誤差が比べる相手 (学習用"
         "の平均値、中央値、最頻値を常に返すモデルと、今のやり方) より"
-        "小さい行と大きい行の数。問題で答えた今のやり方の誤差は、モデルの"
-        "誤差 (error) と並べる。指標の無い行は、1 行が 1 つの相手です。"
+        "小さい行と大きい行の数。問題で答えた今のやり方の誤差はモデルの"
+        "誤差 (error) と並べる。指標の無い行は 1 行が 1 つの相手です。"
         f"{METRIC_NOTE}{current_note(rows, current)}"
     )
 
@@ -1044,7 +1044,7 @@ def metric_row(
         指標, 列, モデルと相手の値, 行ごとの差 (モデル - 相手) の平均と
         標準偏差 (1 行なら None), 行の数, 相手の名前と種類
     """
-    # 行ごとの差は, モデル - 相手
+    # 行ごとの差はモデル - 相手
     diff = model_rows.double() - rival_rows.double()
     row = {
         "metric": TRIVIAL_METRIC, "metric_name": TRIVIAL_METRIC_NAME,
@@ -1159,7 +1159,7 @@ def position_metric_rows(
     座標の列をまとめて, 平均位置誤差で相手と比べた評価の表の行を作る
     関数
 
-    行ごとの値は, 予測した座標と正解の座標のユークリッド距離 (座標の列が
+    行ごとの値は予測した座標と正解の座標のユークリッド距離 (座標の列が
     1 つなら絶対誤差). 列の名前は座標の列の名前を「, 」でつないだもの
 
     Parameters
@@ -1593,7 +1593,7 @@ def evaluate_interval(
 '''
 
 # 分類のテンプレートと出力の部品「クラス」で使う, 陽性クラスを読む関数. 問題の
-# 陽性クラスは, データに書いてある値で答える (候補も確認もその値).
+# 陽性クラスはデータに書いてある値で答える (候補も確認もその値).
 # 前処理が目的の列の値を変えたデータセットでは, 元の値に同じ手順をかけて,
 # どのクラスになったかを求める. 種類の多い値を条件で分けたときは, 条件で付けた
 # 値として読む. 決められなければ, 学習を始める前に止める
@@ -1604,15 +1604,15 @@ POSITIVE_READING = '''
 TARGET_DATA = $target_data
 
 # 目的の列にかけても元の値が分かる前処理の手順 (ML-EDA). 上は値に触らない
-# もの (目的の列が欠損の行は, 前処理の前に除かれる), 下は値の書き方をそろえる
-# か行を選ぶだけのもの. ほかの手順は, 値を作り替えるものとみる. 表を整える
+# もの (目的の列が欠損の行は前処理の前に除かれる), 下は値の書き方をそろえる
+# か行を選ぶだけのもの. ほかの手順は値を作り替えるものとみる. 表を整える
 # 手順 (TABLE_STEPS) は, 元のデータの表にかける
 UNTOUCHED_STEPS = ("datetime_parts", "drop_duplicates", "drop_missing",
                    "fill_dates", "impute", "lag", "lead", "neighbor_rows")
 SPELLING_STEPS = ("cast", "filter_rows", "normalize_text")
 TABLE_STEPS = ("aggregate_rows", "fill_dates")
 
-# 値の種類がこれより多い列は, 値がそのままクラスになる列ではなく量とみる
+# 値の種類がこれより多い列は値がそのままクラスになる列ではなく量とみる
 # (ML-EDA が整数の列をカテゴリとみなす上限と同じ)
 CLASS_KINDS = 10
 
@@ -1674,7 +1674,7 @@ def matched_name(answer: str, names: list[str]) -> Optional[str]:
     陽性クラスの答えと同じ値を, 並びから選ぶ関数
 
     同じ文字が無ければ, 数として同じもの (1 と 1.0, 全角の数字) を選ぶ.
-    01 と 1 は, 並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
+    01 と 1 は並びに 0 で始まる番号が無いときだけ同じとみる (CSV の 01 は
     数の 1 として読まれるため)
 
     Parameters
@@ -1891,7 +1891,7 @@ def gathered_pairs(frame: pd.DataFrame, dataset: Dataset) -> pd.DataFrame:
         parts.append((kind, values[held]))
         rest = rest[~held[rest.index]]
 
-    # 残りは, ほかの値の行があるまとまりと, 0 だけのまとまり (元のデータに 0 も,
+    # 残りはほかの値の行があるまとまりと, 0 だけのまとまり (元のデータに 0 も,
     # 0 で埋めた日も無ければ, 値が全て欠損したまとまり)
     other = shaped_values((column.notna() & (column != 0)).astype(int), frame,
                           dataset, True)[rest.index] == 1
@@ -2078,7 +2078,7 @@ def positive_label(
     陽性クラスの答えが, データセットのどのクラスかを決める関数
 
     データに書いてある値として読む. 条件で列を作る手順が付けた値として読む
-    のは, その値がデータに無いときと, 種類の多い値を条件で分けたとき. どちら
+    のはその値がデータに無いときと, 種類の多い値を条件で分けたとき. どちら
     とも読めて違うクラスになるなら, 決めない
 
     Parameters
@@ -2124,7 +2124,7 @@ def positive_label(
     ):
         named = set()
 
-    # 書いてある値に決めるのは, 条件で付けた値として読んでも同じクラスか, 値の
+    # 書いてある値に決めるのは条件で付けた値として読んでも同じクラスか, 値の
     # 1 種類ずつがクラスになったか, ほかの値の混ざらないクラスになったとき
     single = not many and all(len(texts) == 1 for texts in groups.values())
     if len(labels) == 1 and (
@@ -2133,7 +2133,7 @@ def positive_label(
         return labels.pop(), value, ""
 
     # 条件で付けた値に決めるのは, 書いてある値に無いとき (元の値が分からない
-    # ときの数は, どちらの数か分からないので除く), 答えの値の行のあるまとまり
+    # ときの数はどちらの数か分からないので除く), 答えの値の行のあるまとまり
     # だけがそのクラスになったとき (行の集計), 種類の多い値を分けたとき. ただし
     # 1 種類だけを分け, その値と, 条件に合わない行に付けた値が同じなら, どちら
     # のことか分からない (0 なら 1, ほかは 0 と分けて, 0 と答えたとき)
@@ -2248,7 +2248,7 @@ def split_reason(
         理由と直し方
     """
     # クラスごとの元の値と, そのクラスを選べる答え (条件の手順の数でない名前,
-    # 1 種類だけの元の値, 条件の手順の数の順). 合計などで集計した行は, 元の値
+    # 1 種類だけの元の値, 条件の手順の数の順). 合計などで集計した行は元の値
     # では言えない
     word = "集計した後の値" if any(
         spec["op"] == "aggregate_rows" and covers(spec, dataset.target)
@@ -2281,7 +2281,7 @@ def split_reason(
         "split": f"が, 前処理の{step}でどのクラスになったかを決められません "
                  "(行の集計でまとめた後の値で分けているので, この値の行の"
                  "あるまとまりが, どちらのクラスにもあります). ",
-        "merged": f"は, 前処理の{step}で, ほかの値と同じクラスになって"
+        "merged": f"は前処理の{step}で, ほかの値と同じクラスになって"
                   "います. ",
         "lost": f"が, 前処理の{step}でどのクラスになったかを決められません "
                 "(プロジェクトに元のデータが無いか, データセットを作った"
@@ -2405,9 +2405,9 @@ def gathered_fix(kinds: list) -> tuple[str, str]:
     tail: str
         データセットを書き出し直した後にすることの文 (無ければ空)
     """
-    # いちばん大きい値なら最大, いちばん小さい値なら最小. 0 は, 0 だけの
+    # いちばん大きい値なら最大, いちばん小さい値なら最小. 0 は 0 だけの
     # まとまりのことか, 0 が 1 つでもあるまとまりのことかで直し方が変わる
-    # (文字の列は, 最大と最小で集計できない)
+    # (文字の列は最大と最小で集計できない)
     names = class_names(kinds)
     value = matched_name(POSITIVE_CLASS, names)
     numbers = [float(name) for kind, name in zip(kinds, names)
@@ -2659,7 +2659,7 @@ def save_trivial(
     """
     # 学習用の分割だけから決める最頻値 (同じ数なら番号の小さい方)
     split = "test" if "test" in dataset.frames else "valid"
-    # 相手がいつも返す答えは, データセットのクラスのまま書く. 推論の段階が,
+    # 相手がいつも返す答えはデータセットのクラスのまま書く. 推論の段階が,
     # 推論パッケージのクラスとして読んで同じ相手と比べるため
     answer = int(torch.bincount(y_train).argmax())
     classes = dataset.info.get("classes") or []
@@ -2721,7 +2721,7 @@ $column_decision    save_untested(experiment, split, current)
         "(学習用の最頻値を常に返すモデル、今のやり方、学習済みの重みを元に"
         "一部か全体を微調整するときは頭だけ学習したモデル) が当てた行"
         "の数。問題で答えた今のやり方の accuracy は trivial_rate。指標の"
-        f"無い行は、1 行が 1 つの相手です。{METRIC_NOTE}"
+        f"無い行は 1 行が 1 つの相手です。{METRIC_NOTE}"
         f"{current_note(rows, current)}"
     )
 
@@ -2755,7 +2755,7 @@ def save_outcomes(
     2 クラスで陽性クラスが分かるとき, 正解と答えの組ごとの行の数を,
     見逃しと空振りの表 (evaluations/outcomes_<分割>.json. 1 行) に書く関数
 
-    答えは, 問題の損得から決めた境目 (THRESHOLD) があれば陽性クラスの
+    答えは問題の損得から決めた境目 (THRESHOLD) があれば陽性クラスの
     確率と境目で決め, 無ければ予測が最も大きいクラスにする
 
     Parameters
@@ -2873,7 +2873,7 @@ def save_decision(
     モデルの答えどおりに行動した損得と比べる相手の損得の差を, 損の差の
     表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
-    行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手は, いつも行動
+    行動は推論の段階と同じ境目 (THRESHOLD) で決める. 相手はいつも行動
     する場合, いつも行動しない場合, 今のやり方 (比べられる場合. 今の
     やり方の値が分かる行だけで数える), 足した相手 (相手の確率から
     同じ境目で行動を決める). 2 クラスで陽性クラスがクラスに
@@ -3029,7 +3029,7 @@ COUNTED_DECISIONS = ("quantity", "select", "triage")
 UNCOUNTABLE = {
     "uplift": "行動の効果を確率の差で書いた「対象を選ぶ」課題は、まだ損得で数え"
     "られません。",
-    "content": "画像や文などの中身から学ぶ課題で、列の名前で書いた損得は、まだ"
+    "content": "画像や文などの中身から学ぶ課題で、列の名前で書いた損得はまだ"
     "数えられません。",
 }
 
@@ -3409,7 +3409,7 @@ def save_quantity(
     推論の段階と同じ決め方で置いた量の損と, 比べる相手の損の差を, 損の差
     の表 (evaluations/decision_<分割>.json. 1 行が 1 つの相手) に書く関数
 
-    相手は, 予測を使わずに学習用の分位点から決める場合 (quantile_rival) と,
+    相手は予測を使わずに学習用の分位点から決める場合 (quantile_rival) と,
     今のやり方 (比べられる場合. 今のやり方の値が分かる行だけで
     数え, 今ある量より少なければ今ある量). 正解の列が複数か, 行が無ければ
     書かない
@@ -3792,8 +3792,8 @@ def save_column_decision(
     行ごとの損得で, モデルの答えどおりに行動した損得と, 相手の損得を数える.
     差はその行ごとの差 (モデル − 相手). 行動と損得は推論の段階と同じ関数
     (ML-Inference の decide_triage, decide_select と realized) で決める.
-    数えるのは, 損得の値が元のデータから分かり, 推論の段階が決める行
-    (amounts_of で欠けていない行) だけ. 相手は, いつも行動する場合,
+    数えるのは損得の値が元のデータから分かり, 推論の段階が決める行
+    (amounts_of で欠けていない行) だけ. 相手はいつも行動する場合,
     いつも行動しない場合, 予測を使わずに決める場合 (どの行の確率も学習用の
     当たりの割合にして, モデルと同じ決め方で行動を決める. 損得が行ごとに
     違うと, 何も学べていないモデルでも, 損得に合わせて行動を変えるだけで,
@@ -4193,7 +4193,7 @@ def open_names(
         だけの子は除く
     """
     # 子の名前は nodes.<ノード>.<子>. transformer の本体は全ての層が 1 つの
-    # 層の並びにまとまるので, 最後の層に下りる. 層の並びの無いものは, 部分
+    # 層の並びにまとまるので, 最後の層に下りる. 層の並びの無いものは部分
     # モデルの nodes のような 1 つだけの入れ物を下りて最後の 2 つの子
     names = []
     for name in based:
@@ -4213,7 +4213,7 @@ def open_names(
         names += opened[-2:]
 
     # 前にある部品と重みを共有する子 (語の埋め込みと同じ重みの lm_head など)
-    # は, 自分の名前のパラメータが無いので除く
+    # は自分の名前のパラメータが無いので除く
     own = {name for name, _ in model.named_parameters()}
     names = [name for name in names if is_used(name, own)] or names
 
@@ -4255,7 +4255,7 @@ def set_trainable(
         のに, 学習済みの重みのうち計算に使うものを 1 つも学習しないか (idle),
         train.log に書いておくこと (notes)
     """
-    # 名前の接頭辞は, 同じ名前かその下の名前に当たる
+    # 名前の接頭辞は同じ名前かその下の名前に当たる
     method = method or METHOD
     opened, moved, notes = [], None, []
     if method == "partial":
@@ -4425,7 +4425,7 @@ def rate_problem(spec: Path, path: Path, based: list[str]) -> Optional[str]:
                 f"定義のノード {name} は {rate} Hz の音声を受け取りますが "
                 "(sampling_rate), データセットのレシピに周波数をそろえる手順 "
                 "resample が無いので, 合っているかを確かめられません. 違う周波"
-                "数の音声は, 高さと速さの違う音として読みます. データの分析の"
+                "数の音声は高さと速さの違う音として読みます. データの分析の"
                 f"段階で resample の rate を {rate} にして書き出し直すことを"
                 "勧めます"
             )
@@ -4433,7 +4433,7 @@ def rate_problem(spec: Path, path: Path, based: list[str]) -> Optional[str]:
             problem = problem or (
                 f"データセットの音声は {rates[-1]} Hz にそろえてありますが, "
                 f"定義のノード {name} は {rate} Hz の音声を受け取ります "
-                "(sampling_rate). 違う周波数の音声は, 高さと速さの違う音と"
+                "(sampling_rate). 違う周波数の音声は高さと速さの違う音と"
                 "して読みます. データの分析の段階でレシピの resample の rate "
                 f"を {rate} にして書き出し直すか, モデルが {rates[-1]} Hz の"
                 f"音声で学習したものなら, ノード {name} の sampling_rate を "
@@ -4457,7 +4457,7 @@ def linked_nodes(
         定義の入力の名前
     through: bool = False
         重みの無い部品 (op.Stack など) の後ろもたどるか. 番号とマスクを 1 つに
-        重ねて渡す文のモデルで, 相手を見つけるため. 画像は, 部品で値を直して
+        重ねて渡す文のモデルで, 相手を見つけるため. 画像は部品で値を直して
         から別のモデルに渡せるので, たどらない
 
     Returns
@@ -4555,7 +4555,7 @@ def recipe_problem(
         名前が違うか, どちらもハッシュのバージョンが違えば止める文 (無ければ
         None. バージョンを比べられなければ METHOD_NOTES に文を足す)
     """
-    # 比べる相手は, 同じ順の定義の入力に線でつながり model_name を持つノード
+    # 比べる相手は同じ順の定義の入力に線でつながり model_name を持つノード
     definition = load_spec(spec)
     sources = [str(name) for name in definition.get("inputs") or {}]
     nodes = definition.get("nodes") or {}
@@ -4685,7 +4685,7 @@ def weights_names(spec: Path, based: list[str]) -> str:
     ----------
     text: str
         「ノード: 重みの名前」を「, 」でつないだ文字 (SHOWN_NODES まで).
-        重みの名前は, 外部の重みは保存場所かファイル, 引数で読む重みは
+        重みの名前は外部の重みは保存場所かファイル, 引数で読む重みは
         model_name などの名前. 手元のディレクトリはディレクトリの名前だけ
     """
     nodes = load_spec(spec).get("nodes") or {}
@@ -5294,7 +5294,7 @@ def spec_errors(spec: Path) -> list[str]:
     Returns
     ----------
     errors: list[str]
-        エラーメッセージ (無ければ空. 外部の重みのファイルが読めるかは, 組み立てる
+        エラーメッセージ (無ければ空. 外部の重みのファイルが読めるかは組み立てる
         ときに分かる)
     """
     # 読めない定義もエラーとして返る (例外にならない)
@@ -5482,7 +5482,7 @@ $compare
             f"「{row['name']}」" for row in MISSING["rows"]
         ))
         print(f"学習は終わり, 推論パッケージは {run_dir / 'inference'} に出来て"
-              f"います. ただし, 評価のうち{names}は, 途中でエラーが出たので"
+              f"います. ただし, 評価のうち{names}は途中でエラーが出たので"
               "できていません. 学習し直す前に, エラーの内容を "
               f"{run_dir / 'train.log'} で確かめてください")
         sys.exit(1)
@@ -5563,13 +5563,13 @@ CONTENT_DATA = {
               "`min`, `max` など) は学習に使わない. レシピの 1 件ごとの"
               "前処理 (`item_steps`) の `standardize_array` で, チャンネル"
               "ごとに学習用の平均と標準偏差で標準化する. 件ごとに大きさが"
-              "違う配列は, 切り出すか間引いてそろえてから保存し直す"),
+              "違う配列は切り出すか間引いてそろえてから保存し直す"),
     "complex": ("学ぶのは 1 件の複素数の配列の中身で, 読み込みが作る表の列 "
                 "(`path`, `min`, `max` など) は学習に使わない. レシピの 1 件"
                 "ごとの前処理 (`item_steps`) の `standardize_array` で, "
                 "チャンネルごとに, 学習用の大きさの二乗平均平方根 (RMS) で"
                 "割る (位相が変わらないように平均は引かない). 件ごとに配列の"
-                "形が違うデータは, 切り出すか間引いてそろえてから保存し直す"),
+                "形が違うデータは切り出すか間引いてそろえてから保存し直す"),
 }
 
 # 学習済みの重みを元に学ぶときだけ, README のデータの分析と入力の形の案内に
@@ -5584,7 +5584,7 @@ BASED_CONTENT_DATA = {
 }
 BASED_CONTENT_INPUTS = {
     "audio": ("学習済みのモデルの特徴の抽出 (`pretrained_feature_extractor`) を"
-              "かけた音声は, 入力の名前と形がそのモデルで決まる (Whisper は "
+              "かけた音声は入力の名前と形がそのモデルで決まる (Whisper は "
               "`input_features` の `[None, 80, 3000]`)"),
 }
 
@@ -5609,7 +5609,7 @@ CONTENT_INPUTS = {
              "語彙に無い語 `<unk>` を含む. モデルの作成・選定の段階の「データ"
              "セットから入力と出力を作る」は入力に直につながる埋め込みの数"
              "をこれにする). 学習済みのモデルの tokenizer (`pretrained_tokenizer`)"
-             " で番号にした文は, 入力が `input_ids` と `attention_mask` の 2 つ"
+             " で番号にした文は入力が `input_ids` と `attention_mask` の 2 つ"
              " (どちらも `[None, トークン列の長さ]` の int64. 語彙は学習済みの"
              "モデルのもので, `vocabulary` は無い). 書き出した 1 件の配列 "
              "`(2, トークン列の長さ)` の 0 行目と 1 行目を, train.py が 2 つの"
@@ -5814,7 +5814,7 @@ def positive_text(problem: dict) -> Optional[str]:
     ----------
     text: Optional[str]
         答えたままの文字 (答えていなければ None). 1 と 1.0 や 1 と 01 が同じ
-        値かは, データの値と照らす学習のスクリプトが決める
+        値かはデータの値と照らす学習のスクリプトが決める
     """
     positive = active_value(problem, f"{PART}.positive")
     text = None if positive in (None, "") else label_text(positive)
@@ -5895,7 +5895,7 @@ def quantity_costs(decision: Optional[dict]) -> Optional[dict]:
     ----------
     costs: Optional[dict]
         under_cost, over_cost, stock (書かなければ 0), step (書かなければ
-        1). 刻みの他は, 列の名前で書いた項目なら列の名前のまま. 量を決める
+        1). 刻みの他は列の名前で書いた項目なら列の名前のまま. 量を決める
         型でないか, 損得が欠けているか, 損が 2 つとも 0 か, 刻みが 0 以下
         なら None
     """
@@ -5945,7 +5945,7 @@ def payoff_columns(decision: Optional[dict]) -> Optional[list[str]]:
         名前で書いたときだけ返す. 損得を全て数で書いたときと, 条件に合わ
         ないときは None
     """
-    # 量を決める型は, 損と今ある量 (quantity_costs と同じ条件)
+    # 量を決める型は損と今ある量 (quantity_costs と同じ条件)
     costs = quantity_costs(decision)
     if costs is not None:
         named = [value for value in costs.values() if isinstance(value, str)]
@@ -6751,7 +6751,7 @@ def metric_constants(
     name = TRIVIAL_METRIC_NAMES.get(metric or "")
     whole = metric == "position_error"
     note = "" if name is None else (
-        f"指標のある行は、問題の設定で選んだ{spaced(name)}で、"
+        f"指標のある行は問題の設定で選んだ{spaced(name)}で、"
         + ("座標の列をまとめて、モデルと相手を比べた結果です。" if whole
            else f"モデルと相手を{place}比べた結果です。")
         + f"差はモデル − 相手で、{unit}{spaced(ROW_DIFFS[metric])}の平均"
@@ -7135,7 +7135,7 @@ def project_readme(
             "値から先の値を当てる形になる"
         )
 
-    # 複素数の配列は, 標準化のしかたとモデルの入力が実数の配列と違う
+    # 複素数の配列は標準化のしかたとモデルの入力が実数の配列と違う
     kind = content_kind(stages)
     if (data.get("complex") or {}).get("input"):
         kind = "complex"
@@ -7195,7 +7195,7 @@ def project_readme(
         *score_lines(problem),
         "4. **推論**: 実験の中の `inference/` を登録する. "
         + default_decision_text(problem, dropped)
-        + (f". 予測するのは, 決める時点の行から {horizon} 期先の値"
+        + (f". 予測するのは決める時点の行から {horizon} 期先の値"
            if horizon else ""),
         *action_lines(problem),
         "", "`train.py` は出発点なので, 問題に合わせて書き足す. 問題を変えた"
@@ -7296,32 +7296,32 @@ def based_lines(problem: dict) -> list[str]:
         "`weights: IMAGENET1K_V1`, `num_classes` は空) の後ろに "
         "`nn.Linear` (`in_features: 1000`, `out_features` はクラスの数). "
         "モデルの作成・選定の段階で, 同梱の例 "
-        "`pretrained_image_classifier` として開ける. 画像の回帰は, "
+        "`pretrained_image_classifier` として開ける. 画像の回帰は "
         "`out_features` を正解の列の数にした同梱の例 "
         "`pretrained_image_regressor`. データの分析の段階で, 画像に学習済みの"
         "モデルの前処理器 (`pretrained_image_processor`) をかけたときは, "
         "前処理器と同じモデルの本体 (`hf.AutoVisionModel`) を読む同梱の例 "
         "`hf_image_classifier` (分類) か `hf_image_regressor` (回帰) を使う "
-        "(入力は `pixel_values`. 前処理の大きさと正規化は, 別のモデルの重みと"
-        "は合わない). 文の分類は, `hf.AutoModel` (BERT) "
+        "(入力は `pixel_values`. 前処理の大きさと正規化は別のモデルの重みと"
+        "は合わない). 文の分類は `hf.AutoModel` (BERT) "
         "の文全体の表現 (`pooler_output`) の後ろに `nn.Linear` を置いた"
         "同梱の例 `bert_classifier` (入力は `input_ids` と "
         "`attention_mask`. 文はデータの分析の段階で, 学習済みの重みと同じ"
         "モデルの tokenizer で番号にする `pretrained_tokenizer` の手順を"
-        "通す). 音声の分類は, `hf.AutoAudioModel` (Whisper の tiny) の"
+        "通す). 音声の分類は `hf.AutoAudioModel` (Whisper の tiny) の"
         "エンコーダーが出す隠れ状態をフレームで平均し, `nn.BatchNorm1d` で"
         "そろえてから `nn.Linear` を置いた同梱の例 "
         "`pretrained_audio_classifier` (入力は `input_features`. "
         "音声はデータの分析の段階で, 学習済みの重みと同じモデルの特徴の抽出 "
         "`pretrained_feature_extractor` を通す)",
-        "    - train.py は, 出力先を作る前に, データセットのレシピの "
+        "    - train.py は出力先を作る前に, データセットのレシピの "
         "`pretrained_tokenizer`, `pretrained_feature_extractor`, "
         "`pretrained_image_processor` のモデルの"
         "名前とバージョンを, 入力につながる学習済みの重みを読むノードの "
         "`model_name` と `revision` と比べる. 名前が違えば止まる. バージョン"
-        "は, どちらもコミットのハッシュなら違えば止まる. どちらか一方でも"
+        "はどちらもコミットのハッシュなら違えば止まる. どちらか一方でも"
         "ハッシュでなければ比べられないので, 止めずに train.log に書く",
-        f"    - train.py は, {scope}. 学習済みの重みを読むノードが無ければ止まる. "
+        f"    - train.py は{scope}. 学習済みの重みを読むノードが無ければ止まる. "
         "止めたノードの BatchNorm の統計も止めるなら, 定義のそのノードに "
         "`eval_mode: true` を書く",
     ]
@@ -7483,7 +7483,7 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
 
     答えの組で書き出せない理由 (pair_reason) を先に見る. 次に, 受け渡し
     の値を作れるか (骨組みを組めない確認の error が無いか) を確かめる.
-    答えの組の理由は, まだ答えていない問いが残っていても, 答えた問いだけ
+    答えの組の理由はまだ答えていない問いが残っていても, 答えた問いだけ
     で決まるなら返す (答えていない問いの催促より前に出すため).
     「それでも書き出す」と指定すれば書き出せる error (open_errors) は
     含めない
@@ -7530,7 +7530,7 @@ def project_finding(
     答えの組で骨組みを書き出せない理由を, 確認の 1 件の形で返す関数
 
     check には入れない (check を使う export_stages を, この関数が呼ぶ
-    ため). 場所は, 理由を直すために変える問いの識別子. 文は project_error
+    ため). 場所は理由を直すために変える問いの識別子. 文は project_error
     と同じ理由 (「。」で閉じる). 答えていない問いの催促と, 確認の error で
     渡せない理由は返さない (check の項目に既に出ているため). まだ答えて
     いない問いがあっても, 答えた問いだけで理由が決まれば返す
@@ -7554,7 +7554,7 @@ def project_finding(
         答えの組で書き出せるか, 段に分けた問題で段を選ばなければ None.
         合うテンプレートが無い問題も, 直す所は無いので None
     """
-    # 段に分けた問題は, 選んだ段を取り出して見る (段を選ばなければ見ない)
+    # 段に分けた問題は選んだ段を取り出して見る (段を選ばなければ見ない)
     whole = upgrade_problem(problem)
     upgraded = whole
     index: Optional[int] = None
@@ -7588,8 +7588,8 @@ def project_finding(
 
 # 合うテンプレートが無い問題を書き出そうとしたときの文
 OWN_MESSAGE = (
-    "合うテンプレートが無いので、学習のコードは書き出しません。書いた課題の形は、要約"
-    "の文で確認できます。学習のコードが要るなら、「学習のコードは、どのテンプレートか"
+    "合うテンプレートが無いので、学習のコードは書き出しません。書いた課題の形は要約"
+    "の文で確認できます。学習のコードが要るなら、「学習のコードはどのテンプレートか"
     "ら始めますか」で「式で組み立てる」を選ぶと、使うものと式を書いて書き出せ"
     "ます。近いテンプレートが出ていれば、それを選んでも書き出せます。"
 )
@@ -7598,8 +7598,8 @@ OWN_MESSAGE = (
 UNMATCHED_SOURCES = ("objective", "instruction")
 
 # 「自分自身」でも予測のテンプレートが使えない, 正解の種類. テンプレートは正解のファイルと
-# 比べる. ほかの種類は, 記録の先の値や, 雑音を足す前の音が正解になる.
-# 数値の配列は, 入力とは別に用意した正解の配列とだけ比べる
+# 比べる. ほかの種類は記録の先の値や, 雑音を足す前の音が正解になる.
+# 数値の配列は入力とは別に用意した正解の配列とだけ比べる
 UNMATCHED_SELF = ("mask", "point_cloud", "array")
 
 # 書き出す骨組みの型を決める問い (答えていないうちは, 答えの組で書き出せない
@@ -7624,7 +7624,7 @@ def pair_reason(
         受け渡しの値を作れる (答えていない必須の問いも確認の error も無い)
         場合は True. False なら, 変える問いと型を決める問いに答えていて,
         それらの問いに確認の error が無い理由だけを返す (選択肢に無い値
-        などは, check の error が先に伝えるため)
+        などは check の error が先に伝えるため)
     found: list[dict]
         同じ問題の設定の check の結果
 
@@ -7678,7 +7678,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         reason = (f"{PART}.role", OWN_MESSAGE)
         return reason
 
-    # 式で組み立てる問題は, 書いた式と, グラフの枚数で決まる
+    # 式で組み立てる問題は書いた式と, グラフの枚数で決まる
     if is_composed(problem):
         reason = compose_reason(problem)
         return reason
@@ -7708,7 +7708,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     if reason is not None:
         return reason
 
-    # 許容範囲に入った割合は, 成功とみなすずれの上限を数で学習の
+    # 許容範囲に入った割合は成功とみなすずれの上限を数で学習の
     # スクリプトに書くので, 上限が正の数でないと組めない
     tolerance = tolerance_of(problem)
     if active_value(problem, f"{PART}.evaluation.metric") == (
@@ -7725,7 +7725,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
                       "ずれの上限を座標と同じ単位の正の数で書いてください。")
         else:
             reason = (f"{PART}.evaluation.metric",
-                      "許容範囲に入った割合は、出力の形が「座標」の回帰で"
+                      "許容範囲に入った割合は出力の形が「座標」の回帰で"
                       "だけ選べます。最良を選ぶ指標か、出力の形を選び直して"
                       "ください。")
         return reason
@@ -7739,7 +7739,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         reason = (f"{PART}.method",
                   f"作り方が「{method_label(method)}」のテンプレートを書き出せるのは、"
                   f"{method_places(method)}の場合だけです。この型のテンプレート"
-                  "は、学習済みのモデルの重みを読み、学習する範囲を決める形をまだ"
+                  "は学習済みのモデルの重みを読み、学習する範囲を決める形をまだ"
                   "持たないためです。作り方を「一から学習」に変えると書き出"
                   "せます。")
         return reason
@@ -7759,7 +7759,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
 
     # 列の予測と, 予測の画像の領域と点群と異常と, 生成の画像と表と,
     # 並べると, まとめると, 効果の見積もりの方策と今ある記録からの効果の
-    # 見積もりだけ. 型を変えるのは, 正解の種類を問うなら正解の種類, 効果
+    # 見積もりだけ. 型を変えるのは正解の種類を問うなら正解の種類, 効果
     # の見積もりなら集め方, どちらでもないなら役割
     generate = is_generate_part(problem)
     policy = is_policy_part(problem)
@@ -7866,7 +7866,7 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
                   "読みます。")
         return reason
 
-    # 直す問いは, 役割が違えば役割, 入れたデータの種類が違えばデータ.
+    # 直す問いは役割が違えば役割, 入れたデータの種類が違えばデータ.
     # データを入れていなければ正解の種類 (答えていない問いより先に伝える
     # ため)
     pair = ASSEMBLY_PAIRS[name]
@@ -7885,7 +7885,7 @@ def assembly_reason(problem: dict) -> Optional[tuple[str, str]]:
              if kind == "array" and attached and content == "table" else "")
     reason = (key,
               f"出力の形が{OUTPUT_NAMES.get(str(output), output)}のテンプレートを"
-              f"書き出せるのは、役割が「{ROLE_NAMES[pair['role']]}」で入れた"
+              f"書き出せるのは役割が「{ROLE_NAMES[pair['role']]}」で入れた"
               f"データが{accepted}の場合だけです (今は役割が"
               f"「{ROLE_NAMES.get(str(role), role)}」、{now})。{table}")
 
@@ -7992,7 +7992,7 @@ def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
     """
     予測するの役割で, 正解と比べずに学ぶために書き出せない理由を返す関数
 
-    予測のテンプレートは, 用意した正解と比べて学ぶ. 再描画の誤差などの目的の式で
+    予測のテンプレートは用意した正解と比べて学ぶ. 再描画の誤差などの目的の式で
     学ぶ課題に, 正解の点群と比べる学習のコードを書き出さないため
 
     Parameters
@@ -8018,7 +8018,7 @@ def unmatched_reason(problem: dict) -> Optional[tuple[str, str]]:
     label = choice_label(TARGET_SOURCES, source, short=True)
     reason = (key,
               f"正解の出どころが{label}の予測には、テンプレートがまだありません。予測"
-              "のテンプレートは、用意した正解と比べて学ぶためです。正解を用意できる"
+              "のテンプレートは用意した正解と比べて学ぶためです。正解を用意できる"
               "なら、正解の出どころを選び直してください。用意しないなら、"
               f"正解の代わりに小さくする式を書けます。{COMPOSE_STEP}")
 
@@ -8393,7 +8393,7 @@ def policy_reason(problem: dict) -> Optional[tuple[str, str]]:
     message = None
     if collect == "log":
         key = f"{PART}.collect"
-        message = ("方策のテンプレートは、環境で行動を試して学びます。今ある記録だけか"
+        message = ("方策のテンプレートは環境で行動を試して学びます。今ある記録だけか"
                    f"ら学ぶなら、役割を「{ROLE_NAMES['compose']}」にすると、式"
                    "の例から始められます。試せる環境があるなら、行動の結果の集"
                    "め方を、実際に試すかシミュレータにしてください。")
@@ -8793,7 +8793,7 @@ def next_steps(
     """
     書き出した後にすることを, 順に返す関数
 
-    書き出す README の「次にすること」と同じ手順. 画面は, この並びをそのまま
+    書き出す README の「次にすること」と同じ手順. 画面はこの並びをそのまま
     出せば README と食い違わない
 
     Parameters
@@ -9333,7 +9333,7 @@ def first_network(config: dict) -> Optional[str]:
     式で組み立てる課題の config から, 初めに書いたモデルの定義の場所を読む関数
 
     自分で形を決めるモデルがあれば, 学習済みのモデルより先にする (学習済みのモデルの定
-    義は, 名前だけなので直す所が無い)
+    義は名前だけなので直す所が無い)
 
     Parameters
     ----------
@@ -9381,7 +9381,7 @@ def record_project(
     updated: dict
         project (path, dataset, model_spec. どれも絶対パス. モデルの定義を
         config に書いていなければ model_spec は None. 式で組み立てる課題で
-        は, 初めに書いたモデルの定義) を入れた問題の設定
+        は初めに書いたモデルの定義) を入れた問題の設定
 
     Raises
     ----------

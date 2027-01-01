@@ -42,7 +42,7 @@ def settle_kinds(
     ----------
     None
     """
-    # 文として読む列は, 番号に直すと読めなくなる
+    # 文として読む列は番号に直すと読めなくなる
     written = set(reading.text_columns)
     kinds = {name: trait["names"] for name, trait in traits.items()
              if "names" in trait and name not in written}
@@ -232,7 +232,7 @@ def parsed(reading: Reading, text: str) -> Optional[ast.expr]:
     Returns
     ----------
     tree: Optional[ast.expr]
-        構文木 (読めない式では None. 直す所は, 後の突き合わせで伝える)
+        構文木 (読めない式では None. 直す所は後の突き合わせで伝える)
     """
     try:
         tree = parse_formula(text, reading.models, mixed=True)
@@ -334,7 +334,7 @@ def spliced(text: str, changes: Mapping[tuple[int, int], str]) -> str:
     if not changes:
         return text
 
-    # 構文木の位置は, UTF-8 にしたときの何文字目か
+    # 構文木の位置は UTF-8 にしたときの何文字目か
     spelled = clean_text(text).encode()
     for (start, end), fixed in sorted(changes.items(), reverse=True):
         spelled = spelled[:start] + fixed.encode() + spelled[end:]
@@ -650,7 +650,7 @@ def apart_text(reading: Reading, first: str, second: str) -> str:
     """
     text = (
         "2 つの列には同じ名前がほとんど無いので、番号を別々に付けてあります (0 番"
-        f"は、{first} では「{reading.kinds[first][0]}」、{second} では「"
+        f"は {first} では「{reading.kinds[first][0]}」、{second} では「"
         f"{reading.kinds[second][0]}」)。"
     )
 
@@ -735,7 +735,7 @@ def kind_notes(reading: Reading) -> list[Fault]:
         if same:
             notes.setdefault(name, Fault(
                 "names", *reading.lines["names", name], (
-                    f"「{same[0]}ごと」は、データの 1 件ごとに求める書き方なので"
+                    f"「{same[0]}ごと」はデータの 1 件ごとに求める書き方なので"
                     f"、{same[0]} の列の種類ごとではありません。種類ごとに求め"
                     "るなら、入れるデータの列の名前を、「〜の名前」のように変え"
                     "てください。1 件ごとなら、このままで構いません。"

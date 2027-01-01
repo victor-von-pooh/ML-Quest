@@ -41,7 +41,7 @@ def note_squares(reading: Reading, book: Book) -> None:
         number, shown = reading.lines["terms", name]
         power = powers[0]
         message = (
-            f"{power} 乗した値を 0 にする条件は、破った量も {power} 乗で測りま"
+            f"{power} 乗した値を 0 にする条件は破った量も {power} 乗で測りま"
             f"す。{GAP:g} のずれが {GAP ** power:.3g} と小さく見え、守らせる力"
             f"も弱くなります。{power} 乗を外しても、条件の意味は同じです。"
         )
@@ -102,7 +102,7 @@ def without_powers(
     一番外側か, 掛け算の中にある偶数乗を外した式を返す関数
 
     足し算や関数の中の 2 乗を外すと, 条件の意味が変わる (「x^2 + y^2 = 0」や
-    「sum(x^2) = 0」は, 全ての値を 0 にする条件). 決まった数だけの 2 乗は, 外し
+    「sum(x^2) = 0」は, 全ての値を 0 にする条件). 決まった数だけの 2 乗は外し
     ても守りやすさが変わらない
 
     Parameters

@@ -43,7 +43,7 @@ def stacked_names(shapes: Shapes, tree: ast.expr) -> list[str]:
     """
     名前をそのまま横に並べた式から, 最後の軸の列の名前を返す関数
 
-    ML-Found は, 名前の数が列の数と違うと学習を始めない. 書いた人は名前を付けていな
+    ML-Found は名前の数が列の数と違うと学習を始めない. 書いた人は名前を付けていな
     いので, 必ず合うと分かる式だけで返す
 
     Parameters

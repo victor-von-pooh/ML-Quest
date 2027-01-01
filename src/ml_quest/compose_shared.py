@@ -60,8 +60,8 @@ class Change(NamedTuple):
 @dataclass
 class Scope:
     # 名前から, 指している値の番号, 一部だけを指すときの選んだ所, 名前を付けた回ごと
-    # の番号と, ただの数の名前. stale は, 一緒に変わった名前から, 直す所. taken は,
-    # 値の番号から, その値を受け取った名前か, def の外の名前. inner は, def の中の名前
+    # の番号と, ただの数の名前. stale は一緒に変わった名前から, 直す所. taken は,
+    # 値の番号から, その値を受け取った名前か, def の外の名前. inner は def の中の名前
     values: dict[str, int] = field(default_factory=dict)
     pieces: dict[str, Optional[Piece]] = field(default_factory=dict)
     turns: dict[str, int] = field(default_factory=dict)
@@ -73,9 +73,9 @@ class Scope:
 
 @dataclass
 class Effect:
-    # 1 つの決まりを呼ぶと起きること. changed は, 受け取る値か外の名前から, その値を
-    # 変える行. later は, 同じ名前から, 変えた後に読む外の名前. reads は, 読む外の名前
-    # の全て. shown は, 終わりの式がそのまま指す名前. faults は, 決まりの中の直す所
+    # 1 つの決まりを呼ぶと起きること. changed は受け取る値か外の名前から, その値を
+    # 変える行. later は同じ名前から, 変えた後に読む外の名前. reads は読む外の名前
+    # の全て. shown は終わりの式がそのまま指す名前. faults は決まりの中の直す所
     changed: dict[str, Fault] = field(default_factory=dict)
     later: dict[str, set[str]] = field(default_factory=dict)
     reads: set[str] = field(default_factory=set)
@@ -99,7 +99,7 @@ def shared_faults(
     Returns
     ----------
     faults: list[Fault]
-        値を変える行と, 直し方 (def の中の行は, 呼んだ所で別の名前が変わるときも,
+        値を変える行と, 直し方 (def の中の行は呼んだ所で別の名前が変わるときも,
         def の中の行を返す. 初めの 1 つだけ)
     """
     follower = Follower(texts, rules)
@@ -170,7 +170,7 @@ class Follower:
         """
         1 つの決まりの中をたどる関数
 
-        先に書いた決まりが後の決まりを呼ぶこともあるので, たどった結果は, 直す所も
+        先に書いた決まりが後の決まりを呼ぶこともあるので, たどった結果は直す所も
         含めて覚えておく
 
         Parameters
@@ -296,7 +296,7 @@ class Follower:
             ) else None
             if source:
                 yield Change(source, replace(row, message=(
-                    f"この行は、渡した {source.name} の値も変えます (inplace=Tr"
+                    f"この行は渡した {source.name} の値も変えます (inplace=Tr"
                     f"ue の働き)。{{}} を後でも使うので、{UNPLACED}"
                 )))
             if not isinstance(node, ast.Call) or not isinstance(
@@ -354,7 +354,7 @@ class Follower:
                 later, () if kept else {*names_in(tree, "")} - {*scope.inner}
             )
             effect.changed.setdefault(taken, replace(fault, message=(
-                f"この行は、{way} {{}} の値も変えます (PyTorch と NumPy の動き)。"
+                f"この行は {way} {{}} の値も変えます (PyTorch と NumPy の動き)。"
                 "{} をほかの所でも使っているので、" + (
                     f"「{fault.example}」と書いてください。" if fault.example
                     else UNPLACED
@@ -403,7 +403,7 @@ class Follower:
             pairs += [(name.id, part) for name, part in zip(names, parts)
                       if isinstance(name, ast.Name)]
 
-        # 値は, 名前を付け直す前のもの
+        # 値は名前を付け直す前のもの
         found = [(name, self.source(part, scope), is_count(part, scope))
                  for name, part in pairs]
         fresh, parted = next(self.fresh), len(pairs) > len(targets) and (
@@ -415,7 +415,7 @@ class Follower:
         for place, ((name, source, counted), number) in enumerate(
             zip(found, numbers)
         ):
-            # a, b = h.chunk(2, dim=1) の a と b は, 重ならない
+            # a, b = h.chunk(2, dim=1) の a と b は重ならない
             scope.pieces[name] = Piece(fresh, [ast.Constant(place)]) if (
                 parted
             ) else source.piece if source else None
@@ -468,7 +468,7 @@ class Follower:
         """
         names = {*names_in(tree, "")}
 
-        # r = h[:, :] の後の r は, 外の h を読む
+        # r = h[:, :] の後の r は外の h を読む
         names |= {scope.taken[number] for name, number in scope.values.items()
                   if name in names and number in scope.taken}
         names -= {*scope.inner}
@@ -569,7 +569,7 @@ def separate_texts(
     """
     関数に渡した inplace=True を除いた文を返す関数
 
-    式の値は, 新しい値を作るときと同じになる. 渡した値が変わる所は, 除く前に調べる
+    式の値は新しい値を作るときと同じになる. 渡した値が変わる所は除く前に調べる
 
     Parameters
     ----------
@@ -683,7 +683,7 @@ def is_passed(first: ast.expr, second: ast.expr) -> bool:
     Returns
     ----------
     passed: bool
-        言い切れれば True. 負の数は, 軸の長さが分からないので, 同じ書き方のときだけ
+        言い切れれば True. 負の数は軸の長さが分からないので, 同じ書き方のときだけ
         比べる
     """
     start = second.lower if isinstance(second, ast.Slice) else second
@@ -752,7 +752,7 @@ def names_in(tree: Optional[ast.stmt], plain: str) -> list[str]:
         行の構文木
     plain: str
         字の形をそろえた行. Python の文でない行では, 使っていそうな名前を全て返す
-        (モデルの行は, 受け取る値の名前を書くだけなので除く)
+        (モデルの行は受け取る値の名前を書くだけなので除く)
 
     Returns
     ----------

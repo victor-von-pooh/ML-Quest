@@ -1,7 +1,7 @@
 """
 言語モデルを調整した実験で, 測った値が何に近づいたかを見たものかを見分ける
 
-「正解の答え: ce(policy(qa, qa_mask), qa_labels)」のような値は, データの文が出や
+「正解の答え: ce(policy(qa, qa_mask), qa_labels)」のような値はデータの文が出や
 すくなったかを測る. モデルが書いた文は読まないので, 良い値になっても, 書く文の中
 身 (値段や日付など) が正しいとは言えない. ここでは, 何の文に近づけたかを見分ける
 だけにする. 伝える文は ml_quest.composed が持つ
@@ -55,7 +55,7 @@ def tuned_rows(config: Any) -> list[dict[str, Any]]:
     aims = [parse_formula(str(item["formula"]), models, True)
             for item in (parts.get("terms") or {}).values()]
 
-    # 途中の量の名前は, その式で使う名前に替えて数える
+    # 途中の量の名前はその式で使う名前に替えて数える
     origins: dict[str, set[str]] = {}
     for name, tree in trees.items():
         origins[name] = origins_of(tree, origins)
@@ -179,7 +179,7 @@ def seen_text(row: Mapping[str, Any], count: int) -> str:
     text: str
         画面の文
     """
-    start = "この値は、" if count == 1 else "これらの値は、"
+    start = "この値は" if count == 1 else "これらの値は"
     seen = (f"{row['toward']}と同じ言い方に近づいたかを見たもので、"
             if row["toward"] else "書いた式を計算したもので、")
 

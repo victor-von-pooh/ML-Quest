@@ -137,7 +137,7 @@ def join_fronts(cfg: Any, values: dict) -> dict:
     cfg: Any
         config (compose.sequences)
     values: dict
-        分割 1 つの, 名前を付けたデータ (会話の列は, 入れたままの値)
+        分割 1 つの, 名前を付けたデータ (会話の列は入れたままの値)
 
     Returns
     ----------
@@ -168,7 +168,7 @@ def split_fronts(cfg: Any, values: dict, ids: dict, lost: dict) -> None:
     cfg: Any
         config (compose.sequences と language)
     values: dict
-        分割 1 つの, 名前を付けたデータ (会話の列は, 入れたままの値)
+        分割 1 つの, 名前を付けたデータ (会話の列は入れたままの値)
     ids: dict
         続きの列の名前から, つないだ会話の番号の並びと, 正解にする所の印 (分
         けた並びに替え, 途中までの列を足す)
@@ -220,7 +220,7 @@ def number_talks(cfg: Any, tokenizer: Any, values: dict) -> tuple:
     tokenizer: Any
         tokenizer
     values: dict
-        分割 1 つの, 名前を付けたデータ (会話の列は, 入れたままの値)
+        分割 1 つの, 名前を付けたデータ (会話の列は入れたままの値)
 
     Returns
     ----------
@@ -251,7 +251,7 @@ def number_talks(cfg: Any, tokenizer: Any, values: dict) -> tuple:
             # 学習の画面は, 止まった理由に最後の 1 行を出す
             stop("このモデルでは、データの会話を学べません。", [
                 f"{error}今のモデルは {tokenizer.name_or_path} です。モデルの"
-                "名前は、問題の設定の「式で使うものは何ですか」で書き替えて、同"
+                "名前は問題の設定の「式で使うものは何ですか」で書き替えて、同"
                 "じ場所に書き出し直してください。"
             ])
         ids[name] = [[] for _ in talks[name]]

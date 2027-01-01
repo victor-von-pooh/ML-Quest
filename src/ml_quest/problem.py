@@ -473,10 +473,10 @@ def applies(problem: dict, question: dict) -> bool:
     # 条件の並びの全てで, 項目の値が等しいか, 並びに入るか, 答えたか.
     # any はその中のどれかを満たすか, none はどれも満たさないか, all は
     # その中の全てを満たすか. content は入力の種類が決まるか. has は複数
-    # 選ぶ問いの答えに, どれかの値が入るか. beside は, 画像などと一緒に置
+    # 選ぶ問いの答えに, どれかの値が入るか. beside は画像などと一緒に置
     # いた表の, 求めるか渡す列にできる列が, その数だけあるか (配列の課題で
-    # は, 求められる配列そのものも数える). along は, 点群と組にした点ごと
-    # の値が, goals は, そのうち求めたい値が, その数だけあるか. whole は,
+    # は求められる配列そのものも数える). along は点群と組にした点ごと
+    # の値が, goals はそのうち求めたい値が, その数だけあるか. whole は,
     # 1 件の中身の配列そのものを求めるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
@@ -548,7 +548,7 @@ def used_value(problem: dict, key: str) -> Any:
         代わりの答えか, その中の項目の値. 代わりの答えが無ければ, 保存
         されている答え (今の問題で必要な問いかどうかは見ない)
     """
-    # 代わりの答えの中の項目は, 点でつないだ残りの場所から
+    # 代わりの答えの中の項目は点でつないだ残りの場所から
     for name, item in IMPLIED.items():
         if (key == name or key.startswith(f"{name}.")) and applies(
             problem, item
@@ -580,7 +580,7 @@ def skips_payoff(problem: dict) -> bool:
     Returns
     ----------
     skips: bool
-        作る課題か知る課題で, 損得を聞かないか. 決める課題は, 役割や出力の
+        作る課題か知る課題で, 損得を聞かないか. 決める課題は役割や出力の
         ために損得を聞かない問題でも偽
     """
     skips = applies(problem, {"when": [BUILDS_OR_LEARNS]}) and not applies(
@@ -810,7 +810,7 @@ def holds_captures(problem: dict) -> bool:
         全てに深度のある撮影のフォルダか, 撮影と点群の対を書き出した
         データセットを入れているか
     """
-    # 書き出したデータセットは, 正解の種類で中身を見分ける
+    # 書き出したデータセットは正解の種類で中身を見分ける
     loader = get_value(problem, "data.loader")
     lacking = get_value(problem, "data.missing_depth")
     held = (loader == "capture" and not lacking) or (
@@ -854,9 +854,9 @@ def form_answers(problem: dict) -> dict:
     ----------
     answers: dict
         部品の名前 (form.py の AXES と traits) から答え (成果物
-        は, 答えが無ければ役割から決まるもの. 他は答えが無ければ None. 入力データ
-        は, グラフのデータを入れていれば, 答えにかかわらずグラフ). GIVEN に
-        は, 部品の問いで選んでいなくても, あると分かるもの, SHORT には, 選んで
+        は答えが無ければ役割から決まるもの. 他は答えが無ければ None. 入力データ
+        はグラフのデータを入れていれば, 答えにかかわらずグラフ). GIVEN に
+        は部品の問いで選んでいなくても, あると分かるもの, SHORT には, 選んで
         いても, 入れたデータに足りないもの
     """
     # 部品の名前は段の中の項目の名前と同じ
@@ -907,7 +907,7 @@ def form_values(
     values: Optional[list]
         選べる値の並び (テンプレートを決める部品の全てには答えていないか, 部品で
         絞らない問いなら None). 成果物を役割から補っている
-        問題では, 今の役割も選べ, ほかの細かい答えは, 強化学習だけを絞る
+        問題では, 今の役割も選べ, ほかの細かい答えは強化学習だけを絞る
     """
     # テンプレートを決める部品の全てに答えるまでは絞らない (役割から答えた問題の
     # 答えを, 部品に答える途中で消さないため)
@@ -956,7 +956,7 @@ def form_values(
         templates = role_rows(role, shown.pop() if len(shown) == 1 else None,
                               templates)
 
-    # 答えた正解の種類のテンプレート. 自動で入れる値は, 答えの全てに合うテンプレートから
+    # 答えた正解の種類のテンプレート. 自動で入れる値は答えの全てに合うテンプレートから
     templates = [item for item in templates if name == "target.kind"
                  or kind is None or item["kind"] in (None, kind)]
     if not also:
@@ -1018,7 +1018,7 @@ def imitates(problem: dict) -> bool:
     観測から動作を決める役割から自動で決まった, 実演をまねるテンプレートかを返す関数
 
     このテンプレートの役割の値は予測と同じなので, 成果物に答えていないと
-    きは, 役割を自動で決めた印だけが, 方策を残すことを覚えている
+    きは役割を自動で決めた印だけが, 方策を残すことを覚えている
 
     Parameters
     ----------
@@ -1139,7 +1139,7 @@ def unused_answers(problem: dict, role: Any) -> dict[str, list[str]]:
     lefts = [uncovered(item, answers) for item in items]
     left = min(lefts, key=count_values, default={})
 
-    # 役割から補った成果物は, 使う人の答えではないので, テンプレートを
+    # 役割から補った成果物は使う人の答えではないので, テンプレートを
     # 選ぶのには使っても伝えない
     if not is_answered(get_value(problem, KEEPS_KEY)):
         left = {axis: names for axis, names in left.items()
@@ -1195,7 +1195,7 @@ def fitting_rows(problem: dict, role: Any) -> list[dict]:
     ----------
     rows: list[dict]
         効果の見積もりで, 続けて行動を選ぶか (方策か) に答えていれば, その
-        答えに合うテンプレートの行. 他は, 課題の形に一番近いテンプレートの行
+        答えに合うテンプレートの行. 他は課題の形に一番近いテンプレートの行
     """
     chosen = active_value(problem, f"{PART}.autonomous")
     rows = (role_rows(role, chosen) if role == "effect"
@@ -1232,7 +1232,7 @@ def template_label(problem: dict, key: str, value: Any) -> Optional[str]:
     """
     選択肢の言葉がテンプレートの中身と違うときに, 代わりに出す言葉を返す関数
 
-    方策のテンプレートは, 保存する役割の値が効果の見積もりと同じなので, 名前を値だけ
+    方策のテンプレートは保存する役割の値が効果の見積もりと同じなので, 名前を値だけ
     では決められない. 値は変えずに, 画面の言葉だけをテンプレートに合わせる
 
     Parameters
@@ -1354,7 +1354,7 @@ def settled_role(problem: dict) -> Optional[str]:
         答えの全てを使うテンプレートの役割か, 続きを書く形の言語モデルを調整する課
         題と, 式の例がある動きの課題のときの「式で組み立てる」か, 近いテンプレートも
         無くて学ばない課題のときの「合うテンプレートは無い」 (解か方策を残す課題で
-        は, 式を解く道もあるので除く). 1 つに決まらないか, テンプレートを決める部品に
+        は式を解く道もあるので除く). 1 つに決まらないか, テンプレートを決める部品に
         自分で答え終えていなければ None
     """
     # 役割から補った答えでは決めない. 観測から動作を決める役割だけは, 方策を
@@ -1368,7 +1368,7 @@ def settled_role(problem: dict) -> Optional[str]:
         return None
     exact = {item["role"] for item in exact_templates(form_answers(problem))}
 
-    # 式の例は, 成果物に自分で答えてから入れる. 役割から補った答え
+    # 式の例は成果物に自分で答えてから入れる. 役割から補った答え
     # のまま式で組み立てる役割に替えると, テンプレートがあるかを答えられなくなる
     drafted = is_answered(get_value(problem, KEEPS_KEY)) and not exact and (
         motion_kind(form_answers(problem)) is not None
@@ -1625,7 +1625,7 @@ def set_names(problem: dict) -> Optional[Sets]:
     words = [name for name, trait in traits.items() if trait.get("packed")
              and "kinds" in trait and not trait.get("few")]
     if whole:
-        # 材質のように, 場を決める条件. 記録の名前と, まとめて分ける列は, 新しい件で
+        # 材質のように, 場を決める条件. 記録の名前と, まとめて分ける列は新しい件で
         # は初めて見る文字になるので渡さない
         together = active_value(problem, TOGETHER)
         others |= {name: traits[name] for name in words if not (
@@ -1637,7 +1637,7 @@ def set_names(problem: dict) -> Optional[Sets]:
               for name, trait in {main: traits.get(main) or {},
                                   **others}.items()}
 
-    # 動作をした後で分かる値は, 動作を決めるときにも, その結果を予測するときにも使えない
+    # 動作をした後で分かる値は動作を決めるときにも, その結果を予測するときにも使えない
     action = action_before(sets_record(problem))
     joined = [name for origin in joined_states(problem) for name in others
               if called[name] == origin]
@@ -1925,7 +1925,7 @@ def fill_sought(problem: dict, before: dict) -> None:
         問題の設定 (書き換える)
     before: dict
         データを入れるか, 答えを変える前の問題の設定 (前から出ていた問いを空にし
-        た答えは, 入れ直さない)
+        た答えは入れ直さない)
 
     Returns
     ----------
@@ -1996,8 +1996,8 @@ def columns_fault(problem: dict, key: str) -> Optional[str]:
     chosen = held if isinstance(held, list) else [held] * is_answered(held)
     lost = [str(column) for column in chosen if column not in columns]
     reason = (
-        f"{'、'.join(lost)} は、画像などと一緒に使える列ではありません。使えるの"
-        "は、一緒に置いた表の、数の列と、同じ値が何度も出てくる文字の列です。"
+        f"{'、'.join(lost)} は画像などと一緒に使える列ではありません。使えるの"
+        "は一緒に置いた表の、数の列と、同じ値が何度も出てくる文字の列です。"
         f"{'、'.join(columns)} から選んでください。"
     ) if lost else None
 
@@ -2017,7 +2017,7 @@ def beside_names(problem: dict) -> Optional[Beside]:
     ----------
     beside: Optional[Beside]
         1 件の中身と, 組にした配列と, 表の列の名前 (求めたい列に答えていないか,
-        例に使えない列なら None). まとめて分ける列は, 初めて見る値で確かめるので,
+        例に使えない列なら None). まとめて分ける列は初めて見る値で確かめるので,
         モデルに渡さない
     """
     columns, content = placed_columns(problem), content_kind_of(problem)
@@ -2028,7 +2028,7 @@ def beside_names(problem: dict) -> Optional[Beside]:
     chosen = get_value(problem, JOINED_COLUMNS) or [*columns]
     together = active_value(problem, TOGETHER)
 
-    # 点ごとの値は, 求めたい列と同じ計算の結果のことが多いので渡さない
+    # 点ごとの値は求めたい列と同じ計算の結果のことが多いので渡さない
     paired = [name for name, trait in traits.items()
               if "material" in trait and trait.get("shape")
               and not {"few", "along"} & {*trait}]
@@ -2147,7 +2147,7 @@ def goals_fault(problem: dict) -> Optional[str]:
     lost = [str(column) for column in get_value(problem, POINT_GOALS) or []
             if column not in values]
     reason = (
-        f"{'、'.join(lost)} は、入れたデータの点ごとの値ではありません。"
+        f"{'、'.join(lost)} は入れたデータの点ごとの値ではありません。"
         f"{'、'.join(values)} から選んでください。"
     ) if lost else None
 
@@ -2164,7 +2164,7 @@ def fill_goals(problem: dict, before: dict) -> None:
         問題の設定 (書き換える)
     before: dict
         データを入れるか, 答えを変える前の問題の設定 (前から出ていた問いを空にし
-        た答えは, 入れ直さない)
+        た答えは入れ直さない)
 
     Returns
     ----------
@@ -2194,7 +2194,7 @@ def value_names(problem: dict) -> Optional[Values]:
     ----------
     values: Optional[Values]
         点群と, 点ごとの値と, 表の列の名前 (求めたい値が決まらないか, 点ごとのクラス
-        を求めるのに, 値が番号でなければ None). 表の列は, 入力データに表などを選んだときだ
+        を求めるのに, 値が番号でなければ None). 表の列は入力データに表などを選んだときだ
         け渡す
     """
     held, goals = point_values(problem), point_goals(problem)
@@ -2211,7 +2211,7 @@ def value_names(problem: dict) -> Optional[Values]:
     named = {name for name, record in records.items()
              if record and record["guess"] == CLASSES}
 
-    # 値かクラスかは, 出すものの形の答えで決める. 両方を選んでいれば, 名前などで見分け
+    # 値かクラスかは出すものの形の答えで決める. 両方を選んでいれば, 名前などで見分け
     # た種類の番号だけをクラスにする. 1 つも見分けられなければ, クラスも求めると答えて
     # いるので, 整数だけの値を全てクラスにする (どちらとみなしたかは, 例に書く)
     sought = [Goal(name, integers_from(record, "dense" in asked and (
@@ -2237,7 +2237,7 @@ def worded_draft(problem: dict) -> Optional[str]:
     """
     言語モデルを調整する課題の式の例を, 入れたデータに使えるときだけ返す関数
 
-    例は, 表の文の列を使う. 数値の配列や画像では, 例の列の名前を書き替えても使えな
+    例は表の文の列を使う. 数値の配列や画像では, 例の列の名前を書き替えても使えな
     い
 
     Parameters
@@ -2261,7 +2261,7 @@ def moving_draft(problem: dict) -> Optional[str]:
     """
     方策を決める課題の式の例を, 入れたデータに使えるときだけ返す関数
 
-    例は, 1 行が 1 つの時刻の表の列を使う. 数値の配列や音では, 例の列の名前を書き替え
+    例は 1 行が 1 つの時刻の表の列を使う. 数値の配列や音では, 例の列の名前を書き替え
     ても使えない
 
     Parameters
@@ -2368,7 +2368,7 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     """
     「式で組み立てる」の 4 つの欄に, 課題とデータに合う式の例を入れる関数
 
-    書いた式は消さない. 入れるのは, 例を入れる欄が全て空か, 前に入れた例のま
+    書いた式は消さない. 入れるのは例を入れる欄が全て空か, 前に入れた例のま
     まのときだけ. 合う例が無くなれば, 例のままの欄を空に戻す
 
     Parameters
@@ -2378,7 +2378,7 @@ def place_draft(problem: dict, before: Optional[dict] = None) -> None:
     before: Optional[dict] = None
         データを読んだ後か, 例に入れる数か列に答えた後に呼ぶときは, その前の問題
         の設定. 前のデータと答えに合わせた例のままかを見る. 例が入るはずなのに空
-        だった欄は, 自分で消したものなので入れ直さない
+        だった欄は自分で消したものなので入れ直さない
 
     Returns
     ----------
@@ -2422,9 +2422,9 @@ def settle_form(problem: dict, chosen: bool) -> None:
     ----------
     None
     """
-    # 自動で入れた役割は, 答えから決まらなくなったら消す (答えを空に戻した
+    # 自動で入れた役割は答えから決まらなくなったら消す (答えを空に戻した
     # ときも. 答える順で結果を変えないため). 自分で選んだ役割と, 前からの
-    # 問題の役割は, 選べなくなったときだけ消す
+    # 問題の役割は選べなくなったときだけ消す
     key = f"{PART}.role"
     part = next(iter(parts_of(problem)), {})
     moving = picks_behavior(problem)
@@ -2507,7 +2507,7 @@ def pick_template(problem: dict, rows: list[dict]) -> None:
     役割を選んだ後に, 続けて自分で行動を選ぶか (方策か) の答えを, 画面に
     出した名前のテンプレートに合わせる関数
 
-    効果の見積もりと強化学習は, 役割の値が同じため
+    効果の見積もりと強化学習は役割の値が同じため
 
     Parameters
     ----------
@@ -2683,7 +2683,7 @@ def metric_note(
     同じ値の行 (loss) は役割ごとに意味の文が違うので, 問いの選択肢と
     同じ絞り方 (choice_fits) で行を選ぶ. 合う行の文が 1 つに決まらない
     とき (問題の設定が無い, 段が 2 つ以上ある, 役割を答えていない, 合う
-    行が無い) は, その値のどの行にも当てはまる文を返す. 段に分けた問題
+    行が無い) はその値のどの行にも当てはまる文を返す. 段に分けた問題
     で段の文を引くには, part_problem で段を取り出してから渡す. METRICS
     に行の無い, テンプレートが評価に書く指標は METRIC_EXTRA_NOTES の文を返す.
     データによっては上限に届かない指標 (metric_range の ceiling) は,
@@ -2796,7 +2796,7 @@ def metric_range(
     """
     指標の取りうる範囲を表 (METRICS と METRIC_EXTRA_RANGES) から返す関数
 
-    同じ値の行 (loss) は, 問題の設定に合う行から引く. 合う行が 1 つに
+    同じ値の行 (loss) は問題の設定に合う行から引く. 合う行が 1 つに
     決まらなければ, それらの行の範囲を全て含む範囲を返す. 下限は最も
     小さい値で, どれかの行で下限に限りが無ければ下限が None. 上限も同じ
 
@@ -2824,7 +2824,7 @@ def metric_range(
         bounds: Optional[dict] = {**extra, "ceiling": None}
         return bounds
 
-    # 行の範囲を全て含む範囲. 上限に届かない文は, 行で 1 つに決まるときだけ
+    # 行の範囲を全て含む範囲. 上限に届かない文は行で 1 つに決まるときだけ
     lows = [item["range"]["low"] for item in rows]
     highs = [item["range"]["high"] for item in rows]
     ceilings = {item.get("ceiling") for item in rows}
@@ -2841,7 +2841,7 @@ def metric_figures(metric: str, problem: Optional[dict] = None) -> list[str]:
     """
     指標の評価で出す図の名前の並びを表 (METRICS) から返す関数
 
-    同じ値の行 (loss) は, 問題の設定に合う行から引く. 合う行が 1 つに
+    同じ値の行 (loss) は問題の設定に合う行から引く. 合う行が 1 つに
     決まらなければ, それらの全ての行にある図だけを返す
 
     Parameters
@@ -2869,7 +2869,7 @@ def metric_recorded(problem: dict, metric: str) -> bool:
     書き出すテンプレートが, 今の答えでその指標を記録するかを返す関数
 
     指標の表 (METRICS) の行のうち, 今の答えに合う組 (fits の 1 つ) に
-    recorded: False が無いものがあれば記録する. 結論の画面は, 記録しない
+    recorded: False が無いものがあれば記録する. 結論の画面は記録しない
     指標に「記録されない」と代わりの指標を添えるのに使う
 
     Parameters
@@ -2937,7 +2937,7 @@ def reading_options(problem: dict) -> Any:
     """
     入れたデータの読み込みの設定を, 入力の文の列の答えを足して返す関数
 
-    入力の文の列に答えた表は, その列を文として読む. 答えは
+    入力の文の列に答えた表はその列を文として読む. 答えは
     data.options に写さず, 読むたびに足す (正解の種類を変えて問いが
     要らなくなったら, 表として読む設定に戻るように). 使えるデータの列に無い
     答えも足さない (列の名前が違う表に入れ直したときに, 無い列を読もうとして
@@ -3007,7 +3007,7 @@ def content_kind_of(problem: dict) -> Optional[str]:
     """
     入れたデータが 1 件の中身で学ぶ種類なら, その入力の種類を返す関数
 
-    問いの条件, 受け渡し, 学習のスクリプトのテンプレートは, 全てこの値で入力の
+    問いの条件, 受け渡し, 学習のスクリプトのテンプレートは全てこの値で入力の
     種類を決める
 
     Parameters
@@ -3022,7 +3022,7 @@ def content_kind_of(problem: dict) -> Optional[str]:
         (数値の配列) か graph (グラフ). 表と時系列と, データを入れていなければ
         None
     """
-    # 実演の記録は, カメラがあれば画像
+    # 実演の記録はカメラがあれば画像
     if demonstrations_of(problem).get("cameras"):
         return "image"
 
@@ -3200,7 +3200,7 @@ def goal_fault(problem: dict) -> Optional[str]:
         入れた記録のカメラでないことを伝える画面の文 (直す所が無ければ None)
     """
     camera = get_value(problem, GOAL)
-    reason = f"{camera} は、入れた記録のカメラの写真の列ではありません。" + (
+    reason = f"{camera} は入れた記録のカメラの写真の列ではありません。" + (
         f"{'、'.join(live_cameras(problem))} から選んでください。"
     ) if is_answered(camera) and chosen_goal(problem) is None else None
 
@@ -3249,7 +3249,7 @@ def past_fault(problem: dict) -> Optional[str]:
     reason: Optional[str]
         0 以上の整数でないか, 1 回の実演の中に前の行がそれだけ無いことを伝える画
         面の文 (直す所が無ければ None. 実演の行の数の記録が無い前の問題の設定で
-        は, 多すぎるかを見ない)
+        は多すぎるかを見ない)
     """
     longest = (demonstrations_of(problem).get("length") or {}).get("max")
     past = chosen_count(problem, PAST, 0)
@@ -3287,7 +3287,7 @@ def steps_fault(problem: dict) -> Optional[str]:
         reason = (f"1 歩の行動が {len(action['names'])} 個なので、1 度に出す行動"
                   f"の歩数は {most} 以下にしてください。")
     else:
-        reason = (f"データは、1 度に {action['steps']} 歩分の行動を出す形で読み"
+        reason = (f"データは 1 度に {action['steps']} 歩分の行動を出す形で読み"
                   f"込んであります。{steps} 歩分にするには、データを読み直して"
                   "ください。")
 
@@ -3460,7 +3460,7 @@ def fill_demonstrations(problem: dict, before: Optional[dict] = None) -> None:
     実演をまねる課題で, 実演の記録から決まる答えを入れる関数
 
     使う人が決めた答えは変えない. 記録を入れ直したときは, 選んでいた行動を
-    新しい歩数に広げ, 使う列と使わない列は, 無くなった列を外して新しく増えた
+    新しい歩数に広げ, 使う列と使わない列は無くなった列を外して新しく増えた
     列を足す
 
     Parameters
@@ -3481,7 +3481,7 @@ def fill_demonstrations(problem: dict, before: Optional[dict] = None) -> None:
     columns = get_value(problem, "information.columns") or []
     first, extra = f"{PART}.target.column", f"{PART}.target.extra"
 
-    # 正解は, 目的変数とまとめて予測する列を 1 組として, 変えたかを見る
+    # 正解は目的変数とまとめて予測する列を 1 組として, 変えたかを見る
     chosen = chosen_targets(problem)
     if old and chosen[0] in action_columns(demonstrations_of(before)) and (
         chosen != [old[first], *old[extra]]
@@ -3552,7 +3552,7 @@ def forget_demonstrations(problem: dict) -> None:
     """
     実演の記録と, 記録が自動で入れた答えを消す関数 (別のデータに替えるとき)
 
-    使う人が変えた答えは残す. 正解の列は, 目的変数とまとめて予測する列を
+    使う人が変えた答えは残す. 正解の列は目的変数とまとめて予測する列を
     1 組として見る
 
     Parameters
@@ -3794,7 +3794,7 @@ def questions(problem: dict) -> list[dict]:
         あり, 式に書ける名前 (known. name と, 書いた行かデータの何かを表す
         text) も足す
     """
-    # 式に書ける名前は, この問題の設定を読むモジュールが作る
+    # 式に書ける名前はこの問題の設定を読むモジュールが作る
     from ml_quest.compose_guide import known_names, own_samples
     from ml_quest.compose_role import needed_keys, unneeded_keys
 
@@ -3846,7 +3846,7 @@ def questions(problem: dict) -> list[dict]:
             item["known"] = copy.deepcopy(known) if item["applies"] else []
         if question["id"] == USES_KEY and item["applies"]:
             item["examples"] = [*own_samples(problem), *item["examples"]]
-        # 流れで問う印は, ask_when の条件を満たすときだけ残す
+        # 流れで問う印は ask_when の条件を満たすときだけ残す
         item["ask"] = question["ask"] and applies(
             problem, {"when": question.get("ask_when")}
         )
@@ -3923,7 +3923,7 @@ def link_items(problem: dict, index: int) -> list[dict]:
     ----------
     items: list[dict]
         前の段の出力の列とのつなぎと, ほかの段から受け取るもの (parts は
-        選べる段の名前) の問い. つなぎは, 列だけを渡せる問題で, 前の段の
+        選べる段の名前) の問い. つなぎは列だけを渡せる問題で, 前の段の
         出力を必ず使う課題 (must_join) なら必須
     """
     # 何でも渡せる問題では, 何も受け取らずに渡すだけの段もあるので任意に
@@ -4570,7 +4570,7 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         names = clean_names(value, key) or []
         cleaned = names or None
 
-    # 列の名前は, 使える列が決まっていればその中から
+    # 列の名前は使える列が決まっていればその中から
     columns = get_value(problem, "information.columns")
     if kind in ("column", "columns") and columns:
         missing = [name for name in names if name not in columns]
@@ -4751,7 +4751,7 @@ def chained_answer(problem: dict, key: str, value: Any) -> dict:
         problem, index
     ):
         raise ValueError(
-            "最後の段の比べる相手は、「今のやり方をデータでどう書きますか」"
+            "最後の段の比べる相手は「今のやり方をデータでどう書きますか」"
             "で答えてください。"
         )
     if index is None and is_part_item(local):
@@ -4867,7 +4867,7 @@ def clean_links(value: Any, key: str) -> Optional[list[dict]]:
         if not all(isinstance(name, str) and name.strip()
                    for name in names):
             raise ValueError(
-                "段のつなぎの組は、前の段の名前、前の段の出力の列、この段の"
+                "段のつなぎの組は前の段の名前、前の段の出力の列、この段の"
                 "入力の列を全て書いてください。"
             )
         links.append(dict(zip(("part", "output", "column"),
@@ -4907,7 +4907,7 @@ def clean_uses(problem: dict, index: int, value: Any) -> Optional[list[dict]]:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise ValueError(f"{label}は、段と受け取るものの組の並びにして"
+        raise ValueError(f"{label}は段と受け取るものの組の並びにして"
                          "ください。")
     others = [part_name(problem, other)
               for other in range(len(parts_of(problem))) if other != index]
@@ -4919,10 +4919,10 @@ def clean_uses(problem: dict, index: int, value: Any) -> Optional[list[dict]]:
         gives = clean_text(given.get("gives"), "受け取るもの")
         how = clean_text(given.get("how"), "使い方")
         if source is None or gives is None:
-            raise ValueError(f"{label}は、段と受け取るものの両方を書いて"
+            raise ValueError(f"{label}は段と受け取るものの両方を書いて"
                              "ください。")
         if source not in others:
-            raise ValueError(f"「{source}」という段は、ほかの段にありません。")
+            raise ValueError(f"「{source}」という段はほかの段にありません。")
         uses.append({"part": source, "gives": values.get(gives, gives)}
                     | ({"how": how} if how else {}))
 
@@ -4975,7 +4975,7 @@ def upgrade_problem(problem: dict, name: str = "") -> dict:
 
     バージョン 2 は format_version だけを替える (段が 1 つのバージョン 3).
     バージョン 1 の値は全て移す. バージョン 1 が前提にしていた答え (列の予測, 1 件は行,
-    正解はデータの列, 一から学習) は埋める. 問いを無くした答えは, どの
+    正解はデータの列, 一から学習) は埋める. 問いを無くした答えはどの
     バージョンでも捨てる (drop_retired). 元は変えない
 
     Parameters
@@ -5209,7 +5209,7 @@ def normalize_value(value: Any) -> Any:
         for key, item in value.items():
             name = str(key)
             if name in normalized:
-                raise ValueError(f"キー {name} は、str にすると別のキーと同じになります。")
+                raise ValueError(f"キー {name} は str にすると別のキーと同じになります。")
             normalized[name] = normalize_value(item)
         return normalized
     if isinstance(value, (list, tuple)):
@@ -5300,7 +5300,7 @@ def version_without(
         sha256 の 16 進の文字列 (64 文字)
     """
     # 除く項目の消去 (コピーと元で同じ答えが同じバージョンになるように). 実演
-    # をまねるテンプレートの, 印だけが覚えている方策は, 答えた問題と同じように書く
+    # をまねるテンプレートの, 印だけが覚えている方策は答えた問題と同じように書く
     content = copy.deepcopy(upgrade_problem(problem))
     for part in parts_of(content):
         if isinstance(part, dict) and part.get("role") == "predict" and (

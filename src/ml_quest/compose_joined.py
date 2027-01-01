@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の式のうち, 表の行の組か順に頼るもの. 学習では無作為に選
-# んだ行を少しずつ渡すので, 組ごとの合計や前後の行の差は, 行がそろわないまま計算
+# んだ行を少しずつ渡すので, 組ごとの合計や前後の行の差は行がそろわないまま計算
 # される. 見つけたら, 全ての行を元の順で渡す. 計算はしないので PyTorch を読まない
 import ast
 import contextlib
@@ -15,7 +15,7 @@ from ml_quest.formula_syntax import (
     FormulaError, constant_number, formula_names, parse_formula
 )
 
-# 行の順で値が決まる関数. 並べ替え (sort) は, どの行を渡しても意味が変わらない
+# 行の順で値が決まる関数. 並べ替え (sort) はどの行を渡しても意味が変わらない
 IN_ORDER = tuple(name for name in ORDERED_CALLS if name != "sort")
 
 
@@ -36,8 +36,8 @@ def joins_rows(
     Returns
     ----------
     joined: bool
-        あれば True. 写真や音声のデータは, 並ぶ順に意味が無いので, 組の番号でま
-        とめる式だけを探す. グラフのデータと文のデータは, いつもそろった形で渡す
+        あれば True. 写真や音声のデータは並ぶ順に意味が無いので, 組の番号でま
+        とめる式だけを探す. グラフのデータと文のデータはいつもそろった形で渡す
         ので False
     """
     if reading.faults or not reading.networks or (
@@ -45,7 +45,7 @@ def joins_rows(
     ):
         return False
 
-    # 表なら, どの列も 1 件に 1 つの値. 前後の何行かを 1 件に並べた値は, 表の列か
+    # 表なら, どの列も 1 件に 1 つの値. 前後の何行かを 1 件に並べた値は表の列か
     # ら作るものなので見ない
     ordered = all(shape == [1] for name, shape in data.items()
                   if name not in reading.rows)

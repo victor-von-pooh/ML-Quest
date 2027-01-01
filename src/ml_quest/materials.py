@@ -266,7 +266,7 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
     reason: Optional[str]
         答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで入力データの有る無しが違
         えば OUTDATED_MATERIALS, 書き出し直さなくてよければ None. 式で組み立てる
-        問題は, 使う入力データが式の答えで決まるので, 答えだけを比べる
+        問題は使う入力データが式の答えで決まるので, 答えだけを比べる
 
     Raises
     ----------
@@ -426,7 +426,7 @@ def image_lines(images: Optional[dict]) -> list[str]:
     if images["missing"]:
         lines.append(
             f"    - 列 {columns} に場所を書いた画像のうち "
-            f"{len(images['missing']):,} 件は, 表のファイルのあるフォルダの"
+            f"{len(images['missing']):,} 件は表のファイルのあるフォルダの"
             "中に見つからず, コピーしていない "
             f"(`{images['missing'][0]}` など). このままだとデータセットを書き"
             "出せない. 列には, 表のファイルのあるフォルダから見た場所を書く"
@@ -472,7 +472,7 @@ def input_lines(problem: dict) -> list[str]:
     if any(item.get("kind") == "text" for item in added):
         lines.append(
             "    - 足した文は語の番号で入る. 埋め込み (`nn.Embedding`) の数 "
-            "`num_embeddings` は, `model_inputs` の `inputs` の `vocabulary` "
+            "`num_embeddings` は `model_inputs` の `inputs` の `vocabulary` "
             "にする"
         )
     if active_value(problem, f"{PART}.method") in BASED_METHODS:

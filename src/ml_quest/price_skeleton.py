@@ -830,7 +830,7 @@ def train_units(
     trainer = PriceTrainer(model, experiment, valid, scale, cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 学習した後の重みは, 最良のモデルに戻した場合だけ最良のエポック
+    # 学習した後の重みは最良のモデルに戻した場合だけ最良のエポック
     # (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch

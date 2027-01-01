@@ -1,6 +1,6 @@
 # 役割「式で組み立てる」の, 「=」で書いた決まった形を, 学習の前に 1 回だけ計算す
 # る式で使えるようにする部品. 求める値の始めの形 (「筒 = cat(…)」と「膜: 求める
-# 12x24x3, 始め 筒」) は, 「:」でも「=」でも自然に書けるので, どちらでも受け取る
+# 12x24x3, 始め 筒」) は「:」でも「=」でも自然に書けるので, どちらでも受け取る
 import ast
 from typing import Any, Container, Iterable, Mapping
 
@@ -16,7 +16,7 @@ def settle_rows(reading: Reading) -> None:
     学習の前に計算する式が使う途中の量のうち, いつも同じ値のものを, 決まっている
     値に移す関数
 
-    移すのは, 求める値の始めの値, 決まっている値, 最良の値の式が使うものだけ. ほ
+    移すのは求める値の始めの値, 決まっている値, 最良の値の式が使うものだけ. ほ
     かの課題の設定は変わらない
 
     Parameters
@@ -106,7 +106,7 @@ def steady_rows(
     left = {name: tree for name, tree in rows.items() if name in allowed
             or name not in sloped and not draws_any([tree])}
 
-    # 直す所のある行の名前は, 直した後にどちらにもなるので, 妨げにしない
+    # 直す所のある行の名前は直した後にどちらにもなるので, 妨げにしない
     settled = {*reading.constants, *reading.broken, *unread_rows(reading)}
     steady: set[str] = set()
     while True:
@@ -156,7 +156,7 @@ def unread_rows(reading: Reading) -> list[str]:
     Returns
     ----------
     names: list[str]
-        名前 (直す所は, その行で伝える)
+        名前 (直す所はその行で伝える)
     """
     rows = read_trees(reading, reading.values)
     names = [name for name, text in reading.values.items()
@@ -201,14 +201,14 @@ def moving_reason(
         reason = "", "", ""
     elif sloped:
         reason = "", (
-            f"{row} は、d( ) で微分する相手にした量なので、{target}には使えませ"
+            f"{row} は d( ) で微分する相手にした量なので、{target}には使えませ"
             f"ん。「{row}の始め: {written}」の行を足して、{row} の代わりに使って"
             "ください。"
         ), ""
     else:
         # 「:」の行は学習の前に 1 回だけ計算するので, 乱数も使える
         reason = row, (
-            f"{row} は、計算のたびに引き直す乱数なので、{target}には使えません。"
+            f"{row} は計算のたびに引き直す乱数なので、{target}には使えません。"
             "「=」を「:」に替えると、学習の前に 1 回だけ引き、ずっと同じ値を使い"
             "ます。"
         ), f"{row}: {written}"

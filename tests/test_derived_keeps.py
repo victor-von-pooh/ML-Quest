@@ -24,7 +24,7 @@ from test_form import PLAIN, ROLE, shaped_problem
 from test_support import assert_sound, formed_problem, states
 
 # 注意の文の始まり
-HEAD = "学習のコードが作るのは、"
+HEAD = "学習のコードが作るのは"
 
 # 表の列
 COLUMNS = ["heat", "speed", "width", "wave", "strength"]
@@ -39,22 +39,22 @@ KEEP_NAMES = {item["value"]: short_label(item) for item in KEEPS}
 CASES = {
     "計算をまねて良い解を探す": (
         ("solution", "table", "series", "simulation"),
-        "学習のコードが作るのは、「時系列や波形」を出すモデルです。そのモデル"
+        "学習のコードが作るのは「時系列や波形」を出すモデルです。そのモデル"
         "の出力がそのまま「良い解」にならないときは、出力を使って自分で求めて"
         "ください。"),
     "文の良さの点数を後で使う": (
         ("foundation", "text", "score", "labels"),
-        "学習のコードが作るのは、「スコア」を出すモデルです。「後の開発で使う"
+        "学習のコードが作るのは「スコア」を出すモデルです。「後の開発で使う"
         "もの」がデータセットやベンチマークなどのときは、そのモデルを使って"
         "自分で用意してください。"),
     "書類の仕分けをシステムに入れる": (
         ("system", "text", "class", "labels"),
-        "学習のコードが作るのは、「クラス」を出すモデルです。「複数の部品をつ"
-        "ないだシステム」は、そのモデルを部品に使って自分で組み立てて"
+        "学習のコードが作るのは「クラス」を出すモデルです。「複数の部品をつ"
+        "ないだシステム」はそのモデルを部品に使って自分で組み立てて"
         "ください。"),
     "測れない量を推定する": (
         ("scene", "table", "value", "labels"),
-        "学習のコードが作るのは、「連続値」を出すモデルです。そのモデルの出力"
+        "学習のコードが作るのは「連続値」を出すモデルです。そのモデルの出力"
         "がそのまま「観測の元になった状態」にならないときは、出力を使って自分"
         "で求めてください。"),
 }
@@ -157,7 +157,7 @@ def test_table_has_one_place_to_edit() -> None:
 def test_case_is_exported(name: str, tmp_path: Path) -> None:
     """
     画面の順に答えていくとテンプレートが決まり, 注意が出て, 学習のコードを書き出せる.
-    コードは, 成果物が「1 件ごとの答え」のときと同じ
+    コードは成果物が「1 件ごとの答え」のときと同じ
     """
     values, note = CASES[name]
     problem = answered_problem(
@@ -176,7 +176,7 @@ def test_case_is_exported(name: str, tmp_path: Path) -> None:
     assert not [item for item in found if item["level"] == "error"]
     assert not [item for item in found if item["id"] == ROLE]
 
-    # 学習のコードは, 成果物を変えただけでは変わらない
+    # 学習のコードは成果物を変えただけでは変わらない
     plain = answer(problem, f"{PART}.keeps", ["answers"])
     assert form_support(plain)["notes"] == []
     codes = []
@@ -190,7 +190,7 @@ def test_case_is_exported(name: str, tmp_path: Path) -> None:
 
 def test_every_derived_answer_is_ready() -> None:
     """
-    自分で求めれば残せるものは, 表のどの組でも使えて, 必ず注意に名前が出る.
+    自分で求めれば残せるものは表のどの組でも使えて, 必ず注意に名前が出る.
     成果物まで合うテンプレートがある組では, そちらだけを使い, 注意は出さない
     """
     derived = 0
@@ -246,7 +246,7 @@ def test_other_templates_are_not_reused(
 ) -> None:
     """
     成果物が変わると学ぶことも変わるテンプレート (異常の検知, 並び順, グループ,
-    効果, 強化学習) は, 成果物だけが違っても使えるとは言わない
+    効果, 強化学習) は成果物だけが違っても使えるとは言わない
     """
     support = form_support(shaped_problem("system", material, shape, clue))
     assert support["status"] == "partial"
@@ -304,7 +304,7 @@ def test_kept_and_derived_together() -> None:
         ["solution", "solution"], ["image"], ["class", "class"], ["labels"]
     ))
     assert twice["notes"] == [
-        "学習のコードが作るのは、「クラス」を出すモデルです。そのモデルの出力"
+        "学習のコードが作るのは「クラス」を出すモデルです。そのモデルの出力"
         "がそのまま「良い解」にならないときは、出力を使って自分で求めて"
         "ください。"
     ]
@@ -487,7 +487,7 @@ def test_derived_is_not_a_reason_to_split() -> None:
         ["simulation", "experiment"]
     ))["text"]
     assert "そのテンプレートでは、手がかりの「実験や介入の記録」が使えません。" in text
-    assert "「複数の部品をつないだシステム」は、段のモデルを部品に" in text
+    assert "「複数の部品をつないだシステム」は段のモデルを部品に" in text
 
 
 @pytest.mark.parametrize("material, shape, absent", [
@@ -502,5 +502,5 @@ def test_missing_part_is_not_blamed_on_keeps(
     """
     text = form_support(formed_problem(["system"], [material], [shape],
                                        ["labels"]))["text"]
-    assert f"{absent}に対応するテンプレートは、まだ 1 つもありません。" in text
+    assert f"{absent}に対応するテンプレートはまだ 1 つもありません。" in text
     assert "複数の部品をつないだシステム" not in text

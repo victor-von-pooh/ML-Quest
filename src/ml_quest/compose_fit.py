@@ -155,7 +155,7 @@ def written_trees(
     trees: list[tuple[str, str, ast.expr, Shapes, Optional[int]]]
         欄の名前, 式の名前, 構文木, その場所での名前ごとの大きさ, 繰り返す回
         数 (繰り返しの中の式でなければ None). 繰り返しの中と外の両方で使う途中
-        の量は, 2 回並ぶ
+        の量は 2 回並ぶ
     """
     reading, book = shapes.reading, shapes.book
 
@@ -189,7 +189,7 @@ def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
     """
     進めると大きさが変わる状態を伝える関数
 
-    学習のコードは, 始めの値が 1 つの数のときだけ, 次の値に合わせて広げる. ほか
+    学習のコードは始めの値が 1 つの数のときだけ, 次の値に合わせて広げる. ほか
     の状態の大きさが変わるか, 広げた後も変わり続けると, 学習の始めに止まる
 
     Parameters
@@ -204,7 +204,7 @@ def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
     messages: dict[str, str]
         状態の名前から, 直す所の文 (大きさが変わる状態だけ)
     """
-    # 互いの値を使う繰り返しは, 片方の 1 回の中でもう片方を進めるので, 外から見
+    # 互いの値を使う繰り返しは片方の 1 回の中でもう片方を進めるので, 外から見
     # た大きさと違う
     book, name = outer.book, next(iter(loop.starts))
     if any(
@@ -214,7 +214,7 @@ def changed_states(outer: Shapes, loop: Loop) -> dict[str, str]:
     ):
         return {}
 
-    # 1 つの数で始めた状態は, 一緒に進む状態を通しても広がるので, 状態の数だけ
+    # 1 つの数で始めた状態は一緒に進む状態を通しても広がるので, 状態の数だけ
     # 進めてから比べる
     inner = Shapes(outer.reading, outer.data, loop.name)
     now = {name: outer.tree(tree) for name, tree in loop.starts.items()}
@@ -272,7 +272,7 @@ def changed_message(
     message: str
         直す所の文 (変わらないか, 大きさが分からなければ空)
     """
-    # 件数の軸へ広がるのは, 1 件ごとに違う値で進める式
+    # 件数の軸へ広がるのは 1 件ごとに違う値で進める式
     if before is None or after is None or (
         len(before) == len(after) and not any(
             differ(old, new) or old == 1 and is_rows(new)
@@ -285,10 +285,10 @@ def changed_message(
     sizes = (f"{size_text(shown)} から "
              f"{size_text(moved) if moved else '1 つの数'}")
     message = (
-        f"進めるたびに、{name} の大きさが変わります ({sizes})。次の値は、前の値"
+        f"進めるたびに、{name} の大きさが変わります ({sizes})。次の値は前の値"
         "と同じ大きさにしてください。" if single else
         f"1 回進めると、{name} の大きさが変わります ({sizes})。始めの値と次の値"
-        "は、同じ大きさにしてください。"
+        "は同じ大きさにしてください。"
     )
 
     # 端に 0 を足せば変わらなくなる畳み込みには, そのまま写せる書き方を添える
@@ -301,7 +301,7 @@ def changed_message(
     ):
         # 全ての回の値を残すために, つないで長くする書き方
         message += (
-            f"全ての回の {name} は、つながなくても残ります。繰り返しの外で "
+            f"全ての回の {name} はつながなくても残ります。繰り返しの外で "
             f"{name} と書くと、始めの値から順に並んだ値になります。"
         )
 
@@ -367,8 +367,8 @@ def outside_values(book: Book, loop: Loop, name: str) -> list[ast.expr]:
     Returns
     ----------
     trees: list[ast.expr]
-        名前か, 名前の後の [ ] で選んだ値. 一緒に進む値は, その始めの値 (名前か,
-        名前の後の [ ] だけ). 回数か状態を使う途中の量は, その式の中の値
+        名前か, 名前の後の [ ] で選んだ値. 一緒に進む値はその始めの値 (名前か,
+        名前の後の [ ] だけ). 回数か状態を使う途中の量はその式の中の値
     """
     inside, trees, seen = {*loop.starts, STEP}, [], {name}
     waiting: list[ast.AST] = [loop.nexts[name]]
@@ -420,7 +420,7 @@ def state_hint(shapes: Shapes, tree: ast.AST) -> str:
         first = index.elts[0] if isinstance(index, ast.Tuple) else index
         if isinstance(first, ast.Slice):
             state = value_text(node.value, shapes.tree(node.value))
-            hint = (f"繰り返しの中で使う式の {state} は、今の回の値だけです。"
+            hint = (f"繰り返しの中で使う式の {state} は今の回の値だけです。"
                     "前の回までの値は選べません。")
             return hint
 
@@ -549,7 +549,7 @@ def lacks_rows(size: Size, axis: Size, item: Mapping) -> bool:
     ----------
     lacks: bool
         件数の軸が, 長さ 1 の軸か, 1 件ごとに求める値の中の軸に当たれば True. 求
-        める数を書いた軸は, 件数と同じ数かもしれないので False
+        める数を書いた軸は件数と同じ数かもしれないので False
     """
     lacks = is_rows(size) and not is_rows(axis) and (
         axis == 1 or bool(item.get("each"))
@@ -608,14 +608,14 @@ def start_hint(
     hint: tuple[str, str]
         直し方の文と, 直した行の例 (例を作れなければ空)
     """
-    # 表の列は, 1 行に 1 つの値でも (件数 x 1) で渡る
+    # 表の列は 1 行に 1 つの値でも (件数 x 1) で渡る
     if len(whole) == 1 and len(sizes) == 2 and sizes[1] == 1 and (
         is_rows(sizes[0])
     ):
         column = ast.parse("a[:, 0]", mode="eval").body
         column.value = tree
         hint = (
-            "表の列は、1 列だけの表として渡すので、[:, 0] で値の並びにしてくださ"
+            "表の列は 1 列だけの表として渡すので、[:, 0] で値の並びにしてくださ"
             "い。"
         ), begun_row(reading, name, written(column))
     else:
@@ -809,13 +809,13 @@ def parts_message(shapes: Shapes, node: ast.AST) -> str:
         return ""
     text = written(node)
     if ranged is not None:
-        message = f"{text} は、いくつかの値の組です。" + first_text(
+        message = f"{text} はいくつかの値の組です。" + first_text(
             shapes, call, ranged
         )
         return message
     place, parts = PART_TEXTS[call.func.id]
     message = (
-        f"{text} は、いくつかの値の組です。{text}[{place}] のように、番号で選"
+        f"{text} はいくつかの値の組です。{text}[{place}] のように、番号で選"
         f"んでください。{parts}"
     )
 
@@ -884,7 +884,7 @@ def part_number_message(
         )
     elif isinstance(index, ast.Tuple) or several(shapes.drawn(index)):
         message = (
-            f"{text} では、値を選べません。{written(node.value)} は、いくつかの"
+            f"{text} では、値を選べません。{written(node.value)} はいくつかの"
             "値の組です。" + first_text(shapes, call, node)
         )
     else:
@@ -975,7 +975,7 @@ def spread_message(
         known = {axis for axis in axes if isinstance(axis, int)}
         wrong = len(known if strict else known - {1}) > 1
 
-        # 件数と数の組は, 件数しだいで計算できるので, 直し方が分かるときと, 件の
+        # 件数と数の組は件数しだいで計算できるので, 直し方が分かるときと, 件の
         # 並ぶ軸が別の軸と重なるときだけ
         hint = (
             kept_hint(shapes, nodes, given, strict)
@@ -986,7 +986,7 @@ def spread_message(
             message = (
                 " と ".join(value_text(node, sizes)
                          for node, sizes in zip(nodes, given) if sizes)
-                + " は、大きさが違うので計算できません。" + (
+                + " は大きさが違うので計算できません。" + (
                     hint or one_column_hint(shapes, list(zip(nodes, given)))
                     or point_table_hint(shapes, nodes, given) or ALIGN_HINT
                 )
@@ -1008,7 +1008,7 @@ def spread_message(
                 network_pair_hint(shapes, pair) or front_axes_hint(pair)
             )
             message = (
-                f"{value_text(left, first)} と {value_text(right, second)} は、"
+                f"{value_text(left, first)} と {value_text(right, second)} は"
                 f"{UNEVEN}"
                 f"{every_pair_hint(shapes, pair) or marked or aligned}"
             )
@@ -1042,7 +1042,7 @@ def kept_hint(
     hint: str
         書き方の文 (それでもそろわなければ空)
     """
-    # まとまらずに残った値は, その元の所の直し方が後に付くので, 比べる方の列の軸を
+    # まとまらずに残った値はその元の所の直し方が後に付くので, 比べる方の列の軸を
     # 残すことは勧めない
     # 件数 x 件数 の表には, 終わりに軸を足すことを勧める
     lone = any(unmerged_message(shapes, node) for node in nodes) or any(
@@ -1054,7 +1054,7 @@ def kept_hint(
         for index, (node, before) in enumerate(zip(nodes, given)):
             other = spread(*given[:index], *given[index + 1:])
 
-            # 軸の数が同じで, 件数と数だけが違う組は, 件数しだいで計算できる正し
+            # 軸の数が同じで, 件数と数だけが違う組は件数しだいで計算できる正し
             # い式かもしれない. 軸を残すと別の計算になるので勧めない
             if other is None or len(before) == len(other) and not any(
                 differ(*pair) for pair in zip(before, other)
@@ -1120,7 +1120,7 @@ def crosses_rows(few: list, wide: list) -> bool:
     軸の少ない方の件の並ぶ軸が, 多い方の別の軸と重なるかを返す関数
 
     軸の数が同じ組と, 多い方に件の並ぶ軸が無い組 (128 件の値と 128 x 128 の表)
-    は, 件数しだいで計算できる正しい式かもしれないので除く. 件数 x 件数 の表も,
+    は件数しだいで計算できる正しい式かもしれないので除く. 件数 x 件数 の表も,
     件数 x 件数 x 2 のように, 多い方が同じ 2 つの軸で始まる組のほかは, どちらの件
     とそろえるつもりかが分からないので除く
 
@@ -1285,7 +1285,7 @@ class AxisKeeper(ast.NodeTransformer):
         Returns
         ----------
         suits: bool
-            まとめた軸は, どの組でも残してよいので True
+            まとめた軸はどの組でも残してよいので True
         """
         suits = True
 
@@ -1724,7 +1724,7 @@ def one_column_hint(
     if len(pair) != 2:
         return ""
 
-    # 1 列の値は, 列を選ぶと件ごとに 1 つの数になる
+    # 1 列の値は列を選ぶと件ごとに 1 つの数になる
     (_, few), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
     hint = (f"{first_column(shapes, wide)} と書くと、軸の数がそろいます。"
             if len(few) == 1 and sizes == [*few, 1] else "")
@@ -1738,7 +1738,7 @@ def every_pair_hint(
     """
     並びの全ての組を計算するつもりの式に, 組の作り方を伝える文を返す関数
 
-    reshape(x, 30, 1) - x は, 30 個の x の全ての組の差のつもりの式. 1 列の値を並
+    reshape(x, 30, 1) - x は 30 個の x の全ての組の差のつもりの式. 1 列の値を並
     びに戻すことだけを勧めると, 差が全て 0 の計算が, 止まらずに進んでしまう
 
     Parameters
@@ -1752,7 +1752,7 @@ def every_pair_hint(
     ----------
     hint: str
         書き方の文 (同じ値を使う式か, 形を変えて長さ 1 の軸を作った式でなければ
-        空. データの件どうしの組は, 形を変えた式だけ)
+        空. データの件どうしの組は形を変えた式だけ)
     """
     (few, count), (wide, sizes) = sorted(pair, key=lambda item: len(item[1]))
     if sizes[1:] != [1, *count[1:]] or 1 in (count[0], sizes[0]) or (
@@ -1760,7 +1760,7 @@ def every_pair_hint(
     ):
         return ""
 
-    # reshape で作った軸は, 組を作るためのもの. 同じ値を使う式は, どちらのつもり
+    # reshape で作った軸は, 組を作るためのもの. 同じ値を使う式はどちらのつもり
     # かを言い切れないので, 両方の書き方を並べる
     made = followed_row(shapes.book, wide)
     turned = isinstance(made, ast.Call) and made.func.id == "reshape"
@@ -1787,7 +1787,7 @@ def front_axes_hint(pair: list[tuple[ast.expr, list]]) -> str:
     """
     軸の少ない方の値の前に, 長さ 1 の軸を足す書き方を返す関数
 
-    番号や座標の並びは, 計算して作ることが多く, 数を並べた表に書き直せない. 書い
+    番号や座標の並びは計算して作ることが多く, 数を並べた表に書き直せない. 書い
     た式をそのまま使える書き方を伝える
 
     Parameters
@@ -1823,7 +1823,7 @@ def point_table_hint(
     点どうしの表のつもりで, 1 つの点の並びだけを dist に渡した式の, 直し方を返す
     関数
 
-    dist(p) は, 2 点の組を 1 回ずつ並べた値 (20 点なら 190 個) で, 20 x 20 の表
+    dist(p) は 2 点の組を 1 回ずつ並べた値 (20 点なら 190 個) で, 20 x 20 の表
     ではない
 
     Parameters
@@ -1853,7 +1853,7 @@ def point_table_hint(
         if points and [*points[:-2], *points[-2:-1] * 2] in given:
             text = ast.unparse(call.args[0]).replace("**", "^")
             hint = (
-                f"dist({text}) は、2 点の組を 1 回ずつ並べた値です。全ての点ど"
+                f"dist({text}) は 2 点の組を 1 回ずつ並べた値です。全ての点ど"
                 f"うしの表にするなら、dist({text}, {text}) と書きます。"
             )
             return hint
@@ -1891,7 +1891,7 @@ def row_pair_hint(
     if len(count) != 1 or sizes != [ROWS, 1] or not found:
         return ""
 
-    # 順列は, 形を 1 行の表に変えて書けない
+    # 順列は形を 1 行の表に変えて書けない
     wide = [name for name in found if unknowns[name].get("shape") == count
             and "order" not in unknowns[name]]
     hint = (
@@ -1978,7 +1978,7 @@ def is_mixed(first: list, second: list) -> bool:
     ----------
     mixed: bool
         (件数, 1) と (4,) のように, 全ての組を計算することになるなら True
-        (学習のコードは, 別の件どうしを混ぜる書き間違いとして止まる)
+        (学習のコードは別の件どうしを混ぜる書き間違いとして止まる)
     """
     full = spread(first, second)
     if len(first) == len(second) or not first or not second or None in full:
@@ -2016,7 +2016,7 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
     message = ""
     pair = f"{value_text(left, first)} と {value_text(right, second)}"
     if not first or not second:
-        message = f"{pair} は、行列の積 @ で計算できません。1 つの数は * で掛けま" \
+        message = f"{pair} は行列の積 @ で計算できません。1 つの数は * で掛けま" \
                   "す。"
         return message
     each = each_product(shapes, left, right)
@@ -2026,7 +2026,7 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
     )):
         # 件の並ぶ軸が行列の行とみなされるので, 件数が行列の大きさと同じときしか計算
         # できず, 計算できても別の値になる
-        message = f"{pair} は、行列の積 @ で計算できません。" + (
+        message = f"{pair} は行列の積 @ で計算できません。" + (
             f"同じ件どうしで掛けるなら、「{each}」と書いてください。" if each
             else ALIGN_HINT
         )
@@ -2034,18 +2034,18 @@ def product_message(shapes: Shapes, left: ast.expr, right: ast.expr) -> str:
     ends = (first[-1], second[0] if len(second) == 1 else second[-2])
     if differ(*ends):
         message = (
-            f"{pair} は、行列の積 @ で計算できません。左の最後の {ends[0]} と、"
+            f"{pair} は行列の積 @ で計算できません。左の最後の {ends[0]} と、"
             f"右の{'行の数' if len(second) > 1 else '数'} {ends[1]} が違いま"
             "す。" + ALIGN_HINT
         )
         return message
 
-    # 行列の前に並ぶ軸は, 後ろから順に, 同じ番号の行列どうしを掛ける
+    # 行列の前に並ぶ軸は後ろから順に, 同じ番号の行列どうしを掛ける
     for sizes in zip(reversed(first[:-2]), reversed(second[:-2])):
         if 1 not in sizes and differ(*sizes):
             hint = stacked_hint([(left, first), (right, second)])
             message = (
-                f"{pair} は、行列の積 @ で計算できません。行列を並べた軸の大きさ"
+                f"{pair} は行列の積 @ で計算できません。行列を並べた軸の大きさ"
                 f"が、左は {sizes[0]}、右は {sizes[1]} で違います。{hint}"
             )
             return message
@@ -2360,7 +2360,7 @@ def dim_message(shapes: Shapes, node: ast.Call, dim: ast.expr) -> str:
     ):
         last = len(sizes) - 1
         message = f"dim={axis} に当たる軸がありません。" + (
-            f"{value_text(node.args[0], sizes)} に付けられるのは、dim=0 "
+            f"{value_text(node.args[0], sizes)} に付けられるのは dim=0 "
             + (f"から dim={last} まで" if last else "だけ") + "です。"
             if sizes else
             f"{ast.unparse(node.args[0])} は 1 つの数なので、dim は要りません。"
@@ -2530,7 +2530,7 @@ def places_message(shapes: Shapes, node: ast.Call) -> str:
         f"reshape({text}, {', '.join(map(str, written))}) と書きます。"
     )
     message = (
-        f"resample は、{value} の最後の{f' {axes} つの' if axes > 1 else ''}軸か"
+        f"resample は {value} の最後の{f' {axes} つの' if axes > 1 else ''}軸か"
         f"ら値を取り出します。{spots} にも、その前の軸 ({size_text(lead)}) を付け"
         f"てください。{fixed}"
     )
@@ -2667,7 +2667,7 @@ def blur_message(shapes: Shapes, node: ast.Call) -> str:
         call = (f"blur({written(node.args[0])}, {written(node.args[1])}, "
                 f"dim={others[-1]})")
         message = (
-            f"{written(node)} は、{value_text(node.args[0], sizes)} の、値が 1 つ"
+            f"{written(node)} は {value_text(node.args[0], sizes)} の、値が 1 つ"
             "しか無い軸に沿ってぼかすので、元の値のままです。"
             f"{'先頭' if others[-1] == 0 else f'{others[-1] + 1} つ目'}の軸に沿っ"
             f"てぼかすなら、「{call}」と書いてください。"
@@ -2675,9 +2675,9 @@ def blur_message(shapes: Shapes, node: ast.Call) -> str:
     elif any(isinstance(sizes[axis], int) and sizes[axis] > LONGEST
              for axis in blurred):
         message = (
-            "blur でぼかせるのは、1 つの軸に並ぶ値が "
+            "blur でぼかせるのは 1 つの軸に並ぶ値が "
             f"{LONGEST:,} 個までです ({value_text(node.args[0], sizes)})。長い"
-            "波形は、近くの値に掛ける重み w を作って、conv(x, w) でぼかしてくだ"
+            "波形は近くの値に掛ける重み w を作って、conv(x, w) でぼかしてくだ"
             "さい。"
         )
 
@@ -2741,14 +2741,14 @@ def width_message(shapes: Shapes, node: ast.Call) -> str:
     message = ""
     if any(map(is_rows, counts or [])):
         message = (
-            f"blur の広がり {shown} は、件ごとに違う値です。blur は、全ての件を同"
+            f"blur の広がり {shown} は件ごとに違う値です。blur は全ての件を同"
             "じ広がりでぼかします (件ごとに違う広がりでぼかす書き方は、今はありませ"
             "ん)。1 つの数か、全ての件で共通の「求める 1」の値を書いてください。"
         )
     elif listed and all(shapes.tree(part) == [1] for part in listed):
         parts = ", ".join(map(written, listed))
         message = (
-            f"[{parts}] は、値が 1 個の並びを並べたものです。「cat({parts})」と"
+            f"[{parts}] は値が 1 個の並びを並べたものです。「cat({parts})」と"
             f"書くと、{len(listed)} 個の広がりが並びます。"
         )
     elif sizes and counts and None not in counts and (
@@ -2992,8 +2992,8 @@ def single_axis_message(shapes: Shapes, tree: ast.AST) -> str:
         if not fixed and name not in SETTLED:
             continue
         message = (
-            f"{value_text(value, sizes)} は、{place + 1} つ目の軸に値が 1 つし"
-            f"かありません。{name} の dim={axis} は、その軸に沿った計算なので、"
+            f"{value_text(value, sizes)} は {place + 1} つ目の軸に値が 1 つし"
+            f"かありません。{name} の dim={axis} はその軸に沿った計算なので、"
         ) + (
             f"いつも {SETTLED[name]} になります。" if name in SETTLED
             else f"並んだ {rest[place]} 個の値はまとまりません。"
@@ -3043,7 +3043,7 @@ def differ(*sizes: object) -> bool:
     Parameters
     ----------
     sizes: object
-        比べる軸の大きさ (分からない軸は比べない. 件数の軸は, 頂点の数と辺の
+        比べる軸の大きさ (分からない軸は比べない. 件数の軸は頂点の数と辺の
         数のように, グラフのデータのものどうしだけ比べる)
 
     Returns
@@ -3112,16 +3112,16 @@ def joined_message(shapes: Shapes, node: ast.Call) -> str:
     count = len(given[0]) + (name == "stack")
     if name == "cat" and [] in given or len({*map(len, given)}) > 1:
         hint = lined_hint(node, given) or picked_hint(shapes, node)
-        message = f"{texts} は、軸の数をそろえてください。{hint}"
+        message = f"{texts} は軸の数をそろえてください。{hint}"
     elif not -count <= axis < count:
         message = (f"dim={axis} に当たる軸がありません。{name} の dim に書ける"
-                   f"のは、{-count} から {count - 1} までです。")
+                   f"のは {-count} から {count - 1} までです。")
     else:
         others = [place for place in range(len(given[0]))
                   if name == "stack" or place != axis % count]
         called = "" if isinstance(node, List) else f" {name} で"
         message = (
-            f"{texts} は、大きさが違うので{called}"
+            f"{texts} は大きさが違うので{called}"
             f"{'並べ' if name == 'stack' else 'つなげ'}られません。"
         ) + (
             picked_hint(shapes, node)
@@ -3184,7 +3184,7 @@ def reshape_message(shapes: Shapes, node: ast.Call) -> str:
     sizes = shapes.tree(value)
     counts = [shapes.count(item, signed=True) for item in counts]
     if counts.count(-1) > 1:
-        return "reshape の -1 は、1 か所だけに書いてください。"
+        return "reshape の -1 は 1 か所だけに書いてください。"
     unsettled = settled_message(shapes, node)
     if unsettled:
         return unsettled
@@ -3349,26 +3349,26 @@ def solved_message(shapes: Shapes, node: ast.Call) -> str:
         advice = "" if len(target) < 2 or target[-1] != table[-2] else (
             f"{right} の行ごとに解くなら、「{turned}」と書いてください。"
         )
-        message = (f"{left} と {value_text(node.args[1], target)} は、行の数が"
+        message = (f"{left} と {value_text(node.args[1], target)} は行の数が"
                    f"違うので、{name} で解けません。{advice}")
         return message
 
-    # 行列の枚数は, 同じか, どちらかが 1 枚
+    # 行列の枚数は同じか, どちらかが 1 枚
     fits = not any(differ(*pair) and 1 not in pair for pair in zip(
         reversed(table[:-2]), reversed(target[:-2])
     ))
     if not listed and not fits:
-        message = (f"{left} と {value_text(node.args[1], target)} は、行列の枚"
+        message = (f"{left} と {value_text(node.args[1], target)} は行列の枚"
                    f"数が違うので、{name} で解けません。")
         return message
 
-    # 行列ごとの並びとも, どの行列にも使う表とも読める形は, ML-Found が断る
+    # 行列ごとの並びとも, どの行列にも使う表とも読める形は ML-Found が断る
     shape = ", ".join(map(str, target[1:]))
     axes = ", ".join(":" * len(target))
     single = solved_text(node, f"reshape({right}, -1, {shape}, 1)")
     whole = solved_text(node, f"reshape({right}, 1, {target[0]}, {shape})")
     message = (
-        f"{value_text(node.args[1], target)} は、行列ごとに 1 つずつの並びと"
+        f"{value_text(node.args[1], target)} は行列ごとに 1 つずつの並びと"
         f"も、どの行列にも使う {rows} 行の表とも読めます。1 つずつの並びなら「"
         f"{single}[{axes}, 0]」、どの行列にも使う表なら「{whole}」と書いてくだ"
         "さい。"
@@ -3401,7 +3401,7 @@ def clouds_message(shapes: Shapes, node: ast.Call) -> str:
     texts = [value_text(*pair) for pair in zip(node.args, sizes)]
     if differ(sizes[0][-1], sizes[1][-1]):
         message = (
-            f"{name} で比べる {texts[0]} と {texts[1]} は、点の座標の数が違い"
+            f"{name} で比べる {texts[0]} と {texts[1]} は点の座標の数が違い"
             "ます。最後の軸を、点の座標にしてください。"
         )
         return message
@@ -3409,7 +3409,7 @@ def clouds_message(shapes: Shapes, node: ast.Call) -> str:
     message = "" if not any(
         differ(*pair) and 1 not in pair for pair in zip(*items)
     ) else (
-        f"{name} で比べる {texts[0]} と {texts[1]} は、件の数が違います。形は、"
+        f"{name} で比べる {texts[0]} と {texts[1]} は件の数が違います。形は"
         "件 × 点の数 × 次元 の順にしてください。"
     )
 
@@ -3472,9 +3472,9 @@ def eye_message(shapes: Shapes, node: ast.Call) -> str:
         return ""
     sizes = shapes.tree(given)
     message = "eye の括弧の中には、行の数を整数で書いてください (例: eye(3))。" + (
-        f"{value_text(item, sizes)} は、1 つの数ではありません。"
+        f"{value_text(item, sizes)} は 1 つの数ではありません。"
         if given is item else
-        f"{ast.unparse(item).replace('**', '^')} は、計算して決まる値なので使え"
+        f"{ast.unparse(item).replace('**', '^')} は計算して決まる値なので使え"
         "ません。"
     )
     column = next((part.id for part in ast.walk(given)

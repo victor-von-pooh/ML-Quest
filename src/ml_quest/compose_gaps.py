@@ -24,18 +24,18 @@ RISING = (
 # 負にならない値を返す関数. 2 乗しても, 大きいほど大きい
 POSITIVE = ("exp", "norm", "relu", "sigmoid", "softplus", "sqrt")
 
-# 行と行の間を足した点か, 隣との差を返す関数. 中の値は, もう 1 行ずつではない
+# 行と行の間を足した点か, 隣との差を返す関数. 中の値はもう 1 行ずつではない
 STEPPED = ("between", "diff", "resample")
 
 NOTE = (
-    "この式は、{names} の 1 行ずつだけを確かめます。隣り合う行の間で障害物を飛び"
+    "この式は {names} の 1 行ずつだけを確かめます。隣り合う行の間で障害物を飛び"
     "越えていても気付けません。間も確かめるなら、{way}{limit}行の間隔が障害物より"
     "ずっと小さければ、このままで構いません。"
 )
 
 # 間を等分した点は見ているが, 1 歩の大きさを決めていない式の文
 WIDE_NOTE = (
-    "この式は、{names} の行の間を等分した点を確かめます。1 歩がとても大きいと、等分"
+    "この式は {names} の行の間を等分した点を確かめます。1 歩がとても大きいと、等分"
     "した点の間で障害物を飛び越えていても気付けません。{limit}"
 )
 LIMIT_WAY = (
@@ -208,7 +208,7 @@ def moving_names(shapes: Shapes, trees: Iterable[ast.expr]) -> set[str]:
     """
     1 行が 1 つの時刻の動きになっている名前を返す関数
 
-    繰り返しで進めた値と, 隣の行との差か累積和を取っている値. ほかの表は, 行の
+    繰り返しで進めた値と, 隣の行との差か累積和を取っている値. ほかの表は行の
     順に意味があるかが分からないので, 動きとはみなさない
 
     Parameters
@@ -300,7 +300,7 @@ def is_summed(shapes: Shapes, tree: ast.expr) -> bool:
     """
     行の順に足していく式かを返す関数
 
-    速さを足していった位置は, 速さの方を等分しても, 間の位置にはならない
+    速さを足していった位置は速さの方を等分しても, 間の位置にはならない
 
     Parameters
     ----------
@@ -400,7 +400,7 @@ def far_places(
     places: list[Far] = []
     seen: set[str] = set()
 
-    # 守る条件は, 成り立つほど良い. 良い向きを書いていない確認に使う値は, 最小
+    # 守る条件は成り立つほど良い. 良い向きを書いていない確認に使う値は, 最小
     # の距離だけを, 離れているほど良い値とみなす
     small = not isinstance(tree, ast.Compare) if term else better != "higher"
     if not term and better is None and isinstance(tree, ast.Call) and (

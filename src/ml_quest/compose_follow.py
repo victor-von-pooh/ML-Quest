@@ -99,7 +99,7 @@ def follow_fault(reading: Reading, name: str) -> tuple[str, str]:
         )
         return message, ""
 
-    # 相手と違う形. 出すものの名前は, 相手と同じ名前を付けられないので, 2 つ
+    # 相手と違う形. 出すものの名前は相手と同じ名前を付けられないので, 2 つ
     # 以上なら番号で選ぶ (1 つなら, どの名前でも同じ値)
     network, target = reading.networks[name], followed(reading, name)
     if "pretrained" in target and set(network) != {"copies"}:
@@ -382,7 +382,7 @@ def passed_message(
     shape = wrong_size(shapes, wanted, tree, kind)
     leader = shapes.reading.networks[name]["copies"]
     message = (
-        f"モデル {name} が受け取る大きさは、{leader} と同じ {size_text(wanted)}"
+        f"モデル {name} が受け取る大きさは {leader} と同じ {size_text(wanted)}"
         f" です。渡している値 {ast.unparse(tree)} の 1 件の大きさは "
         f"{size_text(shape)} なので、合いません。"
     ) if shape else ""
@@ -438,7 +438,7 @@ def alike(own: list, other: list, part: str) -> bool:
     ----------
     fits: bool
         同じか, 受け取るものが画像や波形で, 縦と横や長さだけが違うか (その
-        ようなモデルは, 違う大きさでも使える)
+        ようなモデルは違う大きさでも使える)
     """
     fits = own == other or part == "inputs" and (
         len(own) == len(other) > 1

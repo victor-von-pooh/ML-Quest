@@ -383,7 +383,7 @@ def test_asked_questions() -> None:
     assert items["ml.parts.1.information.unknown"]["ask"] is True
     assert items["ml.parts.1.information.forbidden"]["ask"] is False
 
-    # 段の比べる相手は, 時系列の予測の段 (3 日後の天気) だけで問う. 最後の
+    # 段の比べる相手は時系列の予測の段 (3 日後の天気) だけで問う. 最後の
     # 段 (傘. 分類) の今のやり方は問わない
     assert items["ml.parts.0.current"]["title"] == PART_CURRENT_TEXTS["title"]
     assert items["ml.parts.0.current"]["required"] is False
@@ -400,7 +400,7 @@ def test_asked_questions() -> None:
     assert shown["action.current"]["applies"] is True
     assert shown["action.current"]["ask"] is False
 
-    # 陽性クラスは, 行動を決めないと答えた分類では問わない (問いは
+    # 陽性クラスは行動を決めないと答えた分類では問わない (問いは
     # 出たまま. 最後でない段も意思決定しないので問わない)
     assert items["ml.parts.1.positive"]["applies"] is True
     assert items["ml.parts.1.positive"]["ask"] is False
@@ -431,7 +431,7 @@ def test_asked_questions() -> None:
     items = {item["id"]: item for item in questions(single)}
     assert items[f"{PART}.positive"]["ask"] is True
 
-    # 分からない列は, 画像のデータでは分かる列を問わないので問わない
+    # 分からない列は画像のデータでは分かる列を問わないので問わない
     assert items["information.unknown"]["ask"] is True
     image = answer(single, "data.source", "/data/x")
     image["data"]["loader"] = "image_folder"
@@ -596,7 +596,7 @@ def test_parallel_stages_need_no_link() -> None:
         assert ("答えなくてかまいません" in item["help"]) == parallel
         assert errors_of(problem) == ([] if parallel else [key])
 
-        # つながない段は, 何期先までをまとめて当てる段の後ろにも置ける
+        # つながない段は何期先までをまとめて当てる段の後ろにも置ける
         ranged = answer(problem, "ml.parts.0.horizon_mode", "range")
         assert ("ml.parts.0.horizon_mode" in errors_of(ranged)) == (
             not parallel
@@ -635,7 +635,7 @@ def test_forgotten_link_is_warned(kind: str) -> None:
     assert list(found) == ["ml.parts.1.from"]
     assert found["ml.parts.1.from"]["level"] == "info"
     assert found["ml.parts.1.from"]["message"].startswith(
-        "「傘」の段は、ほかの段の出力を使わないものとして扱います。"
+        "「傘」の段はほかの段の出力を使わないものとして扱います。"
     )
 
 
@@ -652,7 +652,7 @@ def test_unused_middle_stage_is_told(kind: str) -> None:
     problem = upgrade_problem(problem)
     texts = [item["message"] for item in check(problem)
              if item["id"] == "ml.parts.1.id"]
-    told = ["「別の天気」の段の出力は、ほかのどの段も使いません。成果物として"
+    told = ["「別の天気」の段の出力はほかのどの段も使いません。成果物として"
             "残すなら、そのままで構いません。"]
     assert texts == (told if kind == "build" else [])
 

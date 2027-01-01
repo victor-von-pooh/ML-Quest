@@ -421,7 +421,7 @@ def test_read_options_sheet(tmp_path: Path) -> None:
 
 def test_unreadable_not_copied(tmp_path: Path) -> None:
     """
-    読める読み込みが無い場所は, コピーの前に止めることを確認する関数
+    読める読み込みが無い場所はコピーの前に止めることを確認する関数
 
     Parameters
     ----------
@@ -680,7 +680,7 @@ def test_readable_copied(tmp_path: Path) -> None:
 
 def test_items_copied(tmp_path: Path) -> None:
     """
-    ファイルの組のデータセットは, コピーの前の判定で止めずにコピーする
+    ファイルの組のデータセットはコピーの前の判定で止めずにコピーする
     ことを確認する関数
 
     Parameters
@@ -775,7 +775,7 @@ def test_unreadable_and_missing_eda(
     with pytest.raises(ValueError, match="読め"):
         attach_data(problem, broken)
 
-    # ML-EDA が無い. 直す所は, 句点を重ねずに入れ方まで出す
+    # ML-EDA が無い. 直す所は句点を重ねずに入れ方まで出す
     monkeypatch.setitem(sys.modules, "ml_eda", None)
     monkeypatch.setattr("importlib.util.find_spec", {}.get)
     with pytest.raises(ValueError, match="ML-EDA"):

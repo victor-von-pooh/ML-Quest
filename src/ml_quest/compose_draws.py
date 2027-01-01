@@ -71,7 +71,7 @@ def check_draws(
                               for row in (*rows, name))
         reading.notes.append(Fault(
             "names", number, shown,
-            f"{name} の乱数は、更新のたびに引き直されます。{learned}と比べる相手"
+            f"{name} の乱数は更新のたびに引き直されます。{learned}と比べる相手"
             "が毎回変わるので、学習しても合いません。1 度だけ引いて使い続けるな"
             "ら、", example
         ))
@@ -351,7 +351,7 @@ class Draws:
         乱数の値を, 求める値やモデルの値と 1 つずつ比べているかを返す関数
 
         1 つの値を何件もの乱数と比べる式は, 期待値を小さくする式. 両方を並べ替え
-        てから比べる式は, 値の散らばり方を合わせる式
+        てから比べる式は値の散らばり方を合わせる式
 
         Parameters
         ----------
@@ -414,7 +414,7 @@ class Draws:
         elif isinstance(tree, ast.BinOp) and isinstance(
             tree.op, (ast.Add, ast.Sub)
         ):
-            # 名前のある決まった値や, 両側に入る乱数の値に足した乱数は, 雑音
+            # 名前のある決まった値や, 両側に入る乱数の値に足した乱数は雑音
             fixed = any(
                 formula_names(part.tree) and self.sources(part.tree) <= shared
                 for part in self.parts(tree)

@@ -95,7 +95,7 @@ def test_integers_are_told_apart(
 ) -> None:
     """
     0 以上 50 未満の整数だけを見分け, 種類の番号かは名前で決める. 0 から始まらない番
-    号は, 最小の値も残す
+    号は最小の値も残す
     """
     record = value_integers(name, pd.Series(values))
     assert record == (None if found is None else {
@@ -142,8 +142,8 @@ def test_numbered_action_is_sought(
         "array": [1, 4], "action": [1], "reward": [1], "done": [1]
     } | ({"episode": [1]} if counts else {})
     first, later, *counted, note = drafted(problem)
-    assert "F は、obs から action を求めるモデルです" in first
-    assert {*later[2:].split(" は、")[0].split("、")} == {"reward", "done"}
+    assert "F は obs から action を求めるモデルです" in first
+    assert {*later[2:].split(" は")[0].split("、")} == {"reward", "done"}
     assert len(counted) == counts and all(line.startswith(
         "# episode は、記録や行に付けた通し番号なので"
     ) for line in counted)
@@ -162,7 +162,7 @@ def test_numbered_action_is_sought(
     assert "mIoU" not in get_value(problem, MEASURES)
     assert faults(problem) == []
 
-    # 仮に選んだことを伝える. 観測は, ほかに配列が無いので選べない
+    # 仮に選んだことを伝える. 観測はほかに配列が無いので選べない
     assert labels(problem, SOUGHT) == {
         "action": "action (名前から、仮に求めたい配列としました)",
         "reward": "reward", "done": "done"
@@ -193,7 +193,7 @@ def test_numbers_from_one_are_kinds(tmp_path: Path, way: str) -> None:
                     way)
     problem = attach_data(started(), str(source))
     first, later, note = drafted(problem)
-    assert "F は、obs から action を求めるモデルです" in first
+    assert "F は obs から action を求めるモデルです" in first
     assert "next_obs" in later
     assert note.startswith(
         "# action は 1 から 3 の整数なので、3 種類の番号とみなしました。モデルは 0 "
@@ -273,8 +273,8 @@ def test_single_picture_log(tmp_path: Path) -> None:
 
 def test_action_series_are_kinds(tmp_path: Path) -> None:
     """
-    回ごとに並べた動作の番号は, ばらばらに変わっても種類の番号とみなす. 前に数とみな
-    して作った例は, 読み直しでは変えない
+    回ごとに並べた動作の番号はばらばらに変わっても種類の番号とみなす. 前に数とみな
+    して作った例は読み直しでは変えない
     """
     source = placed(tmp_path, LOG, "runs")
     problem = attach_data(started(), str(source))
@@ -293,7 +293,7 @@ def test_action_series_are_kinds(tmp_path: Path) -> None:
 @pytest.mark.parametrize("way", VALUED)
 def test_unfit_actions_are_not_sought(tmp_path: Path, way: str) -> None:
     """
-    文字の動作は正解にできないので仮に選ばない. 番号でない数の動作は, 数として求める
+    文字の動作は正解にできないので仮に選ばない. 番号でない数の動作は数として求める
     """
     source = placed(tmp_path / "words", {
         "obs": (4,), "action": np.array(["left", "right"])[MOVES % 2]
@@ -331,7 +331,7 @@ def test_written_formula_is_kept(tmp_path: Path, way: str) -> None:
 @pytest.mark.parametrize("way", VALUED)
 def test_earlier_problem_is_unchanged(tmp_path: Path, way: str) -> None:
     """
-    前に作った問題は, 読み直しと入れ直しで, 動作を仮に選ばず, 選んであった動作の例も
+    前に作った問題は読み直しと入れ直しで, 動作を仮に選ばず, 選んであった動作の例も
     変えない
     """
     source = placed(tmp_path, LOG, way)

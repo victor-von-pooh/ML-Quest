@@ -175,7 +175,7 @@ def test_mean_interval() -> None:
 
 def test_ratio_uses_denominators() -> None:
     """
-    分母の違う件は, 比の平均でなく和の比で数えることを確かめる関数
+    分母の違う件は比の平均でなく和の比で数えることを確かめる関数
 
     Parameters
     ----------
@@ -883,7 +883,7 @@ def test_few_guard_items_are_conditional(
 
 def test_few_items_limit_choice() -> None:
     """
-    「どれにするか」は, 件が少なくても答えを変えずに限界の文だけを足す
+    「どれにするか」は件が少なくても答えを変えずに限界の文だけを足す
     ことを確かめる関数
 
     Parameters
@@ -959,7 +959,7 @@ def test_few_guard_items_limit_choice() -> None:
 
 def test_guards_limit_choice() -> None:
     """
-    しきい値を守れていない候補は, 主な項目が良くても選ばないことを確かめる
+    しきい値を守れていない候補は主な項目が良くても選ばないことを確かめる
     関数
 
     Parameters
@@ -1439,7 +1439,7 @@ def test_unknown_group_is_alone() -> None:
 
 def test_grouped_rate() -> None:
     """
-    まとまりのある割合は, 件の数でなくまとまりの数に合わせた幅になることを
+    まとまりのある割合は件の数でなくまとまりの数に合わせた幅になることを
     確かめる関数
 
     Parameters
@@ -1972,7 +1972,7 @@ def test_grouped_precision_is_not_called_same() -> None:
     ----------
     None
     """
-    # まとまりごとの当たりは, どちらの結果も 2/3 と 1/3. 数えた件は別
+    # まとまりごとの当たりはどちらの結果も 2/3 と 1/3. 数えた件は別
     evaluation = {"method": "fixed",
                   "metric": {"name": "precision", "better": "higher"}}
     results = []

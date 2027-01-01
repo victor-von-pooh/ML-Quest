@@ -173,7 +173,7 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
         problem, tmp_path / "project", recipe, start["load"]
     )
 
-    # 正しい値は, 学習に使った行だけを並べた会員ごとの次の行から. 料金は
+    # 正しい値は学習に使った行だけを並べた会員ごとの次の行から. 料金は
     # 1 円ずつ違うので, 標準化を戻すと元の行が分かる
     used = raw[raw["churned"].notna()]
     if case in first:
@@ -200,7 +200,7 @@ def test_future_class_rows(tmp_path: Path, case: str) -> None:
                 wanted["called"].tolist()
             )
 
-        # 損得の列は, 推論で渡す行 (予測する行) の値. 行の集計でまとめた行は
+        # 損得の列は推論で渡す行 (予測する行) の値. 行の集計でまとめた行は
         # どの行も同じ値なので, その値を引く
         payoffs = module.payoff_values(dataset, split)
         assert payoffs["save_value"].tolist() == (
@@ -254,7 +254,7 @@ def test_horizon_from_dataset(tmp_path: Path, current: dict) -> None:
             dataset.frames[split]["sales"].tolist()
         )
 
-    # 読んだ行を言うのは, 列で書いたときだけ. 期先はデータセットの値
+    # 読んだ行を言うのは列で書いたときだけ. 期先はデータセットの値
     note = module.ahead_note(dataset)
     assert ("3 期先の行の「planned」の値を" in note) == (
         current["type"] == "column"

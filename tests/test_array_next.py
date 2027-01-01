@@ -82,7 +82,7 @@ def test_results_are_not_given(
     problem = chosen(placed(tmp_path, ARM, way), goal)
     assert origins(problem)["array"] == "qpos"
     first, second = drafted(problem)
-    given = first.split("F は、")[1].split(" から ")[0].split("、")
+    given = first.split("F は ")[1].split(" から ")[0].split("、")
     assert {*given} == {"qpos", "qvel", "action"}
     assert first.endswith(f"から {goal} を求めるモデルです")
     names, text = second[2:].split(" は、", 1)

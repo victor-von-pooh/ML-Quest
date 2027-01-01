@@ -1523,7 +1523,7 @@ def main() -> None:
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
     write_index(run_dir, index)
 
-    # 結果の表示. 学習した後の重みは, 最良のモデルに戻した場合だけ最良の
+    # 結果の表示. 学習した後の重みは最良のモデルに戻した場合だけ最良の
     # エポック (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch

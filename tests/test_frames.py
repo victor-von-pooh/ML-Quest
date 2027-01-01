@@ -109,14 +109,14 @@ def test_frame_values() -> None:
             set(part["skeletons"]) <= set(SKELETON_TYPES)
         )
 
-    # 出力の形の部品は, 枠の出力の形と正解の種類と型の中
+    # 出力の形の部品は枠の出力の形と正解の種類と型の中
     for name, (frame, output, kind, skeletons) in OUTPUT_PARTS.items():
         assert output in FRAMES[frame]["outputs"], name
         assert kind is None or kind in FRAMES[frame]["kinds"], name
         assert set(skeletons) <= {*FRAMES[frame]["skeletons"],
                                   "assembly"}, name
 
-    # 無い部品は, 足す先が枠で, 軸の選択肢の値
+    # 無い部品は足す先が枠で, 軸の選択肢の値
     choices = {"role": roles, "target.kind": kinds, "output": outputs}
     for value, part in MISSING_PARTS.items():
         assert part["frame"] in FRAMES, value
@@ -159,7 +159,7 @@ def test_method_parts_stop(answers: dict, kind: str, method: str) -> None:
     if stops:
         assert message.startswith(
             f"作り方が「{METHOD_NAMES[method]}」のテンプレートを書き出せるのは、"
-            "予測するで正解の種類が表の列の場合だけです。この型のテンプレートは、"
+            "予測するで正解の種類が表の列の場合だけです。この型のテンプレートは"
         )
 
 

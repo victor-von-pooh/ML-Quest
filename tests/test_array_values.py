@@ -160,7 +160,7 @@ def value_problem(
         if value:
             problem = answer(problem, f"{PART}.{key}", value)
 
-    # 残りの必須の問いは, 自分の言葉で書くものだけ
+    # 残りの必須の問いは自分の言葉で書くものだけ
     for item in questions(problem):
         if item["applies"] and item["required"] and not item["answered"]:
             assert item["kind"] == "text", item["id"]
@@ -220,7 +220,7 @@ def test_array_answers_can_be_used_later(material: str, keep: str) -> None:
         formed_problem([keep], [material], ["value"], ["labels"])
     )
     assert support is not None and support["status"] == "ready"
-    assert any("学習のコードが作るのは、「連続値」" in note
+    assert any("学習のコードが作るのは「連続値」" in note
                for note in support["notes"])
 
 
@@ -457,7 +457,7 @@ def test_unused_arrays_are_not_called_answers(
     np = pytest.importorskip("numpy")
     problem = value_problem(write_values(tmp_path / "fields.npz"))
 
-    # deep は, 件数も軸の数も違うので正解の候補にならない配列
+    # deep は件数も軸の数も違うので正解の候補にならない配列
     fields = {
         name: np.random.default_rng(index).normal(
             size=(30, 2, 3, 16, 16) if name == "deep" else (60, 16, 16)
@@ -510,7 +510,7 @@ def test_folder_arrays_are_swapped_by_name(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("shape", "example", "reason"), [
     ((16, 16), "field_to_value_2d", None),
     ((1, 3, 16), None, "入力の空間 (3 × 16) に、長さが 4 より短い軸があるので、"),
-    ((1, 8, 8, 8), None, "空間が 3 次元の配列は、"),
+    ((1, 8, 8, 8), None, "空間が 3 次元の配列は"),
 ])
 def test_missing_value_example_is_told(
     tmp_path: Path, shape: tuple, example: Optional[str],

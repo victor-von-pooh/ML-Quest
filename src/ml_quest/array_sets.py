@@ -305,7 +305,7 @@ def goal_lead(record: dict) -> Optional[str]:
     読み方の 1 つ目の配列の代わりに, 先頭の入力にする配列の名前を返す関数
 
     フォルダの中は名前の順なので, next_obs や episode が先頭になることがある. .npz で
-    は, x や inputs のように入力らしい名前の配列を求めると, 入力にも同じ配列が選ばれる
+    は x や inputs のように入力らしい名前の配列を求めると, 入力にも同じ配列が選ばれる
 
     Parameters
     ----------
@@ -317,7 +317,7 @@ def goal_lead(record: dict) -> Optional[str]:
     lead: Optional[str]
         動作の結果を求めるなら, 動作を求めるときの先頭の入力. ほかでは, 1 つ目が記
         録の番号か, .npz で 1 つ目を求めるときの, 番号でない初めの配列 (替えなくて
-        よければ None. 1 種類だけの配列は, 残りが値だけなので替えない)
+        よければ None. 1 種類だけの配列は残りが値だけなので替えない)
     """
     reading = reading_of(record)
     if reading is None or record.get("acts") or (
@@ -354,7 +354,7 @@ def seeks_action(problem: dict, record: dict) -> bool:
         求めたい配列に動作を選んでいるか, 答えていなければ True. 動作の配列の名前を
         自分で式に書いていれば, 選ばないかぎり, その名前で使えるように False. 1 件
         に 1 つの数の動作は, 求めるときも名前が変わらないので, 一度仮に選んだら, ほ
-        かの配列を target と書くまで True. 1 件に 1 つの文字の動作は, そのままでは正
+        かの配列を target と書くまで True. 1 件に 1 つの文字の動作はそのままでは正
         解にできないので False
     """
     choice = (reading_of(record) or {}).get("action")
@@ -705,7 +705,7 @@ def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
     1 件に 2 種類以上の入力の配列がそろうことを, 役割を自動で決めるのに使うかを返
     す関数
 
-    「予測する」のテンプレートは, 入力の配列を 1 種類しか使わない. 自動で入ると, 気付かな
+    「予測する」のテンプレートは入力の配列を 1 種類しか使わない. 自動で入ると, 気付かな
     いうちに, 残りの配列を使わないモデルになる
 
     Parameters
@@ -920,7 +920,7 @@ def joined_states(problem: dict) -> list[str]:
     ----------
     joined: list[str]
         配列の名前 (求めたい配列を選んでいるか, 動作を仮に求めるなら無い. 複素数の配
-        列と, 後ろを埋めて長さをそろえた配列と, 整数だけの正解は, 差の取り方が違うの
+        列と, 後ろを埋めて長さをそろえた配列と, 整数だけの正解は差の取り方が違うの
         で除く)
     """
     record, traits = sets_record(problem), get_value(problem, "data.shapes")
@@ -1433,7 +1433,7 @@ def sought_fault(problem: dict) -> Optional[str]:
     """
     sought, names = get_value(problem, SOUGHT), sought_names(problem)
     reason = (
-        f"{sought} は、入れたデータの配列の種類の名前ではありません。"
+        f"{sought} は入れたデータの配列の種類の名前ではありません。"
         f"{named(names)} から選んでください。"
     ) if names and is_answered(sought) and sought not in names else None
 
@@ -1503,7 +1503,7 @@ def sets_note(problem: dict) -> Optional[tuple[str, str, str]]:
             f"{first['items']:,} 組あります。"
         )
         note = ("info", "data.source", (
-            f"{held}「予測する」などの学習のコードは、"
+            f"{held}「予測する」などの学習のコードは"
             "入力に 1 種類の配列だけを使います。1 件に 2 種類以上の配列を使うな"
             "ら、役割を「式で組み立てる」にしてください。"
         )) if record["clear"] else None
@@ -1648,7 +1648,7 @@ def answer_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
             and not is_answered(get_value(problem, SETS)) else "",
             f"名前から、{target} を求めたい配列 (正解) としました。違うなら、"
             f"「{SOUGHT_TITLE}」で選び直してください。" if named_target else
-            "どれを求めるかは、名前から決められません。"
+            "どれを求めるかは名前から決められません。"
             f"「{SOUGHT_TITLE}」で選んでください。" + (
                 "選ぶまでは、正解が無いので学習できません。" if target is None else
                 f"選ぶまでは、仮に {target} を求めたい配列 (正解) とします。"
@@ -1656,7 +1656,7 @@ def answer_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
         ]
     if len(names) > 2:
         texts.append(
-            "「予測する」は、入力に 1 種類の配列だけを使います。残りの配列も入力に"
+            "「予測する」は入力に 1 種類の配列だけを使います。残りの配列も入力に"
             "使うなら、役割を「式で組み立てる」にしてください。"
         )
     level = "info" if named_target or record["sought"] else "warning"
@@ -1689,7 +1689,7 @@ def role_note(problem: dict) -> Optional[tuple[str, str, str]]:
     note = "info", "data.source", (
         f"1 件に {named(record['readings'][0]['names'])} の "
         f"{len(record['readings'][0]['names'])} つの配列があるので、役割を「式で"
-        "組み立てる」にしました。「予測する」は、入力に 1 種類の配列だけを使いま"
+        "組み立てる」にしました。「予測する」は入力に 1 種類の配列だけを使いま"
         "す。1 種類だけから求めるなら、役割を「予測する」に選び直してください。"
     )
 

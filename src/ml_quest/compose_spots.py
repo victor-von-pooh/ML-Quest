@@ -86,7 +86,7 @@ def corner_message(shapes: Shapes, tree: ast.expr) -> str:
         corner = "左上の角" if len(found) == axes == 2 else "端"
         span = found[0][0]
         message = (
-            f"resample の場所は、{span.low:g} から {span.high:g} の座標ではなく"
+            f"resample の場所は {span.low:g} から {span.high:g} の座標ではなく"
             "、0 から数えた番号で書きます。このままだと、"
             f"{value_text(node.args[0], sizes)} の{corner}の値だけを取り出しま"
             f"す。全体から取り出すなら、{ways} と書{order}ください。"
@@ -101,7 +101,7 @@ def is_corner(span: Span, grid: list) -> bool:
     範囲が座標のもので, 並びの端の値しか読まないかを返す関数
 
     決まった場所の近くだけを読む式 (場所 + linspace(-1, 1, 3)) は正しいので, 等し
-    い間隔の点は, 並びの数以上のときだけを座標とみなす
+    い間隔の点は並びの数以上のときだけを座標とみなす
 
     Parameters
     ----------
@@ -293,7 +293,7 @@ def joined_span(
     """
     2 つの値を計算した範囲を返す関数
 
-    等しい間隔の点に, モデルが出すずれを足した場所は, 点の範囲とみなす
+    等しい間隔の点に, モデルが出すずれを足した場所は点の範囲とみなす
 
     Parameters
     ----------

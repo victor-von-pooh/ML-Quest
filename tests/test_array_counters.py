@@ -51,7 +51,7 @@ def given(problem: dict) -> set[str]:
     names: set[str]
         モデルに渡すと説明にある名前
     """
-    text = drafted(problem)[0].split("F は、")[1].split(" から ")[0]
+    text = drafted(problem)[0].split("F は ")[1].split(" から ")[0]
     names = {*text.split("、")}
 
     return names
@@ -157,7 +157,7 @@ def test_counter_series_are_not_given(tmp_path: Path) -> None:
         placed(tmp_path / "log", LOG, "runs")
     ))
     assert given(problem) == {"observation.state", "task_index", "timestamp"}
-    assert "episode_index、frame_index、index は、" in drafted(problem)[1]
+    assert "episode_index、frame_index、index は" in drafted(problem)[1]
     assert reread_data(problem) == problem
 
     shapes = {"field": (4,), "index": (), "target": (4,)}
@@ -179,7 +179,7 @@ def test_counter_series_are_not_given(tmp_path: Path) -> None:
 def test_counting_is_told_apart(items: list, run: bool, row: bool) -> None:
     """
     何回目かの番号では, 同じ値か次の値だけの並びを, 行の番号では, 同じ幅で増え続ける
-    並びを通し番号とみなす. 0 に戻る所は, どちらでも次の回の初めとみなす
+    並びを通し番号とみなす. 0 に戻る所はどちらでも次の回の初めとみなす
     """
     lines = [np.array(item, "float32") for item in items]
     assert is_counting(lines, True) is run
@@ -207,7 +207,7 @@ def test_long_runs_leave_out_counters(
         })
     problem = attach_data(started(), str(tmp_path))
     assert given(problem) == {"observation.state"}
-    assert "episode_index、frame_index、index は、" in drafted(problem)[1]
+    assert "episode_index、frame_index、index は" in drafted(problem)[1]
     assert reread_data(problem) == problem
 
 
@@ -224,7 +224,7 @@ def test_other_numbers_are_given(
     tmp_path: Path, size: int, make: object, way: str
 ) -> None:
     """
-    つながる 2 点の番号や, 場所ごとの種類の番号は, idx や index という名前でも, 答え
+    つながる 2 点の番号や, 場所ごとの種類の番号は idx や index という名前でも, 答え
     を決める値なので, 例の入力に入れる
     """
     shapes = {"obs": (size,), "idx": make(np.random.default_rng(0)),
@@ -269,7 +269,7 @@ def test_other_values_are_not_counters(
     tmp_path: Path, values: "np.ndarray"
 ) -> None:
     """
-    番号らしい名前でも, 小数の値と, 少しの件にしか無い値は, 番号とみなさない
+    番号らしい名前でも, 小数の値と, 少しの件にしか無い値は番号とみなさない
     """
     shapes = {"obs": (4,), "action": FORCES, "episode": values}
     problem = attach_data(started(), str(placed(tmp_path, shapes, "npz")))
@@ -315,7 +315,7 @@ def test_counters_do_not_lead(tmp_path: Path) -> None:
 @pytest.mark.parametrize("way", WAYS)
 def test_earlier_formula_is_unchanged(tmp_path: Path, way: str) -> None:
     """
-    前に作った問題は, 開いても, 読み直しと入れ直しをしても, 番号を使う式のまま
+    前に作った問題は開いても, 読み直しと入れ直しをしても, 番号を使う式のまま
     """
     source = placed(tmp_path, LOG, way)
     problem = attach_data(started(), str(source))

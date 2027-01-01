@@ -16,8 +16,8 @@ from ml_quest.compose_shapes import (
 )
 from ml_quest.formula_syntax import parse_formula
 
-# 複素数を渡しても実数を返す関数と, 実数を渡しても複素数を返す関数. istft は, 音
-# のような実数の波に戻すものとみなす. 複素数の波に戻すかは, 周波数の数で決まる.
+# 複素数を渡しても実数を返す関数と, 実数を渡しても複素数を返す関数. istft は音
+# のような実数の波に戻すものとみなす. 複素数の波に戻すかは周波数の数で決まる.
 # そのときは, 学習の始めに形を計算した所で, 「複素数」を付けるように伝わる
 REAL_RESULTS = ("real", "imag", "abs", "angle", "norm", "count", "mse", "mae",
                 "huber", "dist", "chamfer", "cosine", "istft")
@@ -49,7 +49,7 @@ def check_complex(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
     """
     reading = shapes.reading
 
-    # 出すものは, モデルの行に「複素数」と書いたものと, 複素数と同じ形にす
+    # 出すものはモデルの行に「複素数」と書いたものと, 複素数と同じ形にす
     # るもの. 途中の量の種類は出すものの種類で決まるので, 先に決める. 学習済みの
     # モデルには受け取るものの形が無く, ほかのモデルと同じ形にするモデルの形は,
     # 相手の行だけで決まる
@@ -67,7 +67,7 @@ def check_complex(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
                 port["complex"] = True
     names = complex_names(shapes, waves)
 
-    # 受け取るものは, 渡している値で決まる (同じ形にするモデルに渡す値も見る)
+    # 受け取るものは渡している値で決まる (同じ形にするモデルに渡す値も見る)
     for name, network in networks.items():
         given = zip_longest(*(
             passed_trees(reading, item) for item in reading.networks
@@ -104,7 +104,7 @@ def check_waved(reading: Reading, name: str) -> None:
     複素数を受け取るモデルの座標に, 上下する回数を書いていれば, 直す所に足す
     関数
 
-    回数で変わるのは活性化関数の sin で, 複素数を受け取るモデルは, 位相を残す
+    回数で変わるのは活性化関数の sin で, 複素数を受け取るモデルは位相を残す
     別の活性化関数を使う
 
     Parameters
@@ -166,7 +166,7 @@ def complex_names(shapes: Shapes, waves: set[str]) -> set[str]:
         if any(port.get("complex") for port in ports.values()):
             names.add(name)
 
-    # 途中の量と繰り返しは, 互いを使うので, 増えなくなるまで繰り返す
+    # 途中の量と繰り返しは互いを使うので, 増えなくなるまで繰り返す
     rows = [
         *shapes.book.rows.items(),
         *(item for loop in shapes.book.loops.values()

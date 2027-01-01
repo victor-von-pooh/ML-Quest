@@ -154,8 +154,8 @@ def known_names(problem: dict) -> list[dict]:
                      ")、データの分析で数に直して使う")
         known.append({"name": name, "text": text})
 
-    # 日時の列は, 式に書けない文字の列でも, 前後の行を区切るのに使える. どの順で読
-    # むか (日が先か, 月が先か) は, 値の例で見せる
+    # 日時の列は式に書けない文字の列でも, 前後の行を区切るのに使える. どの順で読
+    # むか (日が先か, 月が先か) は値の例で見せる
     for name, trait in traits.items():
         if name in reading.defined or not trait.get("clock") or (
             clock_text(name, trait)

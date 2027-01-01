@@ -161,7 +161,7 @@ def pooled_message(checker: "Checker", name: str) -> tuple[str, str]:
     if sloped:
         return sloped_message(checker, name, tree, sloped)
     told = "と".join(f"「{written(part.node)}」" for part in found)
-    head = (f"{told}は、ほかの件の値も使って計算するので、1 件だけを渡す推論の"
+    head = (f"{told}はほかの件の値も使って計算するので、1 件だけを渡す推論の"
             "段階では答えが変わります。")
     paired = {id(part.node): paired_rows(shapes, part.node) for part in found}
     if all(paired.values()):
@@ -185,7 +185,7 @@ def pooled_message(checker: "Checker", name: str) -> tuple[str, str]:
     if rest is None:
         return f"{head}{SETTLED}", ""
 
-    # 途中の量の行は替え, 使う値の行に直に書いた所は, 新しい名前にする
+    # 途中の量の行は替え, 使う値の行に直に書いた所は新しい名前にする
     names, added, changed, terms, unsure = rest
     lines = [
         *(f"「式で使うもの」の「{before}」を「{after}」に替え"
@@ -238,7 +238,7 @@ def sloped_message(
         f"1 件の中の {counts} 個の値でも割っているので、合計を {counts} で割る"
         "と、1 件だけを渡したときと同じ大きさになります。"
     ) if counts else ""
-    message = (f"{told}の微分は、一緒に渡した件の数で変わるので、1 件だけを渡す"
+    message = (f"{told}の微分は一緒に渡した件の数で変わるので、1 件だけを渡す"
                "推論の段階では答えが変わります。合計 (sum) を微分すると、1 件ご"
                f"との傾きになります。{kept}")
     example = titled(reading, "uses", name, like_written(
@@ -491,10 +491,10 @@ def alone_line(
             example = titled(reading, "uses", name, like_written(
                 written(made), reading.lines["uses", name][1]
             ))
-    way = ("平均や合計は、まず 1 件の中だけで取ってください。それを全ての件で合"
+    way = ("平均や合計はまず 1 件の中だけで取ってください。それを全ての件で合"
            "計 (sum) してから微分すると、1 件ごとの傾きになります。")
     way += "" if example else (
-        "例えば、d(log(mean(z^2)), x) は、d(sum(log(mean(z^2, dim=1))), x) と"
+        "例えば、d(log(mean(z^2)), x) は d(sum(log(mean(z^2, dim=1))), x) と"
         "書きます。"
     )
 
@@ -551,7 +551,7 @@ def pooled_parts(shapes: Shapes, tree: ast.expr) -> list[Pooled]:
     ----------
     found: list[Pooled]
         まとめている所 (書いた順. 繰り返しの中は見ない). d(sum(f(x)), x) の合計
-        は, 微分すると 1 件ずつの値に戻るので除く. 0 を掛けて大きさだけを使う値
+        は微分すると 1 件ずつの値に戻るので除く. 0 を掛けて大きさだけを使う値
         も, 答えに関わらないので除く
     """
     found: list[Pooled] = []
@@ -591,7 +591,7 @@ def keeps_slope(shapes: Shapes, node: ast.AST, child: ast.AST) -> bool:
     """
     合計を使う計算が, 微分すると 1 件ずつの値に戻るままかを返す関数
 
-    合計を足し引きするか, 決まった数を掛けるだけなら, 1 件の傾きは, ほかの件の値に
+    合計を足し引きするか, 決まった数を掛けるだけなら, 1 件の傾きはほかの件の値に
     も渡した件の数にも依らない. 例: d(sum(f(x)) / 2, x)
 
     Parameters
@@ -958,10 +958,10 @@ def settled_rows(
     """
     件をまとめた値を, 求める値にして学ぶ行を作る関数
 
-    重みの付いた平均は, 重みを掛けた差の 2 乗が一番小さくなる値. 学習するモデル
-    が出す値は, 平均の方へ引かれないように stop で止める. 0 から離れた値の列の平
-    均は, 0 から学び始めると学習が終わるまでに届かないので, 大体の平均から始める.
-    複素数の平均は, 差の大きさの 2 乗が一番小さくなる複素数
+    重みの付いた平均は重みを掛けた差の 2 乗が一番小さくなる値. 学習するモデル
+    が出す値は平均の方へ引かれないように stop で止める. 0 から離れた値の列の平
+    均は 0 から学び始めると学習が終わるまでに届かないので, 大体の平均から始める.
+    複素数の平均は差の大きさの 2 乗が一番小さくなる複素数
 
     Parameters
     ----------

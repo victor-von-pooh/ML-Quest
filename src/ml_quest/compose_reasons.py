@@ -15,7 +15,7 @@ from ml_quest.formula_book import Book
 from ml_quest.formula_syntax import DRAWS, parse_formula
 
 # 値を見る場所
-SEE = "値は、学習・評価の段階の結果で見てください。"
+SEE = "値は学習・評価の段階の結果で見てください。"
 
 # 1 つに決まる値の理由と, 新しい行の答えも要るときの書き方
 FIXED_REASON = f"学習で 1 つに決まるので、推論パッケージになりません。{SEE}"

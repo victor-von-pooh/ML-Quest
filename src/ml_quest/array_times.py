@@ -279,7 +279,7 @@ def forget_times(problem: dict, before: dict) -> None:
     """
     前に入れた別の形のデータへの, 先頭の軸が時刻かの答えを消す関数
 
-    先頭の長さだけが違うデータは, 時刻の数だけを変えた計算とみて, 答えを残す
+    先頭の長さだけが違うデータは時刻の数だけを変えた計算とみて, 答えを残す
 
     Parameters
     ----------
@@ -483,7 +483,7 @@ def is_one_run(
     if (source.get("array_choice") or {}).get("form") != ".npy" or not side:
         return False
 
-    # 記録の形は, チャンネルの軸を先頭にそろえてある (無ければ長さ 1 を足してある)
+    # 記録の形はチャンネルの軸を先頭にそろえてある (無ければ長さ 1 を足してある)
     item = side["shape"][0 if side.get("channel_axis") is not None else 1:]
     held = len(item) > 1 and holds_times({(count, *item)}, guess)
 

@@ -99,7 +99,7 @@ def change_of(
     elif isinstance(tree, ast.Call):
         change = call_change(tree, parts[1:], model)
     elif isinstance(tree, ast.Compare):
-        # 等しいかどうかは, 両辺の正負を逆にしても変わらない
+        # 等しいかどうかは両辺の正負を逆にしても変わらない
         pair = paired_change(tree.left, tree.comparators[0], parts)
         change = pair**2 if relation_of(tree) == "==" else change
     elif isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.Pow):
@@ -140,7 +140,7 @@ def name_change(
     Returns
     ----------
     change: int
-        途中の量は, その式の値の変わり方. 繰り返して進める値は, モデルを使って
+        途中の量はその式の値の変わり方. 繰り返して進める値はモデルを使って
         いれば UNKNOWN
     """
     if tree.id == model:

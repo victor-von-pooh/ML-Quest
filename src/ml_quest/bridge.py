@@ -88,7 +88,7 @@ SHAPE_NOTE = ("問題の設定のファイルで「{title}」の答えの書き�
 FILE_NOTE = ("問題の設定のファイルの書き方が崩れています。問題の設定の段階で"
              "開き直して、答えを確かめてください。")
 
-TEXT_STEP_NOTE = ("正解の文は、文を出す学習済みのモデルの tokenizer で番号の並び"
+TEXT_STEP_NOTE = ("正解の文は文を出す学習済みのモデルの tokenizer で番号の並び"
                   "にします。データの分析の段階で、正解の文の手順 "
                   "(pretrained_tokenizer) を足してください。")
 
@@ -118,7 +118,7 @@ AUDIO_KIND = "audio"
 AUDIO_TARGET_NOTE = ("正解の音声の列が決まっていません。音声のフォルダの正解"
                      "の表 (metadata.csv) に、雑音の無い正解の音声の場所を"
                      "書いた列を置き、その列を目的変数に選んでください。")
-AUDIO_STEP_NOTE = ("正解の音声は、データの分析の段階で入力と同じ形にそろえ"
+AUDIO_STEP_NOTE = ("正解の音声はデータの分析の段階で入力と同じ形にそろえ"
                    "ます。正解の手順に、正解の音声を入力にそろえる手順 "
                    "(align_audio) を置いてください。")
 DENOISE_GROUP_NOTE = ("1 つの正解の音声に違う雑音を足した件が、学習用と"
@@ -148,21 +148,21 @@ ARRAY_GROUP_NOTE = ("同じ計算や同じ対象から取った件が複数あ�
                     "分析の段階で、分割の方法をグループごとにし、計算や対象の"
                     "列を選んでください。よく似た件が学習用とテスト用に分かれ"
                     "ると、新しい件での良さが、実際より高く出てしまいます。")
-ARRAY_STEP_NOTE = ("正解の配列は、データの分析の段階で (チャンネル、位置) の"
+ARRAY_STEP_NOTE = ("正解の配列はデータの分析の段階で (チャンネル、位置) の"
                    "並びにそろえる必要があります。正解の手順に、正解の配列をそろえる手順 "
                    "(align_array) を置いてください。")
 
 # 画像, 音声, 点群を使う式の下書きで, 式の値の範囲を伝える通知
 COMPOSE_VALUE_NOTES = {
-    "image": "式の image は、0 から 1 の画素の値になります。",
-    "audio": "式の audio は、-1 から 1 の波形の値になります。",
+    "image": "式の image は 0 から 1 の画素の値になります。",
+    "audio": "式の audio は-1 から 1 の波形の値になります。",
     "pointcloud": ""
 }
 
 # 大きさの違う写真を, カメラの焦点距離と一緒に使う式の通知
 COMPOSE_LENS_NOTE = (
     "画像の大きさが件ごとに違いますが、そろえる手順は下書きに入れていません。式で使"
-    "うカメラの焦点距離と主点は、元の画像の画素で書かれているので、大きさを変えると"
+    "うカメラの焦点距離と主点は元の画像の画素で書かれているので、大きさを変えると"
     "合わなくなります。同じ大きさの画像だけにして、データを入れ直してください。"
 )
 
@@ -175,12 +175,12 @@ COMPOSE_OLD_NOTE = (
 # 書いた式で学ぶ問題の下書きで, 1 件の中身の種類ごとに決めることの通知. 式は
 # 書き出した値をそのまま使うので, 値を変える手順は下書きに入れない
 COMPOSE_NOTES = {
-    None: "式の値は、ここで書き出した値の単位になります。欠けた値があれば、"
+    None: "式の値はここで書き出した値の単位になります。欠けた値があれば、"
           "「欠損の補完」か「欠損のある行の削除」の手順で無くしてください。",
     "image": "画像の大きさがそろわないなら、1 件ごとの前処理に「画像のリサイズ」"
              "を足してください。灰色とカラーが混ざるなら、どちらかにそろえて"
              "ください。" + COMPOSE_VALUE_NOTES["image"],
-    "text": "文は、語彙の番号の並びにして書き出します。語彙の大きさと並びの長さ"
+    "text": "文は語彙の番号の並びにして書き出します。語彙の大きさと並びの長さ"
             "を、式に書いた大きさに合わせてください。",
     "audio": "音声の長さとチャンネルの数がそろわないなら、1 件ごとの前処理でそろ"
              "えてください。" + COMPOSE_VALUE_NOTES["audio"],
@@ -199,11 +199,11 @@ COMPOSE_BLANK_NOTE = (
     "状態か操作の測れなかった値がある時刻は、書き出すときに除きます (列 {columns})。"
 )
 COMPOSE_NEAR_NOTE = (
-    "{names} は、同じ回の前後の行の値です。写真や音や配列は 1 回だけ書き出し、学"
+    "{names} は同じ回の前後の行の値です。写真や音や配列は 1 回だけ書き出し、学"
     "習のコードが、使う件の分だけを読みます。"
 )
 COMPOSE_FAR_NOTE = (
-    "前後の行が同じ回に無い件は、学習を始めるときに除きます (1 回の記録につき "
+    "前後の行が同じ回に無い件は学習を始めるときに除きます (1 回の記録につき "
     "{lost} 件{total})。"
 )
 COMPOSE_CAMERA_NOTE = (
@@ -232,12 +232,12 @@ COMPOSE_NETWORK_NOTE = (
     "1 枚のグラフの頂点と辺を毎回全て使うので、グラフは分けません。{marks}"
 )
 COMPOSE_MARKS_NOTE = (
-    "学習用、検証用、テスト用の答えは、学習のコードが、書き出した値から決めます。"
+    "学習用、検証用、テスト用の答えは学習のコードが、書き出した値から決めます。"
 )
 COMPOSE_JOINED_NOTE = (
     "表の行を組ごとにまとめるか、決まった順に使う式があるので、学習では毎回、全て"
     "の行を元の順で一度に使います。学習用と検証用には分けないので、使っていない行"
-    "にも合うかは、この学習の結果からは分かりません。行が多いほど、学習に時間がか"
+    "にも合うかはこの学習の結果からは分かりません。行が多いほど、学習に時間がか"
     "かります。"
 )
 COMPOSE_JOINED_SPLIT = (
@@ -245,45 +245,45 @@ COMPOSE_JOINED_SPLIT = (
     "計算できません。分け方を「全て学習用」にしてください。"
 )
 COMPOSE_SHAPE_NOTE = (
-    "モデルの大きさは、入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
+    "モデルの大きさは入れたデータの 1 件の形から決めてあります。" + RESIZE_HINT
 )
 COMPOSE_TEXT_NOTE = (
-    "文の列は、文のまま書き出します。モデルが読む番号の並びにするのは、学習の"
+    "文の列は文のまま書き出します。モデルが読む番号の並びにするのは学習の"
     "コードです。欠けた値があれば、「欠損のある行の削除」の手順で無くしてくださ"
     "い。"
 )
 COMPOSE_ASKED_NOTE = (
-    "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにして"
+    "分割は同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにして"
     "あります。無作為に変えると、学習に使った問いで確かめることになります。"
 )
 COMPOSE_JOINT_NOTE = (
-    "問いにつなぐ列は、どれか 1 つに値があれば、ほかは空でもかまいません。空の"
+    "問いにつなぐ列はどれか 1 つに値があれば、ほかは空でもかまいません。空の"
     "列は飛ばしてつなぎます。"
 )
 COMPOSE_PART_NOTE = (
-    "分割は、問いにつなぐ列のうち、「{column}」が同じ行がいつも同じ側に入るよう"
+    "分割は問いにつなぐ列のうち、「{column}」が同じ行がいつも同じ側に入るよう"
     "に、グループごとにしてあります。無作為に変えると、学習に使った「{column}」"
     "で確かめることになります。"
 )
 COMPOSE_TALK_NOTE = (
-    "会話の列は、発言の並びのまま書き出します。モデルの対話の書き方で番号の並び"
-    "にするのは、学習のコードです。欠けた値があれば、「欠損のある行の削除」の手順"
+    "会話の列は発言の並びのまま書き出します。モデルの対話の書き方で番号の並び"
+    "にするのは学習のコードです。欠けた値があれば、「欠損のある行の削除」の手順"
     "で無くしてください。"
 )
 COMPOSE_START_NOTE = (
-    "分割は、初めの user の発言までが同じ会話がいつも同じ側に入るように、会話の列"
+    "分割は初めの user の発言までが同じ会話がいつも同じ側に入るように、会話の列"
     "でグループごとにしてあります。無作為に変えると、学習に使った会話の始まりで確"
     "かめることになります。"
 )
 COMPOSE_TOGETHER_NOTE = (
-    "分割は、列「{column}」の値が同じ件がいつも同じ側に入るように、グループごとにし"
+    "分割は列「{column}」の値が同じ件がいつも同じ側に入るように、グループごとにし"
     "てあります。無作為に変えると、学習に使った件とほとんど同じ件で確かめることに"
     "なり、値が実際より良く出ます。"
 )
 SINGLE_RUN_NOTE = (
     "計算が 1 回分だけなので、時刻の順に並べて、後ろの時刻を検証用とテスト用にして"
-    "あります。分かるのは、同じ計算の先の時刻での値です。境目の時刻は学習に使った時"
-    "刻とよく似ているので、別の計算での値は、これより悪くなることがあります。"
+    "あります。分かるのは同じ計算の先の時刻での値です。境目の時刻は学習に使った時"
+    "刻とよく似ているので、別の計算での値はこれより悪くなることがあります。"
 )
 COMPOSE_WRITTEN_NOTE = (
     "データに分け方が書いてあるので、列「{column}」の値でまとめる分け方は使いませ"
@@ -305,7 +305,7 @@ COMPOSE_HELD_NOTE = (
 )
 COMPOSE_HELD_RUNS_NOTE = (
     "その分け方には検証用が無いので、学習のコードが、学習用から無作為に選んだ一部"
-    "の回を検証用に使います。1 回の記録は、学習用と検証用に分かれません。"
+    "の回を検証用に使います。1 回の記録は学習用と検証用に分かれません。"
 )
 COMPOSE_SINGLE_NOTE = (
     "その分け方には検証用が無く、学習用も 1 件だけなので、検証用に使う件が無く、"
@@ -320,11 +320,11 @@ COMPOSE_UNTESTED_NOTE = (
     "るには、{columns}別のデータが要ります。"
 )
 COMPOSE_LACKING_NOTE = (
-    "列「{columns}」の値が無い件は、書き出すときに除きます。"
+    "列「{columns}」の値が無い件は書き出すときに除きます。"
 )
 COMPOSE_KINDS_NOTE = (
-    "式で使う文字の列「{columns}」は、「ラベルエンコード」の手順で、種類ごとの番号に"
-    "直します。番号と種類の組は、問題の設定の「式で使うもの」の説明にあるものと同じ"
+    "式で使う文字の列「{columns}」は「ラベルエンコード」の手順で、種類ごとの番号に"
+    "直します。番号と種類の組は問題の設定の「式で使うもの」の説明にあるものと同じ"
     "です。並び順を変えると、式の番号と合わなくなります。"
 )
 COMPOSE_GRAPH_SPLIT_NOTE = (
@@ -443,14 +443,14 @@ def require_column_part(problem: dict, purpose: str) -> None:
         場合
     """
     # 方策は環境とのやり取りで集めるので, データの分析の段階が無い. 他の
-    # 役割のデータの約束は, データの分析の段階のバージョンの更新の後
+    # 役割のデータの約束はデータの分析の段階のバージョンの更新の後
     if is_policy_part(problem):
         raise ValueError(
             f"{purpose}はありません。方策は行動の結果を環境とのやり取りで集め"
             "るので、データの分析の段階 (レシピ) を通りません。"
         )
 
-    # 書いた式で学ぶ問題は, 式がデータを使うときだけ
+    # 書いた式で学ぶ問題は式がデータを使うときだけ
     if is_composed(problem):
         if not used_data(problem, read_composed(problem)):
             raise ValueError(
@@ -466,7 +466,7 @@ def require_column_part(problem: dict, purpose: str) -> None:
         and not is_array_target(problem)
     ):
         raise ValueError(
-            f"{purpose}を使えるのは、次の場合だけです: 「予測する」で正解の"
+            f"{purpose}を使えるのは次の場合だけです: 「予測する」で正解の"
             "種類が表の列、画像の領域、点群、異常、予測期間の需要、文、時間"
             "の区間、音声、数値の配列の場合。"
             "「生成する」で正解の種類が画像、表、文の場合。「効果を見積もる」"
@@ -481,7 +481,7 @@ def is_text_target(problem: dict) -> bool:
     正解が文の問題 (役割が予測か生成で, 正解の種類が文) かを返す関数
 
     書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
-    段階は, テンプレートの無い組でも正解の文の手順を組めるため
+    段階はテンプレートの無い組でも正解の文の手順を組めるため
 
     Parameters
     ----------
@@ -507,7 +507,7 @@ def is_segments_target(problem: dict) -> bool:
     返す関数
 
     書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
-    段階は, 音声でない組でも止める文を出せるため
+    段階は音声でない組でも止める文を出せるため
 
     Parameters
     ----------
@@ -533,7 +533,7 @@ def is_audio_target(problem: dict) -> bool:
     返す関数
 
     書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
-    段階は, 音声でない組でも止める文を出せるため
+    段階は音声でない組でも止める文を出せるため
 
     Parameters
     ----------
@@ -559,7 +559,7 @@ def is_array_target(problem: dict) -> bool:
     返す関数
 
     書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
-    段階は, 入力が数値の配列でない組でも止める文を出せるため
+    段階は入力が数値の配列でない組でも止める文を出せるため
 
     Parameters
     ----------
@@ -905,7 +905,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
     recipe: dict
         ML-EDA のレシピ
     """
-    # 実演の記録は, 読み込みが決めた下書きから
+    # 実演の記録は読み込みが決めた下書きから
     drafted = drafted_recipe(problem)
     if drafted is not None:
         drafted["split"] = draft_split(data, drafted["split"])
@@ -979,7 +979,7 @@ def skeleton_recipe(problem: dict, data: dict, notes: list) -> dict:
         recipe["item_steps"] = copy.deepcopy(EXAMPLE_ITEM_STEPS[example])
     elif data.get("content_kind") == ARRAY_KIND:
         # 数値の配列は値の大きさが決まっていないので, 標準化しないと学習が
-        # 進まない. 同じ計算から取った件は, 答えていなければ伝える
+        # 進まない. 同じ計算から取った件は答えていなければ伝える
         recipe["item_steps"] = copy.deepcopy(ARRAY_ITEM_STEPS)
         if not data.get("group_column"):
             part_runs(problem, recipe["split"], notes)
@@ -1093,7 +1093,7 @@ def text_recipe(
                      f"両方の手順のモデルを {MULTILINGUAL_WRITER} に替えてく"
                      "ださい。日本語の 1 文字を 3 個に分けて数えるモデルで、"
                      "並びの長さを超えた文は後ろが切れるので、長さも増やして"
-                     "ください。翻訳のモデルや日本語の T5 は、改行や字下げを"
+                     "ください。翻訳のモデルや日本語の T5 は改行や字下げを"
                      "空白に変えるので、この課題には向きません。")
 
     return recipe
@@ -1361,7 +1361,7 @@ def camera_steps(
     Returns
     ----------
     steps: list[dict]
-        ML-EDA の手順. 公開のモデルに渡すカメラは, そのモデルに合う大きさにする
+        ML-EDA の手順. 公開のモデルに渡すカメラはそのモデルに合う大きさにする
     """
     # 下書きの大きさがモデルに合えば, 大きさの手順は返らない
     fitted = fitting_steps(reading, "image", trait["shape"], [name, *(
@@ -1388,12 +1388,12 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ. 分割は, データに書いてある分け方 (無ければ無作為で, 文
-        を番号にする課題は, 問いの列でまとめて分ける. まとめて分ける列を答えて
+        ML-EDA のレシピ. 分割はデータに書いてある分け方 (無ければ無作為で, 文
+        を番号にする課題は問いの列でまとめて分ける. まとめて分ける列を答えて
         いれば, その列. モデルの無い課題は分割しない). 式で使わない列は削除す
         る. 正解の配列を使うときだけ目的変数があり, 画像や音声と組にした配列か,
         一緒に置いた表の列を使うときだけ, それを入力データに足す. 公開のモデルに渡す
-        画像の色の数と大きさ, 音の周波数とチャンネルの数は, そのモデルに合わせ
+        画像の色の数と大きさ, 音の周波数とチャンネルの数はそのモデルに合わせ
         る. 行の組か順に頼る式のある課題も分割しない
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
@@ -1431,7 +1431,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
         recipe = graph_recipe(problem, names, split)
     elif kind is None:
         # 前後の行の値を並べてから, 式で使わない列を落とす (文や時刻の列が残る
-        # と, 書き出しで止まる. 文のモデルに渡す列は, 落としても入力データに入る)
+        # と, 書き出しで止まる. 文のモデルに渡す列は落としても入力データに入る)
         columns = data_columns(problem)
         used = [columns[name] for name in names
                 if name not in (*near, *reading.encoded)]
@@ -1460,7 +1460,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             else {"op": "vocabulary"}
         ]
     if kind in CONTENT_NAMES and near:
-        # 前後の行がどの写真のものかだけを並べる. 式が使うのは, 元の行の値
+        # 前後の行がどの写真のものかだけを並べる. 式が使うのは元の行の値
         columns = file_columns(problem)
         beside = place_steps(near, columns, place_column(problem))
 
@@ -1484,7 +1484,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     traits, files = data_traits(problem), paired_files(problem, names)
     mixed, own = mixed_files(problem, names), CONTENT_NAMES.get(kind)
 
-    # 件の側の形が件ごとに違えば, 相手や通知は, 下書きの手順でそろえた後の形で決める
+    # 件の側の形が件ごとに違えば, 相手や通知は下書きの手順でそろえた後の形で決める
     fit, fitted = item_fit(problem), fitted_items(problem)
     fitting = fitting_text(
         reading, [name for name in names if name not in mixed], files,
@@ -1506,7 +1506,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     elif shrinking:
         recipe["item_steps"] = [shrinking]
 
-    # ロボットの実演の記録は, カメラごとに大きさが違うので, 手順も 1 台ずつ決める
+    # ロボットの実演の記録はカメラごとに大きさが違うので, 手順も 1 台ずつ決める
     fillings = depth_fillings(problem, reading)
     shots = {name: camera_steps(reading, name, trait, fillings.get(name, True))
              for name, trait in traits.items() if "camera" in trait}
@@ -1589,14 +1589,14 @@ def compose_recipe(problem: dict, notes: list) -> dict:
                 {"op": "cast", "columns": written, "to": "float"}
             )
 
-    # 種類ごとの番号に直す文字の列. 番号は, 式を読むときと同じ並びで付ける
+    # 種類ごとの番号に直す文字の列. 番号は式を読むときと同じ並びで付ける
     encoded = kind_steps(problem, reading, names)
     if encoded:
         recipe["steps"] += encoded
     numbered = [column for step in encoded for column in step["columns"]]
 
     # 配列か分け方の無い件は書き出しで止まり, 深度の画像などは式の形に合わない
-    # ので, 使わない列を落とす前に除く. 前後の行の値は, 行が抜ける前に並べる
+    # ので, 使わない列を落とす前に除く. 前後の行の値は行が抜ける前に並べる
     lacking = dict.fromkeys(
         [item["column"] for item in (*paired, *map(traits.get, placed))
          if item.get("lacking") and "group" not in item]
@@ -1614,7 +1614,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             for column in lacking
         ]
 
-    # 実演の記録の状態と操作は, 測れなかった行で何十列も一度に欠けることがある
+    # 実演の記録の状態と操作は測れなかった行で何十列も一度に欠けることがある
     blank = [column for name in placed if "group" in traits[name]
              for column in traits[name].get("lacking", [])]
     if blank:
@@ -1627,7 +1627,7 @@ def compose_recipe(problem: dict, notes: list) -> dict:
             tokens if kind == "text" and tokens else basics
         )] if text
     ]
-    # 件と種類の違う相手は, 件とは別にそろえる
+    # 件と種類の違う相手は件とは別にそろえる
     beyond = partners_text(fitted, reading, names) + (
         "" if kind == "image" else photos
     )
@@ -1818,7 +1818,7 @@ def kind_conflicts(
                 else "種類ごとの番号に直す手順が、レシピにありません"
             conflicts.append(finding(
                 "error", "data.recipe",
-                f"式で使う列「{column}」は、{fault}。「ラベルエンコード」の手順"
+                f"式で使う列「{column}」は{fault}。「ラベルエンコード」の手順"
                 f"で、「カテゴリの順」を元の並び ({kinds_text(kinds)}) に戻して"
                 "ください。"
             ))
@@ -1905,7 +1905,7 @@ def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
     recipe: dict
         ML-EDA のグラフのレシピ (1 枚を 1 件とし, 式で使う列だけを書き出す.
         分け方が書いてあれば, そのとおりに分ける. 無ければ, 同じ網を何度も記録
-        したグラフは, 網の違いで分ける. 1 枚だけなら分けない)
+        したグラフは網の違いで分ける. 1 枚だけなら分けない)
     """
     traits = data_traits(problem)
     recipe: dict[str, Any] = {
@@ -1918,7 +1918,7 @@ def graph_recipe(problem: dict, names: list[str], split: dict) -> dict:
         if item not in recipe[part]:
             recipe[part].append(item)
 
-    # 網が 1 つだけなら, 記録した時ごとに分ける. テスト用は, 3 つに分けられる
+    # 網が 1 つだけなら, 記録した時ごとに分ける. テスト用は 3 つに分けられる
     # ときだけ
     owner = traits.get(OWNER, {})
     count, networks = owner.get("count", 0), owner.get("networks", 0)
@@ -1951,11 +1951,11 @@ def graph_arrays(
     ----------
     arrays: list[tuple[str, str, str]]
         レシピの鍵 (nodes, edges, graphs), 元の列, 書き出す配列の名前. つなが
-        りを表す番号と数は, いつも書き出されるので除く
+        りを表す番号と数はいつも書き出されるので除く
     """
     arrays = []
     for name in names:
-        # 値のあるなしの印は, 元の列と一緒に書き出される. 学習用などの印は, 学
+        # 値のあるなしの印は, 元の列と一緒に書き出される. 学習用などの印は学
         # 習のコードが元の列から作る
         trait = traits.get(name, {})
         trait = traits.get(trait.get("known_of", trait.get("part_of")), trait)
@@ -2200,7 +2200,7 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     """
     データの分析の段階で決めたレシピを問題の設定に反映する関数
 
-    自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは, 方針を
+    自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは方針を
     黙って変えないように, 食い違いかユーザーが選ぶ問いとして返す
 
     Parameters
@@ -2314,7 +2314,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     result: dict
         apply_recipe と同じ形 (他の答えは変えず, 選ぶ問いは無い)
     """
-    # 画像の生成は, クラスの目的の値を条件にできる. 値の目的の値は条件に
+    # 画像の生成はクラスの目的の値を条件にできる. 値の目的の値は条件に
     # せず, 条件の無い生成で学ぶ (条件を落とした 0 のベクトルと値の 0 を
     # 区別できないため). 表の生成は条件の無い生成なので目的の列を使わない.
     # 検証用の分割が無いと骨組みの学習が止まる
@@ -2331,7 +2331,7 @@ def apply_generate(problem: dict, recipe: dict) -> dict:
     elif image and task not in (None, "none", *CONDITION_TASKS):
         conflicts.append(finding(
             "error", "data.recipe",
-            "画像の生成で条件にできるのは、クラスの目的変数 (task: "
+            "画像の生成で条件にできるのはクラスの目的変数 (task: "
             "classification) だけです。条件の無い生成なら task: none に"
             "してください。"
         ))
@@ -2543,7 +2543,7 @@ def apply_text(problem: dict, recipe: dict) -> dict:
     """
     正解が文の問題のレシピを問題の設定に反映する関数
 
-    正解の文の列は, 問題が目的変数を問うとき (音声, 文, 画像から文を出す
+    正解の文の列は問題が目的変数を問うとき (音声, 文, 画像から文を出す
     組) だけ答えに反映する. 他はレシピの target に持つだけ
 
     Parameters
@@ -3369,7 +3369,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
     ]
 
     # 分かる列を答えたのに決めていない列を使う (下書きは落とすので, 使う
-    # なら分かる列に移す). 相手をまとめる列は, 相手ごとに分けるなら削除を先に
+    # なら分かる列に移す). 相手をまとめる列は相手ごとに分けるなら削除を先に
     # 勧め, 時刻の順で分けるなら, 手がかりになるので尋ねない
     split = recipe.get("split") or {}
     method = split.get("method")
@@ -3404,8 +3404,8 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"レシピの過去の値が {smallest} 期前から始まっていますが、決める"
             f"時点で分かるのは {min_lag} 期前からです (漏れになります)"
         ))
-    # 列に書いた分け方の列は, 相手をまとめる列ではない. 計算ごとのフォルダの名前
-    # でまとめる下書きは, 答えが無くても入れてある
+    # 列に書いた分け方の列は相手をまとめる列ではない. 計算ごとのフォルダの名前
+    # でまとめる下書きは答えが無くても入れてある
     gathered = None if method == "given" else written
     if group != gathered and (group or gathered != alike_column(problem)):
         conflicts.append(finding(
@@ -3428,7 +3428,7 @@ def recipe_conflicts(problem: dict, recipe: dict) -> tuple[list, list]:
             f"には{SPLIT_NAMES['time']}か、{SPLIT_NAMES['group_time']})"
         ))
 
-    # グループと時刻の組は, 相手が現れた順を守るが, 長く続く相手の後半の
+    # グループと時刻の組は相手が現れた順を守るが, 長く続く相手の後半の
     # 行は後から現れた相手の行より後の時刻になりうる (ML-EDA の決まり)
     timed = task == "forecasting" or active_value(
         problem, f"{PART}.split_time_column"
@@ -3555,7 +3555,7 @@ def apply_group(problem: dict, group: dict) -> dict:
     require_single(updated, "グループの選び方の反映")
     if not is_group_part(updated):
         raise ValueError(
-            "グループの選び方を反映できるのは、「クラスタリング」の役割の"
+            "グループの選び方を反映できるのは「クラスタリング」の役割の"
             "場合だけです。"
         )
     chosen = checked_group(group)

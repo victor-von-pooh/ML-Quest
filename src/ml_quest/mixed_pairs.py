@@ -191,10 +191,10 @@ def picture_steps(
     Returns
     ----------
     steps: list[dict]
-        ML-EDA の手順. 大きさを書いていない大きい写真は, 小さくしてそろえる
+        ML-EDA の手順. 大きさを書いていない大きい写真は小さくしてそろえる
     """
     shape = written or drafted_shape(trait)
-    # 元の数で使う深度の画像は, 色の形式を変えない
+    # 元の数で使う深度の画像は色の形式を変えない
     color = None if trait.get("steps") else (
         {3: "rgb", 1: "grayscale"}.get(shape[0])
     )
@@ -329,7 +329,7 @@ def compared_shape(
         found += [[port["shape"][0], *own[1:]] for port in ports
                   if len(port.get("shape") or []) == AXES[kind]]
 
-    # チャンネルの数は, 式に合うなら変えない
+    # チャンネルの数は式に合うなら変えない
     shapes = [own, traits[name]["shape"]]
     for shape in found:
         shapes += [[own[0], *shape[1:]] if kind != "pointcloud" else shape,
@@ -534,8 +534,8 @@ def partners_text(
                 "音が要る課題なら、秒数を大きくしてください。"
             )
         texts.append(
-            f"組にした{FILE_WORDS[kind]} {name} は、{'、'.join(shown)}そろえま"
-            "す。この手順は、データの分析の「書き出す入力データ」の下書きに入れてありま"
+            f"組にした{FILE_WORDS[kind]} {name} は{'、'.join(shown)}そろえま"
+            "す。この手順はデータの分析の「書き出す入力データ」の下書きに入れてありま"
             f"す。{''.join(reasons)}"
         )
     text = "".join(texts)

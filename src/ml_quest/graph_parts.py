@@ -107,7 +107,7 @@ def answer_message(
     message = ""
     if learning and taken:
         message = (
-            f"{'と '.join(taken)} の印の付いた答えは、学習の結果を確かめるための"
+            f"{'と '.join(taken)} の印の付いた答えは学習の結果を確かめるための"
             f"ものです。学習に使うと、知らない所での良さが分からなくなります。小"
             f"さくする式には {marks['train']} だけを使ってください。"
         )

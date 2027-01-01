@@ -149,7 +149,7 @@ def test_umbrella_first_stage() -> None:
     assert verdict.text == (
         "テスト用の 547 行で、問題の設定で選んだ MAE を列ごとに比べました。"
         "temp_mean は、今のやり方 (前の日と同じ) と差があるとは言えません。"
-        "この判定は、常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
+        "この判定は常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
         "だけ比べています。"
     )
     assert verdict.chance == "temp_mean の差が偶然で起きる見込み: 10 回に 1 回ほど。"
@@ -359,7 +359,7 @@ def test_old_table_unchanged_and_reported_rows() -> None:
     assert verdict.text == (
         "テスト用の 100 行で、問題の設定で選んだ MAE は 2 でした。"
         "今のやり方 (1.5) より悪い値です。今のやり方の値は別のデータで"
-        "数えたので、目安です。この判定は、常に同じ値を返すモデルと、"
+        "数えたので、目安です。この判定は常に同じ値を返すモデルと、"
         "今のやり方とだけ比べています。"
     )
 
@@ -501,7 +501,7 @@ def test_broken_diff_and_small_with_reported() -> None:
     mean = metric_row("y", 2.0, 4.0, "常に平均値 (3) を返すモデル", 1.0,
                       rows=100)
 
-    # 差が文字の行は, 問題で答えた今のやり方の行として扱わずに飛ばす
+    # 差が文字の行は問題で答えた今のやり方の行として扱わずに飛ばす
     broken = {**metric_row("y", 2.0, 1.0, "今のやり方 (前の日)", 1.0,
                            rows=100), "diff_mean": "nan"}
     verdict = judge(plain + [mean, broken])
@@ -609,7 +609,7 @@ def test_transcription_text() -> None:
     assert verdict.text == (
         "テスト用の 4 件のうち、常に同じ文を返すモデルより誤った文字の数が"
         "少ない件が 0 件、多い件が 4 件でした。比べた相手のうち、最も手強"
-        "かったのは常に同じ文を返すモデルです。この判定は、常に同じ文を返す"
+        "かったのは常に同じ文を返すモデルです。この判定は常に同じ文を返す"
         "モデルと、微調整の前のモデルとだけ比べています。"
     )
 
@@ -625,7 +625,7 @@ def test_transcription_text() -> None:
         "テスト用の 40 件で、問題の設定で選んだ CER は 0.9 でした。"
         "同じ 40 件で、この値は、常に同じ文を返すモデルの 0.5 より悪い値"
         "です。比べた相手のうち、最も手強かったのは常に同じ文を返すモデル"
-        "です。この判定は、常に同じ文を返すモデルと、微調整の前のモデルと"
+        "です。この判定は常に同じ文を返すモデルと、微調整の前のモデルと"
         "だけ比べています。"
     )
 
@@ -777,7 +777,7 @@ def test_segment_constant_name() -> None:
     verdict = judge(segment_rows(4))
     assert verdict.text is not None
     assert (
-        "この判定は、常に同じ区間を返すモデルと、学習済みの特徴の上に頭だけ学習"
+        "この判定は常に同じ区間を返すモデルと、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。"
     ) in verdict.text
 
@@ -821,7 +821,7 @@ def test_compared_before_columns_follow() -> None:
     verdict = judge(rows)
     assert verdict.text == (
         "テスト用の 547 行で、問題の設定で選んだ MAE を列ごとに比べました。"
-        "この判定は、常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
+        "この判定は常に同じ値を返すモデルと、今のやり方 (前の日と同じ) と"
         "だけ比べています。列ごとの結果は次のとおりです。"
     )
 
@@ -864,7 +864,7 @@ def test_compared_only_judged_rivals() -> None:
     found = verdict_of([table, untested])
     assert found.text is not None
     assert found.text.endswith(
-        "この判定は、学習用のデータから作った、常に同じ文を返すモデルと"
+        "この判定は学習用のデータから作った、常に同じ文を返すモデルと"
         "だけ比べています。"
     )
 
@@ -878,7 +878,7 @@ def test_compared_only_judged_rivals() -> None:
     assert verdict.text is not None
     assert "手作りの規則" not in verdict.text
 
-    # 種類の無い行の名前は, 英数字で終われば並べる文と同じく空白を置く
+    # 種類の無い行の名前は英数字で終われば並べる文と同じく空白を置く
     rows = transcription_rows(4)
     rows[1] = {**rows[1], "trivial_kind": None, "trivial_name": "Whisper",
                "better_rows": 0, "worse_rows": 4}
@@ -886,7 +886,7 @@ def test_compared_only_judged_rivals() -> None:
     verdict = judge([rows[0], rows[1], rows[2]])
     assert verdict.text is not None
     assert "最も手強かったのは Whisper です。" in verdict.text
-    assert "この判定は、常に同じ文を返すモデルと、Whisper とだけ" in (
+    assert "この判定は常に同じ文を返すモデルと、Whisper とだけ" in (
         verdict.text
     )
 
@@ -993,7 +993,7 @@ def test_si_sdr_higher_is_better() -> None:
     assert judge(denoise_rows(40, -3.0, -1.0)).level == "bad"
     assert skill_of("si_sdr", -1.0, -3.0) is None
 
-    # 最も手強い相手は, 良い向きにそろえた差が最も小さい相手 (割合で選ぶ
+    # 最も手強い相手は良い向きにそろえた差が最も小さい相手 (割合で選ぶ
     # と, 負の値の相手で順が逆になる)
     head = "学習済みの特徴の上に頭だけ学習したモデル (backbone: tiny)"
     close = {**metric_row("clean", 8.0, 7.5, head, 2.0, 40, "si_sdr",
@@ -1077,7 +1077,7 @@ def test_field_text() -> None:
     assert "行" not in verdict.text
     assert "常に同じ" not in verdict.text + verdict.title
     assert "最も手強かったのは入力をそのまま返すモデルです。" in verdict.text
-    assert ("この判定は、位置ごとの平均を返すモデルと、入力をそのまま返す"
+    assert ("この判定は位置ごとの平均を返すモデルと、入力をそのまま返す"
             "モデルとだけ比べています。") in verdict.text
 
     # チャンネルが 2 つで, 片方だけ相手に負ければ赤. 単位の違うチャンネル
@@ -1185,7 +1185,7 @@ def test_needless_channel_is_left_out() -> None:
         verdict = judge(rows)
         assert verdict.level == "good" and verdict.text is not None
         assert verdict.text.startswith(head)
-        assert f"圧力 は、{reason}" in verdict.text
+        assert f"圧力 は{reason}" in verdict.text
         assert "次のとおり" not in verdict.text
         assert "圧力" not in str(verdict.chance)
         assert [item.column for item in verdict.columns] == (
@@ -1201,7 +1201,7 @@ def test_needless_channel_is_left_out() -> None:
             row["reason"] = reason
     verdict = judge(rows)
     assert verdict.level == "good" and verdict.text is not None
-    assert f"圧力、密度 は、{reason}" in verdict.text
+    assert f"圧力、密度 は{reason}" in verdict.text
     assert verdict.text.endswith("チャンネルごとの結果は次のとおりです。")
     assert [item.column for item in verdict.columns] == ["温度", "流速"]
 

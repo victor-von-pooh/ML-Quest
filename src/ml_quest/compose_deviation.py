@@ -132,7 +132,7 @@ def clash_message(
         name = written(spread)
         halved = name if isinstance(spread, SIMPLE) else f"({name})"
         message = (
-            f"{written(call)} は、{name} を分散の log として計算します。"
+            f"{written(call)} は {name} を分散の log として計算します。"
             f"{written(product)} では、{name} を標準偏差の log として使っている"
             f"ので、散らばりが合いません。{written(factor)} を "
             f"exp(0.5 * {halved}) と書くと、そろいます。"

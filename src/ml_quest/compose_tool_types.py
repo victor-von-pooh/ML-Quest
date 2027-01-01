@@ -35,7 +35,7 @@ PLACING = ("device", "requires_grad", "pin_memory", "non_blocking", "copy",
 COUNTING = ("arange", "randint", "zeros", "ones", "eye", "tensor", "array",
             "asarray", "full", "zeros_like", "ones_like")
 
-# 標準偏差と分散. 式の std と var は, 個数 - 1 で割る. 個数で割るときの書き方
+# 標準偏差と分散. 式の std と var は個数 - 1 で割る. 個数で割るときの書き方
 SPREADS = {"std": "sqrt(mean(({x} - mean({x}{kept}))^2{given}))",
            "var": "mean(({x} - mean({x}{kept}))^2{given})"}
 
@@ -223,7 +223,7 @@ def cast_text(
     elif "bool" in kinds:
         fixed = f"({shown} != 0)"
     elif asked or "whole" in kinds:
-        # 条件は, 0 か 1 の数にしてから計算に使う
+        # 条件は 0 か 1 の数にしてから計算に使う
         fixed = f"int({ast.get_source_segment(source, value)})"
     else:
         fixed = shown
@@ -303,7 +303,7 @@ def spread_text(
     array = package in ARRAYS or package == "." and "ddof" in options
     if tensor == array or package == "." and len(given) > 1:
         return ""
-    # 順に渡す 3 つ目は, PyTorch では 個数 - 1 で割るか, NumPy では数の型
+    # 順に渡す 3 つ目は PyTorch では 個数 - 1 で割るか, NumPy では数の型
     if array and len(given) > 2:
         return ""
     values = bound("x, dim=, less=, keepdim=", given, {

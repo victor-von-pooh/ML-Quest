@@ -52,7 +52,7 @@ ROLE_KEY = f"{PART}.role"
 # 答えを見る部品 (values と, 使わない答えを並べる順)
 SEEN_AXES = (*AXES, "traits")
 
-# 段に分けたときに, その段で使うものだけを答える部品. 入力データと条件は, どの段
+# 段に分けたときに, その段で使うものだけを答える部品. 入力データと条件はどの段
 # でも同じとみなす (どの段のものかは, 答えだけでは分からないため)
 STAGE_AXES = ("keeps", "clues")
 
@@ -109,9 +109,9 @@ LIMITS = {
     ("items", "shape"): "出せる 3D の形は点群だけです。",
     ("generate", "image"): "作れるのは画像だけで、動画は作れません。",
     ("table", "table"): "作れるのは表のデータだけです。",
-    ("demand", "distribution"): "学べるのは、商品ごと、日ごとの販売数から当てる"
+    ("demand", "distribution"): "学べるのは商品ごと、日ごとの販売数から当てる"
     "需要だけです。",
-    ("price", "effect"): "学べるのは、値段をいくつか試した記録から見積もる、値段"
+    ("price", "effect"): "学べるのは値段をいくつか試した記録から見積もる、値段"
     "ごとの売れ行きだけです。",
 }
 
@@ -141,13 +141,13 @@ WRITTEN_FORMS = {
 
 # 成果物のうち, 学習のコードが作るモデルを使って自分で求めるもの (テンプレートの
 # 表の derived) ごとの, モデルの使い方の文. 学習したモデルか出力が, そのまま
-# 成果物になることがある 3 つは, そうでないときだけの文にする
+# 成果物になることがある 3 つはそうでないときだけの文にする
 DERIVED_STEPS = {
     "solution": "{model}の出力がそのまま「{name}」にならないときは、出力を"
     "使って自分で求めてください。",
     "scene": "{model}の出力がそのまま「{name}」にならないときは、出力を使って"
     "自分で求めてください。",
-    "system": "「{name}」は、{model}を部品に使って自分で組み立ててください。",
+    "system": "「{name}」は{model}を部品に使って自分で組み立ててください。",
     "foundation": "「{name}」がデータセットやベンチマークなどのときは、"
     "{model}を使って自分で用意してください。",
 }
@@ -166,10 +166,10 @@ UNLEARNED = {"clues": "unlearned"}
 # 始点にできるテンプレートも無いときの, 結論の書き出し. テンプレートが無いことから書くと, 学習
 # のコードを書き出せないと受け取られるため, 式で書けることを先に伝える
 NO_TEMPLATE = (f"良し悪しを数の式で書けるなら、「{ROLE_NAMES[COMPOSE]}」で学習の"
-               "コードを書き出せます。この課題に使えるテンプレートは、まだありません。")
+               "コードを書き出せます。この課題に使えるテンプレートはまだありません。")
 
 # 入力データの問いで選んでいなくても, 入れたデータから入力データが分かるときの, 結論の頭
-GRAPH_REASON = "入れたデータは、頂点と辺のグラフです。"
+GRAPH_REASON = "入れたデータは頂点と辺のグラフです。"
 
 # テンプレートが合わない所で, 先に勧めること. どの分野の課題でも, 学習のコードまで進
 # めるようにするため
@@ -189,7 +189,7 @@ SOLVE_STEP = (f"良さや条件を式で書けるなら、「{ROLE_NAMES[COMPOSE
 
 # 文を出すテンプレートが合う課題で, 続きを書く形の言語モデルを調整したい人に伝えること
 LANGUAGE_STEP = (
-    "このテンプレートで使うのは、読む側と書く側に分かれたモデル (T5 や MarianMT など) で"
+    "このテンプレートで使うのは読む側と書く側に分かれたモデル (T5 や MarianMT など) で"
     "す。GPT や Llama のように続きを書く形の言語モデルを調整するなら、"
     f"「{ROLE_NAMES[COMPOSE]}」を選ぶと、式の例が入ります。"
 )
@@ -251,7 +251,7 @@ SOLID_STEP = (
 )
 SOLID_PLACE = (
     "画像と点群を同じ名前 (001.png と 001.ply など) で 1 つのフォルダに置いて入れ"
-    "ると、画像から点群を作る式の例が入ります。点の数は、件ごとに違っても構いません"
+    "ると、画像から点群を作る式の例が入ります。点の数は件ごとに違っても構いません"
     "。"
 )
 SOLID_DRAFT = (
@@ -266,8 +266,8 @@ VALUES_STEP = (
 )
 VALUES_PLACE = (
     "点群と、点と同じ順に並べた値の配列を同じ名前 (001.ply と 001.npy など) で 1 "
-    "つのフォルダに置いて入れると、点ごとの値を求める式の例が入ります。点の数は、件"
-    "ごとに違っても構いません。メッシュは、頂点を点群にして置きます。クラスは、0 か"
+    "つのフォルダに置いて入れると、点ごとの値を求める式の例が入ります。点の数は件"
+    "ごとに違っても構いません。メッシュは頂点を点群にして置きます。クラスは 0 か"
     "ら始まる番号にします。"
 )
 VALUES_ASK = (
@@ -421,7 +421,7 @@ def is_picked(row: dict, shape: str, answers: dict) -> bool:
     Returns
     ----------
     picked: bool
-        その形を学ぶテンプレートか. 成果物だけが違うテンプレートは, 段の答え (その
+        その形を学ぶテンプレートか. 成果物だけが違うテンプレートは段の答え (その
         テンプレートが使う成果物と手がかり) に, 成果物まで合うテンプレートが
         無いときだけ
     """
@@ -843,7 +843,7 @@ def stage_items(answers: dict, stages: list[dict]) -> list[dict]:
     items: list[dict]
         shapes, labels, role, role_name, ready と, その段で選ぶ成果物
         keeps と手がかり clues (value と label の並び) の並び. 始点にできる
-        テンプレートが無い段の role と role_name は None. keeps と clues は, 段ごとに
+        テンプレートが無い段の role と role_name は None. keeps と clues は段ごとに
         選び直す部品があるときだけ
     """
     items = []
@@ -1111,7 +1111,7 @@ def described_template(answers: dict, axes: list[str]) -> str:
     text: str
         「画像」を受け取り、「位置ごとの値」を出すテンプレート, の形の文字
     """
-    # 「学ばない」は, 学ぶ手がかりとしては並べない. それだけを選んだときは
+    # 「学ばない」は学ぶ手がかりとしては並べない. それだけを選んだときは
     # 「学ばずに」
     pieces = []
     for axis in axes:
@@ -1299,7 +1299,7 @@ def ready_sentences(answers: dict, rows: list[dict]) -> list[str]:
     if len(shapes) > 1:
         sentences.append("学習のコードが学ぶ出力は 1 つだけなので、"
                          f"{quoted_names('shapes', shapes, 'と')}に一度に"
-                         "答えられるのは、同じ 1 つのことを別の形で表すとき"
+                         "答えられるのは同じ 1 つのことを別の形で表すとき"
                          "だけです。")
 
     # テンプレートが出せないものと, 読めない入力データと, 必ず伝える注意
@@ -1355,7 +1355,7 @@ def derived_sentences(answers: dict, rows: list[dict]) -> list[str]:
     values = [value for value in answered("keeps", answers)
               if any(value in derived_values(row, answers) for row in rows)]
     shapes = quoted_names("shapes", answered("shapes", answers), "と")
-    sentences = [f"学習のコードが作るのは、{shapes}を出すモデルです。"
+    sentences = [f"学習のコードが作るのは{shapes}を出すモデルです。"
                  + derived_steps(values, "そのモデル")] if values else []
 
     return sentences
@@ -1397,8 +1397,8 @@ def written_sentences(
     checks = "、".join(WRITTEN_FORMS[shape][1] for shape in written)
     sentences = [
         f"{forms}正解の列には、その文を入れておいてください。",
-        "学習の結果に出るのは、正解の文との文字や単語の違いです。"
-        f"{checks}は、出てきた文で別に確認してください。",
+        "学習の結果に出るのは正解の文との文字や単語の違いです。"
+        f"{checks}は出てきた文で別に確認してください。",
     ]
     if clues is not None and "labels" not in clues:
         sentences.insert(0, "このテンプレートで始めるなら、正解の文が要ります。")
@@ -1459,7 +1459,7 @@ def joined_sentences(
         joined_values(row, answers) for row in rows
     ]
     sentences = [
-        f"{unused_text({'materials': joined[0]})}は、一緒に使えます。データの"
+        f"{unused_text({'materials': joined[0]})}は一緒に使えます。データの"
         "分析で、読み込んだデータのほかの入力データをレシピに足してください。"
     ] if joined and all(joined) else []
 
@@ -1528,9 +1528,9 @@ def rival_values(axis: str, answers: dict, rows: list[dict]) -> list[str]:
     ----------
     values: list[str]
         どれかのテンプレートが使う値の並び (候補の全てが使う値だけか, 1 つだけなら
-        空. 候補のテンプレートに要るものは, ほかの値と一緒に使うので, 含めば空)
+        空. 候補のテンプレートに要るものはほかの値と一緒に使うので, 含めば空)
     """
-    # 出すものの形は, 候補に入らなかったテンプレートが学ぶ形も含む. ほかの部品は,
+    # 出すものの形は候補に入らなかったテンプレートが学ぶ形も含む. ほかの部品は,
     # 1 つだけにしたときにほかの答えが使えなくなることがあるので, 候補だけ
     seen = near_rows(answers) if axis == "shapes" else rows
     used = {value for row in seen
@@ -1571,7 +1571,7 @@ def rival_sentence(axis: str, values: list[str]) -> str:
                     "うち、一度に学べるのは"
                     + ("どちらか 1 つだけです。" if pair else "一部だけです。"))
     elif pair:
-        sentence = (f"{names}は、どちらか 1 つだけなら使えます。一緒に使う"
+        sentence = (f"{names}はどちらか 1 つだけなら使えます。一緒に使う"
                     "ことは、まだできません。")
     else:
         sentence = f"{names}のうち、一緒に使えるのは一部だけです。"
@@ -1599,7 +1599,7 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
         順
     """
     # 使わない答えが自分の言葉だけのときは, 合わないとは言い切らない.
-    # 「学ばない」は, 使えないのではなく, 学習のコードが要らない
+    # 「学ばない」は使えないのではなく, 学習のコードが要らない
     absent, own = absent_values(answers), own_values(answers)
     unlearned = answers["clues"] == [UNLEARNED["clues"]]
     names = template_names(rows, "か")
@@ -1617,7 +1617,7 @@ def partial_sentences(answers: dict, rows: list[dict]) -> list[str]:
     if absent:
         sentences.append(absent_sentence(absent))
 
-    # 1 つずつなら使える値は, 組み合わせて使えない値と分ける
+    # 1 つずつなら使える値は組み合わせて使えない値と分ける
     rivals = {axis: rival_values(axis, answers, rows)
               for axis in ("shapes", "materials", "clues", "keeps")}
     sentences += [rival_sentence(axis, values)
@@ -1731,7 +1731,7 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
     sentences: list[str]
         次にできることの文の並び
     """
-    # 例に手を入れた後は, 例の話をしない
+    # 例に手を入れた後は例の話をしない
     kind = language_kind(answers)
     fields = {name: get_value(problem, f"{PART}.compose.{name}")
               for name in ("names", "terms", "measures")}
@@ -1750,7 +1750,7 @@ def language_guides(problem: dict, answers: dict) -> list[str]:
         )
     if kind == "distill" and not talks:
         sentences.append(
-            "表には、問いの列のほかに、答えの列も要ります。教師の確率は、その答え"
+            "表には、問いの列のほかに、答えの列も要ります。教師の確率はその答え"
             "の文に沿って、トークンごとに比べます。"
         )
     if kind == "distill":
@@ -1800,20 +1800,20 @@ def placed_sentences(
         sentences = [
             f"{text}の例を、入れた記録のカメラと操作{'と状態' * bool(columns.state)}"
             f"に合わせて入れました。今の{seen}と操作から、次の時刻の{target}を当て"
-            f"ます。特徴は、モデル E が写真から取り出す {FEATURES} 個の数です。写真"
+            f"ます。特徴はモデル E が写真から取り出す {FEATURES} 個の数です。写真"
             "の画素は当てません。"
         ]
     elif isinstance(columns, Pictures):
         sentences = [
             f"{text}の例を、入れた記録のカメラと状態と操作に合わせて入れました。"
-            "確認に使う差は、操作のばらつきを 1 とした大きさです。"
+            "確認に使う差は操作のばらつきを 1 とした大きさです。"
         ]
     elif columns is not None:
         rated = columns.reward or columns.success
         text = RECALLED if kind == "imitation" and columns.past else text
         sentences = [
             f"{text}の例を、入れた記録の状態と操作の列に合わせて入れました。確"
-            "認に使うずれと差は、記録の値のばらつきを 1 とした大きさです。"
+            "認に使うずれと差は記録の値のばらつきを 1 とした大きさです。"
         ]
         if kind == "rewards" and columns.reward:
             sentences.append(f"報酬には、記録の {rated} の列を使います。")
@@ -1824,12 +1824,12 @@ def placed_sentences(
             )
         elif kind == "rewards":
             sentences.append(
-                "記録に報酬の列が無いので、報酬は、次の状態が「目標」に近いほど"
+                "記録に報酬の列が無いので、報酬は次の状態が「目標」に近いほど"
                 "大きい値を計算して使います。"
             )
         if kind == "imitation" and columns.past:
             sentences.append(
-                "「実演の操作との差」は、「いつも平均の操作を答えたときの差」と比"
+                "「実演の操作との差」は「いつも平均の操作を答えたときの差」と比"
                 "べてください。それより小さくならなければ、実演の回数を増やしてく"
                 f"ださい。「{SAME_NAME}」とほとんど同じなら、前の状態を使わずに答"
                 "えています。"
@@ -1843,14 +1843,14 @@ def placed_sentences(
         if kind == "rewards" and goals_apart(columns):
             sentences.append(
                 f"「{names}」の「行き先」には、作業ごとの着いてほしい状態を、作業"
-                "の番号の順に書いてください。1 つの状態は、状態の列の順に書きます"
+                "の番号の順に書いてください。1 つの状態は状態の列の順に書きます"
                 "。"
             )
         elif kind == "model" or kind == "rewards" and not rated:
             sentences.append(
                 f"「{names}」の「目標」には、着いてほしい状態を、状態の列の順に"
                 "書いてください。" + (
-                    "目標は、全ての作業で同じです。作業ごとに違うなら、成功した"
+                    "目標は全ての作業で同じです。作業ごとに違うなら、成功した"
                     "行にだけ 1 が付く列のある記録を入れてください。"
                 ) * (kind == "rewards" and columns.task is not None)
             )
@@ -1858,11 +1858,11 @@ def placed_sentences(
         sentences = [
             f"{text}の例を入れました。「{names}」で、動きのモデルの学習の結果に"
             "ある final_model.pt の場所、始めの状態、目標、操作の数と範囲を、自"
-            "分のものに書き直してください。「W: モデル」の後の数は、学習した課"
+            "分のものに書き直してください。「W: モデル」の後の数は学習した課"
             "題の式と同じにします。",
             "動きのモデルを学んだ課題の式に「状態の中心」「状態の幅」「操作の中"
             "心」「操作の幅」の行があれば、その値を写してください。始めの状態と"
-            "目標は元の大きさで書けます。操作の範囲は、幅で割った後の大きさで書"
+            "目標は元の大きさで書けます。操作の範囲は幅で割った後の大きさで書"
             "きます。"
         ]
     elif kind == "path":
@@ -1874,13 +1874,13 @@ def placed_sentences(
         sentences = [
             f"{text}の例を入れました。「{names}」で、角度と操作の列の名前と、「P:"
             " モデル」の最後の数 (操作の数) を、自分のものに書き直してください。"
-            "値が数十や数百になる列は、1 ほどの大きさになるように割ります。"
+            "値が数十や数百になる列は 1 ほどの大きさになるように割ります。"
         ]
     else:
         sentences = [
             f"{text}の例を入れました。「{names}」で、列の名前と、モデルが受け取"
             "る数と出す数を、自分のものに書き直してください。値が数十や数百に"
-            "なる列は、1 ほどの大きさになるように割ってからモデルに渡します。"
+            "なる列は 1 ほどの大きさになるように割ってからモデルに渡します。"
         ]
 
     return sentences
@@ -1918,7 +1918,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         name: get_value(problem, f"{PART}.compose.{name}") for name in FIELDS
     }, columns=columns) is not None
 
-    # 例に手を入れた後は, 例の話をしない
+    # 例に手を入れた後は例の話をしない
     sentences = placed_sentences(kind, columns) if drafted else []
     sentences += depth_sentences(problem) if filmed else []
     if drafted and columns is not None and kind not in ("model", "world"):
@@ -1930,7 +1930,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         )
     elif kind == "plan":
         sentences.append(
-            "動きのモデルは、続けて進めるほどずれがたまり、記録に無い状態では当"
+            "動きのモデルは続けて進めるほどずれがたまり、記録に無い状態では当"
             "てになりません。実際に動かすときは、初めの 10 回分ほどだけ操作し、"
             "動いた後の状態を「始めの状態」に、残りの回数を「操作」と「動き」に"
             "書いて、計画し直してください。平面を動く装置で試すと、40 回分を 1 "
@@ -1949,14 +1949,14 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
     elif filmed:
         known = "、".join(filter(None, (filmed.state, filmed.action)))
         sentences.append(
-            "カメラのある記録に合わせた例は、まだありません。例の列の名前を、入れ"
+            "カメラのある記録に合わせた例はまだありません。例の列の名前を、入れ"
             f"た記録の名前 ({known}) に書き直してください。1 回の実演ごとの番号は "
             f"{filmed.run} です。次の時刻の写真は「次の写真: {filmed.images[0]} の"
             f"次の行, {filmed.run} ごと」と書くと使えます。"
         )
     elif columns is None:
         sentences.append(
-            "表は、1 行が 1 つの時刻の記録です。続けて動かした 1 回ごとの番号と"
+            "表は 1 行が 1 つの時刻の記録です。続けて動かした 1 回ごとの番号と"
             f"、状態と操作{'と報酬' if kind in RATED else ''}の列が要ります。"
         )
     elif kind == "imitation":
@@ -1973,7 +1973,7 @@ def motion_guides(problem: dict, answers: dict) -> list[str]:
         ]
     elif kind == "world" and not filmed:
         sentences.append(
-            "動きのモデルは、続けて進めるほどずれがたまります。「10 行先の状態の"
+            "動きのモデルは続けて進めるほどずれがたまります。「10 行先の状態の"
             "ずれ」が「動かないとしたときの 10 行先のずれ」よりどれだけ小さいか"
             "で、10 行先まで使えるかを確認してください。学習の前のモデルは大き"
             "く外れるので、それと比べるだけでは実際より良く見えます。記録に無い"
@@ -2080,7 +2080,7 @@ def frame_sentences(
     bare = {line.removesuffix(HELD) for line in lines}
     if count == 1:
         sentences = [
-            "モデルに渡す写真は、その時刻の 1 枚です。写真に動いているものが写る"
+            "モデルに渡す写真はその時刻の 1 枚です。写真に動いているものが写る"
             f"なら、「{FRAMES_TITLE}」に 2 以上の数を答えてください。1 枚では、動"
             "く向きと速さが分かりません。"
         ] if drafted else []
@@ -2088,7 +2088,7 @@ def frame_sentences(
         sentences = [
             f"モデルに、続けて撮った {count} 枚の写真を渡します。学習した後に使う"
             f"ときも、前の {count - 1} 枚の写真を一緒に渡してください。" + (
-                "動かし始めは、始めの写真が前から続いていたとみなして、その写真だ"
+                "動かし始めは始めの写真が前から続いていたとみなして、その写真だ"
                 "けで計算します。学習でも、実演の始めを同じように扱います。"
                 if held else
                 f"どの実演でも、初めの {count - 1} 行は前の写真が足りないので、学"
@@ -2133,14 +2133,14 @@ def goal_sentences(
     names = str(get_value(problem, f"{PART}.compose.names") or "")
     if not pictures.goals:
         sentences = [
-            "モデルは、今の写真と状態だけから操作を決めます。同じ見た目の物のどれ"
+            "モデルは今の写真と状態だけから操作を決めます。同じ見た目の物のどれ"
             f"へ運ぶかが毎回違うなど、それだけでは目標が分からない作業なら、「"
             f"{GOAL_TITLE}」に答えてください。"
         ] if drafted else []
         return sentences
     [goal] = pictures.goals
     sentences = [
-        f"{goal} は、{read_goal(problem)} で撮った、1 回の実演の最後の写真です。"
+        f"{goal} は {read_goal(problem)} で撮った、1 回の実演の最後の写真です。"
         + (
             "目標の写真としてモデルに渡します。学習した後に使うときは、今の写真と"
             "一緒に、ロボットが目標の動作を終えた姿の写真を渡してください。"
@@ -2149,7 +2149,7 @@ def goal_sentences(
             f"ら、モデルに渡す写真の後に {goal} を書き足してください。"
         ),
         "最後が成功で終わっていない実演があると、間違った目標を学びます。その実演"
-        "は、記録から外してください。"
+        "は記録から外してください。"
     ]
 
     return sentences
@@ -2189,7 +2189,7 @@ def past_sentences(
     elif not count:
         # まとめて動かすときは, 渡しても良くならなかったので勧めない
         sentences = [
-            "モデルに渡す状態は、その時刻のものだけです。物に当たった瞬間だけ出る"
+            "モデルに渡す状態はその時刻のものだけです。物に当たった瞬間だけ出る"
             "力のように、すぐに消える値の後で動きを変える作業で、操作を 1 行ごと"
             f"に計算し直すなら、「{PAST_TITLE}」に行の数を答えてください。"
         ] if drafted and steps == 1 else []
@@ -2197,7 +2197,7 @@ def past_sentences(
         sentences = [
             f"モデルに、その時刻の状態と、前の {count} 行の状態を渡します。学習し"
             f"た後に使うときも、前の {count} 行を一緒に渡してください。動かし始め"
-            "は、始めの状態が前から続いていたとみなして計算します。",
+            "は始めの状態が前から続いていたとみなして計算します。",
             "動かすときは、操作を 1 行ごとに計算し直してください。押しながらなぞ"
             "って穴に入れる課題で試すと、前の 5 行を渡して 1 行ごとに計算したとき"
             "だけ、成功が増えました。5 行分をまとめて動かすと、渡しても良くなりま"
@@ -2235,18 +2235,18 @@ def picture_guides(problem: dict, fitted: bool) -> list[str]:
     """
     measures = str(get_value(problem, f"{PART}.compose.measures") or "")
     sentences = recorded_steps(problem) if fitted else [
-        "データは、カメラのあるロボットの実演の記録 (LeRobot の形のフォルダ) か、"
+        "データはカメラのあるロボットの実演の記録 (LeRobot の形のフォルダ) か、"
         "写真のフォルダに、写真ごとの状態と操作を書いた表 (metadata.csv) を置いた"
         "ものです。1 本の実演の写真は隣どうしがよく似ているので、表に実演の番号の"
         f"列も入れて、「{BY_ID[TOGETHER]['title']}」で選んでください。"
     ]
     sentences += [
-        "「実演の操作との差」は、「いつも平均の操作を答えたときの差」と比べてくだ"
+        "「実演の操作との差」は「いつも平均の操作を答えたときの差」と比べてくだ"
         "さい。それより小さくならなければ、実演の回数を増やしてください。「どの件"
         "にも平均の写真を渡したときの差」とほとんど同じなら、写真を使わずに答えて"
         "います。",
         *([
-            f"「{STILL_NAME}」は、今の状態をそのまま操作として答えたときの差で"
+            f"「{STILL_NAME}」は今の状態をそのまま操作として答えたときの差で"
             "す。「実演の操作との差」がそれより小さくならなければ、平均の操作より"
             "良くても、方策を学べていません。"
         ] if STILL_NAME in measures else []),
@@ -2317,14 +2317,14 @@ def filmed_guides(pictures: Pictures) -> list[str]:
     [image, *_] = given_images(pictures, pictures.images)
     count = len(pictures.sizes[pictures.action])
     sentences = [
-        "「次の状態のずれ」は、「動かないとしたときの次の状態のずれ」と比べてくだ"
+        "「次の状態のずれ」は「動かないとしたときの次の状態のずれ」と比べてくだ"
         "さい。それより小さくならなければ、動きを学べていません。"
     ] if pictures.state else []
     sentences += [
-        "「次の特徴との差」は、「次も今と同じと答えたときの特徴の差」と比べてくだ"
+        "「次の特徴との差」は「次も今と同じと答えたときの特徴の差」と比べてくだ"
         "さい。「写真ごとの特徴の散らばり」が 0 に近いときは、どの写真からも同じ特"
         "徴を取り出しているので、差が小さくても次の写真を当てたことになりません。",
-        "動きのモデルは、続けて進めるほどずれがたまり、記録に無い状態では当てにな"
+        "動きのモデルは続けて進めるほどずれがたまり、記録に無い状態では当てにな"
         "りません。",
         "前と後の写真から、間の操作を当てることもできます。「"
         f"{BY_ID[f'{PART}.compose.names']['title']}」に「G: モデル {image}, 次の"
@@ -2369,7 +2369,7 @@ def missing_sentences(answers: dict) -> list[str]:
                          "せん。")
     elif axes:
         sentences += [
-            f"足りないのは、{described_template(usable, axes)}です。",
+            f"足りないのは{described_template(usable, axes)}です。",
             "選択肢から選んだ答えには、1 つずつなら、使えるテンプレートがあります。"
             if own else
             "1 つずつなら、どの答えにも、使えるテンプレートがあります。"
@@ -2422,9 +2422,9 @@ def absent_sentence(absent: dict) -> str:
     """
     # 2 つ以上のときは, 全てに対応する 1 つのテンプレートが無いとは読めないように
     names = unused_text(absent)
-    sentence = (f"{names}に対応するテンプレートは、まだ 1 つもありません。"
+    sentence = (f"{names}に対応するテンプレートはまだ 1 つもありません。"
                 if count_values(absent) == 1 else
-                f"{names}は、どれも対応するテンプレートがまだありません。")
+                f"{names}はどれも対応するテンプレートがまだありません。")
 
     return sentence
 
@@ -2465,7 +2465,7 @@ def ahead_hint(given: bool) -> str:
     """
     when = "" if given else "実演の記録を入れた後に、"
     sentence = (
-        "1 度に出す行動は、答えなければ 1 歩分です。何歩分かをまとめて出すなら、"
+        "1 度に出す行動は答えなければ 1 歩分です。何歩分かをまとめて出すなら、"
         f"{when}「{AHEAD_TITLE}」に歩数を答えてください。まとめて出すと、動きが"
         "滑らかにつながりやすくなります。長いほど良いとは限らないので、動かした"
         "ときの成功率で比べてください。"
@@ -2537,7 +2537,7 @@ def next_sentences(
     own = own_values(answers)
     sentences = []
 
-    # 足りないものは, 実際にあるときだけ足す答え
+    # 足りないものは実際にあるときだけ足す答え
     if needs and not stages:
         sentences.append(supply_text(needs, answers))
     if own:
@@ -2564,7 +2564,7 @@ def next_sentences(
                 "書き出した学習のコードが自分の言葉の答えに合うかを確認し、"
                 "合わない所は自分で直してください。"
                 if any(uncovered(row, answers) == own for row in rows) else
-                "テンプレートが使わない答えの分は、書き出した学習のコードを自分で"
+                "テンプレートが使わない答えの分は書き出した学習のコードを自分で"
                 "直してください。"
             )
         if answers["clues"] == [UNLEARNED["clues"]]:
@@ -2593,7 +2593,7 @@ def next_sentences(
             sentences.append(OWN_STEP)
         sentences.append("残りの問いに答えると、書いた形を要約の文で残せま"
                          "す。")
-    # 学ばずに解く道は, テンプレートが合うときも, 学ばない課題でも伝える
+    # 学ばずに解く道はテンプレートが合うときも, 学ばない課題でも伝える
     if is_solvable(answers) and not any(
         step in sentence for sentence in sentences
         for step in (COMPOSE_STEP, CHOOSE_COMPOSE)
@@ -2698,7 +2698,7 @@ def premise_sentences(answers: dict, stages: list[dict]) -> list[str]:
             axis, used_values(stage, axis, answers), "か"
         ) for axis in STAGE_AXES if axis in left]
         if terms:
-            sentences.append(f"{stages_text([stage])}は、{'で、'.join(terms)}"
+            sentences.append(f"{stages_text([stage])}は{'で、'.join(terms)}"
                              "のときに学習できます。")
 
     return sentences
@@ -2737,12 +2737,12 @@ def apart_sentences(answers: dict, apart: dict[str, list[str]]) -> list[str]:
         f"{quoted_names('shapes', shapes, '')}を出すテンプレートはありますが、"
         + (f"{unused_text({'traits': list(traits)})}と一緒には、"
            if traits else f"{other_answers('shapes', answers)}と組み合わせて"
-           "は、")
+           "は")
         + "まだ使えません。" for traits, shapes in reasons.items()
     ]
     sentences += [
         f"{unused_text({axis: values})}を使うテンプレートはありますが、"
-        f"{other_answers(axis, answers)}と組み合わせては、まだ使えません。"
+        f"{other_answers(axis, answers)}と組み合わせてはまだ使えません。"
         for axis, values in apart.items() if axis != "shapes"
     ]
 
@@ -2793,7 +2793,7 @@ def stage_limits(answers: dict, stages: list[dict]) -> list[str]:
         rows, name = [stage["row"]], stages_text([stage])
         if len(stage["shapes"]) > 1:
             sentences.append(f"{name}のモデルが、{len(stage['shapes'])} つの"
-                             "形に一度に答えられるのは、同じ 1 つのことを別の"
+                             "形に一度に答えられるのは同じ 1 つのことを別の"
                              "形で表すときだけです。")
         sentences += [f"{name}では、{limit}" for limit in (
             *written_sentences(stage["shapes"], rows),
@@ -2843,7 +2843,7 @@ def stage_sentences(
         *premises
     ]
 
-    # 分ける理由を伝えるのは, 学べる段が 2 つ以上あるときだけ
+    # 分ける理由を伝えるのは学べる段が 2 つ以上あるときだけ
     sentences += split_reasons(answers, ready)
 
     # どの段の学習のコードだけでも残せないものは, 自分ですることを
@@ -2856,8 +2856,8 @@ def stage_sentences(
     if derived:
         sentences.append(derived_steps(derived, "段のモデル"))
 
-    # どの段も使わない答えは, 理由ごとに. 要るものが足りないテンプレートだけが使う
-    # 答えは, 何が足りないかを後で伝える
+    # どの段も使わない答えは理由ごとに. 要るものが足りないテンプレートだけが使う
+    # 答えは何が足りないかを後で伝える
     lacking = lacking_stages(answers, stages)
     left: dict[str, dict[str, list[str]]] = {}
     for item in values:
@@ -2940,12 +2940,12 @@ def stage_steps(
             + quoted_names(axis, used_values(stage, axis, answers), "か")
             for stage in ready
         )
-        sentences.append(f"{FORM_NAMES[axis]}は、{picks}を選んでください。")
+        sentences.append(f"{FORM_NAMES[axis]}は{picks}を選んでください。")
 
     # 段の並べ方と, 段のつなぎ
     last = [stage for stage in stages if stage["last"]]
     if last:
-        sentences.append(f"{stages_text(last)}は、最後に置いてください。")
+        sentences.append(f"{stages_text(last)}は最後に置いてください。")
     if must_join(problem):
         kind = get_value(problem, "issue.kind")
         sentences.append(
@@ -2954,7 +2954,7 @@ def stage_steps(
             + "後ろの段では、前の段の出力を入力に使う必要があります。"
         )
 
-    # 学べない段は, 始点にできるテンプレートがあるかで分ける
+    # 学べない段は始点にできるテンプレートがあるかで分ける
     lacking = lacking_stages(answers, stages)
     near = [stage for stage in stages if stage["row"] is not None
             and not stage["ready"] and stage not in lacking]
@@ -3118,7 +3118,7 @@ def form_support(problem: dict) -> Optional[dict]:
     ValueError
         段に分けた問題をそのまま渡した場合
     """
-    # 役割から補った成果物は, 使う人の答えではないので待つ. 観測
+    # 役割から補った成果物は使う人の答えではないので待つ. 観測
     # から動作を決める役割と強化学習だけは, 方策を残すと答えたのと同じ扱い
     require_single(problem, "テンプレートに合うかの判定")
     role = active_value(problem, ROLE_KEY)
@@ -3205,7 +3205,7 @@ def form_support(problem: dict) -> Optional[dict]:
     # 式で組み立てると決めた後は, テンプレートに足りないものは伝えない
     guides = next_sentences(problem, status, answers, rows, needs, stages)
     if role == COMPOSE and worded_draft(problem) is not None:
-        # テンプレートが合っても使わないので, 合うとは言わない (画面は, 合うときには案
+        # テンプレートが合っても使わないので, 合うとは言わない (画面は合うときには案
         # 内を出さない)
         status, needs, notes = "partial", [], []
         sentences = ["続きを書く形の言語モデル (GPT や Llama の形) の調整とし"

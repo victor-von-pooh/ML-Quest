@@ -98,7 +98,7 @@ def columns_missing(problem: dict) -> list[str]:
 ])
 def test_runs_are_told_apart(name: str, runs: bool) -> None:
     """
-    何番目の行かの番号と, 回ごとの量は, 回の番号とみなさない
+    何番目の行かの番号と, 回ごとの量は回の番号とみなさない
     """
     assert is_run(name) is runs
 
@@ -185,7 +185,7 @@ def test_episode_comes_before_other_runs(tmp_path: Path, way: str) -> None:
 
 def test_earlier_split_is_unchanged(tmp_path: Path) -> None:
     """
-    前に作った問題は, 読み直しと入れ直しで, 分け方を変えない. 番号を後から足した
+    前に作った問題は読み直しと入れ直しで, 分け方を変えない. 番号を後から足した
     ら, 回ごとに分ける
     """
     source = placed(tmp_path / "log", {
@@ -227,7 +227,7 @@ def test_counted_runs_are_kept_together(tmp_path: Path, way: str) -> None:
 
 def test_earlier_record_is_counted_when_read_again(tmp_path: Path) -> None:
     """
-    数える前に読んだ問題は, 読み直すまで分け方を変えずに, 読み直しを勧める. 読み直した
+    数える前に読んだ問題は読み直すまで分け方を変えずに, 読み直しを勧める. 読み直した
     ら, 何回目かの列を使えるデータに足し, そのまま書き出せる. 外した列は足し直さない
     """
     source = placed(tmp_path / "log", {"obs": (4,), "action": (2,)}, "files")

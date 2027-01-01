@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 件ごとに値の大きさが大きく違う正解との差. mse や mae で
-# は, 大きい件の差だけで合計のほとんどが決まり, 残りの件が合いにくい. 大きい件だけ
+# は大きい件の差だけで合計のほとんどが決まり, 残りの件が合いにくい. 大きい件だけ
 # が合えばよい課題もあるので, 書き出しは止めない
 import ast
 from typing import Mapping, Optional
@@ -63,7 +63,7 @@ def note_scales(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
         number, shown = reading.lines["terms", name]
         reading.notes.append(Fault(
             "terms", number, shown,
-            f"{TARGET_NAME} の値の大きさは件ごとに大きく違うので、この式の値は、"
+            f"{TARGET_NAME} の値の大きさは件ごとに大きく違うので、この式の値は"
             "大きい一部の件の差でほとんど決まり、残りの件は合いにくくなります。大"
             "きい件だけが合えばよければ、このままで構いません。どの件も同じ割合で"
             f"合わせたいなら、「式で使うもの」に{rows}を足し、差を件ごとの大きさ"

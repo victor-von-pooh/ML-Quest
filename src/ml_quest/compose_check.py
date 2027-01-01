@@ -104,7 +104,7 @@ UNEVEN_CHANNELS = {
 }
 
 # 画像と音声のチャンネルの数を, データの分析の手順で変えた後の数. ほかの数に合う
-# だけの式は, 軸を取り違えている
+# だけの式は軸を取り違えている
 CHANNELS = (1, 2, 3)
 
 # 値を直接求めるだけの課題の始めの値に, 決まっている値のほかに使えるもの
@@ -195,7 +195,7 @@ class Checker:
                        and name not in usable), None)
         if moving is not None:
             message = (
-                f"{moving} は、学習の間に変わる値です。ここで使えるのは、決まっ"
+                f"{moving} は学習の間に変わる値です。ここで使えるのは決まっ"
                 f"ている値{EARLY_VALUES if columns else ''}だけです。"
             )
 
@@ -236,7 +236,7 @@ class Checker:
             )
         elif message.startswith(f"{STEP} という名前"):
             message = (
-                f"{STEP} (繰り返しの今の回数) は、繰り返しと途中の量の式だけで"
+                f"{STEP} (繰り返しの今の回数) は繰り返しと途中の量の式だけで"
                 "使えます。"
             )
         else:
@@ -276,14 +276,14 @@ class Checker:
                       if moves_with(self, word, name)), None)
         if state is not None:
             hint = (
-                f"{state} は、繰り返しで進める値です。最後の時刻の値は {state}"
+                f"{state} は繰り返しで進める値です。最後の時刻の値は {state}"
                 f"[-1]、始めの値は {state}[0] と書きます。"
             )
         elif spelled_sides(self, text) != text:
-            hint = ("行と列の名前は、結果の表の見出しです。式では、0 から数え"
+            hint = ("行と列の名前は結果の表の見出しです。式では、0 から数え"
                     "た番号で書いてください。")
         elif spelled_pointed(self, text) != text:
-            hint = ("番号が指すものの名前は、結果の表に並べる言葉です。式では、0"
+            hint = ("番号が指すものの名前は結果の表に並べる言葉です。式では、0"
                     " から数えた番号で書いてください。")
         elif unclear_mark(self, text):
             value = unclear_mark(self, text)
@@ -304,11 +304,11 @@ class Checker:
             word in self.reading.values and place is not None
         ):
             hint = (
-                f"{word} は、計算して作る値です。{place} が 0 の所の値は at("
+                f"{word} は計算して作る値です。{place} が 0 の所の値は at("
                 f"{word}, {place}=0)、掛け算は {word} * (…) と書きます。"
             )
         elif "という関数は使えません" in message:
-            # array([1, 2]) の array は, 掛ける変数ではなく, 並びを作る関数
+            # array([1, 2]) の array は掛ける変数ではなく, 並びを作る関数
             listed = re.search(rf"{LIST_CALL}.*", text)
             hint = function_hint(message) or symbol_hint(
                 listed.group() if listed and listed.group().startswith(word)
@@ -365,7 +365,7 @@ class Checker:
         elif "の書き方は使えません" in message:
             hint = symbol_hint(text) if (
                 len(split_outside(text, ",")) == 1
-            ) else "2 つの式は、行を分けて、1 つずつ名前を付けてください。"
+            ) else "2 つの式は行を分けて、1 つずつ名前を付けてください。"
             hint = f"この書き方は読めません。{hint}" if hint else ""
         elif "dim= には整数を" in message and re.search(
             r"dim\s*=\s*[\[(]", text
@@ -396,7 +396,7 @@ class Checker:
         usable = " か ".join(key for key, origin in self.origins.items()
                             if origin == name)
         text = (
-            f"入れたデータの「{name}」は、式では {usable} と書きます。"
+            f"入れたデータの「{name}」は式では {usable} と書きます。"
         ) if usable else ""
 
         return text
@@ -491,8 +491,8 @@ def movable_parts(
     データの分析の手順で 1 件の形を変えられるデータを返す関数
 
     件と種類の違う組の相手 (写真の件の音声など) は, 名前は自由でも, 件と同じように形
-    を変えられる. 件と同じ種類の相手は, 形がそろわないときだけ, 件と一緒にそろえる.
-    点ごとの値は, 点群の点の数を変えると, 同じ点の値だけになる
+    を変えられる. 件と同じ種類の相手は形がそろわないときだけ, 件と一緒にそろえる.
+    点ごとの値は点群の点の数を変えると, 同じ点の値だけになる
 
     Parameters
     ----------
@@ -526,7 +526,7 @@ def stuck_lines(
     """
     データの分析の手順で形をどう変えても, 大きさの合わない行を集める関数
 
-    軸の数が足りない式などは, 画像をリサイズしても直らない
+    軸の数が足りない式などは画像をリサイズしても直らない
 
     Parameters
     ----------
@@ -650,7 +650,7 @@ def check_reading(
     if not reading.faults:
         reading.faults += place_faults(reading, data)
 
-    # 画像や音声の形は, データの分析の手順で変えられる. 変わらない大きさだけで
+    # 画像や音声の形はデータの分析の手順で変えられる. 変わらない大きさだけで
     # 分かる食い違いは直す所, 今の形と合わないだけの所は知らせる所
     if not reading.faults:
         settled = Shapes(reading, opened(data, parts))
@@ -736,7 +736,7 @@ def check_periodic(shapes: Shapes) -> None:
     端がつながるモデルの, 受け取るものと出すものが, 同じ大きさの実数の格子かを
     確かめる関数
 
-    大きさがまだ分からないものは確かめない. 近くのマスだけを見るモデルは, 使え
+    大きさがまだ分からないものは確かめない. 近くのマスだけを見るモデルは使え
     る形が違うので compose_near で確かめる
 
     Parameters
@@ -770,7 +770,7 @@ def check_periodic(shapes: Shapes) -> None:
             )
         elif any(len(item) < 2 for item in sizes):
             message = (
-                f"モデル {name} は端がつながるので、受け取るものと出すものは、"
+                f"モデル {name} は端がつながるので、受け取るものと出すものは"
                 "チャンネルと格子が並ぶ大きさ (1 x 64、3 x 32 x 32) にしてくだ"
                 "さい。"
             )
@@ -782,7 +782,7 @@ def check_periodic(shapes: Shapes) -> None:
             )
         elif any(min(grid) < 4 for grid in grids):
             message = (
-                f"モデル {name} は端がつながるので、格子の大きさは、どの軸も "
+                f"モデル {name} は端がつながるので、格子の大きさはどの軸も "
                 "4 以上にしてください。"
             )
         if message:
@@ -918,7 +918,7 @@ def check_data(
             number, shown = reading.lines[place]
             reading.faults.append(Fault(
                 "names", number, shown,
-                f"{name} は、入れたデータの名前なので、出すものの名前には使えま"
+                f"{name} は入れたデータの名前なので、出すものの名前には使えま"
                 "せん。出すものが 1 つなら、大きさだけを書きます。",
                 re.sub(rf"(->\s*){re.escape(name)}[\s:=は]*", r"\1", shown,
                        count=1)
@@ -926,7 +926,7 @@ def check_data(
         else:
             add_fault(
                 reading, "names", name,
-                f"{name} は、入れたデータの名前です。書かなくても式で使えます。"
+                f"{name} は入れたデータの名前です。書かなくても式で使えます。"
                 "別のものなら、名前を替えてください。"
             )
 
@@ -967,7 +967,7 @@ def check_constants(checker: Checker) -> None:
         if row in told:
             continue
         if row:
-            # 直すのは, 始めの値を書いた行でなく, 使った途中の量の行
+            # 直すのは始めの値を書いた行でなく, 使った途中の量の行
             told.add(row)
             add_fault(reading, "names", row, reason, example)
         elif label:
@@ -981,7 +981,7 @@ def check_constants(checker: Checker) -> None:
             moved = not checker.formula_message(text)
             add_fault(
                 reading, place, name, message
-                + ("毎回計算する量は、「=」で書いてください。" if moved
+                + ("毎回計算する量は「=」で書いてください。" if moved
                    else ""), f"{name} = {text}" if moved else ""
             )
 
@@ -1001,7 +1001,7 @@ def check_values(checker: Checker) -> None:
     """
     reading = checker.reading
 
-    # 途中の量は, 繰り返しの中で使うことがあるので step も使える
+    # 途中の量は繰り返しの中で使うことがあるので step も使える
     written = {
         **{name: [("", text)] for name, text in reading.values.items()},
         **{name: [("始めの値", item["start"]), ("次の値", item["next"])]
@@ -1123,7 +1123,7 @@ def check_formulas(checker: Checker) -> None:
             weight = item.get("weight", 1)
             rows = [] if mixed else split_rows(checker, text)
             if rows:
-                message = "条件は、1 行に 1 つずつ書いてください。"
+                message = "条件は 1 行に 1 つずつ書いてください。"
             else:
                 shown = reading.lines[(place, name)][1]
                 fixed = like_written(repaired(checker, text, mixed=mixed),
@@ -1162,7 +1162,7 @@ def check_formulas(checker: Checker) -> None:
                          for node in ast.walk(tree))
             add_fault(
                 reading, "terms", name,
-                "この欄に書いた式は、小さくします。大きくしたいものは、式の前に "
+                "この欄に書いた式は小さくします。大きくしたいものは式の前に "
                 "- を付けてください。" + (
                     "既に - を付けて向きを逆にしてあるなら、名前から"
                     f"「{wanted}」を外してください。" if turned else ""
@@ -1233,8 +1233,8 @@ def check_learned(reading: Reading) -> None:
     if wrong is not None:
         add_fault(
             reading, "names", wrong,
-            f"{STEP} は、繰り返しの今の回数です。{wrong} は繰り返しの外の式でも"
-            "使っているので、値が決まりません。学習の進み具合は、"
+            f"{STEP} は繰り返しの今の回数です。{wrong} は繰り返しの外の式でも"
+            "使っているので、値が決まりません。学習の進み具合は "
             f"{PROGRESS} (0 から 1) と書きます。"
         )
         return
@@ -1264,7 +1264,7 @@ def check_learned(reading: Reading) -> None:
         if not used:
             add_fault(
                 reading, "terms", name,
-                f"この式は、学ぶもの ({'、'.join(moves)}) を使っていないので、"
+                f"この式は学ぶもの ({'、'.join(moves)}) を使っていないので、"
                 "学習で小さくできません。"
             )
     if not trees:
@@ -1311,7 +1311,7 @@ def check_each(
         return
     add_fault(
         reading, "names", names[0],
-        "「件ごと」は、データの件の数だけ求める印です。" + (
+        "「件ごと」はデータの件の数だけ求める印です。" + (
             "どの式もデータを使っていない" if data else "データが無い"
         ) + "ので、件の数が決まりません。「件ごと」の代わりに、求める数を書いて"
         "ください。" + ("" if data else "データを入れるときは、このまま使えます。")
@@ -1436,7 +1436,7 @@ def counted_mismatch(
     下書きの手順でそろえるデータから計算した値の大きさが, モデルの行に書いた数と違
     うことを伝える関数
 
-    データそのものは, 書いた数にそろえる手順がレシピの下書きに入る. 計算した値は, デ
+    データそのものは書いた数にそろえる手順がレシピの下書きに入る. 計算した値はデ
     ータを下書きの形にそろえた後の大きさに決まり, 書いた数に合わないことがある
 
     Parameters
@@ -1527,7 +1527,7 @@ def check_cycles(reading: Reading) -> None:
     """
     書いた上下する回数を, どのモデルも使わない座標を, 確認を求める所に足す関数
 
-    回数は, 座標をそのまま受け取るモデルの形だけを変える. 計算してから渡す座標
+    回数は座標をそのまま受け取るモデルの形だけを変える. 計算してから渡す座標
     (u(2 * x) など) や, モデルを使わない式では何も変わらない
 
     Parameters
@@ -1552,7 +1552,7 @@ def check_cycles(reading: Reading) -> None:
             number, shown = reading.lines[("names", name)]
             reading.notes.append(Fault(
                 "names", number, shown,
-                f"{name} の上下する回数は使われません。回数が効くのは、「u: モデ"
+                f"{name} の上下する回数は使われません。回数が効くのは「u: モデ"
                 f"ル {name} -> 1」のように、{name} をそのまま受け取るモデルだけ"
                 "です。"
             ))
@@ -1608,7 +1608,7 @@ def number_message(
         ) + (
             f"「{copied} と同じ」を種類の数の {kinds} に替え、小さくする式を"
             f"「ce({name}(…), {copied})」の形にしてください。" if kinds
-            else "出すものの大きさは、「と同じ」でなく数で書いてください。"
+            else "出すものの大きさは「と同じ」でなく数で書いてください。"
         )
 
     return message
@@ -1796,7 +1796,7 @@ def unsized_message(
         if unsized or not inputs:
             message += "渡す値の列の数を書いてください。"
         if copied:
-            message += "出すものの大きさは、「と同じ」でなく数で書いてください。"
+            message += "出すものの大きさは「と同じ」でなく数で書いてください。"
         message += "画像なら 3 x 64 x 64 のように書きます。"
     trees = dict(zip(inputs, passed_trees(reading, name)))
     filled = {

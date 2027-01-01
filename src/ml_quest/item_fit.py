@@ -28,15 +28,15 @@ from ml_quest.problem import content_kind_of
 CHANGE_TEXTS = {
     IMAGE: (
         ("changed", "大きさの違う {count:,} 件を伸び縮みさせます。"),
-        ("bent", "縦横の比が違う {count:,} 件は、形がゆがみます。"),
+        ("bent", "縦横の比が違う {count:,} 件は形がゆがみます。"),
     ),
     SOUND: (
-        ("cut", "長い {count:,} 件は、終わりを切ります。"),
-        ("filled", "短い {count:,} 件は、足りない所を無音にします。"),
+        ("cut", "長い {count:,} 件は終わりを切ります。"),
+        ("filled", "短い {count:,} 件は足りない所を無音にします。"),
     ),
     CLOUD: (
-        ("cut", "点の多い {count:,} 件は、選んだ点だけを使います。"),
-        ("filled", "点の少ない {count:,} 件は、同じ点を重ねて使います。"),
+        ("cut", "点の多い {count:,} 件は選んだ点だけを使います。"),
+        ("filled", "点の少ない {count:,} 件は同じ点を重ねて使います。"),
     )
 }
 
@@ -177,8 +177,8 @@ def picture_fit(
     Returns
     ----------
     fit: ItemFit
-        手順とそろえた後の形. 大きい写真は, 縮めてよい式なら縮める. 公開のモデルに渡す
-        写真は, そのモデルに合わせる
+        手順とそろえた後の形. 大きい写真は縮めてよい式なら縮める. 公開のモデルに渡す
+        写真はそのモデルに合わせる
     """
     name, *_ = group
     small, bases = shrinking_step(problem), {
@@ -233,7 +233,7 @@ def sound_fit(
     Returns
     ----------
     fit: ItemFit
-        手順とそろえた後の形. 長い音声は, 始めの所だけにする
+        手順とそろえた後の形. 長い音声は始めの所だけにする
     """
     name, *_ = group
     models = fitting_steps(reading, SOUND, None, [*group])
@@ -304,7 +304,7 @@ def cloud_fit(
     (name, trait), = group.items()
     count, traits = even_count(reading, trait), data_traits(problem)
 
-    # 点ごとの値は, ML-EDA が, 点群と同じ点のものを選ぶ
+    # 点ごとの値は ML-EDA が, 点群と同じ点のものを選ぶ
     values = [item for item in used_data(problem, reading)
               if "along" in traits.get(item, {})
               and traits[item].get("shape")]
@@ -431,7 +431,7 @@ def items_text(problem: dict, fit: ItemFit) -> str:
         text += (f"点ごとの値 {'、'.join(values)} も、使う点と同じ点の値だけを使い"
                  "ます。")
 
-    # 大きい画像と長い音声は, 小さくした理由と, 戻し方も伝える
+    # 大きい画像と長い音声は小さくした理由と, 戻し方も伝える
     if kind == IMAGE and is_shrunk(trait, fit, models):
         height, width = trait["shape"][1:]
         text += LARGE_TEXT.format(before=f"{width:,} x {height:,}")
@@ -617,7 +617,7 @@ def partners_text(noun: str, fit: ItemFit, same: list[str]) -> str:
         shown = "、".join(STEP_TEXTS[step["op"]].format(**step)
                          for step in steps if step["op"] in STEP_TEXTS)
         text += (
-            f"組にした{noun} {name} は、{shown}そろえます。この手順は、データの分"
+            f"組にした{noun} {name} は{shown}そろえます。この手順はデータの分"
             "析の「書き出す入力データ」の下書きに入れてあります。"
         )
 

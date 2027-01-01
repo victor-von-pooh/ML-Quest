@@ -74,7 +74,7 @@ def compared_message(
     node = compared_node(shapes, tree)
     if node is None:
         return "", ""
-    head = (f"「{written(node)}」は、渡した全ての件どうしを比べる値なので、1 件だ"
+    head = (f"「{written(node)}」は渡した全ての件どうしを比べる値なので、1 件だ"
             "けを渡す推論の段階では計算できません。")
     found = compared_sides(shapes, node)
     if found is None:
@@ -272,7 +272,7 @@ def lined(
     made = None
     if isinstance(node, ast.Subscript) or name in (*REDUCED, *ALONG):
         # argsort(-S) の符号は, 並べる向きを決めているだけなので外す. ほかの関数で
-        # は, 外すと逆の意味の値になる
+        # は外すと逆の意味の値になる
         made = kept[0].operand if name == "argsort" and isinstance(
             kept[0], ast.UnaryOp
         ) else kept[0]

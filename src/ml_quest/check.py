@@ -69,11 +69,11 @@ METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
 ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 
 # 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
-# 決めることの文, 成功の基準, 役割の文の答えは, README の要約の文に
+# 決めることの文, 成功の基準, 役割の文の答えは README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
 # 座標系はテンプレートが使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
-# の文が読む). 課題の形の答えは, テンプレートを選ぶことと要約の文にしか使わない
+# の文が読む). 課題の形の答えはテンプレートを選ぶことと要約の文にしか使わない
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
@@ -186,7 +186,7 @@ GUARD_HELPS = {
     f"{PART}.policy.stop": (
         "止める条件は数で書いてください。1 行に 1 つ「名前: 値」で、観測の"
         "要素ごとの下限を「観測の下限」に、上限を「観測の上限」に書きます "
-        "(例: 観測の上限: , 2.4。制限しない要素は、この例の 1 つ目のように"
+        "(例: 観測の上限: , 2.4。制限しない要素はこの例の 1 つ目のように"
         "空にします)。説明は # で始まる行に書けます"
     ),
 }
@@ -609,7 +609,7 @@ def check_missing(problem: dict) -> list[dict]:
         )
         if not required or not applies(problem, question):
             continue
-        # 成果物は, 役割だけに答えた問題なら役割から決まる
+        # 成果物は役割だけに答えた問題なら役割から決まる
         value = (used_value(problem, KEEPS_KEY)
                  if question["id"] == KEEPS_KEY
                  else get_value(problem, question["id"]))
@@ -672,7 +672,7 @@ def check_form(problem: dict) -> list[dict]:
             left = {**left, axis: [*left.get(axis, []), *extra]}
     found = [finding(
         "warning", key,
-        f"「{name}」のテンプレートは、{unused_text(left)}を使いません。使うように"
+        f"「{name}」のテンプレートは{unused_text(left)}を使いません。使うように"
         "するには、書き出した学習のコードを自分で直してください"
     )] if left else []
 
@@ -693,8 +693,8 @@ def check_form(problem: dict) -> list[dict]:
     if follows_demonstrations(problem):
         found.append(finding(
             "info", f"{PART}.evaluation.metric",
-            "評価の値は、実演の行動との差です。差が小さくても、動かしたときに"
-            "課題が成功するとは限りません。成功した割合は、実機かシミュレータ"
+            "評価の値は実演の行動との差です。差が小さくても、動かしたときに"
+            "課題が成功するとは限りません。成功した割合は実機かシミュレータ"
             "で動かして数えてください"
         ))
     left = left_actions(problem)
@@ -730,7 +730,7 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
     if not waiting:
         return []
 
-    # どの入力データを足すかは, データを入れるまで分からない
+    # どの入力データを足すかはデータを入れるまで分からない
     names = unused_text({"materials": waiting})
     if content_kind_of(problem) is None and (
         get_value(problem, "data.loader") is None
@@ -738,10 +738,10 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
         text = (f"{names}を一緒に使うには、データの分析で、読み込んだデータ"
                 "のほかの入力データをレシピに足してください。")
     else:
-        text = (f"{names}は、このままでは学習に使いません。使うなら、データの"
+        text = (f"{names}はこのままでは学習に使いません。使うなら、データの"
                 "分析で、レシピの入力データに足してください。")
     made = isinstance(get_value(problem, "data.recipe"), dict)
-    text += ("学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
+    text += ("学習のコードはそのレシピを問題の設定に反映した後に書き出し"
              "てください。")
     if joins_by_formula(problem, waiting):
         text += (f"「{BY_ID[f'{PART}.role']['title']}」で「{ROLE_NAMES[COMPOSE]}」を"
@@ -900,7 +900,7 @@ def check_issue(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "info", "issue.kind",
-            f"前に答えた行動の損得と制約は、「{label[chosen]}」課題では"
+            f"前に答えた行動の損得と制約は「{label[chosen]}」課題では"
             "使いません。"
             f"使うなら、「{label['decide']}」を選んでください"
         ))
@@ -1035,7 +1035,7 @@ def target_findings(problem: dict) -> list[dict]:
     key = f"{PART}.target.extra" if extra else f"{PART}.horizon_mode"
 
     # 意思決定は「意思決定しない」だけ (複数の値で判断する形は決まって
-    # いない). 位置を決めて動かす型は, 座標の列 (x, y など) をまとめた
+    # いない). 位置を決めて動かす型は座標の列 (x, y など) をまとめた
     # ずれで判断し, 推論の受け渡しにも渡さないので, 他の正解の列でも選べる
     kind = used_value(problem, "action.decision.type")
     if kind not in (None, "none") and not (kind == "move" and extra):
@@ -1126,7 +1126,7 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", "action.current",
-            f"比べる相手の「{periods} 期前と同じ」は、予測の時点でまだ分から"
+            f"比べる相手の「{periods} 期前と同じ」は予測の時点でまだ分から"
             f"ない値を使います。{HORIZON_NAME}が {horizon}、何期前の分まで"
             f"分かるかが {lag} なので、k を {horizon + lag} 以上にすると、"
             "予測の時点で分かる値だけと比べられます。"
@@ -1190,7 +1190,7 @@ SOURCE_NOTES = {
     ),
     "human": (
         "info",
-        "人が付けた正解は、付ける人によって揺れます。同じ件を 2 人で付けて"
+        "人が付けた正解は付ける人によって揺れます。同じ件を 2 人で付けて"
         "食い違う割合を確かめると、テスト用の評価が届く上限の目安になります。"
     ),
 }
@@ -1242,7 +1242,7 @@ def check_text_column(problem: dict) -> list[dict]:
     if not applies(problem, BY_ID[TEXT_COLUMN]):
         return found
 
-    # 使えるデータの列は, 正解が文の問題では問わない (データを入れたときに
+    # 使えるデータの列は正解が文の問題では問わない (データを入れたときに
     # 決まる) ので, 問いが要るかを見ずに読む
     columns = get_value(problem, "information.columns") or []
     column = active_value(problem, TEXT_COLUMN)
@@ -1464,7 +1464,7 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "order":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは、「予測する」の役割"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは「予測する」の役割"
             "で、正解の種類が予測期間の需要の場合だけです。"
             "列の予測では、「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
@@ -1473,7 +1473,7 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "search":
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断は、問題の設定では選べません。"
+            f"「{DECISION_NAMES[kind]}」判断は問題の設定では選べません。"
             "列の予測では、「量を決める」「対象を選ぶ」「振り分け"
             "る」のどれかにしてください"
         ))
@@ -1481,9 +1481,9 @@ def check_decision(problem: dict) -> list[dict]:
     if kind in ("treat", "price"):
         found.append(finding(
             "error", "action.decision",
-            f"「{DECISION_NAMES[kind]}」判断を使えるのは、「効果を見積もる」"
+            f"「{DECISION_NAMES[kind]}」判断を使えるのは「効果を見積もる」"
             "の役割で、方策ではなく今ある記録から学習する場合だけです。"
-            "予測を使う判断は、「量を決める」「対象を選ぶ」「振り分ける」の"
+            "予測を使う判断は「量を決める」「対象を選ぶ」「振り分ける」の"
             "どれかにしてください"
         ))
         return found
@@ -1520,9 +1520,9 @@ def check_decision(problem: dict) -> list[dict]:
     if kind == "move":
         found.append(finding(
             "warning", "action.decision",
-            "失敗したときの損は、今は推論パッケージと結論の画面で使いません。"
+            "失敗したときの損は今は推論パッケージと結論の画面で使いません。"
             "推論パッケージは「意思決定しない」と答えたときと同じ形になり"
-            "ます。成功とみなすずれの上限は、最良を選ぶ指標に「許容範囲に"
+            "ます。成功とみなすずれの上限は最良を選ぶ指標に「許容範囲に"
             "入った割合」を選んだときだけ学習で使います"
         ))
 
@@ -1593,7 +1593,7 @@ def check_terms(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 対象を選ぶか振り分けるは, 結論が件数と見込みの損の文になる. 空の言葉
+    # 対象を選ぶか振り分けるは結論が件数と見込みの損の文になる. 空の言葉
     # と, 助詞から始まらない行動の言い方を見直してもらう. 他の型は見ない
     # (助詞の無い言い方もそのまま使う読む側があるため)
     found: list[dict] = []
@@ -1871,7 +1871,7 @@ def check_evaluation(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "error", TOLERANCE,
-            f"{DECISION_FIELD_NAMES['tolerance']}は、座標と同じ単位の正の"
+            f"{DECISION_FIELD_NAMES['tolerance']}は座標と同じ単位の正の"
             "数で書いてください"
         ))
     found += reported_range(
@@ -1885,7 +1885,7 @@ def policy_unfit_text(problem: dict, metric: str) -> Optional[str]:
     """
     方策と答えた問題で, 最良を選ぶ指標が方策かの答えだけで合わない
     ときに, その理由と選び直す指標を書いた確認の文を返す関数 (方策で
-    ない効果の見積もりの報酬は, 効果の見積もりの確認が別の文で伝える)
+    ない効果の見積もりの報酬は効果の見積もりの確認が別の文で伝える)
 
     Parameters
     ----------
@@ -1911,7 +1911,7 @@ def policy_unfit_text(problem: dict, metric: str) -> Optional[str]:
     ):
         return None
 
-    # 選び直す指標は, 今の答えに合う候補 (その他を除く. 同じ値は 1 つ)
+    # 選び直す指標は今の答えに合う候補 (その他を除く. 同じ値は 1 つ)
     values = list(dict.fromkeys(
         item["value"] for item in METRICS
         if item["value"] != "other" and choice_fits(problem, item)
@@ -2381,10 +2381,10 @@ def single_part_text(key: str, name: str) -> str:
     text = f"{key} は使いません。段が 1 つなら、{name} は問題の直下に書いて"
     text += "ください"
     if name == "from":
-        text = (f"{key} は使いません。前の段とのつなぎは、段に分けた問題の "
+        text = (f"{key} は使いません。前の段とのつなぎは段に分けた問題の "
                 "2 段目から書きます")
     elif name == "uses":
-        text = (f"{key} は使いません。ほかの段から受け取るものは、段に分けた"
+        text = (f"{key} は使いません。ほかの段から受け取るものは段に分けた"
                 "問題で書きます")
     elif name == PART_CURRENT:
         text = (f"{key} は使いません。段が 1 つなら、比べる相手は "
@@ -2397,7 +2397,7 @@ def unknown_choices(problem: dict) -> list[dict]:
     """
     選ぶ問いの答えのうち, 選択肢に無い値を一覧にする関数
 
-    選択肢は, 今の答えで絞る前の全ての選択肢と比べる
+    選択肢は今の答えで絞る前の全ての選択肢と比べる
 
     Parameters
     ----------
@@ -2457,7 +2457,7 @@ def misspelled_choices(
     Returns
     ----------
     found: list[dict]
-        確認 (warning. 選択肢に無い文は, 自分の言葉の答えなので伝えない)
+        確認 (warning. 選択肢に無い文は自分の言葉の答えなので伝えない)
     """
     # 段の問いは段ごと. 英数字だけの答えを値の書き間違いとみなす
     values = [item["value"] for item in question["choices"]]
@@ -3868,15 +3868,15 @@ def retired_method_message(problem: dict) -> Optional[str]:
     message: Optional[str]
         選び直すよう伝える文 (選べる作り方か, 答えていなければ None)
     """
-    # 規則は使わない出口か比べる相手へ. 学習済みのモデルは, 列の予測と部品の
+    # 規則は使わない出口か比べる相手へ. 学習済みのモデルは列の予測と部品の
     # 組 (文, 時間の区間) なら重みを元に学ぶ作り方へ, 他の型は今書き出せる
-    # 一から学習へ案内. 部品の組の学習済みのモデルは, データの分析の段階の
+    # 一から学習へ案内. 部品の組の学習済みのモデルはデータの分析の段階の
     # 前処理の手順で選ぶ
     method = active_value(problem, f"{PART}.method")
     if method not in RETIRED_METHODS:
         return None
     message = (f"作り方の「{METHOD_NAMES[method]}」は選べなくなりました。"
-               "今の作り方の選択肢は、どれも学習する作り方です。作り方を"
+               "今の作り方の選択肢はどれも学習する作り方です。作り方を"
                "選び直してください。")
     if method == "rule":
         message += ("規則で足りると分かっているなら、「機械学習を使いますか」"
@@ -3885,7 +3885,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
                     "ください。")
     elif is_column_part(problem):
         message += ("学習済みのモデルを使うなら、その重みを元に学ぶ作り方 "
-                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは、"
+                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは"
                     "モデルの作成・選定の段階で選びます。ここで答えた学習済みの"
                     "モデルの出どころ、名前、重みは使いません。")
     elif assembly_output(
@@ -3895,7 +3895,7 @@ def retired_method_message(problem: dict) -> Optional[str]:
         content_kind_of(problem)
     ) is not None:
         message += ("学習済みのモデルを使うなら、その重みを元に学ぶ作り方 "
-                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは、"
+                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは"
                     "データの分析の段階で前処理の手順と一緒に選びます。"
                     "ここで答えた学習済みのモデルの出どころ、名前、重みは"
                     "使いません。")
@@ -3942,7 +3942,7 @@ def check_part(problem: dict) -> list[dict]:
                       else "からは当てられません")
             found.append(finding(
                 "error", key,
-                f"{choice_label(choices, value, short=True)}は、入れた"
+                f"{choice_label(choices, value, short=True)}は入れた"
                 f"データ ({given}) {reason}。{fitting}のデータを入れた"
                 "ときに選べます"
             ))
@@ -4041,7 +4041,7 @@ def check_open_actions(
     """
     連続の行動に下限か上限の無い要素があれば, 学習の前に伝える関数
 
-    端の無い要素は, 学習のコードが行動の範囲に広げられない
+    端の無い要素は学習のコードが行動の範囲に広げられない
 
     Parameters
     ----------
@@ -4308,7 +4308,7 @@ def chain_shape(problem: dict) -> list[dict]:
         )):
             found.append(finding(
                 "error", f"ml.parts.{index}.from",
-                "つなぎは、前の段の名前 (part)、前の段の出力の列 (output)、"
+                "つなぎは前の段の名前 (part)、前の段の出力の列 (output)、"
                 "この段の入力の列 (column) の組の並びにしてください。"
             ))
 
@@ -4323,7 +4323,7 @@ def chain_shape(problem: dict) -> list[dict]:
         )):
             found.append(finding(
                 "error", f"ml.parts.{index}.uses",
-                "ほかの段から受け取るものは、段の名前 (part)、受け取るもの "
+                "ほかの段から受け取るものは段の名前 (part)、受け取るもの "
                 "(gives)、使い方の文 (how) の組の並びにしてください。"
             ))
 
@@ -4375,7 +4375,7 @@ def chained_check(problem: dict) -> list[dict]:
                 # 出せるので伝えない
                 found.append(finding(
                     item["level"], f"ml.parts.{index}.role",
-                    f"「{name}」の段: この段のテンプレートは、最後の段にだけ置けます。"
+                    f"「{name}」の段: この段のテンプレートは最後の段にだけ置けます。"
                     "学習に使う損得と制約の答えを、最後の段だけが持つためです。"
                     "この段を消して最後に足し直すか、最後の段"
                     f"「{part_name(problem, count - 1)}」でこのテンプレートを選んで"
@@ -4435,7 +4435,7 @@ def chain_findings(problem: dict) -> list[dict]:
                              "直してください。"))
 
     # 出力の列をつなぐ段では, 何期先の当て方を range にできない. 何でも渡せる
-    # 問題で見るのは, 列をつないだ段だけ. ほかの段は列の名前が要らないので
+    # 問題で見るのは列をつないだ段だけ. ほかの段は列の名前が要らないので
     # 何でもよいが, 作ったものを使う段が無ければ伝える. 後ろにテンプレートをまだ
     # 決めていない段があるうちは, 何でも渡せる問題になりうるので伝えない.
     # 段を並べてよい課題では, 作ったものをほかのどの段も使わない段があって
@@ -4456,7 +4456,7 @@ def chain_findings(problem: dict) -> list[dict]:
         ):
             found.append(finding(
                 "info", f"ml.parts.{index}.id",
-                f"「{names[index]}」の段の出力は、ほかのどの段も使いません。"
+                f"「{names[index]}」の段の出力はほかのどの段も使いません。"
                 "成果物として残すなら、そのままで構いません。"
             ))
         if own or (free and names[index] not in linked):
@@ -4511,7 +4511,7 @@ def chain_findings(problem: dict) -> list[dict]:
         ):
             found.append(finding(
                 "warning", f"ml.parts.{index}.target",
-                f"「{names[index]}」の段の出力 {'、'.join(unused)} は、"
+                f"「{names[index]}」の段の出力 {'、'.join(unused)} は"
                 "後ろのどの段の入力にもつないでいません。"
             ))
 
@@ -4543,7 +4543,7 @@ def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
     uses = links_of(problem, index, "uses")
     others = [other for other in names if other != name]
     found = [finding("error", key,
-                     f"「{name}」の段: 「{use['part'].strip()}」という段は、"
+                     f"「{name}」の段: 「{use['part'].strip()}」という段は"
                      "ほかの段にありません。")
              for use in uses if use["part"].strip() not in others]
 
@@ -4634,7 +4634,7 @@ def link_findings(
         elif usable and column not in usable:
             found.append(finding("error", key, (
                 f"「{name}」の段: {column} は「使えるデータの列」に"
-                "ありません。前の段の出力を入れる列は、「使えるデータの列」"
+                "ありません。前の段の出力を入れる列は「使えるデータの列」"
                 "から選んでください。"
             )))
         if column in columns:
@@ -4645,7 +4645,7 @@ def link_findings(
     found += linked_unused_findings(problem, index, name)
     found.append(finding(
         "info", key,
-        f"「{name}」の段は、学習では本当の観測で学び、推論では前の段の予測を"
+        f"「{name}」の段は学習では本当の観測で学び、推論では前の段の予測を"
         "受け取ります。予測には外れがあるので、結果は学習のときより悪く"
         "なることがあります。"
     ))
@@ -4688,7 +4688,7 @@ def apart_findings(problem: dict, index: int, name: str) -> list[dict]:
 
     found = known_findings(problem, index, name, title) or [finding(
         "info", f"ml.parts.{index}.{key}",
-        f"「{name}」の段は、ほかの段の出力を使わないものとして扱います。使う"
+        f"「{name}」の段はほかの段の出力を使わないものとして扱います。使う"
         f"なら、「{title}」で選んでください。"
     )]
 

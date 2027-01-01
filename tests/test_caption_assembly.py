@@ -292,7 +292,7 @@ def test_caption_finetune_trains(
     確かめる関数 (ライブラリが無ければ飛ばす. ネットワークを使わない)
 
     同梱の例の定義の名前を保存したモデルに替えて使う. 画像の前処理の手順
-    は, 入力につながるノードと名前とバージョンを比べる (手元のディレクトリ
+    は入力につながるノードと名前とバージョンを比べる (手元のディレクトリ
     なのでバージョンは確かめられず, train.log に書く). 頭を作り直さない
     ので, 判定の表に微調整の前のモデルの行が残る
 
@@ -334,7 +334,7 @@ def test_caption_finetune_trains(
     place = Path(record_project(problem, project)["project"]["dataset"])
     eda.export_dataset(data, recipe, place)
 
-    # 始まりの番号は, 番号を付けない tokenizer に代わってモデルの設定から.
+    # 始まりの番号は番号を付けない tokenizer に代わってモデルの設定から.
     # 画像は前処理で pixel_values の (3, 32, 32) になる
     written = yaml.safe_load((place / "recipe.yaml").read_text(
         encoding="utf-8"
@@ -396,7 +396,7 @@ def test_caption_finetune_trains(
     assert all(isinstance(text, str) for text in texts), texts
     assert not any(text.replace(" ", "").isdigit() for text in texts), texts
 
-    # 文は, 出した番号の並び (始まりの番号から) を, 保存したモデルの
+    # 文は出した番号の並び (始まりの番号から) を, 保存したモデルの
     # tokenizer で戻し, 前後の空白を除いたもの
     tokenizer = transformers.AutoTokenizer.from_pretrained(saved)
     for text, tokens in zip(texts, frame["tokens"]):

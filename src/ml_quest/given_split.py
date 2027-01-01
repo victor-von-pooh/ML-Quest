@@ -1,7 +1,7 @@
 # 入れたデータに書いてある, 学習用, 検証用, テスト用の分け方. 論文の結果と比べら
 # れるように, 役割「式で組み立てる」のレシピの下書きは, 無作為に分けずにこの分け
 # 方を使う. 全ての行を見るので, データを入れたときに 1 度だけ調べ, 問題の設定の
-# data.split に残す. 分け方のようでも使えなかったものは, テスト用の件が学習用に黙
+# data.split に残す. 分け方のようでも使えなかったものはテスト用の件が学習用に黙
 # って混ざらないように data.unused_split に残し, 無作為に分けることを伝える
 from collections import Counter
 from pathlib import PurePosixPath
@@ -13,7 +13,7 @@ import pandas as pd
 SPLIT_TITLES = {"train": "学習用", "valid": "検証用", "test": "テスト用"}
 
 # 学習用でない分け方を書いたとみなす値のうち, 分け方として読めないもの. eval や
-# holdout は, データによって検証用のこともテスト用のこともあるので, どちらかに決
+# holdout はデータによって検証用のこともテスト用のこともあるので, どちらかに決
 # めない
 REST_WORDS = ("評価", "評価用", "eval", "evaluation", "holdout", "hold-out")
 
@@ -146,7 +146,7 @@ def unread_files(files: list[str], names: Mapping[str, str]) -> list[str]:
     """
     分け方ごとのカメラの位置のファイルのうち, どの分割か分からないものを返す関数
 
-    ML-EDA は, そのようなファイルが 1 つでもあれば分け方の列を作らず, その写真も
+    ML-EDA はそのようなファイルが 1 つでもあれば分け方の列を作らず, その写真も
     ほかの写真と同じように読む
 
     Parameters

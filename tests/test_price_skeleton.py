@@ -374,7 +374,7 @@ def test_price_decision_unknown(
     ----------
     None
     """
-    # 行の少ない商品は, 選んだ値段か今の値段の行が欠けやすい
+    # 行の少ない商品は選んだ値段か今の値段の行が欠けやすい
     np = pytest.importorskip("numpy")
     from types import SimpleNamespace
     from ml_quest.verdict import decision_verdict

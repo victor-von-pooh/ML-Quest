@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 学習の後に使う値から受け取る立体と輪郭のファイルで, どの
-# 座標をファイルの x, y, z にするか. ML-Found は, 書き出した順に x, y, z とみなすの
+# 座標をファイルの x, y, z にするか. ML-Found は書き出した順に x, y, z とみなすの
 # で, 書いた順のままだと, z, y, x の順に書いた立体は鏡に映したように裏返る. 計算はし
 # ないので PyTorch を読まない
 import math
@@ -30,7 +30,7 @@ def file_order(names: Iterable[str]) -> list[str]:
     ----------
     ordered: list[str]
         並べた名前. x, y, z という名前 (大文字も) どうしは, この順にする. ほかの名前
-        は, どれが縦でどれが高さかを決められないので, 書いた場所のまま
+        はどれが縦でどれが高さかを決められないので, 書いた場所のまま
     """
     names = [*names]
     named = iter(sorted(
@@ -138,7 +138,7 @@ def order_note(
         return ""
     titles = [name if size == 1 else f"{name} {column + 1}"
               for name, size in sizes.items() for column in range(size)]
-    note = f"ファイルの {'、'.join(axes)} は、順に {'、'.join(titles)} です。"
+    note = f"ファイルの {'、'.join(axes)} は順に {'、'.join(titles)} です。"
     if others:
         note += (
             "順が違うと裏返った形になることがあるので、違うときは、"

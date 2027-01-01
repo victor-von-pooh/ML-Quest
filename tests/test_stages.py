@@ -217,7 +217,7 @@ def test_every_stage_is_exported(
 ) -> None:
     """
     段ごとに違う成果物と手がかりを, 返した値のとおりに答えると, どの
-    段も書き出せる. 最後の段にしか置けない段は, 最後に並べて文でも伝える
+    段も書き出せる. 最後の段にしか置けない段は最後に並べて文でも伝える
     """
     answers, skeletons = CASES[name]
     problem = split_problem(kind, answers)
@@ -239,7 +239,7 @@ def test_every_stage_is_exported(
         kind == "decide" and skeletons[-1] == "uplift"
     )
     assert last == ([
-        f"「{stages[-1]['labels'][0]}」を出す段は、最後に置いてください。"
+        f"「{stages[-1]['labels'][0]}」を出す段は最後に置いてください。"
     ] if ends else [])
 
     # 段を取り出した問題でも, 書き出せるという答えは同じ
@@ -304,7 +304,7 @@ def test_rule_can_stay_in_the_middle(name: str) -> None:
 def test_check_agrees_with_the_table(kind: Optional[str]) -> None:
     """
     段の分け方で最後の段に置くテンプレートと, 途中の段に置くと確認が error にする
-    テンプレートは, テンプレートの表の全ての行で同じ
+    テンプレートはテンプレートの表の全ての行で同じ
     """
     for row in TEMPLATES:
         problem = split_problem(kind, (None,) * 4)

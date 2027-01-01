@@ -120,7 +120,7 @@ def starts_fault(
     ML-Found が starts を受け取らない課題と同じ. 問いに書いた行と, 書き出した
     config のどちらからも聞けるように, 要るものだけを受け取る. 入れたデータは,
     モデルの無い課題なら毎回全ての行を使うので, 何通り試しても同じ式になる. 小
-    分けに渡すのは, モデルを学習する課題だけ
+    分けに渡すのはモデルを学習する課題だけ
 
     Parameters
     ----------
@@ -142,15 +142,15 @@ def starts_fault(
     """
     moved = any("moves" in item for item in terms.values())
 
-    # 守る条件を探すのは, モデルの無い課題だけ. モデルがあれば, 条件によらず使え
-    # ない (モデルを呼ぶ式は, モデルの名前を渡さないと読めない)
+    # 守る条件を探すのはモデルの無い課題だけ. モデルがあれば, 条件によらず使え
+    # ない (モデルを呼ぶ式はモデルの名前を渡さないと読めない)
     held = moved and not models and any(
         relation_of(parse_formula(item["formula"])) for item in terms.values()
     )
     message = ""
     if models:
         message = (
-            "始めの値を何通りも試せるのは、求める値だけで決まる課題です。モデル"
+            "始めの値を何通りも試せるのは求める値だけで決まる課題です。モデル"
             f"を学習する課題では使えません。{SEED_WAY}"
         )
     elif any({*SEARCHED, "search"} & set(item) for item in unknowns.values()):
@@ -219,13 +219,13 @@ def starts_faults(reading: Reading) -> list[tuple[str, str, str]]:
         faults = [(first, message, changed_starts(reading, first))]
     elif different:
         faults = [(different, (
-            "始めの値は、全ての求める値でまとめて変えます。何通り試すかは、"
+            "始めの値は全ての求める値でまとめて変えます。何通り試すかは "
             f"{first} の行の「{starts_example(reading.starts[first])}」と同じ"
             "数にするか、どれか 1 つの行にだけ書いてください。"
         ), changed_starts(reading, different))]
     elif count > MOST_STARTS:
         faults = [(first, (
-            f"始めの値を試せるのは、{MOST_STARTS:,} 通りまでです。"
+            f"始めの値を試せるのは {MOST_STARTS:,} 通りまでです。"
         ), changed_starts(reading, first, MOST_STARTS))]
     else:
         faults = []

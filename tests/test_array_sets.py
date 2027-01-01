@@ -354,7 +354,7 @@ def test_mixed_up_runs_and_kinds_are_corrected(tmp_path: Path) -> None:
         "alpha", "beta", "delta", "gamma"
     ]
 
-    # 選び直した結果は, 初めから正しく選んだのと同じ
+    # 選び直した結果は初めから正しく選んだのと同じ
     fixed = answered(answered(mixed, SOUGHT, "beta"), SETS, KINDS_WAY)
     right = answered(problem, SETS, KINDS_WAY)
     assert fixed["data"] == right["data"]
@@ -495,7 +495,7 @@ def test_named_pair_has_example(
         source = write_sets(tmp_path / "data", place, kinds)
     problem = attach_data(started(), str(source))
     fields = problem["ml"]["parts"][0]["compose"]
-    assert f"F は、{first} から {second} を求めるモデルです" in fields["names"]
+    assert f"F は {first} から {second} を求めるモデルです" in fields["names"]
     assert fields["terms"] == "差: mse(予測, target)"
     assert "norm(予測 - target) / norm(target)" in fields["measures"]
     label = "求めた配列" if second == "target" else second
@@ -522,8 +522,8 @@ def test_named_pair_leaves_out_filled_part(tmp_path: Path) -> None:
             np.save(path, numbers.normal(size=(3, 9 + index % 4)))
     problem = attach_data(started(), str(tmp_path / "data"))
     fields = problem["ml"]["parts"][0]["compose"]
-    assert "F は、noisy から clean を求めるモデルです" in fields["names"]
-    assert "# clean は、短い件の後ろを埋めて 12 の長さ" in fields["names"]
+    assert "F は noisy から clean を求めるモデルです" in fields["names"]
+    assert "# clean は短い件の後ろを埋めて 12 の長さ" in fields["names"]
     assert fields["terms"] == "差: mean(埋めていない所 * (予測 - target)^2)"
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
 
@@ -533,7 +533,7 @@ def test_named_pair_is_filled_when_read_again(
     tmp_path: Path, written: Optional[str]
 ) -> None:
     """
-    例の無いまま保存した, 名前で決まる組の問題は, 開いただけでは変わらず, データを
+    例の無いまま保存した, 名前で決まる組の問題は開いただけでは変わらず, データを
     読み直すと例が入る. 自分で書いた式と, 例を消した欄はそのまま残す
     """
     source = write_sets(tmp_path / "data", "{kind}/{run}",
@@ -758,7 +758,7 @@ def test_unused_first_array_is_told(tmp_path: Path) -> None:
 
 def test_lacking_items_are_left_out(tmp_path: Path) -> None:
     """
-    種類の足りない計算は, 画像の組と同じように除いて読み, 選択肢の件の数にも入れ
+    種類の足りない計算は画像の組と同じように除いて読み, 選択肢の件の数にも入れ
     ない
     """
     source = write_sets(tmp_path / "data", "{run}/{kind}")
@@ -788,7 +788,7 @@ def test_few_items_stay_out_of_example(tmp_path: Path, held: int) -> None:
     texts = {item["name"]: item["text"] for item in known_names(problem)}
     assert ("12 件のうち 5 件にしか無い" in texts["heat"]) == few
 
-    # 書き出す件は, 式で使う種類がそろうもの
+    # 書き出す件は式で使う種類がそろうもの
     recipe = recipe_from(problem)["recipe"]
     assert ("heat" in [
         item["name"] for item in recipe.get("materials", [])
@@ -810,7 +810,7 @@ def formed(shape: str = "field") -> dict:
     Returns
     ----------
     problem: dict
-        問題の設定 (役割は, 自動で「予測する」に決まる)
+        問題の設定 (役割は自動で「予測する」に決まる)
     """
     pytest.importorskip("ml_eda.arraykinds")
     problem = answer(new_problem("試し"), "ml.use", True)
@@ -824,7 +824,7 @@ def formed(shape: str = "field") -> dict:
 
 def test_role_follows_inputs(tmp_path: Path) -> None:
     """
-    自動で決まる役割は, 正解のほかに 2 種類以上の配列があるデータなら「式で組み立て
+    自動で決まる役割は正解のほかに 2 種類以上の配列があるデータなら「式で組み立て
     る」, 入力が 1 種類のデータなら「予測する」にする. データを先に入れても同じ
     """
     source = str(write_sets(tmp_path / "many", "{kind}/{run}"))
@@ -863,7 +863,7 @@ def test_value_beside_field_is_read(
 ) -> None:
     """
     場と 1 件に 1 つの値を分けて置いたフォルダは, 1 つのファイルを 1 件としては読
-    めないので, 「予測する」でも 1 件に集めて読む. 値は, 目的変数に選べる列になる
+    めないので, 「予測する」でも 1 件に集めて読む. 値は目的変数に選べる列になる
     """
     pytest.importorskip("ml_eda.arrayvalues")
     source = write_sets(tmp_path / "data", place, {"force": 1.0})
@@ -894,7 +894,7 @@ def test_value_beside_field_is_read(
 
 
 @pytest.mark.parametrize(("first", "second", "told"), [
-    ("section", "size", "どれを求めるかは、名前から決められません"),
+    ("section", "size", "どれを求めるかは名前から決められません"),
     ("before", "after", "名前から、after を求めたい配列 (正解) としました")
 ])
 def test_apart_arrays_ask_the_answer(
@@ -947,7 +947,7 @@ def test_same_shapes_ask_the_answer(
     [found] = [item for item in inspect_data(problem)["findings"]
                if item["id"] == SOUGHT]
     assert found["level"] == "warning"
-    assert "どれを求めるかは、名前から決められません" in found["message"]
+    assert "どれを求めるかは名前から決められません" in found["message"]
     for sought, other in (("force", "moved"), ("moved", "force")):
         problem = answered(problem, SOUGHT, sought)
         shapes = problem["data"]["shapes"]
@@ -973,7 +973,7 @@ def test_same_shapes_ask_the_answer(
 @pytest.mark.parametrize("shape", ["value", "field"])
 def test_run_files_are_settled(tmp_path: Path, shape: str) -> None:
     """
-    計算ごとの .npz は, 何も選ばなくても 1 件に集まる. 値を出す課題では, 読み直しを
+    計算ごとの .npz は何も選ばなくても 1 件に集まる. 値を出す課題では, 読み直しを
     求めない. 配列を出す課題では, どちらを求めるかを聞く
     """
     apart = write_sets(tmp_path / "apart", "{run}/{kind}", {"force": 1.0})
@@ -1109,7 +1109,7 @@ def test_role_follows_packed_arrays(
 ) -> None:
     """
     1 つの .npz でも, 自動で決まる役割は同じ. 入力と正解の名前が分かるファイルの残
-    りの配列は, 座標の格子のこともあるので, 役割を変えない
+    りの配列は座標の格子のこともあるので, 役割を変えない
     """
     packed_kinds()
     source = write_packed(tmp_path / "plate.npz", kinds)
@@ -1121,7 +1121,7 @@ def test_role_follows_packed_arrays(
 def test_chosen_role_is_kept(tmp_path: Path) -> None:
     """
     自分で選んだ「予測する」と, 役割をデータから決める前に入れたデータの問題の役割
-    は, 入力の配列が 2 種類以上あっても変えない
+    は入力の配列が 2 種類以上あっても変えない
     """
     source = str(write_sets(tmp_path / "many", "{kind}/{run}"))
     chosen = attach_data(answer(formed(), ROLE, "predict"), source)
@@ -1196,7 +1196,7 @@ def test_unknown_answers_are_refused(tmp_path: Path) -> None:
 ])
 def test_example_fits_shapes(tmp_path: Path, shape: tuple, line: str) -> None:
     """
-    式の例は, 配列の空間の次元の数に合わせてあり, 直す所が無い
+    式の例は配列の空間の次元の数に合わせてあり, 直す所が無い
     """
     source = write_sets(tmp_path / "data", "{run}/{kind}", shape=shape)
     problem = answered(attach_data(started(), str(source)), SOUGHT, "moved")
@@ -1292,7 +1292,7 @@ def test_example_avoids_data_names(tmp_path: Path) -> None:
     problem = answered(attach_data(started(), str(source)), SOUGHT, "u")
     assert "予測" in problem["data"]["shapes"]
     compose = problem["ml"]["parts"][0]["compose"]
-    assert "G は、A、F から u を求めるモデルです" in compose["names"]
+    assert "G は A、F から u を求めるモデルです" in compose["names"]
     assert "G: モデル array, 画像 F -> target と同じ" in compose["names"]
     assert compose["uses"] == "u (target と並べる): 予測した値"
     assert [item for item in check(problem) if ".compose." in item["id"]] == []
@@ -1307,7 +1307,7 @@ def test_example_reads_coarse_fields(
 ) -> None:
     """
     格子の細かさが違う場も, 縦と横の場として式の例に入れる. 回転や移動の行列に多い
-    大きさは, 場とみなさない
+    大きさは場とみなさない
     """
     source = write_sets(tmp_path / "data", "{run}/{kind}")
     for path in source.rglob("heat.npy"):
@@ -1440,7 +1440,7 @@ def test_train_on_sets(
 
 def test_names_match_eda() -> None:
     """
-    読み方の設定の名前と値は, ML-EDA のものと同じ
+    読み方の設定の名前と値は ML-EDA のものと同じ
     """
     eda = pytest.importorskip("ml_eda")
     pairs = pytest.importorskip("ml_eda.filepairs")

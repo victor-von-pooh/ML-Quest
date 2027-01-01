@@ -175,7 +175,7 @@ def layer_spec(kind: str, saved: Path, inputs: dict, layer: int) -> dict:
     spec: dict
         モデルの定義
     """
-    # 文は, 番号とマスクを重ねる部品 (op.Stack) を通して渡す
+    # 文は番号とマスクを重ねる部品 (op.Stack) を通して渡す
     names = [item["name"] for item in inputs["inputs"]]
     params: dict = {"model_name": str(saved), "layer": layer}
     params.update({"audio": {"sampling_rate": RATE},
@@ -278,7 +278,7 @@ def test_partial_trains_chosen_layer(
     assert "調べられませんでした" not in log
     assert ("ノード still には" in log) == (kind == "image")
 
-    # 学習で変わったのは, 選んだ層だけ
+    # 学習で変わったのは選んだ層だけ
     final = torch.load(runs[0], weights_only=True)
     body = transformers.AutoModel.from_pretrained(saved)
     changed = {
@@ -421,7 +421,7 @@ def test_stacked_inputs_reach_backbone(tmp_path: Path) -> None:
             assert "pretrained_tokenizer のモデル" in problem
             assert "backbone" in problem
 
-    # つながるノードは, 重みの無い部品の後ろまで. 画像などでは直につながる
+    # つながるノードは重みの無い部品の後ろまで. 画像などでは直につながる
     # ものだけ (部品で値を直して, 別のモデルに渡すことがあるため)
     nodes = spec["nodes"]
     assert script.linked_nodes(nodes, "input_ids", True) == [
@@ -625,7 +625,7 @@ def test_unchecked_model_still_trains(tmp_path: Path) -> None:
     assert len(result["notes"]) == 1
     assert "ValueError: 受け取れません" in result["notes"][0]
 
-    # 片方の本体は, 層に入る前の値だけを使う
+    # 片方の本体は層に入る前の値だけを使う
     result = script.set_trainable(
         model, ["deep", "none"], [], "partial",
         lambda: nodes["deep"].layers[0](nodes["deep"].start(x))

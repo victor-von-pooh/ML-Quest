@@ -104,7 +104,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
         for note in prepared.notes if "届く" in note
     ) == 4 * (40 - 3 - 2)
 
-    # 1〜N 期先の全ては, 意思決定を「意思決定しない」にすると書き出せる
+    # 1〜N 期先の全ては意思決定を「意思決定しない」にすると書き出せる
     ranged = answer(problem, "ml.parts.0.horizon_mode", "range")
     errors = [item for item in check(ranged) if item["level"] == "error"]
     assert [item["id"] for item in errors] == ["ml.parts.0.horizon_mode"]
@@ -320,7 +320,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
     eda.export_dataset(data, recipe, tmp_path / "dataset")
     assert "sales_lag2" in eda.load_dataset(tmp_path / "dataset").features
 
-    # 客数を使うレシピは, 自動で移さず選ぶ問いにする
+    # 客数を使うレシピは自動で移さず選ぶ問いにする
     changed = dict(recipe, steps=recipe["steps"][1:])
     result = apply_recipe(problem, changed)
     assert result["changes"] == [] and result["conflicts"] == []
@@ -422,7 +422,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
     assert "残っていた直すところ" not in readme
     assert "まだ答えていない問い" not in readme
 
-    # 入れた後に消えたデータは, 問題の設定の確認 (check) では分からず,
+    # 入れた後に消えたデータは問題の設定の確認 (check) では分からず,
     # 入れたデータの確認の error
     path.unlink()
     errors = open_errors(problem)
@@ -470,7 +470,7 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
     make_project(problem, tmp_path / "accepted", accept_errors=True)
     readme = (tmp_path / "accepted" / "README.md").read_text("utf-8")
 
-    # 答えを消しただけの問いは, 直すところと呼ばずに別の節に題で書く
+    # 答えを消しただけの問いは直すところと呼ばずに別の節に題で書く
     title = next(item["title"] for item in QUESTIONS
                  if item["id"] == "verification.success")
     section = readme.split("## 書き出した時点でまだ答えていない問い")[1]
@@ -512,7 +512,7 @@ def test_make_project_check_errors(tmp_path: Path) -> None:
 
 
 # 問いと確認の項目の場所ごとの, 骨組みを組める error か (新しい問いや
-# 確認の場所は, ここに足さないとテストが落ちる)
+# 確認の場所はここに足さないとテストが落ちる)
 EXPORTABLE_IDS = {
     "issue.kind", "issue.owner", "issue.pain", "issue.current",
     "issue.kpi.name", "issue.kpi.unit", "issue.kpi.current",
@@ -950,7 +950,7 @@ def test_amount_finite() -> None:
                     if item["level"] == "error"]
         assert any("有限の数" in message for message in messages)
 
-    # 手で書いた真偽値は, 要約に Python の名前で出さない
+    # 手で書いた真偽値は要約に Python の名前で出さない
     problem = example_problem("総菜を作る量")
     problem["action"]["decision"]["under_cost"] = True
     summary = " ".join(describe(problem))
@@ -1017,7 +1017,7 @@ def test_current_practice_calendar(tmp_path: Path) -> None:
     found = inspect_data(weekly)["baseline"]
     assert found["total"] == 0 and found["rows"] > 0
 
-    # 選ぶ行動は, 行動した行の結果が行動の後なので求めない
+    # 選ぶ行動は行動した行の結果が行動の後なので求めない
     churn = example_problem("解約の引き止め")
     churn["data"] = problem["data"]
     churn = answer(churn, "information.columns", list(rows[0]))

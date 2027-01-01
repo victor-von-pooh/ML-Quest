@@ -163,7 +163,7 @@ def test_select_rule() -> None:
     assert any("今のやり方の得は求めません" in note
                for note in result["notes"])
 
-    # 費用の上限は, 費用あたりの件数 (件数の上限と一緒には渡せない)
+    # 費用の上限は費用あたりの件数 (件数の上限と一緒には渡せない)
     with pytest.raises(ValueError, match="1 つだけ"):
         decision_sensitivity(problem, {"budget_cost": [1000, 9000]})
     spend = answer(problem, "action.decision", {
@@ -191,7 +191,7 @@ def test_select_rule() -> None:
 
 def test_loss_needs_known_class(tmp_path: Path) -> None:
     """
-    振り分けの今のやり方の損は, 陽性クラスがデータの値に無ければ, 当たり
+    振り分けの今のやり方の損は陽性クラスがデータの値に無ければ, 当たり
     を 0 行と数えずに理由を言うことを確かめる関数
 
     Parameters

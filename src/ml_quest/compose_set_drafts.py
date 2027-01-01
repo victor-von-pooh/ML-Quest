@@ -37,7 +37,7 @@ WHOLE_LABEL = "表の列でなく、1 件ごとの配列そのもの (array)"
 PORT_NAME = "値"
 JOINED_NOTE = (
     "# 大きさの違う配列でも同じくらい重く見るように、それぞれの大きさで割ります。"
-    "1e-6 は、0 で割らないために足す小さな数です"
+    "1e-6 は 0 で割らないために足す小さな数です"
 )
 
 # 次の状態を求めるときに, 比べる相手の値の名前の頭
@@ -129,7 +129,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
     ) else sets.sought
     called = f"{model}({', '.join(given)})"
     goals = " と ".join([sets.sought, *(name for _, name in sets.joined)])
-    lines = [f"# 入れた配列に合わせてあります。{model} は、"
+    lines = [f"# 入れた配列に合わせてあります。{model} は "
              f"{'、'.join(sets.origins)} から {goals}"
              f"{f' ({sets.target})' * whole} を求めるモデルです"]
     unused = [(names, reason) for names, reason in (
@@ -144,7 +144,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
         lines[-1] += (f"。渡すなら、モデルの行と {model}(…) の両方に、同じ順で名前"
                       "を足します")
     if sets.waves:
-        lines.append("# 複素数の配列は、実部と虚部に分けて計算します")
+        lines.append("# 複素数の配列は実部と虚部に分けて計算します")
     # 選んだ種類だけを 1 にした 1 列の並びは, 1 件に 1 つの種類で, 場所が無い
     placed = len(sets.shape) > 1 and not (
         sets.integers is not None and sets.integers.marks
@@ -190,7 +190,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
     if padded is not None:
         size = padded.shape[padded.axis]
         lines += [
-            f"# {sets.sought} は、短い件の後ろを埋めて {size} の長さにそろえてあり"
+            f"# {sets.sought} は短い件の後ろを埋めて {size} の長さにそろえてあり"
             f"ます。埋めた所を誤差に数えないように、元の長さ {padded.length} までを "
             "1、その後ろを 0 にします", kept_line(padded, kept)
         ]
@@ -214,7 +214,7 @@ def set_draft(sets: Sets) -> dict[str, str]:
           for _, state in sets.stays)
     ]
     if whole and right == sets.target and right not in sets.waves:
-        # 場は, 条件が違っても似ていることが多いので, いつも同じ場の答えと比べる
+        # 場は条件が違っても似ていることが多いので, いつも同じ場の答えと比べる
         measures.append(
             "いつも平均の配列を答えたときの相対誤差: "
             f"norm(mean({right}, dim=0, keepdim=True) - {right}) / "

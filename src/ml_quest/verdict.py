@@ -185,7 +185,7 @@ UNTESTED_EVALUATION = "current_untested"
 # 問題の設定で答えた比べる相手の名前の入る文, 答えると比べられる問いの入る文と,
 # その文の相手の言い方)
 UNTESTED_COMPARED = (
-    "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+    "この判定は学習用のデータから作った、常に同じ値を返すモデルとだけ"
     "比べています。"
 )
 UNTESTED_NAMED = "問題の設定で答えた比べる相手「{name}」とは比べていません。"
@@ -254,7 +254,7 @@ SILENT_COUNT_ADVICE = (
 # (note_silent_current が問題の設定から作り, ファイルには書かない. 1 行で,
 # 列は reason と next) と, 緑を黄にした見出し, 理由, 次にすること, 黄にした訳.
 # 損得が行ごとに違うと, 何も学べていないモデルでも, いつも同じ行動をとる相手
-# には勝つため. 黄と赤は, 相手を足しても良くならないので何も変えない
+# には勝つため. 黄と赤は相手を足しても良くならないので何も変えない
 PLAIN_EVALUATION = "decision_no_prediction"
 PLAIN_TITLE = (
     "予測を使わずに決める場合と比べていないので、上回ったとは言えません"
@@ -283,19 +283,19 @@ SILENT_ADVICE = (
 # どんな行を除いたか. 言わないと, 結論だけを読む人が, 全ての行で比べたと思う
 # ため. 比べた行の数が判定の文にあれば, 除いた行の文だけを足す
 PARTIAL_COUNTED = (
-    "損得は、{split}の {total:,} {unit}のうち、{rows} {unit}で数えました。",
-    "数えていない {rest} {unit}は、{left}です。",
+    "損得は{split}の {total:,} {unit}のうち、{rows} {unit}で数えました。",
+    "数えていない {rest} {unit}は{left}です。",
 )
 PARTIAL_CURRENT = (
     "今のやり方とは、{split}の {total:,} {unit}のうち、{rows} {unit}で"
     "比べました。",
-    "今のやり方と比べていない {rest} {unit}は、{left}です。",
+    "今のやり方と比べていない {rest} {unit}は{left}です。",
 )
 
 # 除いた行がどんな行かを書いていない表 (行番号でそろえる前の学習の
 # スクリプトが書いた表) で, 今のやり方と比べた行が少ないときの, 除いた行の文
 PARTIAL_BEFORE = (
-    "今のやり方と比べていない {rest} {unit}は、今のやり方の値が無いか、元の"
+    "今のやり方と比べていない {rest} {unit}は今のやり方の値が無いか、元の"
     "データのどの行かを決められなかった行です。学習のプロジェクトを書き出し"
     "直してから学習し直すと、どの行かを行番号で決めて比べます。"
 )
@@ -309,10 +309,10 @@ UNTESTED_TITLES: dict[VerdictLevel, str] = {
 }
 
 # 損の差で判定したときの, 今のやり方と比べなかったことの 1 つ目の文と
-# 見出し (損の差の相手は, 常に同じ値を返すモデルではなく, いつも行動する
+# 見出し (損の差の相手は常に同じ値を返すモデルではなく, いつも行動する
 # 場合といつも行動しない場合のため. 色は TITLES と同じ)
 DECISION_UNTESTED_COMPARED = (
-    "この判定は、いつも同じ行動をとる場合とだけ比べています。"
+    "この判定はいつも同じ行動をとる場合とだけ比べています。"
 )
 DECISION_UNTESTED_TITLES: dict[VerdictLevel, str] = {
     "bad": "いつも同じ行動をとる場合を明らかに下回りました",
@@ -363,7 +363,7 @@ CONSTANT_HEADS = ("常に", "いつも")
 # 見出し. {names} には色を決めた相手の呼び方を「と、」でつないで入れる.
 # 決まった言い回しで言い切ると, 実際に比べた相手と食い違うため. 相手の
 # 数は言わない (色は TITLES と同じ)
-CHOSEN_COMPARED = "この判定は、{names}とだけ比べています。"
+CHOSEN_COMPARED = "この判定は{names}とだけ比べています。"
 CHOSEN_TITLES: dict[VerdictLevel, str] = {
     "bad": "{names}を明らかに下回りました",
     "unclear": "{names}と差があるとは言えません",
@@ -376,11 +376,11 @@ HARDEST_NOTE = "比べた相手のうち、最も手強い相手と比べた結�
 
 # 損の差の表で, どの行でもモデルと損得が同じ相手があるときに, モデルの損得の
 # 文の後に足す文. {names} には同じだった相手の名前を「と、」でつないで入れる.
-# SAME_PART_LINE は, その相手とは一部の行 ({count}) でしか比べていないとき.
+# SAME_PART_LINE はその相手とは一部の行 ({count}) でしか比べていないとき.
 # 残りの相手を全て上回ったときは, 上回った相手 ({beaten}) を前に並べる (判定
 # が黄になる理由の, 同じだった相手か比べられない相手で文を終えるため).
-# BEATEN_PART は, 上回った相手と比べた行の数がモデルの損得を数えた行の数と
-# 違うときの {beaten}. REST_NOTE は, 残りの相手が 2 つ以上のときに
+# BEATEN_PART は上回った相手と比べた行の数がモデルの損得を数えた行の数と
+# 違うときの {beaten}. REST_NOTE は残りの相手が 2 つ以上のときに
 # HARDEST_NOTE の代わりに足す文
 SAME_LINE = "{names}とは、どの{unit}でも{noun}が同じです。"
 SAME_PART_LINE = "{names}とは、比べられた {count}では{noun}が同じです。"
@@ -397,7 +397,7 @@ UNDECIDED_FEW = (
 )
 UNDECIDED_LINE = "{rival}とは比べられません。{reason}"
 UNDECIDED_VALUES = (
-    "この {count}の{noun}は、モデルが {value}、{rival}が {trivial} です。"
+    "この {count}の{noun}はモデルが {value}、{rival}が {trivial} です。"
 )
 
 # 判定の表で, 常に同じ値を返す相手でない相手とも比べたときに,
@@ -435,7 +435,7 @@ ITEM_METRICS = {
 # 呼び方 (UNTESTED_RIVAL の代わり). 判定の文の全ての所で, 同じ相手をこの
 # 1 つの名前で呼ぶ. 相手の答え (区間を出さない, 学習用で最も多い文など) は
 # 判定の表の相手の名前の列で読める. 文, 区間, 音声を「値」と呼ばないため.
-# 雑音の除去の相手は, 同じ答えでなく入力をそのまま返すが, 学習しない相手
+# 雑音の除去の相手は同じ答えでなく入力をそのまま返すが, 学習しない相手
 # の種類は同じ constant にする
 ITEM_CONSTANTS = {
     "cer": "常に同じ文を返すモデル",
@@ -1227,7 +1227,7 @@ def is_current_row(row: dict[str, Any]) -> bool:
     current: bool
         種類 (trivial_kind) が current なら True, KIND_NAMES の他の種類
         (微調整の前のモデルなど) なら False. 種類の無い古い行と知らない種類の
-        行は, 常に同じ答えを返す相手でない行 (今のやり方の名前だけを書いた
+        行は常に同じ答えを返す相手でない行 (今のやり方の名前だけを書いた
         行) なら True
     """
     kind = row.get("trivial_kind")
@@ -1459,7 +1459,7 @@ def with_missing(
     ----------
     added: Verdict
         緑と灰は黄にし, 見出しを MISSING_TITLE にして, できていない評価の
-        名前と次にすることを文に足した判定. 黄と赤は, 色と見出しをそのまま
+        名前と次にすることを文に足した判定. 黄と赤は色と見出しをそのまま
         にして文だけを足す. 今のやり方と比べていないことを文で言っていれば,
         今のやり方との比較は名前に入れない. 名前を読めなくても, 評価が
         あれば緑にしない. できていない評価が無ければそのまま
@@ -1474,7 +1474,7 @@ def with_missing(
         text_of(row, "name") for row in rows
     ))))
 
-    # 赤は, 判定の表が無く差の表だけで負けたときもそのままにする. 灰に
+    # 赤は判定の表が無く差の表だけで負けたときもそのままにする. 灰に
     # そろえると, 推論の段階が渡した表で数え直し, 良い結論に変わりうるため.
     # 灰を黄にするのも同じ理由
     lowered = without_good(verdict)
@@ -1712,8 +1712,8 @@ def with_partial(
     if verdict.level == "unknown" or not verdict.text:
         return verdict
 
-    # 損得の列の値が無い行は, どの相手とも数えていない. 今のやり方の値だけが
-    # 無い行は, 今のやり方と比べた文で言う
+    # 損得の列の値が無い行はどの相手とも数えていない. 今のやり方の値だけが
+    # 無い行は今のやり方と比べた文で言う
     counted, current = [], []
     whole = max((count_of(row, "rows") or 0 for row in rows
                  if isinstance(row, dict) and not is_current_row(row)),
@@ -1976,7 +1976,7 @@ def rival_names(
     found: tuple[list[str], list[str]]
         相手の呼び方と, 見出しに使う短い呼び方の並び (表に出た順. 重なり
         なし). 種類のある行は KIND_NAMES の呼び方 (constant はまとめた
-        呼び方). 種類の無い古い行は, 答え (trivial_answer) を書いた行か,
+        呼び方). 種類の無い古い行は答え (trivial_answer) を書いた行か,
         名前が CONSTANT_HEADS で始まる行をまとめた呼び方にし, 他は名前の
         まま. 知らない種類の行も名前のまま. 1 件を数えた行 (unit が
         ITEM_ROWS. 数値の配列) も名前のまま (学習しない相手が, 位置ごとの
@@ -3114,7 +3114,7 @@ def many_columns_text(
         if column.level == "good":
             continue
         if column.p_value is None:
-            lines.append(f"{column.column} は、" + worse_text(
+            lines.append(f"{column.column} は" + worse_text(
                 column.trivial_name, column.value, column.trivial_value
             ))
         elif column.level == "bad":
@@ -3152,7 +3152,7 @@ def metric_verdict(
     Returns
     ----------
     verdict: Verdict
-        一番悪い列の判定. 文に出す列は, その判定の列のうち上回る側の
+        一番悪い列の判定. 文に出す列はその判定の列のうち上回る側の
         片側の確率が最も大きい列 (同じなら先の列)
     """
     # 一番悪い判定と, 文に出す列
@@ -3271,7 +3271,7 @@ def reported_column(
     column: ColumnVerdict
         今のやり方の指標 (回帰は error_name, 分類は accuracy) で比べた,
         判定が赤の列の結果 (別のデータとの比べなので p_value は None).
-        列の名前は, 列が 1 つならその列, 複数なら
+        列の名前は列が 1 つならその列, 複数なら
         「全ての列」(行は列をまとめて数えた値のため)
     """
     # 分類は accuracy, 回帰は答えた指標 (MAE か RMSE) の値
@@ -3364,7 +3364,7 @@ def table_judgment(
     ----------
     found: tuple[Verdict, list[dict[str, Any]], list[dict[str, Any]]]
         判定, 比べた行 (判定できた相手の行だけ. judged_rows), 色を決めた
-        行. 判定は, 問題の設定で選んだ指標 (mae,
+        行. 判定は問題の設定で選んだ指標 (mae,
         rmse, loss) の行があれば, 列ごとの判定のうち一番悪いもの (metric の
         無い行の問題で答えた今のやり方に負けていれば, その赤の判定に,
         負けた列の結果を入れたもの). 比べた行は選んだ指標の行と問題で
@@ -3423,7 +3423,7 @@ def needless_note(rows: list[dict[str, Any]]) -> str:
         if name is not None and name not in names:
             names.append(name)
     note = "".join(
-        f"{'、'.join(names)} は、{reason}" if names else reason
+        f"{'、'.join(names)} は{reason}" if names else reason
         for reason, names in groups.items()
     )
 
@@ -3547,7 +3547,7 @@ def kept_judgment(
         row for row in plain
         if present(row, "trivial_error") or present(row, "trivial_rate")
     ]
-    # 比べた行は, 判定できた列の形の合う行と, 判定できた今のやり方の行
+    # 比べた行は判定できた列の形の合う行と, 判定できた今のやり方の行
     tested = {column.column for column, _, _ in results}
     metric = entries[0].metric
     decided = [
@@ -3741,7 +3741,7 @@ def sign_flip_tails(
     行ごとの差の和を, 差の符号を入れ替える並べ替え検定で比べる関数
 
     差の値の種類が多いと 1 秒ほどかかるので, 一度求めた確率は覚えておく (アプリ
-    は, 画面を開くたびに同じ結果の判定を求める)
+    は画面を開くたびに同じ結果の判定を求める)
 
     Parameters
     ----------

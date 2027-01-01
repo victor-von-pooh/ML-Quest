@@ -87,7 +87,7 @@ def test_new_choices_and_roles() -> None:
 
 def test_inference_form_names_match() -> None:
     """
-    足した出力の形の名前は, ML-Inference の出力の形の名前と同じ (同じ値を
+    足した出力の形の名前は ML-Inference の出力の形の名前と同じ (同じ値を
     推論の段階でも同じ名前で呼ぶため). ML-Inference では, 名前だけを決めた
     形か, 推論パッケージを作れる形のどちらか (読み方を足すと後者に移る)
     """
@@ -157,7 +157,7 @@ def test_input_mismatch_is_reported() -> None:
                 if item["level"] == "error"
                 and item["id"] == f"{PART}.target.kind"}
     assert messages == {
-        "「バウンディングボックス」は、入れたデータ (表) からは当てられ"
+        "「バウンディングボックス」は入れたデータ (表) からは当てられ"
         "ません。画像か多視点の撮影のデータを入れたときに選べます。"
     }
 

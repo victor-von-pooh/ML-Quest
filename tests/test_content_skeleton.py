@@ -803,7 +803,7 @@ def check_spec_weights(project: Path, place: Path, inputs: dict) -> None:
     assert (run / "evaluations" / "baseline_test.json").is_file()
     assert (run / "inference" / "inference.yaml").is_file()
 
-    # エラーのある定義は, 実験の出力先を作る前に止まる
+    # エラーのある定義は実験の出力先を作る前に止まる
     spec["nodes"]["conv"]["repeat"] = 2
     place.write_text(yaml.safe_dump(spec, allow_unicode=True),
                      encoding="utf-8")
@@ -866,7 +866,7 @@ def test_content_loaders() -> None:
     assert sorted(CONTENT_DATA[0]["in"]) == sorted(CONTENT_LOADERS)
 
     # ML-EDA の登録簿で kind が画像, 文, 音声, 点群, 数値の配列かグラフの読み
-    # 込みと, 写した対応が同じ (実演の記録は, カメラが無ければ表になるので除く)
+    # 込みと, 写した対応が同じ (実演の記録はカメラが無ければ表になるので除く)
     eda = pytest.importorskip("ml_eda")
     kinds = {
         name: loader.kind for name, loader in eda.LOADERS.items()
@@ -879,7 +879,7 @@ def test_content_loaders() -> None:
 
 def test_text_table_kind(tmp_path: Path) -> None:
     """
-    文の列を持つ表は, 学習に使ってよい列が文の列 1 つだけのときに文とし,
+    文の列を持つ表は学習に使ってよい列が文の列 1 つだけのときに文とし,
     問い, 受け渡し, テンプレートが同じ答えを見ることを確かめる関数
 
     Parameters

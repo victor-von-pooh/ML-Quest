@@ -94,7 +94,7 @@ def notes_of(place: str, formula: tuple[str, str] = VALUE) -> list[str]:
 
 def test_splits_without_truth_are_told(tmp_path: Path) -> None:
     """
-    正解の無いテスト用の件は, 分け方の件数に入れず, 書き出さないことと, 成績を測るの
+    正解の無いテスト用の件は分け方の件数に入れず, 書き出さないことと, 成績を測るの
     に要るものを伝える
     """
     notes = notes_of(written(

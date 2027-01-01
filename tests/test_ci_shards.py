@@ -56,7 +56,7 @@ def test_job_passes_its_own_number() -> None:
 
 def test_new_file_joins_a_job(tmp_path: Path) -> None:
     """
-    足したファイルは, 深い場所にあってもどれかのジョブに入る
+    足したファイルは深い場所にあってもどれかのジョブに入る
 
     Parameters
     ----------

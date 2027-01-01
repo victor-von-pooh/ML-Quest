@@ -9,7 +9,7 @@ UNMOVED_COLUMNS = ("name", "part", "reason", "led", "begun", "start", "works")
 # 動かなかった理由 (ML-Found が表に書く値). 学習に使う件に出てこないか, 式で使って
 # いない, もう満たしている条件にしか使っていない, 始めの値が近くでは一番良い, ちょ
 # うど始めの値の所だけ勾配が 0, 始めの値のまわりで勾配が 0, 式の値は変わるのにどこ
-# でも勾配が 0, どの値でも式の値が同じ, 勾配はあるのに動かなかった. ほかの値は, 理
+# でも勾配が 0, どの値でも式の値が同じ, 勾配はあるのに動かなかった. ほかの値は理
 # 由が分からないものとして読む
 UNUSED, MET, BEST, POINT, CUT, FLAT, IDLE, PULLED = (
     "unused", "met", "best", "point", "cut", "flat", "idle", "pulled"
@@ -28,7 +28,7 @@ UNMOVED_TITLE = "学習で 1 度も動かなかった値があります"
 # 名前を並べる数の上限
 MOST_NAMES = 3
 
-# 書いた始めの値と, 例に出す始めの値の有効数字の桁数. 書いた値は, 書いたとおりに出す
+# 書いた始めの値と, 例に出す始めの値の有効数字の桁数. 書いた値は書いたとおりに出す
 WRITTEN, SHOWN = 15, 3
 
 # 理由ごとの, 動かなかったことの後に続く文. 始めの値を変えれば動く理由では, この後
@@ -38,7 +38,7 @@ REASONS = {
            "所などで起きます)。",
     CUT: "始めの値のまわりで、勾配が 0 になっています (relu や max で 0 に切れてい"
          "る所や、sigmoid や softmax が 0 か 1 に張り付いている所などで起きます)。",
-    FLAT: "大小の比べ、四捨五入、番号を選ぶ計算にだけ使う値は、勾配がいつも 0 なの"
+    FLAT: "大小の比べ、四捨五入、番号を選ぶ計算にだけ使う値は勾配がいつも 0 なの"
           "で、学習では動きません。",
     IDLE: "範囲の中のほかの値を試しても、式の値は変わりませんでした。0 を掛けて消し"
           "ている所や、min や max でいつも選ばれない所が無いか、式を確認してくださ"
@@ -99,7 +99,7 @@ class Unmoved(NamedTuple):
         Returns
         ----------
         blocked: bool
-            直す所があれば True. データに出てこない値などは, 始めの値のままでも, ほ
+            直す所があれば True. データに出てこない値などは始めの値のままでも, ほ
             かの値の答えを妨げないので False. 一部の要素だけが式の値に関わらないの
             も, 格子の四隅などで普通に起きるので False
         """
@@ -163,7 +163,7 @@ def blocked_texts(found: list[Unmoved]) -> list[str]:
     for reason in dict.fromkeys(item.reason for item in firsts):
         same = [item for item in firsts if item.reason == reason]
         texts += [
-            f"求める値{called(same)}は、学習の間に 1 度も動かず、始めの値のままで"
+            f"求める値{called(same)}は学習の間に 1 度も動かず、始めの値のままで"
             "す。", REASONS.get(reason, UNKNOWN_REASON)
         ]
         if reason in STARTED:
@@ -273,22 +273,22 @@ def quiet_texts(found: list[Unmoved]) -> list[str]:
     best = [item for item in found if item.reason == BEST]
     free = [item for item in found if item.reason == FREE]
     least = [item for item in found if item.reason == LEAST]
-    texts = [f"求める値{called(unused)}は、学習に使うデータに出てこないか、式の値に"
+    texts = [f"求める値{called(unused)}は学習に使うデータに出てこないか、式の値に"
              "関わらないので、始めの値のままです。求めた値としては使えません。"
              ] if unused else []
     if met:
-        texts.append(f"求める値{called(met)}は、始めの値のままで条件を守れているの"
+        texts.append(f"求める値{called(met)}は始めの値のままで条件を守れているの"
                      "で、動いていません。")
     if best:
-        texts.append(f"求める値{called(best)}は、始めの値から少し動かすと式の値が悪"
+        texts.append(f"求める値{called(best)}は始めの値から少し動かすと式の値が悪"
                      "くなるので、動いていません。")
     if free:
-        texts.append(f"求める値{called(free)}は、始めの値のまま動いていません。ほか"
+        texts.append(f"求める値{called(free)}は始めの値のまま動いていません。ほか"
                      "の値に変えても、小さくする値が変わらない所があるので、1 つに決"
-                     "まりません。今の値は、求めた値としては使えません。値そのものが"
+                     "まりません。今の値は求めた値としては使えません。値そのものが"
                      "要るときは、その値が効くデータか、条件を足してください。")
     if least:
-        texts.append(f"求める値{called(least)}は、始めの値のまま動いていません。ほか"
+        texts.append(f"求める値{called(least)}は始めの値のまま動いていません。ほか"
                      "の値をいくつか試しましたが、今より良くならなかったので、今の値"
                      "のままで構いません。")
 
@@ -332,7 +332,7 @@ def plain(value: float, digits: int) -> str:
     Returns
     ----------
     text: str
-        数. 桁区切りは, 行の区切りと取り違えるので入れない
+        数. 桁区切りは行の区切りと取り違えるので入れない
     """
     text = f"{value:.{digits}g}"
     if "e+" in text:

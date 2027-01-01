@@ -325,7 +325,7 @@ def test_example_limits_match_the_owner() -> None:
      "入力の空間は 2 次元、正解の空間は 1 次元で、次元の数が違うので、"),
     ((3, 3), (16, 16), None,
      "入力の空間 (3 × 3) に、長さが 4 より短い軸があるので、"),
-    ((8, 8, 8), (8, 8, 8), None, "空間が 3 次元の配列は、"),
+    ((8, 8, 8), (8, 8, 8), None, "空間が 3 次元の配列は"),
 ])
 def test_missing_example_is_told(
     tmp_path: Path, given: tuple, target: tuple, example: Optional[str],
@@ -416,7 +416,7 @@ def test_array_problem_is_assembly(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 正解の列, タスク, 使ってよい列, 今のやり方での値は, 配列では答え
+    # 正解の列, タスク, 使ってよい列, 今のやり方での値は配列では答え
     # ようが無いので問わない
     problem = array_problem(tmp_path)
     asked = {item["id"]: item for item in questions(problem)
@@ -431,7 +431,7 @@ def test_array_problem_is_assembly(tmp_path: Path) -> None:
     assert describe(problem)
     assert [item for item in check(problem) if item["level"] == "error"] == []
 
-    # 型と受け渡し (監視は, 単位の違うチャンネルが釣り合う標準化した loss)
+    # 型と受け渡し (監視は単位の違うチャンネルが釣り合う標準化した loss)
     assert skeleton_type(problem) == "assembly"
     assert project_error(problem) is None
     stages = handoff(problem)
@@ -526,7 +526,7 @@ def test_array_project_files(tmp_path: Path, metric: str, loss: str) -> None:
 
 def test_array_part_takes_only_arrays(tmp_path: Path) -> None:
     """
-    数値の配列の部品が受けるのは, 数値の配列の入力と予測する役割だけである
+    数値の配列の部品が受けるのは数値の配列の入力と予測する役割だけである
     ことを確かめる関数 (画像から位置ごとの値を出す課題は, まだ書き出さない)
 
     Parameters
@@ -856,7 +856,7 @@ def test_channels_are_judged_apart(
     script = load_script(tmp_path / "project", "array_channels_train")
 
     # 温度 (単位が大きい), 流速 (小さい), 全ての件で同じ値の圧力, 入力と
-    # 同じ値の濃度. 入力は, 倍精度で標準化してから float32 で保存した値
+    # 同じ値の濃度. 入力は倍精度で標準化してから float32 で保存した値
     given = {"center": [300.0, 0.0, 273.15, 0.3],
              "scale": [20.0, 0.01, 1.0, 0.1]}
     center, scale = (
@@ -887,7 +887,7 @@ def test_channels_are_judged_apart(
     back = script.rivals(state)[-1]["caller"].predictions(dataset, "test")
     assert 0 < float((back - y)[:, 3].abs().max()) < 1e-6
 
-    # モデルは, 温度を 0 番の件で, 流速を 1 番の件で大きく外す. 圧力の外れは
+    # モデルは温度を 0 番の件で, 流速を 1 番の件で大きく外す. 圧力の外れは
     # 並びに入れない
     guess = y + 0.01 * state["scale"].reshape(1, 4, 1, 1)
     guess[0, 0] += 10
@@ -920,9 +920,9 @@ def test_channels_are_judged_apart(
         ("温度", None), ("流速", None), ("圧力", same), ("濃度", copied),
         ("全てのチャンネル", None)
     }
-    assert f"圧力 は、{same}" in table["description"]
+    assert f"圧力 は{same}" in table["description"]
     verdict = read_verdict(tmp_path / "run")
-    assert verdict.text is not None and f"濃度 は、{copied}" in verdict.text
+    assert verdict.text is not None and f"濃度 は{copied}" in verdict.text
     assert [item.column for item in verdict.columns] == ["温度", "流速"]
     assert evaluation_column_name("trivial", "reason") is not None
     reference, = script.reference_metrics(state)
@@ -930,7 +930,7 @@ def test_channels_are_judged_apart(
         reference["note"]
     )
 
-    # train.log は, 単位の違うチャンネルを混ぜずに 1 つずつ
+    # train.log は単位の違うチャンネルを混ぜずに 1 つずつ
     with caplog.at_level("INFO"):
         script.evaluate_test(model, dataset, experiment, state)
     lines = [line for line in caplog.messages if "RMSE" in line]
@@ -1213,7 +1213,7 @@ def test_array_trains(tmp_path: Path, case: str) -> None:
         [len(names) > 1] * len(names)
     )
 
-    # 1 件ごとの誤差の表は, テスト用の件が 1 行ずつ
+    # 1 件ごとの誤差の表はテスト用の件が 1 行ずつ
     paths = [str(name) for name in dataset.frames["test"]["path"]]
     items = read_items(run, "test")
     assert sorted(item["file_name"] for item in items) == sorted(paths)

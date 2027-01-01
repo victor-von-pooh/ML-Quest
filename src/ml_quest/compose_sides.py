@@ -11,7 +11,7 @@ from ml_quest.compose_names import (
 )
 from ml_quest.compose_shapes import PER_ROWS, Shapes, Size, Sizes, spread
 
-# 何ごとの値かの, 細かい順. 右の値は, 番号で選ぶだけで左のものごとの値になる
+# 何ごとの値かの, 細かい順. 右の値は番号で選ぶだけで左のものごとの値になる
 FINER = ("edge", "node", "graph")
 
 
@@ -197,7 +197,7 @@ def sides_message(shapes: Shapes, nodes: list[ast.expr]) -> str:
         (left, first), (right, second) = pair
         start, goal = first_side(first), first_side(second)
 
-        # 頂点と頂点の組の表に, 頂点の並びを足すような計算は, 広げてそろう
+        # 頂点と頂点の組の表に, 頂点の並びを足すような計算は広げてそろう
         if None in (start, goal) or start == goal or spread(
             first, second
         ) in (first, second):
@@ -390,20 +390,20 @@ def recounted_message(
     text, index = shown(value), shown(part)
     if pointed(shapes, part) == "node":
         message = (
-            f"学習ではグラフを何枚かつなげて渡すので、{index} は、つなげた全ての"
+            f"学習ではグラフを何枚かつなげて渡すので、{index} はつなげた全ての"
             f"頂点の中の番号です。数を決めた {text} からは、別の頂点の値を選んで"
             f"しまいます。どのグラフも頂点が同じなら、{index} の代わりに、グラフ"
             f"の中での番号の「node[{index}]」で選んでください。"
         )
         return message
     message = (
-        f"学習ではグラフを何枚かずつ渡し、{index} の番号は、そのたびに 0 から数"
+        f"学習ではグラフを何枚かずつ渡し、{index} の番号はそのたびに 0 から数"
         f"え直します。数を決めた {text} からは、別のグラフの値を選んでしまいます"
         "。"
     )
     name = held_unknown(shapes, value, size)
     if name is None:
-        message += ("グラフごとに決まった値は、グラフごとの表に列として入れて、そ"
+        message += ("グラフごとに決まった値はグラフごとの表に列として入れて、そ"
                     "の名前を使ってください。")
         return message
     rest = list(shapes.reading.unknowns[name]["shape"])
@@ -452,7 +452,7 @@ def number_message(shapes: Shapes, node: ast.Subscript) -> str:
         # 繰り返しの外では, 状態は回数ごとに並ぶ
         if not axis and loop is not None and size == loop.steps + 1:
             message = (
-                f"{text} は、始めの値と {loop.steps} 回分の値の並びなので、"
+                f"{text} は始めの値と {loop.steps} 回分の値の並びなので、"
                 f"{PER_NAMES[target]}の番号の {shown(part)} では選べません。最"
                 f"後の回の値なら、「{text}[-1][{shown(part)}]」と書いてくださ"
                 "い。"

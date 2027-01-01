@@ -124,7 +124,7 @@ def test_columns_only_problem_is_unchanged() -> None:
 
 def test_own_parts_pass_representation() -> None:
     """
-    合うテンプレートの無い段は, 前の段の表現を受け取ると答えれば先へ進める
+    合うテンプレートの無い段は前の段の表現を受け取ると答えれば先へ進める
     """
     problem = stepped_problem()
     assert get_value(problem, "ml.parts.0.role") == OWN
@@ -247,7 +247,7 @@ def last_own_problem() -> dict:
     problem: dict
         必須の問いに答えた問題の設定 (3 段目の受け取るものは空)
     """
-    # 画面の問いの並びは, 段の名前, つなぎ, 部品の順
+    # 画面の問いの並びは段の名前, つなぎ, 部品の順
     problem = add_part(umbrella_problem(), "説明文")
     problem = answer(problem, "ml.parts.2.from", [
         {"part": "傘", "output": "傘", "column": "傘"}
@@ -353,7 +353,7 @@ def test_part_after_columnless_part_asks_uses() -> None:
 def test_summary_names_the_part_of_every_part_text() -> None:
     """
     段ごとの答えがたまたま同じでも, 要約の文に段の名前を付ける. 課題に 1 つ
-    の答えは, 段の名前を付けずに 1 回だけ頭に出す
+    の答えは段の名前を付けずに 1 回だけ頭に出す
     """
     problem = answer(stepped_problem(), "ml.assumptions",
                      ["話者は 10 人以上"])

@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の数の読み方. 数だけの計算と, 数に付けて書いた単位,
-# 桁の区切り, 百分率を見分ける. 読めない部分をメモに移した例は, 値が黙って変
+# 桁の区切り, 百分率を見分ける. 読めない部分をメモに移した例は値が黙って変
 # わるので, 単位だと言い切れるときだけ出す
 import ast
 import math
@@ -213,7 +213,7 @@ def ungrouped(row: str) -> tuple[str, str, bool]:
     """
     桁の区切りの「,」がある数を探し, 区切りを取った行を作る関数
 
-    「1,000」は, 区切りの「,」のとおりに読むと, 1 と 0 の 2 つの数になる
+    「1,000」は区切りの「,」のとおりに読むと, 1 と 0 の 2 つの数になる
 
     Parameters
     ----------
@@ -369,13 +369,13 @@ def measured_fix(
         "* や + でつないでください。", "", ()
     )
     if imaginary != body and is_formula(imaginary):
-        message = "虚数単位は、数の後に j を付けて「2j」のように書きます。"
+        message = "虚数単位は数の後に j を付けて「2j」のように書きます。"
         fixed, swapped = imaginary, ("i",)
     elif rest == "%":
         message = (f"「%」は書けません。割合なら {tidy(number / 100)}、百分率"
                    f"の値のまま使うなら {usual} と書いてください。")
     elif re.fullmatch(r"度|°|deg(?:rees?)?", rest):
-        message = (f"「{rest}」は書けません。角度は、ラジアンで「{usual} * pi /"
+        message = (f"「{rest}」は書けません。角度はラジアンで「{usual} * pi /"
                    f" 180」のように書きます。温度などの値なら、{usual} だけを書"
                    "いてください。")
     elif scaled:
@@ -391,7 +391,7 @@ def measured_fix(
         message = "範囲は「..」でつないでください。"
         fixed, swapped = f"{head}..{ends.group(1)}", ("to", "から", "まで")
     elif UNIT.fullmatch(rest) and not set(re.findall(NAME, rest)) & {*known}:
-        message = ("数の後に単位は書けません。単位などのメモは、# の後に書いて"
+        message = ("数の後に単位は書けません。単位などのメモは# の後に書いて"
                    "ください。")
         fixed = f"{head}  # {rest}"
         swapped = tuple(re.findall(r"\w+", rest))
@@ -400,11 +400,11 @@ def measured_fix(
             *known, *CONSTANTS, *FUNCTIONS
         )
     ) and is_formula(timed):
-        # 「1/2 k」は, k が分母に入るかを言い切れないので, 数 1 つだけ
-        message = "掛け算は、間に * を書きます。"
+        # 「1/2 k」は k が分母に入るかを言い切れないので, 数 1 つだけ
+        message = "掛け算は間に * を書きます。"
         fixed, swapped = timed, ("x",)
         if UNIT.fullmatch(rest):
-            message = (f"「{rest}」は、ほかの行の名前にも、単位にも読めます。掛"
+            message = (f"「{rest}」はほかの行の名前にも、単位にも読めます。掛"
                        f"け算なら「{timed}」、単位のメモなら「{head}  # {rest}」"
                        "と書いてください。")
             fixed, swapped = "", ()

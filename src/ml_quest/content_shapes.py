@@ -24,7 +24,7 @@ from ml_quest.place_kinds import (
     main_integers, point_integers, read_items, target_integers
 )
 
-# 1 件の形の軸を持つ, ML-EDA の表の列 (並びは, 学習のコードに届く軸の順)
+# 1 件の形の軸を持つ, ML-EDA の表の列 (並びは学習のコードに届く軸の順)
 SIZE_COLUMNS = {
     "image": ("channels", "height", "width"), "audio": ("channels", "frames"),
     "pointcloud": ("points",),
@@ -78,7 +78,7 @@ COUNTED_COLUMNS = (OWNER, NODE_COUNT, EDGE_COUNT, "network")
 # 一緒に置いた表のラベルの列から作る
 CLASS_COLUMN = "label"
 
-# 数値の配列の表のうち, ML-EDA が配列から作る列. target で始まる列は, 正解の配列
+# 数値の配列の表のうち, ML-EDA が配列から作る列. target で始まる列は正解の配列
 # があるときだけ作る (ML-EDA の読み込みと同じ. 食い違いはテストで確かめる)
 ARRAY_COLUMNS = ("path", "min", "max", "mean", TARGET_NAME, "target_min",
                  "target_max", "target_mean")
@@ -107,7 +107,7 @@ def content_shapes(
         を埋めてそろえた配列なら padded_side の結果), varied (正解の配列の値の大
         きさが件ごとに大きく違えば True), integers (正解の配列が 0 から始まる整数だ
         けなら target_integers の結果. 点ごとの値では point_integers の結果), along
-        (点群の 1 点ずつの値なら points. 点の数は, そろえる前の, 最も多い件のもの),
+        (点群の 1 点ずつの値なら points. 点の数はそろえる前の, 最も多い件のもの),
         value_shape (1 点の値が行列なら, 並べる前の形), whole (組にした配列が全て
         ある件だけの形なら, 欠けることのある配列の列), folder (組の片方として読
         んだ画像か音声なら, そのフォルダの名前), origin (入力と正解の組として読ん
@@ -118,7 +118,7 @@ def content_shapes(
         kind (種類) と, 件の側とそろえる手順があれば steps. 件と種類の違う相手なら,
         さらに main_kind (件の種類) と, 音声では rate (一番多い周波数) と, 周波数の
         違う件があれば rates (その件の数) と, 点群では cloud_marks の値, 長さがほとん
-        どそろわない音声では sound_marks の値. 件と種類の違う相手は, 形が件ごとに違
+        どそろわない音声では sound_marks の値. 件と種類の違う相手は形が件ごとに違
         っても, レシピの下書きが 1 つの形にそろえるので, uneven のほかに, 最も多い形
         を shape に入れる. 一緒に置いた表の列では,
         beside (True), column (列の名前), 値の無い件があれば lacking, 数を文字
@@ -196,7 +196,7 @@ def content_shapes(
 
     # 撮影のフォルダには, 小さくした写真など, カメラの位置の無い画像も並ぶ. 組の
     # 相手の無い件を除くと形がそろうなら, その形を残す. 式で使わない相手の無い件ま
-    # で除かないように, 見る列は, そろう所まで 1 つずつ足す
+    # で除かないように, 見る列はそろう所まで 1 つずつ足す
     for count in range(1, len(partial) + 1):
         if "uneven" not in shapes.get(name, {}):
             break
@@ -492,7 +492,7 @@ def is_counting(items: Iterable[Any], run: bool) -> bool:
     ----------
     counting: bool
         何回目かの番号では, 同じ値のままか, 同じ幅で進む所があれば True. 行の番号で
-        は, 全ての所が同じ幅 (0 なら同じ値のまま) で増えれば True. 1 件に 2 回分が
+        は全ての所が同じ幅 (0 なら同じ値のまま) で増えれば True. 1 件に 2 回分が
         入っていることもあるので, 0 に戻る所は比べない
     """
     steps: set[float] = set()
@@ -675,7 +675,7 @@ def few_items(item: dict) -> Optional[list[int]]:
     ----------
     counts: Optional[list[int]]
         ある件の数と全ての件の数 (半分以上にあるか, 2 種類以上の配列を集めた 1 件
-        でなければ None. 写真と組にしたカメラの位置や画像は, 相手のある写真だけを
+        でなければ None. 写真と組にしたカメラの位置や画像は相手のある写真だけを
         使うので当てはめない)
     """
     lost = item.get("missing", 0) + item.get("unreadable", 0)
@@ -781,7 +781,7 @@ def beside_traits(
         values = frame.get(column)
         if values is None or values.isna().all():
             continue
-        # ML-EDA は, この表の値を全て文字のまま読む
+        # ML-EDA はこの表の値を全て文字のまま読む
         numbers = pd.to_numeric(values.dropna(), errors="coerce")
         numeric = bool(numbers.notna().all())
         traits[usable_name(column, {*taken, *traits})] = {
@@ -852,7 +852,7 @@ def mark_jumps(
     """
     値が同じ件の中で, ファイルの名前の順が時刻の順に見えない列に, 印を付ける関数
 
-    ML-EDA は, フォルダのファイルを名前の順に読む. 10.png は 2.png より前になるの
+    ML-EDA はフォルダのファイルを名前の順に読む. 10.png は 2.png より前になるの
     で, 続けて撮った写真の次の行が, 次の時刻の写真とは限らない. 表も名前の順に書
     かれていることが多いので, 先に名前の中の数字の順と比べ, 次に表の順と比べる
 
@@ -860,7 +860,7 @@ def mark_jumps(
     ----------
     traits: dict[str, dict]
         式で使う名前ごとの記録. 表の列の記録に jumps を足す. files は続けて読む
-        2 つのファイルの名前で, by は, 数字の大きさの順と違えば number, 表の順と
+        2 つのファイルの名前で, by は数字の大きさの順と違えば number, 表の順と
         違えば table
     frame: pd.DataFrame
         ML-EDA が読んだ表 (path がファイルの場所)
@@ -901,7 +901,7 @@ def mark_clocks(
     """
     一緒に置いた表の列に, 日時としての読み方の記録を付ける関数
 
-    読めない値や, 読み方の決まらない値は, 式で時刻として使うときに伝える. どちらの
+    読めない値や, 読み方の決まらない値は式で時刻として使うときに伝える. どちらの
     読み方かを黙って選ぶと, 写真が違う順に並んでも気付けない
 
     Parameters
@@ -933,7 +933,7 @@ def read_clock(
     文字のまま読んだ列を, 時刻としてどう読むかの記録を作る関数
 
     数のまま比べると, 20261130 と 20261201 の間が空いたように見えて, 月が替わる所
-    で回が分かれてしまうので, 数字だけの日時の列も見る. 負の数や小数の列は, 測った
+    で回が分かれてしまうので, 数字だけの日時の列も見る. 負の数や小数の列は測った
     値なので日時とみなさない (-3 は紀元前の年, 1013.5 は 1013 年 5 月とも読めてし
     まう). 日時の中に混ざった数字だけの値も, 年とも読めてしまうので (1201 は 1201
     年), 読めない値に数える
@@ -1056,7 +1056,7 @@ def padded_side(side: Mapping[str, Any]) -> Optional[dict]:
     if not fitted or fitted["shortest"] >= fitted["length"]:
         return None
     # そろえた軸の番号はファイルの軸の順. チャンネルの軸を先頭に移すか足した配列で
-    # は, 1 つずれる
+    # は 1 つずれる
     moved = side.get("channel_axis", 0) != 0
     padded = {"axis": (fitted["axis"] + moved) % len(side["shape"]),
               "column": fitted["column"]}
@@ -1115,7 +1115,7 @@ def table_trait(kind: str, frame: pd.DataFrame) -> dict:
     if not set(columns) <= set(frame.columns):
         return {}
 
-    # 読めなかった件は, 列が欠けている
+    # 読めなかった件は列が欠けている
     counts = frame[columns].dropna().value_counts()
     found = [[*(int(size) for size in row), *FIXED_SIZES.get(kind, ())]
              for row in counts.index[:2]]
@@ -1165,13 +1165,13 @@ def graph_traits(data: Any, splits: Mapping[str, str]) -> dict[str, dict]:
     if group:
         traits[OWNER]["column"] = str(group)
 
-    # 辺の両端は, データの列の名前でも使える
+    # 辺の両端はデータの列の名前でも使える
     for end, key in ((SOURCE_END, "from"), (TARGET_END, "to")):
         if used.get(key):
             name = usable_name(str(used[key]), ())
             traits.setdefault(name, {**traits[end], "column": str(used[key])})
 
-    # 書き出せる列. 頂点と辺で同じ名前の列と, つながりの名前と同じ列は, node_
+    # 書き出せる列. 頂点と辺で同じ名前の列と, つながりの名前と同じ列は node_
     # や edge_ を前に付ける
     columns, links = graph_columns(data), list(traits)
     owners: dict[str, set] = {name: {"link"} for name in links}
@@ -1198,7 +1198,7 @@ def graph_traits(data: Any, splits: Mapping[str, str]) -> dict[str, dict]:
                 "known_of": name
             }
     if len(data.graphs) == 1:
-        # 頂点と辺の数は, 頂点ごとに求める値の書き方を伝えるのに使う
+        # 頂点と辺の数は頂点ごとに求める値の書き方を伝えるのに使う
         for name, table in ((NODE_COUNT, data.graphs.nodes),
                             (EDGE_COUNT, data.graphs.edges)):
             traits[name]["count"] = len(table)

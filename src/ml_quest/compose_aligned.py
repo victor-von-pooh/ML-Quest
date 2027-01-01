@@ -43,7 +43,7 @@ def aligned_formulas(
         ない所を含む式と, 読めない使う値は除く)
     """
     # 読めない使う値も, 直す所を付けて行に残っている (ほかの欄の読めない式が残る間
-    # は, 大きさを比べる段に進まない)
+    # は大きさを比べる段に進まない)
     reading, found = replace(shapes.reading, uses={
         name: item for name, item in shapes.reading.uses.items()
         if parsed(shapes.reading, item["formula"]) is not None
@@ -111,7 +111,7 @@ def written_span(
     """
     式の部分が, 書いた文の何バイト目から何バイト目かを返す関数
 
-    [ ] で選ぶ所と値の並びは, 式を読むときに作り直すので, 位置が残っていない. 読
+    [ ] で選ぶ所と値の並びは式を読むときに作り直すので, 位置が残っていない. 読
     んだままの構文木を並べてたどる
 
     Parameters
@@ -214,7 +214,7 @@ def is_paired(
     """
     全ての組を計算するつもりの式と言い切れるかを返す関数
 
-    モデルの出力や, 1 列の表と並びの計算は, 1 つずつ計算するつもりの式の書き間違
+    モデルの出力や, 1 列の表と並びの計算は 1 つずつ計算するつもりの式の書き間違
     いのことがあるので, 式の中で長さ 1 の軸を足した値だけを, 組のつもりと読む
 
     Parameters
@@ -235,7 +235,7 @@ def is_paired(
     """
     made = added_by(shapes, wide, len(sizes))
 
-    # reshape(x, 30, 1) は, 1 列の表を作る書き方でもある. 並びの数が同じなら, ど
+    # reshape(x, 30, 1) は 1 列の表を作る書き方でもある. 並びの数が同じなら, ど
     # ちらのつもりかを言い切れない
     numbers = [size for size in (*count, *sizes) if size != 1]
     paired = made == "stack" or bool(made) and not any(

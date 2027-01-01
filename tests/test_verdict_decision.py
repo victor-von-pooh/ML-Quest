@@ -619,7 +619,7 @@ def test_undecided_rival_is_told(found: tuple[str, ...]) -> None:
     }
     told = (
         "今のやり方 (電話した人) とは、25 行しか比べられず、行ごとの差の記録も"
-        "無いので、差が偶然かどうかを決められません。この 25 行の損は、モデルが "
+        "無いので、差が偶然かどうかを決められません。この 25 行の損はモデルが "
         "1,200、今のやり方 (電話した人) が 120 です。"
     )
     alone, _ = decision_judgment(table, "test")
@@ -740,7 +740,7 @@ def test_many_kinds_stay_fast() -> None:
     assert tails is None
     assert elapsed < 3.0
 
-    # 同じ表の判定は, 一度求めた確率を使う
+    # 同じ表の判定は一度求めた確率を使う
     before = sign_flip_tails.cache_info()
     verdict = decision_verdict([row], "test")
     after = sign_flip_tails.cache_info()
@@ -809,7 +809,7 @@ def test_untested_note_on_decision() -> None:
     assert verdict.title == "いつも同じ行動をとる場合を上回りました"
     assert verdict.text is not None
     assert verdict.text.endswith(
-        "この判定は、いつも同じ行動をとる場合とだけ比べています。"
+        "この判定はいつも同じ行動をとる場合とだけ比べています。"
         "問題の設定で答えた比べる相手「空を見て決める」とは比べていません。"
     )
     assert metric is not None
@@ -869,7 +869,7 @@ def test_part_of_rows_in_former_tables() -> None:
     verdict = verdict_of([evaluation("trivial_test", [rows, current]),
                           evaluation("decision_test", [always, part])])
     advice = (
-        "は、今のやり方の値が無いか、元のデータのどの行かを決められなかった"
+        "は今のやり方の値が無いか、元のデータのどの行かを決められなかった"
         "行です。学習のプロジェクトを書き出し直してから学習し直すと、どの"
         "行かを行番号で決めて比べます。"
     )
@@ -918,7 +918,7 @@ def test_untested_chosen_on_decision() -> None:
     )
     assert verdict.text is not None
     assert (
-        "この判定は、いつも同じ行動をとる場合と、学習済みの特徴の上に頭だけ学習"
+        "この判定はいつも同じ行動をとる場合と、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。" in verdict.text
     )
 

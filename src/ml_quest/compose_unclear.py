@@ -82,7 +82,7 @@ def both_tools_message(
     pick = constant(node.slice)
     part = "values" if pick == 0 else "indices"
     message = (
-        f"「{ast.get_source_segment(source, node)}」は、PyTorch では全ての件の値"
+        f"「{ast.get_source_segment(source, node)}」は PyTorch では全ての件の値"
         f"、NumPy では {pick + 1} 件目の値なので、どちらかを決められません。PyTor"
         f"ch の書き方なら「{node.value.id}.{part}」、NumPy の書き方なら「{first}」"
         "と書いてください。"
@@ -120,7 +120,7 @@ def paired_index_message(
     value = ast.get_source_segment(source, node.value)
     inside = written.strip().strip("()")
     message = (
-        f"「{value}[{name}]」は、Python では 1 つの要素、この画面では並べた番号の"
+        f"「{value}[{name}]」は Python では 1 つの要素、この画面では並べた番号の"
         f"件を選ぶ式です。1 つの要素なら「{value}[{inside}]」と書いてください。並"
         f"べた番号の件なら、{name} の行を「{name}: {inside}」と書いてください。"
     )
@@ -206,10 +206,10 @@ def added_message(checker: "Checker", source: str, node: ast.AST) -> str:
         (node.left, node.right) if exclusive else added(checker, node)
     )]
     if exclusive:
-        return (f"条件どうしの「^」は、「{' != '.join(sides)}」のように「!=」で"
+        return (f"条件どうしの「^」は「{' != '.join(sides)}」のように「!=」で"
                 "書いてください。")
     message = (
-        f"「{' + '.join(sides)}」は、条件どうしの足し算です。PyTorch では「また"
+        f"「{' + '.join(sides)}」は条件どうしの足し算です。PyTorch では「また"
         "は」、数の計算では成り立つ数なので、どちらかを決められません。「また"
         f"は」なら「{' | '.join(sides)}」、成り立つ数なら"
         f"「{' + '.join(f'1 * {side}' for side in sides)}」と書いてください。"
@@ -250,7 +250,7 @@ def flipped_message(checker: "Checker", source: str, node: ast.AST) -> str:
     """
     番号に ^ 1 を付けた所の, 直す所の文を返す関数
 
-    累乗のつもりで 1 乗を書くことはまず無い. ^ 2 などは, 累乗と読む
+    累乗のつもりで 1 乗を書くことはまず無い. ^ 2 などは累乗と読む
 
     Parameters
     ----------
@@ -283,7 +283,7 @@ def flipped_message(checker: "Checker", source: str, node: ast.AST) -> str:
         return ""
     value = bracketed(source, node.left)
     message = (
-        f"「{value} ^ 1」は、PyTorch では隣の番号 (0 と 1、2 と 3 の入れ替え)、こ"
+        f"「{value} ^ 1」は PyTorch では隣の番号 (0 と 1、2 と 3 の入れ替え)、こ"
         f"の画面では 1 乗です。隣の番号なら「{value} + 1 - 2 * ({value} % 2)」と"
         "書いてください。"
     )
@@ -332,7 +332,7 @@ def picked_message(
             for fixed in (f"{bracketed(source, part)} == 1", f"int({index})")
         )
         message = (
-            f"「{shown}」は、{column} の値を番号として、件を選びます。{index} が "
+            f"「{shown}」は {column} の値を番号として、件を選びます。{index} が "
             f"1 の所だけを選ぶなら「{chosen}」、番号で選ぶなら「{numbered}」と書"
             "いてください。"
         )
@@ -341,7 +341,7 @@ def picked_message(
         == likely_sizes(checker, index, looped)
     ):
         message = (
-            f"「{shown}」は、{index} の値 (0 か 1) を番号として、値を選びます。"
+            f"「{shown}」は {index} の値 (0 か 1) を番号として、値を選びます。"
             f"{index} が 1 の所の値だけを使うなら「{bracketed(source, node.value)}"
             f" * {index}」と書いてください。"
         )
@@ -383,7 +383,7 @@ def counted_message(
         for sizes in likely_sizes(checker, text, looped) if sizes
     )
     message = (
-        f"「{ast.get_source_segment(source, node)}」は、件を選んだ後の数です。"
+        f"「{ast.get_source_segment(source, node)}」は件を選んだ後の数です。"
         "1 度に計算する件の数で変わるので、決まった数として使えません。平均する"
         f"なら「mean({text}, dim={axis})」と書いてください。"
     ) if picked else ""

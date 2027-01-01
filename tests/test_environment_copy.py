@@ -310,7 +310,7 @@ def test_copy_without_training(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 前の実験の結果は, 環境が読んだものだけをコピーする
+    # 前の実験の結果は環境が読んだものだけをコピーする
     project, outputs = tmp_path / "project", tmp_path / "project" / "outputs"
     put(project, "env.py", "used.csv", "late/1.dat", "late/2.dat", "notes.md",
         "outputs/used.pt", "outputs/old.pt", "outputs/unused.py",
@@ -340,7 +340,7 @@ def test_copy_without_training(tmp_path: Path) -> None:
     notice = copy_notice(record["left_out"])
     assert "secret.json は鍵や" in notice and "3.csv、" in notice
     assert "1.csv はプロジェクトの外" in notice
-    assert "log.txt、notes.md は、環境が使うか分からないので" in notice
+    assert "log.txt、notes.md は環境が使うか分からないので" in notice
     assert "2.csv" not in notice
 
     # 学習の間に読んだもの. 実験の結果は ML-Found も読むので足さない
@@ -558,7 +558,7 @@ def test_environment_is_copied(tmp_path: Path) -> None:
     assert {path.relative_to(copied).as_posix()
             for path in copied.rglob("*") if path.is_file()} == set(files)
 
-    # コピーしなかったものと理由. 鍵らしいファイルは, 読んだものだけを挙げる
+    # コピーしなかったものと理由. 鍵らしいファイルは読んだものだけを挙げる
     left = {Path(item["path"]).name: item for item in record["left_out"]}
     assert {name: item["reason"] for name, item in left.items()} == {
         "credentials.json": "secret", "shared.json": "outside",
@@ -570,7 +570,7 @@ def test_environment_is_copied(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "環境が読む credentials.json は鍵や認証の情報が" in log
     assert "shared.json はプロジェクトの外にあるので" in log
-    assert "customers.csv、labels.xml は、環境が使うか分からない" in log
+    assert "customers.csv、labels.xml は環境が使うか分からない" in log
 
     # 環境の名前と条件, 成功の割合
     assert record["env_id"] is None

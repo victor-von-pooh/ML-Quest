@@ -104,7 +104,7 @@ EVALUATION = "demand"
 EVALUATION_TEXT = (
     "{split}の発注を決める日の行は {rows} 行 (商品 {products}) です。mae は"
     "先の {horizon} 日の需要の 0.5 の分位点の MAE です。pinball_loss は学ん"
-    "だ水準 {levels} の pinball loss の平均です。order_cost は、水準 τ = "
+    "だ水準 {levels} の pinball loss の平均です。order_cost は水準 τ = "
     "{level} の分位点から在庫の数を引き、0 から上限 {max_order} の間の整数"
     "にした発注の数での実際の損の和です (品切れの損 {shortage} × 足りない数"
     " + 売れ残りの損 {holding} × 余った数。売れる数は在庫の数 + 発注の数)。"
@@ -865,7 +865,7 @@ def train_demand(
     trainer = DemandTrainer(model, experiment, valid, levels, cfg)
     trainer.fit(train_loader, valid_loader)
 
-    # 学習した後の重みは, 最良のモデルに戻した場合だけ最良のエポック
+    # 学習した後の重みは最良のモデルに戻した場合だけ最良のエポック
     # (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch
@@ -1202,7 +1202,7 @@ def save_decision(
     差を, 損の差の表 (evaluations/decision_<分割>.json. 1 行が 1 つの
     相手) に書く関数
 
-    相手は, 前の期間と同じ数を発注する場合と, 常に学習用の需要の τ の
+    相手は前の期間と同じ数を発注する場合と, 常に学習用の需要の τ の
     分位点を答える場合 (在庫の数を引き, 前の期間と同じ数の発注と同じく
     0 から上限の間の整数にする)
 

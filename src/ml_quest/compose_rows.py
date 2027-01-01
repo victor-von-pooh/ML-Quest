@@ -48,7 +48,7 @@ AT_EDGES = re.compile(
     r"(?:を(?:使う|入れる|繰り返す))?"
 )
 EDGE_WAY = (
-    "並べる相手の行が同じ回に無い行は、何も書かなければ除きます。同じ回の端の行"
+    "並べる相手の行が同じ回に無い行は何も書かなければ除きます。同じ回の端の行"
     "の値を繰り返して入れるなら、後に「, 足りない行は端の値」と書きます。"
 )
 RUNS_WAY = (
@@ -142,7 +142,7 @@ def rows_of(names: list[str], body: str) -> tuple[dict[str, dict], RowFault]:
     offsets = offsets_of(found)
     if max(map(abs, offsets)) > FARTHEST or offsets == [0]:
         return {}, RowFault(names[0], (
-            "今の行の値は、列の名前をそのまま式に書けば使えます。"
+            "今の行の値は列の名前をそのまま式に書けば使えます。"
             if offsets == [0] else
             f"{FARTHEST} 行より遠い行は使えません。"
         ))
@@ -210,7 +210,7 @@ def runs_of(text: str) -> tuple[dict, str]:
         elif breaks:
             runs["time"] = breaks.group(1)
         elif each:
-            # 「回, 台車 ごと」は, 2 つの列の値の組で分ける
+            # 「回, 台車 ごと」は 2 つの列の値の組で分ける
             listed = re.split(r"\s+と\s+|\s*・\s*", each.group(1))
             runs["by"] += [*waiting, *listed]
             waiting = []
@@ -221,7 +221,7 @@ def runs_of(text: str) -> tuple[dict, str]:
     if waiting:
         return runs, f"「{waiting[0]}」が何かを読めません。{RUNS_WAY}"
     if runs["whole"] and (runs["by"] or runs["time"]):
-        return runs, "「全体で 1 回」と、回を分ける列は、一緒に書けません。"
+        return runs, "「全体で 1 回」と、回を分ける列は一緒に書けません。"
     unread = [name for name in runs["by"] if not re.fullmatch(NAME, name)]
     message = f"「{unread[0]}」を読めません。{RUNS_WAY}" if unread else ""
 
@@ -284,7 +284,7 @@ def row_faults(
     """
     known, faults = list(data), []
 
-    # 番号の付かない文字の列は, 式では使えないが, 回を分けるのには使える
+    # 番号の付かない文字の列は式では使えないが, 回を分けるのには使える
     words = [name for name, trait in traits.items() if trait.get("text")]
     folders = next((name for name, trait in traits.items() if (
         trait.get("classes") and "written" not in trait
@@ -296,7 +296,7 @@ def row_faults(
             for name, item in rows.items()}
     first = next(iter(rows), "")
 
-    # 手順が作る列の名前は, 元の列と行のずれで決まるので, 扱いは 1 つしか選べない.
+    # 手順が作る列の名前は元の列と行のずれで決まるので, 扱いは 1 つしか選べない.
     # ファイルのあるデータでは, どの名前も, ファイルの場所の列から作る
     edges: dict[tuple[str, int], tuple[str, str]] = {}
     for name, item in rows.items():
@@ -311,27 +311,27 @@ def row_faults(
         unread = clock_text(item["time"], traits.get(item["time"], {}))
         if not known:
             faults.append(RowFault(name, (
-                f"{item['data']} は、入れたデータの列の名前です。前後の行の値を"
+                f"{item['data']} は入れたデータの列の名前です。前後の行の値を"
                 "使うには、先にデータを入れてください。"
             )))
         elif not table and not filed:
             faults.append(RowFault(name, (
-                "前後の行の値を並べられるのは、1 行が 1 つの時刻の表と、1 件が 1 "
+                "前後の行の値を並べられるのは 1 行が 1 つの時刻の表と、1 件が 1 "
                 "つの時刻の写真や音や配列のデータだけです。"
             )))
         elif name in known:
             faults.append(RowFault(name, (
-                f"{name} は、入れたデータの名前です。別の名前を付けてください。"
+                f"{name} は入れたデータの名前です。別の名前を付けてください。"
             )))
         elif lost:
             faults.append(RowFault(name, (
-                f"{lost[0]} という列が、入れたデータにありません。使える列は、"
+                f"{lost[0]} という列が、入れたデータにありません。使える列は"
                 f"{'、'.join(known[:LISTED])}"
                 f"{' など' if len(known) > LISTED else ''}です。"
             )))
         elif filed and data[item["data"]] is None:
             faults.append(RowFault(name, (
-                f"{item['data']} は、数の列か、大きさのそろった写真や音ではない"
+                f"{item['data']} は数の列か、大きさのそろった写真や音ではない"
                 "ので、前後の行の値を並べられません。"
             )))
         elif filed and not (item["by"] or item["time"]):
@@ -360,7 +360,7 @@ def row_faults(
         elif clash:
             offset, other = clash
             faults.append(RowFault(name, (
-                f"{other} と {name} は、どちらも {abs(offset)} 行"
+                f"{other} と {name} はどちらも {abs(offset)} 行"
                 f"{'先' if offset > 0 else '前'}の値を使うのに、「足りない行は端"
                 "の値」が片方にしかありません。両方に書くか、両方から消してくださ"
                 "い。"
@@ -394,24 +394,24 @@ def clock_text(name: Optional[str], trait: Mapping[str, Any]) -> str:
         text = ""
     elif trait.get("classes"):
         text = (
-            f"{name} は、クラスの名前です。時刻の順は分からないので、「, {name} で"
+            f"{name} はクラスの名前です。時刻の順は分からないので、「, {name} で"
             f"区切る」とは書けません。{name} ごとに分けるなら、「, {name} ごと」と"
             "書いてください。"
         )
     elif not clock:
-        text = f"{name} の列は、日時として読めていません。{again}"
+        text = f"{name} の列は日時として読めていません。{again}"
     elif "numbers" in clock:
         count, value = clock["numbers"]
         text = (
-            f"{name} の {count:,} 件は、数として読めません (初めは「{value}」)。元"
+            f"{name} の {count:,} 件は数として読めません (初めは「{value}」)。元"
             "の表 (metadata.csv など) で、数に直すか空にして、データを入れ直してく"
             "ださい。"
         )
     elif "unread" in clock:
         count, value = clock["unread"]
         text = (
-            f"{name} の {count:,} 件は、日時として読めません (初めは「{value}」)。"
-            f"ほかの値は、「{clock['example'][0]}」を {clock['example'][1]} のよう"
+            f"{name} の {count:,} 件は日時として読めません (初めは「{value}」)。"
+            f"ほかの値は「{clock['example'][0]}」を {clock['example'][1]} のよう"
             "に読んでいます。元の表 (metadata.csv など) で、同じ書き方に直すか空"
             "にして、データを入れ直してください。"
         )
@@ -424,7 +424,7 @@ def clock_text(name: Optional[str], trait: Mapping[str, Any]) -> str:
         )
     elif "either" in clock:
         value, *days = clock["either"]
-        text = f"{name} の「{value}」は、{' とも '.join(days)} とも読めます。{again}"
+        text = f"{name} の「{value}」は {' とも '.join(days)} とも読めます。{again}"
     else:
         text = ""
 
@@ -448,7 +448,7 @@ def run_name(
     ----------
     name: Optional[str]
         1 つの .npy に並べた時刻ごとに分けたデータなら, 計算の名前. ほかのデータ
-        では, 回の番号に多い名前 (無ければ None). ファイルの名前の列は, 表では行
+        では, 回の番号に多い名前 (無ければ None). ファイルの名前の列は表では行
         ごとに違うことが多いので, 名前だけでは選ばない
     """
     run = next(iter(FRAME_WORDS))
@@ -539,7 +539,7 @@ def misused_class(name: str) -> str:
         画面の文
     """
     text = (
-        f"{name} は、クラスの名前です。番号として式に使えるのは、種類が "
+        f"{name} はクラスの名前です。番号として式に使えるのは種類が "
         f"{MAX_NAMES:,} までのときです。前後の行の値を並べるときの「, {name} ごと"
         "」には書けます。"
     )
@@ -630,7 +630,7 @@ def row_places(
     Returns
     ----------
     places: dict[str, Any]
-        名前から, 列の名前 (何行かを並べたものは, 古い行から順の列の並び)
+        名前から, 列の名前 (何行かを並べたものは古い行から順の列の並び)
     """
     places: dict[str, Any] = {}
     for name, item in rows.items():
@@ -673,7 +673,7 @@ def far_rows(rows: Mapping[str, Mapping]) -> int:
     """
     1 回の記録につき, 前後の行がそろわずに除く行の数を返す関数
 
-    端の行の値を繰り返す行は, 除かないので数えない
+    端の行の値を繰り返す行は除かないので数えない
 
     Parameters
     ----------
@@ -800,7 +800,7 @@ def row_steps(
     made = [made for (found, _), names in groups.items() for name in names
             for made in offset_columns(name, found)]
 
-    # 測れなかった行は, 並べる前に除くと離れた行がつながり, 埋めると今の値と次の
+    # 測れなかった行は並べる前に除くと離れた行がつながり, 埋めると今の値と次の
     # 行の値が合わなくなる. 並べた後に, 元の列も見て除く
     steps.append({"op": "drop_missing", "columns": [
         *made, *(name for name in used if name not in made)
@@ -838,7 +838,7 @@ def row_text(
             "並べる相手の行が同じ回に無い行 (次の行を使うなら、回の最後の行) は"
             f"除きます (1 回の記録につき {lost} 行)。" if lost else ""
         ) + held_text(rows) + (
-            "分割は、同じ回の行がいつも同じ側に入るようにしてあります。回が 1 つ"
+            "分割は同じ回の行がいつも同じ側に入るようにしてあります。回が 1 つ"
             "だけだと、検証用に回せる回が無いので、学習のコードが、学習用の行の一"
             "部を検証用に使います。隣の行は値が近いので、検証用の値は実際より良く"
             "出ます。" if method == "group" else
@@ -908,7 +908,7 @@ def blank_text(
         shown += f"など {len(listed)} 列"
     shown += "のどれか" if len(listed) > 1 else ""
     text = (
-        f"式で使う列「{shown}に値が無い行は、前後の行の値を並べた後に除きます。値"
+        f"式で使う列「{shown}に値が無い行は前後の行の値を並べた後に除きます。値"
         "の無い行を飛ばして、離れた行どうしが組になることはありません。"
     )
 

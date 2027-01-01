@@ -368,7 +368,7 @@ def plain_roots(
     elif isinstance(tree, ast.Call) and tree.func.id in PLAIN:
         parts = tree.args
 
-    # 決まっている値だけの所は, 元の量が無くてよい
+    # 決まっている値だけの所は元の量が無くてよい
     roots: set[str] = set()
     for part in parts:
         used = used_names(part, book)
@@ -481,7 +481,7 @@ def measured_row(
     モデルに渡すまでの途中の量から, 測る値に当たるものを選ぶ関数
 
     測った値には雑音が入っているので, 雑音を足した所を選ぶ. 雑音を足さない式で
-    は, モデルに渡す値を選ぶ
+    はモデルに渡す値を選ぶ
 
     Parameters
     ----------
@@ -571,7 +571,7 @@ def taken_for(
         return None
 
     # 件が先頭に並ばない値は渡せない. 1 つの数を測って別の 1 つの数を当てる課題
-    # は, 座標を伸び縮みさせただけの課題と見分けられない
+    # は座標を伸び縮みさせただけの課題と見分けられない
     sizes = {name: shapes.tree(ast.Name(id=name)) for name in names}
     if any(size is not None and not (size and (
         size[0] is None or is_rows(size[0])
@@ -593,7 +593,7 @@ def remade_for(
 
     ゆがませた写真から強さを当て, 式で元に戻す課題のように, モデルがデータそのも
     のを当てなくても, 使うときに渡したいのは崩れたデータのほうのことがある. 乱数を
-    使わない前処理は, 渡したデータに同じ計算をすればよいので選ばない
+    使わない前処理は渡したデータに同じ計算をすればよいので選ばない
 
     Parameters
     ----------
@@ -680,7 +680,7 @@ class Unfed(ast.NodeTransformer):
 
 
 class Plain(ast.NodeTransformer):
-    # 崩した値を, 元のデータに替える部分. 途中の量は, 書いた式を中に開く
+    # 崩した値を, 元のデータに替える部分. 途中の量は書いた式を中に開く
     def __init__(self, book: Book, name: str, base: str):
         # 途中の量の式と, 替える名前と, 元のデータの名前. opened は途中の量を開いた
         # か, failed は替えられない所 (繰り返しなど) があったか
@@ -1056,13 +1056,13 @@ def place_text(reading: Reading, key: str, rows: Iterable[str]) -> str:
     Returns
     ----------
     text: str
-        画面の文. 例: image は、「式で使うもの」の 8 行目 (元の縦) で使っています。
+        画面の文. 例: image は「式で使うもの」の 8 行目 (元の縦) で使っています。
         (使う値の式に直に書いただけなら空)
     """
     shown = [f"{reading.lines[('names', name)][0]} 行目 ({name})"
              for name in rows]
     text = (
-        f"{key} は、「式で使うもの」の {' と '.join(shown[:MOST_ROWS])} "
+        f"{key} は「式で使うもの」の {' と '.join(shown[:MOST_ROWS])} "
         f"{'などで' if len(shown) > MOST_ROWS else 'で'}使っています。"
     ) if shown else ""
 
@@ -1121,7 +1121,7 @@ def taken_message(
     if not is_takeable(reading):
         return (
             "この課題では、学習の後に測った値を渡して計算できません。「を渡す」を消"
-            "してください。渡せるのは、文とグラフのほかのデータか座標から計算し、"
+            "してください。渡せるのは文とグラフのほかのデータか座標から計算し、"
             "学習するモデルに渡す値だけです。"
         ), ""
     shapes = Shapes(reading, data, OUTSIDE)
@@ -1132,7 +1132,7 @@ def taken_message(
     wrong = [key for key in names if key not in usable]
     if wrong:
         return (
-            f"「{'、'.join(wrong)}」には、測った値を渡せません。渡せるのは、範囲から"
+            f"「{'、'.join(wrong)}」には、測った値を渡せません。渡せるのは範囲から"
             f"取る座標、データ、「=」で計算した値です: {'、'.join(usable)}。"
         ), ""
     tree = parse_formula(item["formula"], reading.models, mixed=True)
@@ -1141,13 +1141,13 @@ def taken_message(
     kept = [key for key in names if key in used]
     if unused:
         return (
-            f"「{'、'.join(unused)}」は、この式の計算に使わないので、渡しても答えが"
+            f"「{'、'.join(unused)}」はこの式の計算に使わないので、渡しても答えが"
             "変わりません。渡す名前から外してください。"
         ), taken_title(name, item, kept) if kept else ""
     left = [key for key in (*reading.places, *sorted(moving))
             if key in used and key not in (*names, *spread)]
     if left:
-        # 隠した所の印のように, 形だけを使って引いた乱数は, 引いた値を渡す
+        # 隠した所の印のように, 形だけを使って引いた乱数は引いた値を渡す
         cut, fixed = cut_book(value_book(reading, book), names), {
             *moving, *names
         }
@@ -1184,7 +1184,7 @@ def taken_message(
             if state in used and state not in names]
     if tied:
         return (
-            f"{'、'.join(tied)} は、{'、'.join(names)} と同じ繰り返しで計算する値"
+            f"{'、'.join(tied)} は {'、'.join(names)} と同じ繰り返しで計算する値"
             "です。片方だけを渡すと、もう片方を計算し直せないので、一緒に渡してくだ"
             "さい。"
         ), taken_title(name, item, [*names, *dict.fromkeys(tied)])
@@ -1202,7 +1202,7 @@ def taken_message(
                 f"{axes.replace(axes[axis], '')}', {key})」のように、件を先頭に"
                 "並べ直した値に名前を付けて、それを渡してください。"
             ) if turned else "1 件ごとに変わる値を渡してください。"
-            return f"{key} は、先頭に件が並ぶ値ではありません。{fix}", ""
+            return f"{key} は先頭に件が並ぶ値ではありません。{fix}", ""
 
     return "", ""
 
@@ -1264,8 +1264,8 @@ def lending(
     """
     途中の値を, 同じ読み方のファイルで渡せるデータの名前を集める関数
 
-    チャンネルの数は, データと同じか 1 つなら合わせられ, 画像は縦と横も合わせられ
-    る. 長さの違う音は, 前だけを切ったのか間引いたのかが分からない
+    チャンネルの数はデータと同じか 1 つなら合わせられ, 画像は縦と横も合わせられ
+    る. 長さの違う音は前だけを切ったのか間引いたのかが分からない
 
     Parameters
     ----------
@@ -1356,11 +1356,11 @@ def lend_files(
         sizes = [f"{part} は {size_text(shape)}" for part, shape in (
             (key, (size or [])[1:]), (asked[0], data.get(asked[0]))
         ) if shape and None not in shape]
-        shown = f" (1 件の大きさは、{'、'.join(sizes)})" if sizes else ""
+        shown = f" (1 件の大きさは {'、'.join(sizes)})" if sizes else ""
         length = "と長さ" if kinds[asked[0]] == AUDIO else ""
         return (
-            f"{key} は、{asked[0]} と同じ読み方のファイルでは渡せません{shown}。渡"
-            f"せるのは、チャンネルの数{length}が {asked[0]} と同じ値です (チャンネ"
+            f"{key} は {asked[0]} と同じ読み方のファイルでは渡せません{shown}。渡"
+            f"せるのはチャンネルの数{length}が {asked[0]} と同じ値です (チャンネ"
             "ルは 1 つでも構いません)。配列で渡すなら、"
         ), example
     item["takes"] = {key: fits[0]}
@@ -1624,7 +1624,7 @@ def shared_message(
     """
     names, shared = [*item["takes"]], [*shared]
     message = (
-        f"{'、'.join(shared)} は、{'、'.join(names)} を作るときにも使った乱数です。"
+        f"{'、'.join(shared)} は {'、'.join(names)} を作るときにも使った乱数です。"
         "学習の後に引き直すと、渡した値と合わなくなります。測るときに決まっている値"
         "なら、一緒に渡してください。"
     )

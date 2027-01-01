@@ -21,8 +21,8 @@ from ml_quest.formula_syntax import (
 WHOLE_NUMBERS = {"argmax", "argmin", "round", "floor", "ceil", "sign",
                  "randint"}
 
-# 時刻を表す座標の名前. 平面と時刻の式は, 書かれるとおりの図のままにし, 時刻を高さ
-# にした立体は, 印を書いたときだけにする
+# 時刻を表す座標の名前. 平面と時刻の式は書かれるとおりの図のままにし, 時刻を高さ
+# にした立体は印を書いたときだけにする
 TIME_NAME = re.compile(
     r"t|tau|τ|日時|[秒分日月年]|.*(?:時刻|時間|time).*", re.IGNORECASE
 )
@@ -152,8 +152,8 @@ def cell_message(form: Form) -> str:
         直す所の文
     """
     message = (
-        f"1 マスの大きさを書けるのは、{form.size} つの軸を持つ配列の{form.mark}で"
-        f"す。この式の{form.mark}の大きさは、座標の範囲で決まるので、「1 マス …」"
+        f"1 マスの大きさを書けるのは {form.size} つの軸を持つ配列の{form.mark}で"
+        f"す。この式の{form.mark}の大きさは座標の範囲で決まるので、「1 マス …」"
         "を消してください。"
     )
 
@@ -257,15 +257,15 @@ def line_message(
         return ""
     if count > 3:
         message = (
-            f"= で表面を受け取れるのは、座標が 3 つの式です (この式の座標は {count}"
+            f"= で表面を受け取れるのは座標が 3 つの式です (この式の座標は {count}"
             f" つ)。{fixed_way(reading, tree)}"
         )
         return message
     left, right = ast.unparse(tree.left), ast.unparse(tree.comparators[0])
     message = (
-        "= で等しい所を受け取れるのは、座標が 2 つか 3 つの式です (この式の座標は"
+        "= で等しい所を受け取れるのは座標が 2 つか 3 つの式です (この式の座標は"
         f" {count} つ)。" if count == 1 else
-        ("この式は、1 つの断面の図になります。" if count == 3 else "")
+        ("この式は 1 つの断面の図になります。" if count == 3 else "")
         + "等しい所だけの図では、ほとんどの点が 0 で何も見えません。"
     ) + (
         f"「{left} <= {right}」と書くと、条件を満たす所が 1、ほかが 0 の図になり"
@@ -353,7 +353,7 @@ def fixed_way(
     if any(isinstance(reading.places[name], dict) for name in names):
         return "残りの座標を、決まった数に替えてください。"
 
-    # 時刻を先に決める. ほかの座標は, 初めに書いたものから残す
+    # 時刻を先に決める. ほかの座標は初めに書いたものから残す
     kept = sorted(
         names, key=lambda name: bool(TIME_NAME.fullmatch(name))
     )[:size]
@@ -426,7 +426,7 @@ class Fixed(ast.NodeTransformer):
         ----------
         turned: ast.AST
             替えた呼び出し (関数の名前は替えない. 微分してから場所を決める式
-            は, at で囲む)
+            は at で囲む)
         """
         used = used_names(node, Shapes(self.reading, {}).book)
         ends = [ast.keyword(arg=name, value=ast.Constant(value))
@@ -486,7 +486,7 @@ def side_message(reading: Reading, item: dict, measured: bool) -> str:
     row = outside_row(reading, tree, form_of(item).size)
     if not measured:
         message += (
-            "どちら側が中になるかは、始めの値で決まります。決めたいときは、中か外"
+            "どちら側が中になるかは始めの値で決まります。決めたいときは、中か外"
             "になる所の値を決める式を、「小さくするものと守る条件」に足してくださ"
             "い。"
         )

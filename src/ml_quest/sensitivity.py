@@ -17,7 +17,7 @@ from ml_quest.problem import (
 from ml_quest.questions import PART
 
 # 意思決定の型ごとの, 幅を渡せる損得と制約の項目 (結論を変える項目だけ.
-# 今ある量と量の刻みは, 予測が無いと結論が変わらないので除く)
+# 今ある量と量の刻みは予測が無いと結論が変わらないので除く)
 SENSITIVITY_FIELDS = {
     "quantity": ("under_cost", "over_cost"),
     "select": ("value", "cost", "effect", "budget", "budget_cost"),
@@ -57,7 +57,7 @@ def decision_sensitivity(
     """
     損得と制約の値を幅の中で変えたとき, 結論がどう変わるかを返す関数
 
-    値は 1 つずつ変え, 他の値は問題の設定のまま. 結論は, 決め方の値 (量は
+    値は 1 つずつ変え, 他の値は問題の設定のまま. 結論は決め方の値 (量は
     置く水準, 対象を選ぶは得になる確率の下限, 振り分けは回すしきい値),
     件数の上限, データの上の今のやり方の損 (量と振り分け. 振り分けは
     予測の要らない素朴なやり方の損も)

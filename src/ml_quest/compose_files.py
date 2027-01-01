@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の式で, 画像, 音声, 配列, 点群のファイルの場所を書いた表の
-# 列を使ったときの案内. そういう列は, 組として読み込めなければ文字の列になり, 文の
+# 列を使ったときの案内. そういう列は組として読み込めなければ文字の列になり, 文の
 # モデルに渡せば, 計算も学習も終わりまで進む. 読むのは「000.wav」のような名前の文
 # 字で, ファイルの中身ではないので, それと, 中身を使うための置き方を伝える
 import ast
@@ -151,7 +151,7 @@ def arrays_way(subject: str, count: int) -> str:
     """
     if count == 2:
         text = (
-            f"{subject}は、どちらも、1 件ずつ、どの件も同じ形の {ARRAY_FILE} の"
+            f"{subject}はどちらも、1 件ずつ、どの件も同じ形の {ARRAY_FILE} の"
             f"配列にします。表 {TABLE_FILE} の列 {PLACE_COLUMN} に片方の場所、ほ"
             "かの列にもう片方の場所を書き、配列だけを同じフォルダに置いて、"
             f"{AGAIN}"
@@ -219,13 +219,13 @@ def table_way(files: Mapping[str, Mapping], renamed: str) -> str:
     if ready:
         nouns = dict.fromkeys(FILE_WORDS[others[column]["kind"]]
                               for column in ready)
-        text += (f"列 {'、'.join(ready)} は、そのままの名前で置くと、組の"
+        text += (f"列 {'、'.join(ready)} はそのままの名前で置くと、組の"
                  f"{'か'.join(nouns)}として読み込みます。")
     if apart:
         nouns = dict.fromkeys(FILE_WORDS[others[column]["kind"]]
                               for column in apart)
         form = "" if kind == CLOUD else "どの件も同じ形の "
-        text += (f"列 {'、'.join(apart)} の{'と'.join(nouns)}は、1 件ずつ、"
+        text += (f"列 {'、'.join(apart)} の{'と'.join(nouns)}は 1 件ずつ、"
                  f"{form}{ARRAY_FILE} の配列に変えて置き、列にその場所を書くと、"
                  "組の配列として読み込みます。")
 
@@ -269,21 +269,21 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
         main == lead or main == "array" and len(held) == 1 or valued
     ):
         text = (
-            f"{noun}は、ファイルが見つかれば、組として読み込みます。{meant}その"
+            f"{noun}はファイルが見つかれば、組として読み込みます。{meant}その"
             "ファイルも同じフォルダに置き、列に、フォルダから見た場所 (0001"
             f"{ending} や files/0001{ending} など) を書いて、{AGAIN}"
         )
     elif valued:
         # 点の数は件ごとに違ってもよいので, 同じ形とは言わない
         text = (
-            f"{FILE_WORDS[main]}と組にして読み込めるのは、{ARRAY_FILE} の配列で"
+            f"{FILE_WORDS[main]}と組にして読み込めるのは {ARRAY_FILE} の配列で"
             f"す。{meant}1 件ずつ、{ARRAY_FILE} の配列に変えて同じフォルダに置き、"
             f"列にその場所を書いて、{AGAIN}"
         )
     elif main == lead:
         partners = "と".join(FILE_WORDS[kind] for kind in PARTNER_KINDS[main])
         text = (
-            f"{FILE_WORDS[main]}と組にして読み込めるのは、{partners}と、"
+            f"{FILE_WORDS[main]}と組にして読み込めるのは{partners}と、"
             f"{ARRAY_FILE} の配列です。"
             f"{meant}1 件ずつ、どの件も同じ形の "
             f"{ARRAY_FILE} の配列に変えて同じフォルダに置き、列にその場所を書いて"
@@ -302,10 +302,10 @@ def file_way(name: str, traits: Mapping[str, Mapping]) -> str:
         front = FILE_WORDS[lead]
         text = f"{meant}表の列 {PLACE_COLUMN} には{front}の場所を書きます。"
         if ready:
-            text += (f"{'と'.join(ready)}は、ファイルを変えずに、ほかの列にその場"
+            text += (f"{'と'.join(ready)}はファイルを変えずに、ほかの列にその場"
                      "所を書いてください。")
         if turned:
-            text += (f"{'と'.join(turned)}は、1 件ずつ、どの件も同じ形の "
+            text += (f"{'と'.join(turned)}は 1 件ずつ、どの件も同じ形の "
                      f"{ARRAY_FILE} の配列にして、ほかの列にその場所を書いてくださ"
                      "い。")
         placed = "と".join([front, *ready, *(["配列"] if turned else [])])
@@ -337,7 +337,7 @@ def file_text(name: str, traits: Mapping[str, Mapping]) -> str:
     files = traits[name]["files"]
     noun = FILE_WORDS[files["kind"]]
     text = (
-        f"{name} は、{noun}のファイルの場所 (例: {files['example']}) を書いた列"
+        f"{name} は{noun}のファイルの場所 (例: {files['example']}) を書いた列"
         f"です。{noun}の中身は読み込んでいません。公開の文のモデルに渡しても、読む"
         f"のはファイルの名前の文字です。{file_way(name, traits)}"
     )
@@ -368,8 +368,8 @@ def passed_text(
     files = traits[name]["files"]
     noun = FILE_WORDS[files["kind"]]
     text = (
-        f"{name} は、{noun}のファイルの場所 (例: {files['example']}) を書いた列"
-        f"です。モデルに渡すのは、{noun}の中身ではなく、{passed}です。"
+        f"{name} は{noun}のファイルの場所 (例: {files['example']}) を書いた列"
+        f"です。モデルに渡すのは{noun}の中身ではなく、{passed}です。"
         f"{file_way(name, traits)}{passed}を渡すつもりなら、このままで構いませ"
         "ん。"
     )
@@ -419,7 +419,7 @@ def file_notes(
     found = [(place, name, *given[mark]) for place, name, mark in places
              if mark in given and (place, name) in reading.lines]
     if not any("beside" in trait["files"] for trait in held.values()):
-        # 表だけなら, どのファイルを件にするかは, 式で使う列だけで決める
+        # 表だけなら, どのファイルを件にするかは式で使う列だけで決める
         used = {column for _, _, column, _ in found}
         traits = {name: held[name] for name in held if name in used}
     notes: dict[str, Fault] = {}

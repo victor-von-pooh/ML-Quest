@@ -17,7 +17,7 @@ from ml_quest.compose_shapes import followed
 from ml_quest.formula_syntax import parse_formula
 
 # 公開のモデルに 1 回に通す量の上限 (VAE と画像の特徴のモデルは画素の数, 音のモデ
-# ルは音の値の数). モデルだけを 3 GB のメモリで動かせる量の, 半分ほど. 残りは, 学
+# ルは音の値の数). モデルだけを 3 GB のメモリで動かせる量の, 半分ほど. 残りは学
 # 習するモデルが使う. VAE は TAESD の 256 x 256, 画像の特徴のモデルは
 # dinov2-small の 224 x 224, 音のモデルは distilhubert の 1 秒の音で測った. LoRA を
 # 足したモデルに入れた画像を渡すときは, 途中の値を計算し直して残さないので, 多く
@@ -130,7 +130,7 @@ def item_size(
               for shape in [trait.get("shape"), *trait.get("uneven", [])]
               if shape]
     if network["reads"] == SOUND:
-        # 組にした波形は, チャンネルの軸の無いこともある
+        # 組にした波形はチャンネルの軸の無いこともある
         size = max((shape[-1] for shape in shapes if len(shape) < 3),
                    default=0)
         size = size if size > 1 else SECONDS * SOUND_RATE

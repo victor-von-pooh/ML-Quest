@@ -171,7 +171,7 @@ def test_values_at_ends_are_counted(
                        "(-1)、2 個が上の端 (1) にあります。"),
     ([-1.0, -1.0], "求めた「x」の 2 個は全て、書いた範囲の下の端 (-1) にありま"
                    "す。"),
-    (1.0, "求めた「x」は、書いた範囲の上の端 (1) にあります。"),
+    (1.0, "求めた「x」は書いた範囲の上の端 (1) にあります。"),
 ])
 def test_ends_are_told_without_a_caution(
     value: Any, text: str, tmp_path: Path

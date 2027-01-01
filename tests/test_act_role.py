@@ -20,7 +20,7 @@ from ml_quest.problem import role_name, set_value
 PART = "ml.parts.0"
 
 # 観測から動作を決める役割の回り道のうち, 強化学習の方策の回り道の文の
-# 始まり (前は, 人の実演をまねる回り道)
+# 始まり (前は人の実演をまねる回り道)
 POLICY_DETOUR = "観測が数値の並び (関節の角度など) で、"
 
 # 位置を決めて動かす型の答え (損得は数で書く)
@@ -77,7 +77,7 @@ def choice_values(problem: dict, key: str) -> list[str]:
 
 def test_act_choices() -> None:
     """
-    役割の並びの最後は, 観測から動作を決める, 式で組み立てる, 合うテンプレートは
+    役割の並びの最後は観測から動作を決める, 式で組み立てる, 合うテンプレートは
     無い, の順で, 出力の形と
     正解の種類の行動はその役割だけに合う
     """
@@ -93,7 +93,7 @@ def test_act_choices() -> None:
 
 def test_inference_action_name_matches() -> None:
     """
-    行動の名前は, ML-Inference の出力の形の名前と同じ
+    行動の名前は ML-Inference の出力の形の名前と同じ
     """
     names = pytest.importorskip("ml_inference.names")
     assert OUTPUT_NAMES["action"] == names.FORM_NAMES["action"]
@@ -111,7 +111,7 @@ def test_act_narrows_later_choices() -> None:
 
 def test_act_is_reported_with_detour() -> None:
     """
-    観測から動作を決める役割は, 書き出すときに役割の文で理由と回り道を
+    観測から動作を決める役割は書き出すときに役割の文で理由と回り道を
     返す
     """
     problem = with_answers("総菜を作る量", {
@@ -187,7 +187,7 @@ def test_act_imitation_detour(skipped: Optional[str]) -> None:
     """
     観測から動作を決める役割の, 人の実演があるときの回り道の文のとおりに
     答えると, テンプレートが「実演をまねる」に決まり, 続いて出る問いに答えると書き
-    出せる. 成果物は, 答えなくても同じ
+    出せる. 成果物は答えなくても同じ
     """
     from ml_quest import answer
     from ml_quest.form import IMITATION_NAME
@@ -228,7 +228,7 @@ def test_act_imitation_detour(skipped: Optional[str]) -> None:
 def test_act_policy_detour(skipped: Optional[str]) -> None:
     """
     観測から動作を決める役割の強化学習の回り道の文のとおりに答えると,
-    テンプレートが強化学習に決まり, 続いて出る問いに答えると書き出せる. 成果物は, 流れで聞かれないので, 答えなくても同じ
+    テンプレートが強化学習に決まり, 続いて出る問いに答えると書き出せる. 成果物は流れで聞かれないので, 答えなくても同じ
     """
     from ml_quest import answer
     from ml_quest.skeleton import UNWRITTEN
@@ -236,7 +236,7 @@ def test_act_policy_detour(skipped: Optional[str]) -> None:
     detour = UNWRITTEN["act"][1].split(POLICY_DETOUR, 1)[1]
     asked = detour_answers(detour)
     assert asked["materials"] == ["series", "environment"]
-    assert "画像や点群の観測は、まだ使えません" in detour
+    assert "画像や点群の観測はまだ使えません" in detour
     asked.pop(skipped, None)
 
     # 役割から答えた問題と, テンプレートの無い答えを直に書いた問題
@@ -271,7 +271,7 @@ def test_act_asks_form() -> None:
     """
     from ml_quest import answer
 
-    # 添える文は, 役割を選ぶ前にも出す
+    # 添える文は役割を選ぶ前にも出す
     problem = answer(new_problem("歩く動き"), "ml.use", True)
     for chosen in (None, "act"):
         problem = answer(problem, f"{PART}.role", chosen)
@@ -291,7 +291,7 @@ def test_act_asks_form() -> None:
 
 def test_move_answer_rejects_negative() -> None:
     """
-    位置を決めて動かす型の項目は, 書くときに負の値を断る
+    位置を決めて動かす型の項目は書くときに負の値を断る
     """
     from ml_quest import answer
 
@@ -307,7 +307,7 @@ def test_move_answer_rejects_negative() -> None:
 ])
 def test_move_fits_regression(task: str, shown: bool) -> None:
     """
-    位置を決めて動かす型は, 列の予測の回帰だけで選択肢に出る
+    位置を決めて動かす型は列の予測の回帰だけで選択肢に出る
     """
     problem = with_answers("総菜を作る量", {f"{PART}.task": task})
     assert ("move" in choice_values(problem, "action.decision")) is shown
@@ -329,7 +329,7 @@ def test_move_needs_regression() -> None:
 
 def test_move_fields_are_checked() -> None:
     """
-    位置を決めて動かす型は, 成功とみなすずれの上限と失敗したときの損が
+    位置を決めて動かす型は成功とみなすずれの上限と失敗したときの損が
     要り, どちらも正の数にする
     """
     problem = with_answers("総菜を作る量", {

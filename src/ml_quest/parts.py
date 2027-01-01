@@ -201,7 +201,7 @@ def part_problem(problem: dict, part: Union[str, int]) -> dict:
             projected[key] = chosen.pop(key)
     projected["ml"]["parts"] = [chosen]
 
-    # 前の段からつないだ列は, この段の予測の時点で分かる列 (推論では前の段の
+    # 前の段からつないだ列はこの段の予測の時点で分かる列 (推論では前の段の
     # 予測を受け取る). 画面で選び直させないように, ここで足す
     linked = linked_columns(problem, index)
     information = projected.setdefault("information", {}) if linked else None
@@ -291,7 +291,7 @@ def merge_part(
         if key in projected:
             chosen[key] = copy.deepcopy(projected[key])
     drop_linked_known(chosen, original, linked_columns(problem, index))
-    # 段の比べる相手は, 最後でない段なら action.current から (最後の段は元の
+    # 段の比べる相手は最後でない段なら action.current から (最後の段は元の
     # まま. 確認が通知する)
     chosen.pop(PART_CURRENT, None)
     if is_final(problem, index):
@@ -542,12 +542,12 @@ def links_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     linked: bool
-        つなぎを問うなら真. 対象は, 2 段目からの, 表の列を入力にするテンプレートの
+        つなぎを問うなら真. 対象は 2 段目からの, 表の列を入力にするテンプレートの
         段と, テンプレートをまだ決めていない段. 何でも渡せる問題と, この段か後ろの
         段のテンプレートをまだ決めていないときは, 前の段に出力の列があるか, つなぎの
         答えが残っている段に限る
     """
-    # テンプレートの無い段と, 列を入力にしないテンプレートの段は, 列でなく受け取るもの
+    # テンプレートの無い段と, 列を入力にしないテンプレートの段は列でなく受け取るもの
     # (uses) で答える
     if (
         index == 0 or is_own_part(problem, index)
@@ -646,7 +646,7 @@ def drop_linked_known(chosen: dict, original: Any, linked: list[str]) -> None:
     known = [name for name in information["known"]
              if name not in linked or name in kept]
 
-    # 元に無かった項目は, 空になれば作らない
+    # 元に無かった項目は空になれば作らない
     if known or had:
         information["known"] = known
     else:
@@ -950,7 +950,7 @@ def part_outputs(problem: Any, index: int) -> list[str]:
     ----------
     outputs: list[str]
         目的変数とまとめて予測する列 (target.column と target.extra.
-        文字でない値は除く). 出力の列を持たない段は, 前に選んだテンプレートの答え
+        文字でない値は除く). 出力の列を持たない段は前に選んだテンプレートの答え
         が残っていても空
     """
     # 列の名前の決まる出力 (列の予測) だけ

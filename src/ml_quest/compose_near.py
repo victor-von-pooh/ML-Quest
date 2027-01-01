@@ -96,7 +96,7 @@ def check_near(shapes: Shapes) -> None:
         ):
             message = (
                 f"モデル {name} は近くのマスだけを見るので、受け取るものと出すも"
-                "のは、チャンネルと格子が並ぶ大きさ (1 x 64、8 x 16 x 16、1 x 12 "
+                "のはチャンネルと格子が並ぶ大きさ (1 x 64、8 x 16 x 16、1 x 12 "
                 "x 12 x 12 など) にしてください。"
             )
             grid = next((grid for grid in grids if grid), None)
@@ -119,7 +119,7 @@ def check_near(shapes: Shapes) -> None:
         elif any((min if network.get("periodic") else max)(grid) < near
                  for grid in grids):
             message = (
-                f"モデル {name} の「{near_text(near)}」は、格子の大きさ ("
+                f"モデル {name} の「{near_text(near)}」は格子の大きさ ("
                 f"{size_text(grids[0])}) より広くなっています。マスの数より小さ"
                 "い数にしてください。"
             )
@@ -168,7 +168,7 @@ def note_whole(shapes: Shapes) -> None:
         number, shown = reading.lines[("names", name)]
         reading.notes.append(Fault(
             "names", number, shown,
-            f"{name} は、格子の全体を見て次の値を決めます。どのマスも、近くのマス"
+            f"{name} は格子の全体を見て次の値を決めます。どのマスも、近くのマス"
             "だけを見る同じ規則で決まるなら (セルオートマトンや、熱や波の伝わり方"
             f"など)、行の終わりに「{near_text(1)}」を足してください。大きさの違う"
             "格子も受け取れるようになります。",

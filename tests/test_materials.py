@@ -690,7 +690,7 @@ def test_sound_rates_by_material(tmp_path: Path) -> None:
 
     def told(**wanted: int) -> tuple[Any, list]:
         """部品の周波数を書いた定義で比べ, 止める文と残す文を返す関数"""
-        # 定義の入力は, データセットの入力データと逆の順に書く
+        # 定義の入力はデータセットの入力データと逆の順に書く
         nodes = {f"{name}_body": {
             "unit": "hf.PretrainedLayer", "inputs": {"input_values": name},
             "params": {"model_name": "someone/speech", "sampling_rate": rate},
@@ -791,7 +791,7 @@ def test_materials_photo_copy(tmp_path: Path) -> None:
     make_project(copied, tmp_path / "again", accept_errors=True)
     assert (tmp_path / "again" / "data" / names[0]).is_file()
 
-    # 写真だけが先にある場所は, 上書きする前に止まる
+    # 写真だけが先にある場所は上書きする前に止まる
     other = tmp_path / "other" / "data" / "shelf_0"
     other.mkdir(parents=True)
     (other / "item_00.png").write_bytes(b"")
@@ -831,7 +831,7 @@ def test_materials_photo_missing(tmp_path: Path) -> None:
     make_project(shelves_problem(table), project, accept_errors=True)
     text = (project / "README.md").read_text(encoding="utf-8")
     assert f"({COUNT - 2} 件, 合計" in text
-    assert "2 件は, 表のファイルのあるフォルダの中に見つからず" in text
+    assert "2 件は表のファイルのあるフォルダの中に見つからず" in text
     assert "`shelf_0/item_00.png` など" in text
     linked = project / "data" / "linked.png"
     assert linked.is_file() and not linked.is_symlink()
@@ -1019,7 +1019,7 @@ def test_outdated_code(tmp_path: Path, kind: str, sets: list) -> None:
 
 def test_outdated_code_of_parts() -> None:
     """
-    式で組み立てる問題では答えだけを比べ, 段が 2 つ以上の問題は, 段を取り出し
+    式で組み立てる問題では答えだけを比べ, 段が 2 つ以上の問題は段を取り出し
     て渡すよう断ることを確かめる関数
 
     Parameters
@@ -1069,7 +1069,7 @@ def test_materials_readme(tmp_path: Path) -> None:
     assert "入力データごとの入力と出力 1 つのモデル" in text
     assert "`columns` (表の列 `price`), `text` (文の列 `description`)" in text
     assert "`x` (画像), `columns` (表の列), `text` (文)" in text
-    assert "`num_embeddings` は, `model_inputs` の `inputs` の" in text
+    assert "`num_embeddings` は `model_inputs` の `inputs` の" in text
     assert "同梱の例は入力が 1 つ" not in text
 
 

@@ -64,8 +64,8 @@ def note_ordered(shapes: Shapes) -> None:
         count = before[0]
         reading.notes.append(Fault(
             "names", number, shown,
-            f"{name} は、{count} 個の値を、順番の無い数の並びとして読みます。渡し"
-            f"ている値 {ast.unparse(given[0])} は、順番に意味のある並びに見えま"
+            f"{name} は {count} 個の値を、順番の無い数の並びとして読みます。渡し"
+            f"ている値 {ast.unparse(given[0])} は順番に意味のある並びに見えま"
             "す。順番に意味が無いか、今のままにするなら、「数の並び "
             f"{count}」と書くと、この確認は出ません。並びから並びを求める 4 つの課"
             "題で 1 回ずつ比べると、「波形」と書いて近くの値のつながりも使う方が、"
@@ -90,7 +90,7 @@ def waved_line(name: str, shown: str, ports: list[Mapping[str, Any]]) -> str:
     Returns
     ----------
     line: str
-        モデルの行. 幅や深さは, 書いたまま
+        モデルの行. 幅や深さは書いたまま
     """
     count = ports[0]["shape"][0]
     words = ["複素数 波形" if port.get("complex") else "波形" for port in ports]
@@ -210,7 +210,7 @@ def named_order(
     Returns
     ----------
     ordered: Optional[bool]
-        order_of と同じ. 入れたデータと求める値は, 順番が分からないので False
+        order_of と同じ. 入れたデータと求める値は順番が分からないので False
     """
     book = shapes.book
     ordered: Optional[bool] = False
@@ -220,7 +220,7 @@ def named_order(
     if name in book.rows:
         ordered = order_of(shapes, book.rows[name], path)
     elif name in book.owners:
-        # 繰り返しの状態は, 始めの値か次の値のどちらかから分かればよい
+        # 繰り返しの状態は始めの値か次の値のどちらかから分かればよい
         loop = book.owners[name]
         inner = Shapes(shapes.reading, shapes.data, loop.name,
                        shapes.settled())

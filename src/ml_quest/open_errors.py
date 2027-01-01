@@ -137,7 +137,7 @@ def locked_reason(place: Path) -> str:
     reason: str
         理由と直し方 (言い方は ML-EDA の場所の確認にそろえる)
     """
-    # フォルダは, 開けないのが中のファイルであることも伝える
+    # フォルダは開けないのが中のファイルであることも伝える
     inside = "中を" if os.path.isdir(place) else ""
     reason = f"{place.name} は、読み出しの権限が無くて{inside}読めません。{GRANT}"
 

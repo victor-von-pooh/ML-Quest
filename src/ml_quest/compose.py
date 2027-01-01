@@ -86,7 +86,7 @@ def read_compose(
     given, held = data or {}, traits or {}
     noted = check_rows(reading, given, held)
 
-    # 前後の行の値は, 書き出した後はデータの列と同じ
+    # 前後の行の値は書き出した後はデータの列と同じ
     data = {**given, **row_shapes(reading.rows, given)}
     data = settle_letters(reading, data, held)
     traits = {**held, **{
@@ -165,7 +165,7 @@ def check_rows(
     notes: list[Fault]
         確認を求める所 (直す所があれば空)
     """
-    # 写真や音のデータでは, 表の列でない, 1 件の中身の記録がある. 表の記録は, 文字
+    # 写真や音のデータでは, 表の列でない, 1 件の中身の記録がある. 表の記録は文字
     # の列だけにあり, どれも表の列
     filed = not reading.graph and any(
         "column" not in trait for trait in traits.values()
@@ -278,7 +278,7 @@ def is_held(reading: Reading) -> bool:
     ----------
     held: bool
         小さくする式と守る条件を一緒に書いた課題なら True. 値だけを求める課題は,
-        呼ぶ側が先に除く (強さを学習の前に決める). 条件によっては, 強さを変えず
+        呼ぶ側が先に除く (強さを学習の前に決める). 条件によっては強さを変えず
         に学習する (1 件ごとにデータと等しくする条件など)
     """
     trees = [parse_formula(item["formula"], reading.models)
@@ -309,7 +309,7 @@ def can_stop_early(reading: Reading, batched: bool) -> bool:
     ----------
     able: bool
         値だけを直接求め, 小さくする式の合計がいつも答えの良さを表す課題なら
-        True. 次の課題は, 値が止まって見えた後に良くなるので, 最後まで続ける.
+        True. 次の課題は値が止まって見えた後に良くなるので, 最後まで続ける.
         守る条件のある課題 (条件を守らせる強さが後から上がる), 学習の進み具合で
         式が変わる課題, 式ごとに動かすものを分けた課題と stop を使う課題 (合計
         が良さを表さない), 乱数を引く課題とデータを小分けに渡す課題 (学習率が
@@ -346,7 +346,7 @@ def term_config(item: Mapping[str, Any]) -> dict:
     Returns
     ----------
     term: dict
-        config の terms の 1 つ. ML-Found は, weight の無い条件の強さを自動で決
+        config の terms の 1 つ. ML-Found は weight の無い条件の強さを自動で決
         め, 書いた条件は (1 と書いても) その重みのまま学習するので, 書いていな
         い重みは書き出さない
     """

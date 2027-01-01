@@ -25,8 +25,8 @@ MARK = "の文"
 PREFIXES = ((re.compile(r"(?:^|[_.-])e5(?![^\W\d_])", re.IGNORECASE),
              "query: "),)
 
-# 文を番号の並びにする長さ. ほとんどの文は, 文字の数より少ない番号になる. 始めと終
-# わりの印の分を足して, 数の倍数に切り上げる. 上限は, 見本のモデルの配布元の設定
+# 文を番号の並びにする長さ. ほとんどの文は文字の数より少ない番号になる. 始めと終
+# わりの印の分を足して, 数の倍数に切り上げる. 上限は見本のモデルの配布元の設定
 LENGTH_STEP, LENGTH_LIMIT, SPARE = 8, 128, 4
 
 # 1 回の更新で使う件の数の中に, 同じ文の付いた別の件が, 1 件につき平均でこれより多
@@ -188,7 +188,7 @@ def token_step(reading: Reading, mark: str) -> dict:
     Returns
     ----------
     step: dict
-        ML-EDA の手順. 区切り方と, 文の前に付ける言葉は, モデルの配布元に合わせる
+        ML-EDA の手順. 区切り方と, 文の前に付ける言葉はモデルの配布元に合わせる
     """
     item = reading.encoded[mark]
     name = item["model"].rstrip("/").rsplit("/", 1)[-1]
@@ -224,14 +224,14 @@ def tokens_text(reading: Reading, names: list[str]) -> str:
             continue
         item, step = reading.encoded[mark], token_step(reading, mark)
         parts.append(
-            f"文の列 {item['column']} は、「学習済みのモデルの tokenizer でトークン"
+            f"文の列 {item['column']} は「学習済みのモデルの tokenizer でトークン"
             f"化」で、{item['model']} が読める番号の並びにします。並びの長さは "
             f"{step['length']} です。長すぎる文は後ろを切り、切った件数を、書き"
             "出した結果に出します。"
         )
         if "prefix" in step:
             parts.append(
-                f"{item['model']} は、文の前に決まった言葉を付けて学習したモデル"
+                f"{item['model']} は文の前に決まった言葉を付けて学習したモデル"
                 f"なので、「{step['prefix']}」を付けます。質問で探される側の文書"
                 "なら、「文の前に付ける言葉」を「passage: 」に変えてください。"
             )
@@ -263,7 +263,7 @@ def letter_faults(
                     if network.get("reads") == TEXT)
         fault = Fault("names", *reading.lines["names", name], (
             "言語モデルの調整 (「文」と「会話」の行) と、文の特徴を取り出すモデル"
-            "は、まだ 1 つの課題で一緒に使えません。課題を 2 つに分けてください。"
+            "はまだ 1 つの課題で一緒に使えません。課題を 2 つに分けてください。"
         ))
         return [fault]
     main = CONTENT_NAMES["text"]
@@ -276,7 +276,7 @@ def letter_faults(
         ))
         return [fault]
 
-    # 種類ごとの番号を付けた列は, 文のモデルに渡さなくても使える. 表の列は, デー
+    # 種類ごとの番号を付けた列は, 文のモデルに渡さなくても使える. 表の列はデー
     # タの分析で数に直せば使えるので, 止めずに, データを入れたときの注意で伝える
     plain = {name for name in reading.letters
              if name not in reading.kinds and name not in data}
@@ -303,7 +303,7 @@ def letter_notes(reading: Reading) -> list[Fault]:
     同じ文が何度も出てくる列を, 組どうしを近づける式で使う所の, 確認を求める文を返
     す関数
 
-    nce は, 同じ番号の行のほかを全て違う組とみなす. 種類の名前のような文では, 同じ
+    nce は同じ番号の行のほかを全て違う組とみなす. 種類の名前のような文では, 同じ
     文の付いた件を区別できないので, 正しく学べても値が 0 まで下がらない. 近い順の並
     びは変わらないので, 書き方は止めない
 
@@ -365,7 +365,7 @@ def repeated_text(
     least = math.log(1 + (BATCH - 1) * trait["alike"])
     text = (
         f"{column} には、同じ文が何度も出てきます (違う文は "
-        f"{trait['different']:,} 種類)。nce は、同じ文の付いた別の件も違う組とみ"
+        f"{trait['different']:,} 種類)。nce は同じ文の付いた別の件も違う組とみ"
         f"なすので、正しく学べても、{name} は 0 まで下がりません (1 回の更新に {BATCH}"
         f" 件を使うなら、{least:.1f} くらいまでです)。"
     )
@@ -375,7 +375,7 @@ def repeated_text(
             "い。"
         )
 
-    # 渡した式は, 番号の並びに付けた名前を, 書いた列の名前に戻して見せる
+    # 渡した式は番号の並びに付けた名前を, 書いた列の名前に戻して見せる
     sides = [ast.unparse(item) for item in node.args]
     for mark, item in reading.encoded.items():
         sides = [side.replace(mark, item["column"]) for side in sides]

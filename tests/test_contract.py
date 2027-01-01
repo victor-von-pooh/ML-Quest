@@ -410,7 +410,7 @@ def test_model_example_methods() -> None:
     列の予測でない型のテンプレートを, 一から学習のときだけ勧めることを確かめる
     関数
 
-    学習済みの重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は, 列の予測でない型
+    学習済みの重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は列の予測でない型
     ではテンプレートを書き出せず, 同梱の例も学習済みの重みを読む部品を持たない.
     古い問題の設定に残った選べない作り方 (規則と学習済みのモデルをそのまま)
     にも勧めない
@@ -478,7 +478,7 @@ def test_column_model_example() -> None:
         assert column_model_example(problem, "table") is None
         assert column_model_example(problem, "image") is None
         assert column_model_applies(problem) is False
-    # 当たるかだけを返す関数は, 入力の種類を問わず同じ判定
+    # 当たるかだけを返す関数は入力の種類を問わず同じ判定
     assert column_model_applies(churn) is True
     assert column_model_applies(shapes) is True
     # 学習済みの重みを元に学ぶ作り方は, 学習済みの重みを読む部品を持つテンプレートの表で
@@ -499,7 +499,7 @@ def test_column_model_example() -> None:
     based_forecast["ml"]["parts"][0]["method"] = "head"
     assert column_model_applies(based_forecast) is False
     assert column_model_example(based_forecast, "table") is None
-    # 時系列の予測は, 過去の値の列を並べた表なので全結合のテンプレート
+    # 時系列の予測は過去の値の列を並べた表なので全結合のテンプレート
     forecast = example_problem("総菜を作る量")
     assert column_model_applies(forecast) is True
     assert column_model_example(forecast, "table") == "mlp"

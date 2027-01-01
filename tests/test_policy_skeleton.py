@@ -709,7 +709,7 @@ def test_policy_training(tmp_path: Path, env_id: str) -> None:
     # 環境が成功を知らせなければ, 成功の割合は出さない
     assert "valid/success" not in header.split(",")
 
-    # 環境のコピー. 登録名の環境は, 名前とバージョンだけを残す
+    # 環境のコピー. 登録名の環境は名前とバージョンだけを残す
     copied = json.loads((run / "environment" / "environment.json")
                         .read_text(encoding="utf-8"))
     assert copied["env_id"] == env_id and copied["left_out"] == []
@@ -1024,7 +1024,7 @@ def range_functions(project: Path) -> dict[str, Any]:
         # 環境と安全上の制約を変えたのに, 前の定義が残っている
         ([(0, 200)], [(0, 200)], [(0, 100)],
          "行動を 0〜100 に広げて学習します。",
-         ["行動を広げる範囲は、定義のファイル (models/policy.yaml) に書いてあ"
+         ["行動を広げる範囲は定義のファイル (models/policy.yaml) に書いてあ"
           "るものを使います。今の env.py の action_space と config の guards "
           "から読んだ範囲 (0〜200) とは違います。"], ["config の guards の範囲"]),
         # 端の無い環境で, 端を答え足した後も, 前の定義が残っている
@@ -1147,7 +1147,7 @@ def test_policy_action_range(
     # 始めの行動が範囲に合っているので, ML-Found は警告しない
     assert "範囲に合っていません" not in log
 
-    # 書き出した方策は, 学習したモデルの出力と同じ単位の行動を返す
+    # 書き出した方策は学習したモデルの出力と同じ単位の行動を返す
     ml_inference = pytest.importorskip("ml_inference")
     import torch
     from ml_modelcontrol import build_model
@@ -1462,7 +1462,7 @@ def test_policy_sample_trial(tmp_path: Path) -> None:
     assert words in (run / "train.log").read_text(encoding="utf-8")
 
     # 見本に合わせた方策の頭の定義は, プロジェクトに残らない. 自分で用意した
-    # 定義は, 試すのに使っても変わらない
+    # 定義は試すのに使っても変わらない
     definition = project / "models" / "policy.yaml"
     assert not definition.exists()
     own = (project / "trial_outputs" / "policy.yaml").read_text(

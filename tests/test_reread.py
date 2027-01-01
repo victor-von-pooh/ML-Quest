@@ -291,7 +291,7 @@ def test_old_settings_are_read_once(start: dict, tmp_path: Path) -> None:
 
 def test_work_waits_for_rereading(start: dict, tmp_path: Path) -> None:
     """
-    時刻の列を変えて読み直す前は, 前の間隔のまま前処理の手順と学習のプロジェ
+    時刻の列を変えて読み直す前は前の間隔のまま前処理の手順と学習のプロジェ
     クトを作らずに, 何を読み直すかを伝える. 「それでも書き出す」でも作らない.
     読み直すと, 答えてから入れたのと同じものができる
 
@@ -392,7 +392,7 @@ def test_answers_during_reading_are_kept(
     start: dict, tmp_path: Path
 ) -> None:
     """
-    読んでいる間に進んだ答えは, 重ねた後も残る. 読み方に効く答えが進んで
+    読んでいる間に進んだ答えは重ねた後も残る. 読み方に効く答えが進んで
     いれば, もう 1 度読み直すと伝える
 
     Parameters
@@ -592,7 +592,7 @@ def test_unread_steps_are_told(tmp_path: Path) -> None:
     records = write_records(tmp_path / "records")
     single = finished(robot_problem(["trajectory"], records, steps=1))
     early = answer(single, AHEAD, 4)
-    text = ("データは、1 度に 1 歩分の行動を出す形で読み込んであります。4 歩分に"
+    text = ("データは 1 度に 1 歩分の行動を出す形で読み込んであります。4 歩分に"
             "するには、データを読み直してください。")
     assert [(item["level"], item["message"]) for item in check(early)
             if item["id"] == AHEAD] == [("error", text)]
@@ -682,9 +682,9 @@ def test_options_follow_the_loader(start: dict, tmp_path: Path) -> None:
         chosen, reread_data(chosen)
     )]
     assert texts[2:] == [
-        "目的変数に選んでいた「x0」は、データに無くなりました。",
+        "目的変数に選んでいた「x0」はデータに無くなりました。",
         "「予測の時点で分かっている列はどれですか」で選んでいた"
-        "「x1」「x2」「x3」など 4 個は、データに無くなりました。",
+        "「x1」「x2」「x3」など 4 個はデータに無くなりました。",
     ]
 
     # 入力データを答え直せば, 表に戻る
@@ -768,7 +768,7 @@ def test_option_keys_are_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_nested_answers_are_not_spelled_out(start: dict) -> None:
     """
-    辞書の答えは, 内部のキーを並べずに変わったことだけを伝える. 並びの順だけが
+    辞書の答えは内部のキーを並べずに変わったことだけを伝える. 並びの順だけが
     変わったときと, 選択肢の並びも画面の言葉で伝える
 
     Parameters

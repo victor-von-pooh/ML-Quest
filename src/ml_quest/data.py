@@ -139,7 +139,7 @@ PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
 # 所. 手順はレシピの下書きに入れるので, 替える
 UNEVEN_FINDINGS = {"paired_shapes", "paired_rates"}
 MATERIAL_ADVICE = re.compile(r"(?:入力データ \S+ の )?1 件ごとの前処理に.*$")
-DRAFT_TEXT = "そろえる手順は、データの分析の下書きに入ります。"
+DRAFT_TEXT = "そろえる手順はデータの分析の下書きに入ります。"
 
 # 何回目の記録かを数えて列に入れたという ML-EDA の文の, 分割の選び方の案内. 分け方は
 # ML-Quest が下書きに入れるので替える. 数える前に読んだ問題では, 読み直しを勧める
@@ -157,7 +157,7 @@ UNCOUNTED_TEXT = (
 # 計算の名前を種類の番号として使う式では, まとめて分けないことを伝える文
 LEARNED_TEXT = (
     "式で {column} を種類の番号として使うので、計算ごとにまとめず、件ごとに分けま"
-    "す。まとめると、検証用の計算の番号が学習されません。確かめられるのは、学習に"
+    "す。まとめると、検証用の計算の番号が学習されません。確かめられるのは学習に"
     "使った計算の、別の時刻での値です。"
 )
 
@@ -218,7 +218,7 @@ CAPTURE_LOADER = "capture"
 PHOTO_LOADER = "image_folder"
 
 # データを読んだ結果で決まる data の項目 (put_reading が入れる. レシピと書き出し
-# の設定のような, 読んだ結果でない項目は入れない). reading は, 読み方に効いた
+# の設定のような, 読んだ結果でない項目は入れない). reading は読み方に効いた
 # 答え (reading_of)
 READING_KEYS = ("origin", "loader", "options", "size", "modified",
                 "text_columns", "talk_columns", "continued_columns",
@@ -712,7 +712,7 @@ def graph_options(source: dict) -> dict:
     """
     グラフを分けた列を, 読み方の設定の形で返す関数
 
-    グラフの番号の列は, ML-EDA が値からも見つける. 後から中身の違うデータを読む
+    グラフの番号の列は ML-EDA が値からも見つける. 後から中身の違うデータを読む
     と違う分け方になることがあるので, 書き出しや読み直しで同じ列を使うために残す
 
     Parameters
@@ -825,7 +825,7 @@ def missing_depth_of(data: Any) -> Optional[int]:
         環境で分からなければ None)
     """
     # 撮影の表の depth_source は, 位置の分かる枚に深度の画像が無ければ空. 読め
-    # なかった撮影と, 位置の分かる枚が無い撮影は, 深度の有無が分からないので
+    # なかった撮影と, 位置の分かる枚が無い撮影は深度の有無が分からないので
     # 数えない
     source = data.source or {}
     if source.get("loader") != "capture" or not source.get("depth_read"):
@@ -1065,9 +1065,9 @@ def copy_opened(
     location: Path, copy_to: Path
 ) -> tuple[Path, Optional[list[str]]]:
     """
-    データをコピー先に写す関数. HDF5 は, 同じ中身の .npz に広げて写す
+    データをコピー先に写す関数. HDF5 は同じ中身の .npz に広げて写す
 
-    後ろの段階は, どれも .npz を読む所だけで済む. 元の HDF5 は写さないので, 同じ中身を
+    後ろの段階はどれも .npz を読む所だけで済む. 元の HDF5 は写さないので, 同じ中身を
     2 つ持たない
 
     Parameters
@@ -1095,7 +1095,7 @@ def copy_opened(
         return copied
     if copy_to.resolve().is_relative_to(location):
         raise ValueError(INSIDE_MESSAGE)
-    # リンクの先も写すのは, .npz を写すとき (copy_data) と同じ
+    # リンクの先も写すのは.npz を写すとき (copy_data) と同じ
     copied = eda.unpack_hdf5(location, copy_to, follow_links=True)
 
     return copied
@@ -1195,7 +1195,7 @@ def image_files(problem: dict) -> Optional[dict]:
     except (ValueError, OSError, ImportError):
         return None
 
-    # 列に書いた場所 (欠けた値と, 表に無い列は, 書き出しで ML-EDA が止める)
+    # 列に書いた場所 (欠けた値と, 表に無い列は書き出しで ML-EDA が止める)
     names = dict.fromkeys(
         value for column in columns if column in data.frame.columns
         for value in data.frame[column] if isinstance(value, str) and value
@@ -1941,10 +1941,10 @@ def read_values(
     ----------
     ValueError
         ML-EDA が無い場合, 読み方の設定のエラーの場合 (読めない場合は,
-        ML-EDA のエラーのまま. 歩数のエラーは, 画面に無い設定の名前を問いの
+        ML-EDA のエラーのまま. 歩数のエラーは画面に無い設定の名前を問いの
         題に替える)
     """
-    # 読むのは 1 回だけ. 時刻の間隔は, 答えた列か, 無ければ ML-EDA の推定した列で
+    # 読むのは 1 回だけ. 時刻の間隔は答えた列か, 無ければ ML-EDA の推定した列で
     # 求める
     eda = import_eda()
     options = with_steps(problem, location, options)
@@ -2014,7 +2014,7 @@ def read_values(
     reading |= record_counters(problem, sets, data, known, shapes)
     reading |= named_value(data, sets)
 
-    # 長い録音は, 値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
+    # 長い録音は値の列が無いと分かってから, 区間に分けて読み直す (どちらも音声の頭
     # だけを読むので速い). 区間の表や数値の配列を添えたデータは, 分けて読めない
     sounds = sounds_record(
         problem, data, with_kinds(problem, data, shapes), options
@@ -2029,7 +2029,7 @@ def read_values(
             sounds = None
     if sounds is not None:
         reading["sounds"] = sounds
-    # 画像などのクラスの名前は, 番号を付けて読んだときだけ残す (分類などの課題の
+    # 画像などのクラスの名前は番号を付けて読んだときだけ残す (分類などの課題の
     # 記録には, 使わないことも書かない)
     if lettered(data, shapes) or (
         is_composed(problem) and data.kind in CLASSED_KINDS
@@ -2328,7 +2328,7 @@ def put_reading(
     if columns is not None:
         updated = answer(updated, "information.columns", columns)
 
-    # 前のデータの形への答えは, 別の形のデータに使わない
+    # 前のデータの形への答えは別の形のデータに使わない
     forget_sets(updated, problem)
     forget_times(updated, problem)
     forget_columns(updated)
@@ -3349,7 +3349,7 @@ def value_array_findings(data: Any, ready: bool) -> list[dict]:
     数値の配列から 1 件に 1 つの値やクラスを当てる課題で, 正解の列が無いこと
     と, 入力に使わない配列を伝える関数
 
-    ML-EDA の気付きは, 組になる配列を正解と呼ぶので, 正解が列の課題では代わ
+    ML-EDA の気付きは組になる配列を正解と呼ぶので, 正解が列の課題では代わ
     りにこの文を使う
 
     Parameters
@@ -3410,7 +3410,7 @@ def lettered_columns(problem: dict, data: Any) -> list[str]:
     書いた式で使う列のうち, 数でなく, 種類ごとの番号も付けられない列の名前を返す
     関数
 
-    文として学ぶ列は, 数に直すと学べないので除く
+    文として学ぶ列は数に直すと学べないので除く
 
     Parameters
     ----------
@@ -3537,7 +3537,7 @@ def listed_message(listed: dict[str, dict], source: str) -> str:
                             for item in listed.values())]
     what = "と".join(whats)
     message = (
-        f"列 {'、'.join(listed)} の値 (例: {examples}) は、{what}のファイルの名"
+        f"列 {'、'.join(listed)} の値 (例: {examples}) は{what}のファイルの名"
         f"前のようです。表だけを入れたときは、{what}は読み込みません。ファイルが手"
         f"元にあり、{what}を式で使うなら、{table_way(listed, renamed)}"
     )
@@ -3631,11 +3631,11 @@ def data_findings(
         again = all(listed_kinds(data.frame[name]) for name in unread)
         found.append(finding(
             "warning", f"{PART}.compose.names",
-            f"式で使う列 {'、'.join(unread)} は、数の列ではありません。" + (
+            f"式で使う列 {'、'.join(unread)} は数の列ではありません。" + (
                 "データを入れ直すと、種類ごとに番号が付き、このまま使えます。"
                 if again else
-                "文字の列に番号を付けて使えるのは、同じ値が何度も出てきて、種類が "
-                f"2 から {MAX_NAMES:,} までの列です。日時の列などは、データの分"
+                "文字の列に番号を付けて使えるのは同じ値が何度も出てきて、種類が "
+                f"2 から {MAX_NAMES:,} までの列です。日時の列などはデータの分"
                 "析で数に直してください。文の中身を使うなら、公開の文のモデルの"
                 f"行「{TEXT_EXAMPLE}」を足して、式では T({unread[0]}) と書きます"
                 "。言語モデルに文として学ばせる列なら、「qa: 文 問いの列 に続けて"
@@ -3878,7 +3878,7 @@ def data_findings(
             raw.get("array_choice") or {}
         ).get("missed"):
             continue
-        # どの配列を使うかと, 求めたい配列は, 問いで選ぶ
+        # どの配列を使うかと, 求めたい配列は問いで選ぶ
         if item["code"] == "guessed_arrays" and is_composed(problem) and (
             sets_record(problem) is not None
         ):
@@ -4214,7 +4214,7 @@ def frames_text(problem: dict) -> Optional[str]:
             f"データの分析の段階で、分割を「{SPLIT_NAMES['time']}」にしてください"
         )
     message = (
-        f"分割の下書きは、{where}分けます。同じ計算の隣の時刻どうしはよく似てい"
+        f"分割の下書きは{where}分けます。同じ計算の隣の時刻どうしはよく似てい"
         "るので、学習用と検証用に分かれると、値が実際より良く出ます。"
     ) + (f"{aim}に分けるなら、{how}。" if how else "")
 
@@ -4320,7 +4320,7 @@ def matched_value(answer: Any, values: list[str]) -> Optional[str]:
     陽性クラスの答えと同じ値を, 目的の列の値から選ぶ関数
 
     学習のスクリプトの matched_name と同じ決まり (同じ文字が無ければ, 数と
-    して同じもの (1 と 1.0, 全角の数字). 01 と 1 は, 値に 0 で始まる番号が
+    して同じもの (1 と 1.0, 全角の数字). 01 と 1 は値に 0 で始まる番号が
     無いときだけ同じ)
 
     Parameters
@@ -4931,7 +4931,7 @@ def talk_findings(problem: dict, data: Any) -> list[dict]:
             or "理由を見て、データを直してください。"
         )
     first = "" if not lost else (
-        "使わない初めの行は、データの "
+        "使わない初めの行はデータの "
         f"{data.frame.index.get_loc(frame.index[min(lost)]) + 1:,} 行目です。"
     )
     found = [finding(level, f"{PART}.compose.names",
@@ -4962,19 +4962,19 @@ def talk_advice(tools: Any, frame: pd.DataFrame, fronts: dict) -> str:
         values = frame[column]
         if front is None and speaks_at(tools, values, 0, "assistant"):
             return (
-                f"列 {column} の会話は、assistant の発言から始まっています。そ"
+                f"列 {column} の会話は assistant の発言から始まっています。そ"
                 "の前の発言が別の列にあるなら、「会話 prompt に続けて "
                 f"{column}」のように、2 つの列をつないで書いてください。"
             )
         if front is None and speaks_at(tools, values, -1, "user"):
             return (
-                f"列 {column} の会話は、user の発言で終わっています。その答え"
+                f"列 {column} の会話は user の発言で終わっています。その答え"
                 f"が別の列にあるなら、「会話 {column} に続けて answer」のように"
                 "、2 つの列をつないで書いてください。"
             )
         if front is not None and speaks_at(tools, values, 0, "user"):
             return (
-                f"列 {column} の会話は、user の発言から始まっています。会話の全"
+                f"列 {column} の会話は user の発言から始まっています。会話の全"
                 f"体が入っているなら、{front} をつながずに「会話 {column}」と書"
                 "いてください。"
             )
@@ -5052,7 +5052,7 @@ def unwritten_result(problem: dict, source: str) -> Optional[dict]:
     except (ValueError, OSError, ImportError):
         return None
 
-    # 会話の行の列は, 会話の並びなら直す所が無い
+    # 会話の行の列は会話の並びなら直す所が無い
     talks, spoken = talking_columns(problem), import_eda().is_conversation
     nested = [column for column in nested_columns(data.frame, written)
               if column not in talks

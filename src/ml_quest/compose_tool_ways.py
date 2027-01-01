@@ -1,6 +1,6 @@
 # 役割「式で組み立てる」の, NumPy と PyTorch の関数のうち, 渡した引数で計算が変わるも
 # の (F.normalize の長さの下限, loss のまとめ方, torch.norm の p) を, 同じ値になる式
-# に直す部分. 書いていない引数は, 道具の既定の値で読む
+# に直す部分. 書いていない引数は道具の既定の値で読む
 import ast
 from typing import TYPE_CHECKING, Iterator, Mapping, Optional
 
@@ -62,7 +62,7 @@ NESTED = {**{name: name for name in (
     "sum", "mean", "prod", "max", "min", "logsumexp"
 )}, **FOLDS, "count": "sum", "count_nonzero": "sum"}
 
-# 長さ (ノルム) を求める関数. 2 つ目の引数は, ベクトルの長さの次数
+# 長さ (ノルム) を求める関数. 2 つ目の引数はベクトルの長さの次数
 LENGTHS = ("norm", "vector_norm")
 
 
@@ -531,7 +531,7 @@ def paired_text(
     確率か log の確率を渡す loss の, 同じ値になる書き方を返す関数
 
     式の ce, bce, kl は softmax や sigmoid に通す前の値を受け取る. 通した所まで含め
-    て書いてあれば, 通す前の値を渡す書き方にする. 確率だけを渡した loss は, log(0)
+    て書いてあれば, 通す前の値を渡す書き方にする. 確率だけを渡した loss は log(0)
     で勾配が計算できなくなることがあるので読まない
 
     Parameters

@@ -114,7 +114,7 @@ def test_matches_inference(
             "out_features: 1", "out_features: 3"
         ), encoding="utf-8")
 
-    # 足りない損が 0 の行は, 推論の段階と同じく足さない
+    # 足りない損が 0 の行は推論の段階と同じく足さない
     level = module.placed_levels(np.tile(np.arange(101.0, 200.0), (2, 1)), {
         "under_cost": np.array([0.0, 3.0]), "over_cost": np.ones(2),
         "stock": np.full(2, 20.0)
@@ -183,7 +183,7 @@ def test_rule_alone_is_not_good(
     tmp_path: Path, monkeypatch: Any, learns: bool
 ) -> None:
     """
-    何も学べていないモデルは, 行ごとの損に合わせて量を変えるだけでは緑に
+    何も学べていないモデルは行ごとの損に合わせて量を変えるだけでは緑に
     ならず, 学べたモデルは緑になることを確かめる関数
 
     Parameters
@@ -216,7 +216,7 @@ def test_rule_alone_is_not_good(
     assert code == 0 and verdict.measure == "decision"
     assert (verdict.level == "good") == learns
 
-    # 見出しと文は, いつも同じ行動をとる相手とは言わない
+    # 見出しと文はいつも同じ行動をとる相手とは言わない
     name = KIND_NAMES["no_prediction"]
     assert name in verdict.title and f"{name}とだけ比べて" in verdict.text
     assert "同じ行動" not in f"{verdict.title}{verdict.text}"
@@ -325,7 +325,7 @@ def test_left_rows_are_not_told_as_current() -> None:
     verdict = verdict_of([table("decision_test", [row])])
     assert verdict.level == "good"
     assert verdict.text.endswith(
-        "損得は、テスト用の 100 件のうち、80 件で数えました。数えていない 20 "
-        f"件は、{left}です。"
+        "損得はテスト用の 100 件のうち、80 件で数えました。数えていない 20 "
+        f"件は{left}です。"
     )
     assert "今のやり方とは" not in verdict.text

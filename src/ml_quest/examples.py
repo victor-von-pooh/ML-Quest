@@ -249,7 +249,7 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
         ("action.decision", {"type": "treat", "budget": 100}),
         ("information.known", ["age", "visits", "region"]),
         ("information.forbidden", ["used"]),
-        ("verification.success", "効果の上位から配った側は、無作為に"
+        ("verification.success", "効果の上位から配った側は無作為に"
                                  "配った側より購入が多く、配ったクーポンの数"
                                  "は 100 枚以下"),
     ],
@@ -279,8 +279,8 @@ EXAMPLES: dict[str, list[tuple[str, Any]]] = {
 }
 
 # データを入れる前から読み込みの名前を持つ問題の例 (ML-EDA の読み込みの名前).
-# 画像と音声の問題の例は, 開いた直後から画像か音声のフォルダとして扱い,
-# ファイル一覧の列を問わない. 音声は, 読み込みの名前から勧める同梱の例と
+# 画像と音声の問題の例は開いた直後から画像か音声のフォルダとして扱い,
+# ファイル一覧の列を問わない. 音声は読み込みの名前から勧める同梱の例と
 # レシピの下書きの特徴の抽出が決まる
 EXAMPLE_LOADERS = {
     "図形の写真の仕分け (自前の学習)": "image_folder",
@@ -322,7 +322,7 @@ def find_example(
     答えが合う最初の問題の例の名前を返す関数
 
     問題の例の名前は変わることがあるので, 問題の例を使うテストや画面の E2E
-    テストは, 名前を写さずに作り方, 役割, タスクの答えで問題の例を選ぶ
+    テストは名前を写さずに作り方, 役割, タスクの答えで問題の例を選ぶ
 
     例: 機械学習を使わない問題の例は find_example(None, None),
     一から学習する分類の問題の例は find_example("scratch", "predict",

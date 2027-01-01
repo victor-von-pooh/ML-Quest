@@ -27,7 +27,7 @@ MOST_FORMS = 20
 # たデータでは, もっと多くの件がそろう. ML-EDA の, 組にした音声の下書きと同じ
 COMMON_PART = 4
 
-# 縦横の比がこの割合より違う画像は, そろえると形がゆがむとみなす
+# 縦横の比がこの割合より違う画像はそろえると形がゆがむとみなす
 BENT_RATE = 0.02
 
 
@@ -64,7 +64,7 @@ def with_forms(data: Any, shapes: Optional[dict]) -> Optional[dict]:
     ) or not {*columns} <= {*data.frame.columns}:
         return shapes
 
-    # 読めなかった件は, 列が欠けている
+    # 読めなかった件は列が欠けている
     frame = data.frame.dropna(subset=columns)
     forms = counted_forms(frame, columns)
     own, traits = common_form(data.kind, forms), dict(shapes or {})

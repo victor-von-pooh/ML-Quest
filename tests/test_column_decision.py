@@ -39,7 +39,7 @@ def write_payoff_members(
         半々で決まる)
     change: Optional[str] = None
         duplicate は, 問い合わせが 5 回の行を, 防げる損だけ 7 大きくした
-        行として足す. missing は, 防げる損を全ての行で欠損にする
+        行として足す. missing は防げる損を全ての行で欠損にする
 
     Returns
     ----------
@@ -250,7 +250,7 @@ def test_payoff_decision_clear(tmp_path: Path, decision: dict) -> None:
     run = train_project(problem, tmp_path / "project", 0.25,
                         SHORT)
 
-    # 損得の列の値は, データセットの続けた月の数 (標準化した値) から戻す
+    # 損得の列の値はデータセットの続けた月の数 (標準化した値) から戻す
     dataset = load_dataset(tmp_path / "project" / "outputs" / "dataset")
     x, y = dataset.tensors("test")
     state = next(step for step in dataset.recipe["steps"]
@@ -265,7 +265,7 @@ def test_payoff_decision_clear(tmp_path: Path, decision: dict) -> None:
     actual = y == positive
 
     # モデルと 3 つの相手の値は, 全ての行で数え直した値と合う (予測を使わない
-    # 相手は, どの行の確率も学習用の解約の割合)
+    # 相手はどの行の確率も学習用の解約の割合)
     table = json.loads((run / "evaluations" / "decision_test.json")
                        .read_text(encoding="utf-8"))
     names = EVALUATION_COLUMN_NAMES["decision"]

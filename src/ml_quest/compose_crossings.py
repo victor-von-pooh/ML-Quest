@@ -115,7 +115,7 @@ def doubtful_pairs(
     """
     1 件に 1 つの数の表に軸を足したことに気付いていないかもしれない組を返す関数
 
-    M[None] - x[:, None] は, M がモデルの出力 (件数 x 1) なら, 軸の数が違っても 1
+    M[None] - x[:, None] は M がモデルの出力 (件数 x 1) なら, 軸の数が違っても 1
     件ずつの差になり, 大きさの食い違いとしては見つからない
 
     Parameters
@@ -278,7 +278,7 @@ def is_lined(
         and value_view(checker, item.value) == LINE for item in nodes
     )
 
-    # 1 件ずつの計算なら M のままで済む. 列を外して軸を足し直すのは, 全ての組を作
+    # 1 件ずつの計算なら M のままで済む. 列を外して軸を足し直すのは全ての組を作
     # るときだけ
     turned = last == 1 and FIXED not in views and any(
         is_stacked(item) and isinstance(item.args[0], ast.Subscript)
@@ -377,7 +377,7 @@ def crossed_message(
         f"{value_text(wide, shapes.tree(wide))} と "
         f"{value_text(column, shapes.tree(column))} "
     ) + (
-        f"は、軸の数が違います。{remade}" if remade else
+        f"は軸の数が違います。{remade}" if remade else
         f"の計算では、{name} の値を、行ごとに 1 つずつ使うのか、列ごとに 1 つずつ使"
         f"うのかが決まりません。行ごとなら {name}[:, None, 0]、列ごとなら "
         f"{name}[None, :, 0] と書いてください。"

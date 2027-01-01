@@ -49,13 +49,13 @@ SWOLLEN_TEXT = (
     "まとめて、1 件に 1 つの並びにしてください。"
 )
 
-# 点ごとに計算できない関数. 微分は, 並べた点の座標をたどれない
+# 点ごとに計算できない関数. 微分は並べた点の座標をたどれない
 UNSPREAD = ("d", "at", *DRAWS)
 
 # 件ごとの行列など, 軸が 2 つ以上ある値を点の数だけ並べるときの, 1 件の値の数の上限.
 # 学習の見本は 4 件をまとめて計算するので, メモリは 3 GB ほどになる. 立体では, 3 x 3
 # の行列が, 決まった細かさで 22 個まで, 一番細かくして 2 個まで. 件ごとの画像を並べ
-# る式は, ほとんどが超える
+# る式はほとんどが超える
 MOST_SPREAD = 24_000_000
 
 # 並べる値が多すぎるときに勧める, 立体や輪郭の細かさの下限
@@ -316,7 +316,7 @@ def unspread_text(
         )
         return message, ""
 
-    # 並べる値が多すぎるだけの式. 立体と輪郭は, 粗く分ければ計算できる
+    # 並べる値が多すぎるだけの式. 立体と輪郭は粗く分ければ計算できる
     given = (checker, item["formula"], places, takes)
     if {"rate", "path"} & {*item} or ranged_use(*given, most=None) is None:
         return mixed_places_text(places), ""
@@ -438,7 +438,7 @@ def taken_shapes(checker: "Checker", takes: list[str]) -> Shapes:
     Returns
     ----------
     shapes: Shapes
-        名前ごとの大きさ. 渡す名前の大きさは, 計算する式から先に決めておく
+        名前ごとの大きさ. 渡す名前の大きさは計算する式から先に決めておく
     """
     reading, data = checker.reading, checker.data
     shapes = Shapes(reading, data, OUTSIDE)
@@ -511,7 +511,7 @@ def ranged_config(reading: Reading, text: str) -> dict:
     範囲全体の図にした式の, 書き換える前の式と図の軸を, ML-Found の config の形にす
     る関数
 
-    ML-Found は, 見本の説明, 推論の結果の文, 図の横軸に使う
+    ML-Found は見本の説明, 推論の結果の文, 図の横軸に使う
 
     Parameters
     ----------
@@ -572,7 +572,7 @@ def ranged_note(reading: Reading, text: str) -> str:
     if isinstance(parsed(plain(reading, text)), ast.Compare):
         note += "条件を満たす所が 1、ほかが 0 です。"
     note += "".join(
-        f"{axis.title} は、範囲の真ん中の {(axis.low + axis.high) / 2:g} に決め"
+        f"{axis.title} は範囲の真ん中の {(axis.low + axis.high) / 2:g} に決め"
         "ます。" for axis in ranged.axes if axis.count == 1
     )
     if ranged.line and (
@@ -689,7 +689,7 @@ def row_text(checker: "Checker", shapes: Shapes, names: list[str]) -> str:
 
 class Opener:
     # 式の中の座標を並べた点に, データだけから決まる値を点の数だけ並べた値に替える
-    # 部分. 先頭の軸は, 件の数 x 点の数になる
+    # 部分. 先頭の軸は件の数 x 点の数になる
     def __init__(self, shapes: Shapes, axes: list[Axis], row: str,
                  names: SpreadNames, most: Optional[int]):
         # 名前ごとの大きさと, 件の数だけ値の並ぶ式と, 並べた値に付ける名前と, 並べ
@@ -950,7 +950,7 @@ class Opener:
         Returns
         ----------
         text: str
-            式. 件の数は, 計算に使うデータの行の数に合わせる
+            式. 件の数は計算に使うデータの行の数に合わせる
         """
         axis = self.axes[index]
         before, after = (
@@ -1034,7 +1034,7 @@ def spot_line(
         return [], ""
     tree = Renamed(bound).visit(copy.deepcopy(tree))
 
-    # 行ごとに引いた座標は, 引いた値の代わりに, 知りたい場所を渡す. 1 つでも測った
+    # 行ごとに引いた座標は引いた値の代わりに, 知りたい場所を渡す. 1 つでも測った
     # 値を渡す行では, 計算に要る全ての値を渡す
     spots = [*dict.fromkeys(bound.values())]
     drawn = [name for name in spots if name in rows]

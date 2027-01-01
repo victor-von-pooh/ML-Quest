@@ -1,7 +1,7 @@
 """
 式で組み立てる課題で求めた値が, 書いた範囲の端で止まったかを数える
 
-「x: 求める 8, -1..1」の範囲は, 答えの下限と上限になる. 範囲が狭すぎると, 求め
+「x: 求める 8, -1..1」の範囲は答えの下限と上限になる. 範囲が狭すぎると, 求め
 た値は端で止まり, 範囲の外にもっと良い値があることに気付けない. 端にあるのが正
 しい課題も多いので, ここでは個数を数えるだけにする. 伝える文は
 ml_quest.composed が持つ
@@ -186,7 +186,7 @@ def counts_at_ends(
             tuple(math.log(part) if part > 0 else -math.inf for part in value)
             for value in values
         ]
-    # 整数は, 端の隣の値と混ざらないようにちょうどで比べる
+    # 整数は端の隣の値と混ざらないようにちょうどで比べる
     margin = 0.0 if item.get("integer") else END_SHARE * (high - low)
     movable = movable_ends(item)
     at_low = sum(min(value) <= low + margin for value in values)

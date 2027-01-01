@@ -1,5 +1,5 @@
 # 部品の組で組み立てる学習のスクリプトに差す, 出力の部品と作り方の部品.
-# 部品は, 学習のスクリプトに書き出すコードの文と, 名乗りの値の組として持つ.
+# 部品は学習のスクリプトに書き出すコードの文と, 名乗りの値の組として持つ.
 # 部品どうしは互いを見ず, 骨 (assembly.py) の決まった口と入口だけで受け渡し
 from string import Template
 from typing import Any, Optional, cast
@@ -19,7 +19,7 @@ from ml_quest.skeleton import (
 )
 
 # 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
-# 口は, 出力が tensor 1 つでない部品, 何度もモデルを呼ぶ部品, 件ごとの比で
+# 口は出力が tensor 1 つでない部品, 何度もモデルを呼ぶ部品, 件ごとの比で
 # 数える指標の部品も, 骨に手を入れずに差せる形
 # - VERDICT_NOTE: 判定の表の説明に足す, 指標の無い行の文
 # - output_width(dataset, inputs): 出力の大きさ (最後の次元の大きさ) の
@@ -29,7 +29,7 @@ from ml_quest.skeleton import (
 # - train_target(y, state): loss に渡す正解の tuple (文の番号の並びと長さの
 #   ような 2 つ以上も可. 骨の Step の受け方は x, *targets)
 # - forward(model, x, targets, state): 学習の 1 バッチのモデルの呼び方
-#   (1 語ずつ出す文は, 教師の並びをずらした入力)
+#   (1 語ずつ出す文は教師の並びをずらした入力)
 # - predict(model, x, state): 予測のモデルの呼び方 (1 語ずつ出す文は,
 #   greedy で何度も呼ぶ形)
 # - batch_values(output, targets, state): 1 バッチの loss と記録する指標
@@ -74,7 +74,7 @@ OUTPUT_PORTS = (
 #   (dataset.tensors の 2 つ目). 時間の区間は分割の表の区間の秒を数える
 #   (学習の正解は刻みにした tensor で, 数える正解とは違うため)
 # - bundle_decision(dataset, decision): 推論パッケージに渡す意思決定. 既定は
-#   問題の設定のまま. クラスは, 陽性クラスを推論パッケージのクラスで
+#   問題の設定のまま. クラスは陽性クラスを推論パッケージのクラスで
 #   書き直す
 # - column_names(dataset, count): 判定の表の列の名前. 既定はデータセットの
 #   正解の列の名前. 数値の配列は正解の列が 1 つで, 判定はチャンネルごと
@@ -126,7 +126,7 @@ SMALLEST_SHARE = 1e-12
 
 # 判定の表の, 指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、モデルが当てた行の数 (correct) と、学習用の最頻値を"
+    "指標の無い行はモデルが当てた行の数 (correct) と、学習用の最頻値を"
     "常に返すモデルが当てた行の数 (trivial_correct) です。"
 )
 
@@ -178,7 +178,7 @@ def target_state(
     ValueError
         陽性クラスがどのクラスかを決められない場合
     """
-    # 陽性クラスは, 推測で数えずに学習の前に止める
+    # 陽性クラスは推測で数えずに学習の前に止める
     reason = read_positive(dataset)[2]
     if reason is not None:
         raise ValueError(reason)
@@ -606,7 +606,7 @@ def save_tables(
     2 クラスで陽性クラスが分かるとき, 正解と答えの組ごとの行の数を,
     見逃しと空振りの表 (evaluations/outcomes_<分割>.json. 1 行) に書く関数
 
-    答えは, 問題の損得から決めた境目 (THRESHOLD) があれば陽性クラスの
+    答えは問題の損得から決めた境目 (THRESHOLD) があれば陽性クラスの
     確率と境目で決め, 無ければ予測が最も大きいクラスにする
 
     Parameters
@@ -738,7 +738,7 @@ RECORDED = $recorded
 
 # 判定の表の, 指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、モデルの絶対誤差が相手 (学習用の平均値、中央値、"
+    "指標の無い行はモデルの絶対誤差が相手 (学習用の平均値、中央値、"
     "最頻値を常に返すモデル) より小さい行 (better_rows) と大きい行 "
     "(worse_rows) の数です。正解の列が複数なら、行ごとの列の平均の誤差で"
     "学習用の列ごとの平均値と比べます。"
@@ -1379,7 +1379,7 @@ ANSWER_CHARS = 30
 
 # 判定の表の指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、誤った文字の数がモデルのほうが少ない文の数 "
+    "指標の無い行は誤った文字の数がモデルのほうが少ない文の数 "
     "(better_rows) と多い文の数 (worse_rows) です。"
 )
 
@@ -1531,7 +1531,7 @@ def unwritten_tokens(
     """
     学習済みのモデルが選ばない番号から, 学習用の正解の文に出てくるものを除く関数
 
-    Whisper は, 話した言葉を書くときに要らない記号 (かっこ, 引用符, 等号など)
+    Whisper は話した言葉を書くときに要らない記号 (かっこ, 引用符, 等号など)
     を選ばない番号に入れている. 除かないと, プログラムや SVG のように記号を
     含む文を, 正しく学んだモデルでも書けない
 
@@ -1615,11 +1615,11 @@ def target_state(
         語彙の数 (width), tokenizer の名前とバージョン (model,
         revision), tokenizer, 戻し方 (decoding), 学習しない相手の答え
         (answer), 正解の文が空白で単語に区切られているか (spaced.
-        spaced_texts). autoregressive は, 始まりの番号 (prefix. ML-EDA が
+        spaced_texts). autoregressive は始まりの番号 (prefix. ML-EDA が
         tokenizer の先頭の番号か, モデルの設定の始まりの番号 start から
         決めたもの), 終わりの番号 (eos), 選ばない番号 (suppress. 学習用の
         正解に出てくるものは除く. begin_suppress は最初の 1 語だけ), 生成
-        する番号の数 (steps) も. ctc は, 空白の番号 (blank), 分割ごとの
+        する番号の数 (steps) も. ctc は空白の番号 (blank), 分割ごとの
         1 件ごとに要る出力の刻みの数 (needs. ctc_needs), 空の prefix と
         None の eos も
 
@@ -1660,7 +1660,7 @@ def target_state(
             state["suppress"], y_train, len(state["prefix"])
         )
 
-    # 学習しない相手は, 学習用で最も多い正解の文を常に返すモデル. WER を
+    # 学習しない相手は学習用で最も多い正解の文を常に返すモデル. WER を
     # 参考に足すかも, 同じ学習用の正解の文で決める
     texts = target_texts(y_train, state)
     state["answer"] = text_rivals(texts)
@@ -2470,7 +2470,7 @@ def steps_problem(
                    "要るため). データの分析の段階で, 特徴の抽出の秒を長く"
                    "するか, 長い文の件を除いてください")
         return problem, []
-    notes = [f"{CTC_SPLITS[split]}の {count} 件は, 正解の文を出すのに出力の"
+    notes = [f"{CTC_SPLITS[split]}の {count} 件は正解の文を出すのに出力の"
              f"刻み {steps} では足りません. その件の loss は 0 として "
              f"{split}/loss に入り, CER には正解と違う文として入ります"
              for split, count in short.items() if count]
@@ -2604,7 +2604,7 @@ def bundle_options(state: dict) -> dict:
     ----------
     options: dict
         ML-Inference の make_bundle の form と inputs (データの入力は件の
-        中身). autoregressive は, 教師の並びを始まりの番号から渡し,
+        中身). autoregressive は教師の並びを始まりの番号から渡し,
         procedure (手順, 生成する番号の数, 種, 終わりの番号と選ばない
         番号) を足す. ctc は手順を持たず (入力にそろう出力), 出力の設定
         output_options に空白の番号 (blank) を足す
@@ -2666,7 +2666,7 @@ FRAME_WEIGHTS: dict = {}
 
 # 判定の表の指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、誤った秒がモデルのほうが短い件の数 (better_rows) と"
+    "指標の無い行は誤った秒がモデルのほうが短い件の数 (better_rows) と"
     "長い件の数 (worse_rows) です。"
 )
 
@@ -2760,7 +2760,7 @@ def target_state(
         "source_step": float(frames["step"]),
     }
 
-    # 学習しない相手は, 学習用で半分以上の刻みで立つクラスごとに, 音声の
+    # 学習しない相手は学習用で半分以上の刻みで立つクラスごとに, 音声の
     # 全体をそのクラスの区間にするモデル (区間は重なってよい). そのような
     # クラスが無ければ, 区間を出さないモデル
     share = y_train.double().mean(dim=(0, 1))
@@ -3387,7 +3387,7 @@ def check_output(
                    "ください")
         return problem, {}
 
-    # 1 刻みの秒は, そろえた秒を出力の刻みの数で割った値 (整数の標本の数で
+    # 1 刻みの秒はそろえた秒を出力の刻みの数で割った値 (整数の標本の数で
     # 割り切れるとは限らない). 境目と除く秒は config (無ければ既定)
     step = state["seconds"] / shape[1]
     threshold, min_seconds = segment_settings(cfg)
@@ -3472,7 +3472,7 @@ INPUT_RIVAL = "入力をそのまま返すモデル"
 
 # 判定の表の指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、SI-SDR がモデルのほうが高い件の数 (better_rows) と"
+    "指標の無い行は SI-SDR がモデルのほうが高い件の数 (better_rows) と"
     "低い件の数 (worse_rows) です。"
 )
 
@@ -4023,7 +4023,7 @@ PATH_COLUMN = "path"
 
 # 判定の表の指標の無い行の説明
 VERDICT_NOTE = (
-    "指標の無い行は、モデルの誤差が相手より小さい件の数 (better_rows) と"
+    "指標の無い行はモデルの誤差が相手より小さい件の数 (better_rows) と"
     "大きい件の数 (worse_rows) です。"
 )
 
@@ -4446,7 +4446,7 @@ def item_values(
     ----------
     values: tuple[np.ndarray, np.ndarray]
         1 件ごとの分子 (rmse は位置ごとの二乗誤差の平均, 他は指標の値) と
-        分母 (1. 相対 L2 誤差は, 正解が全て 0 で求められない件だけ 0). 列は
+        分母 (1. 相対 L2 誤差は正解が全て 0 で求められない件だけ 0). 列は
         チャンネルごと. 相対 L2 誤差と, チャンネルが 1 つか 9 つ以上の配列は
         全てのチャンネルをまとめた 1 列
     """
@@ -4625,7 +4625,7 @@ def marked_rows(
     needless = needless_channels(dataset, split, state)
     marked = [{**row, "reason": needless[row["column"]]}
               if row.get("column") in needless else row for row in rows]
-    note = "".join(f"{name} は、{reason}" for name, reason in needless.items())
+    note = "".join(f"{name} は{reason}" for name, reason in needless.items())
 
     return marked, note
 
@@ -5504,11 +5504,11 @@ def header_counts(
     パラメータを比べ, 読んだ重みに無いキーと形の違うキーの数を返す関数
 
     組み立てたモデルは transformers の読み込みの情報を残さないので, 重みを
-    読み直さずに見出しのキーと形だけで比べる. 見出しのキーは, transformers
+    読み直さずに見出しのキーと形だけで比べる. 見出しのキーは transformers
     が読むときと同じ付け替え (古い名前, 本体の前に付く名前) でモデルのキーに
     そろえる. 付け替えた後の同じ名前に見出しのキーが 2 つ以上集まるキー
     (複数の重みを 1 つにまとめて読むキー) は形を比べない. 同じ重みを共有
-    するキーは, 共有の相手が読めていれば足りないとしない
+    するキーは共有の相手が読めていれば足りないとしない
 
     Parameters
     ----------
@@ -5588,7 +5588,7 @@ def compared_keys(inner: Any, shapes: dict) -> tuple[int, int]:
 
     # 足りないキー (共有の相手が読めたものと, 保存しない決まりのキーを
     # 除く) と形の違うキー. 保存しない決まりのキー (Marian の位置の埋め込み
-    # など) は, 読むたびに同じ値を作り直すので重みのファイルに無い
+    # など) は読むたびに同じ値を作り直すので重みのファイルに無い
     loaded = {state[key].data_ptr() for key in state if key in found}
     unsaved = set(getattr(inner, "_keys_to_ignore_on_save", None) or ())
     missing = [key for key in state
@@ -5703,7 +5703,7 @@ def spaced_texts(texts: list) -> bool:
 
     学習用の分割の正解の文で決める. 言語の名前はレシピに無いことがあり,
     文そのものを見れば言語によらず同じ決め方ができるため. テスト用の正解
-    で決めないのは, 判定に使う分割を見て数える指標を変えないため. 空白で
+    で決めないのは判定に使う分割を見て数える指標を変えないため. 空白で
     区切る言語でも 1 語の文は空白を含まないので, 空白を含む文が 1 つでも
     あれば区切るとはしない. 空でない文のうち, 前後を除いて空白を含む文が
     SPACED_SHARE 以上なら区切るとする (日本語の文に英語の語が混じって
@@ -5845,7 +5845,7 @@ def based_code(problem: dict, output: str) -> str:
 
     学習する範囲を決める関数は今のテンプレート (skeleton.py の BASED_STEP) と同じ
     ものを書き, 決まった口と微調整の前のモデルを数える関数を続ける. 頭だけ
-    学習したモデルは, 学習済みの本体の後ろに新しい頭を置く出力の部品
+    学習したモデルは学習済みの本体の後ろに新しい頭を置く出力の部品
     (HEAD_RIVAL_OUTPUTS) で, 作り方が一部か全体の微調整のときだけ作る
 
     Parameters
@@ -5987,7 +5987,7 @@ def segments_data_lines(stages: dict) -> list[str]:
     based = stages["assembly"]["method_part"] == "based"
     lines = [
         f"    - 目的変数 (区間の列): `{stages['data']['target']}`, タスク: "
-        "`none`. 区間の列は, 音声のフォルダの区間の表 `segments.csv` (列 "
+        "`none`. 区間の列は音声のフォルダの区間の表 `segments.csv` (列 "
         "`file_name`, `start`, `end`, `label`. 秒) から読み込みが作る",
         ("    - 正解の手順 (`target_steps`): `segment_frames` で区間を"
          "刻みごとのクラスにする (刻みの秒は `step`). 刻みはモデルの出力の"
@@ -6171,13 +6171,13 @@ output:
 
 
 # ARRAY_CODE の, 正解が実数か複素数かで替わる所 (1 つ目が実数, 2 つ目が
-# 複素数). 複素数の正解は, 位相が変わらないように平均を引かずに標準化し,
+# 複素数). 複素数の正解は位相が変わらないように平均を引かずに標準化し,
 # 誤差は差の大きさで数える
 ARRAY_TARGET_PIECES = {
     "complex_note": ("", """
 # 正解は複素数 (complex64). 標準化では, 位相が変わらないように平均を引かない
 # (center は 0. scale は標準偏差の代わりに, 大きさの二乗平均平方根 (RMS)).
-# 誤差は, 予測と正解の差の大きさで数える (大きさの二乗は, 実部の差の二乗と
+# 誤差は予測と正解の差の大きさで数える (大きさの二乗は, 実部の差の二乗と
 # 虚部の差の二乗の和)"""),
     "kind": ("float32", "complex64"),
     "read_target": ("y.float()", "y.to(torch.complex64)"),
@@ -6372,15 +6372,15 @@ def array_data_lines(stages: dict) -> list[str]:
         字下げした箇条の行 (正解の配列, 1 件ごとの前処理, 正解の手順,
         分け方)
     """
-    # 複素数の配列は, 位相が変わらないように大きさだけをそろえる
+    # 複素数の配列は位相が変わらないように大きさだけをそろえる
     given, target = array_complex(stages)
-    standard = (" (複素数の入力は, 位相が変わらないように平均を引かず, "
+    standard = (" (複素数の入力は位相が変わらないように平均を引かず, "
                 "大きさの二乗平均平方根 (RMS) で割る)" if given else "")
     scale = ("大きさの二乗平均平方根 (RMS) で割って行う (位相が変わらない"
              "ように平均は引かない)" if target else "平均と標準偏差で行う")
     lines = [
         f"    - 目的変数 (正解の配列): `{stages['data']['target']}`, "
-        "タスク: `regression`. 入力と正解は, 1 つの `.npz` の 2 つの配列 "
+        "タスク: `regression`. 入力と正解は 1 つの `.npz` の 2 つの配列 "
         "(先頭の軸が件) か, フォルダの `inputs` と `targets` に置いた同じ"
         "名前の `.npy` (1 件 1 ファイル) で用意する",
         ("    - 1 件ごとの前処理 (`item_steps`): `standardize_array` で入力を"
@@ -6438,7 +6438,7 @@ def array_model_text(stages: dict) -> str:
             f" にし, 出力を正解と同じ形の, 標準化した{kinds[1]}にしたモデルを"
             "組み, `models/model.yaml` に置く (train.py と推論パッケージが"
             f"元の単位に戻す). 同梱の例から始められる ({names}). 例の大きさ"
-            "は, ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
+            "は ML-ModelControl の `array_values` に例の名前と 1 件の入力と"
             "正解の形を渡し, 返った値を `adapt_example` に渡して合わせる. "
             f"{added}空間が 3 次元の配列, 入力と正解で空間の次元の数が違う"
             "配列 (1 件に 1 つの値から場を出す, 2 次元の場から 1 次元の並びを"
@@ -6552,7 +6552,7 @@ def text_model_text(stages: dict) -> str:
             "並び) にし, 出力を語彙ごとの logits にしたモデルを組み, "
             "`models/model.yaml` に置く"
             + (f". 同梱の例 `{example}` から始められる" if example else "")
-            + (". 例の `model_name` は, 正解の文の手順の `model` と同じ名前に"
+            + (". 例の `model_name` は正解の文の手順の `model` と同じ名前に"
                "替える" if writer_of(stages) is not None else ""))
 
     # 戻し方 ctc の例があれば, CTC の頭を持つ学習済みのモデルの組み方も
@@ -6580,7 +6580,7 @@ def text_model_text(stages: dict) -> str:
 # 指標, form は推論パッケージの出力の形 (ML-Inference の FORM_NAMES),
 # imports は学習のスクリプトがライブラリから読む名前, 任意の pandas は学習の
 # スクリプトで pandas を pd として読み込むか, code はコードを作る
-# 関数, size は README の出力の大きさの文を作る関数. 任意の ports は, 定め
+# 関数, size は README の出力の大きさの文を作る関数. 任意の ports は定め
 # なくてよい口 (OPTIONAL_PORTS) のうち部品が定めるもの. 任意の selectable は
 # 最良を選ぶ指標に選べる指標 (無ければ metrics. metrics に無い指標を選ぶと,
 # 判定は metrics の先頭で数える), data_lines と model_text は README の

@@ -33,7 +33,7 @@ PARTS = {"encoder": (IMAGE, LATENT), "decoder": (LATENT, IMAGE)}
 LATENT_SAMPLE = "madebyollin/taesd"
 
 # 公開されているモデルの名前から分かる種類. 上から順に探す. 名前で分からないも
-# のは, 入れたデータで決める. 文の特徴を取り出すために公開されたモデルには, 言語モ
+# のは入れたデータで決める. 文の特徴を取り出すために公開されたモデルには, 言語モ
 # デルの名前も入っていることがある (Qwen3-Embedding など) ので, 先に探す
 FAMILIES = tuple((name, re.compile(
     rf"(?:^|[_.-])(?:{words})(?![^\W\d_])", re.IGNORECASE
@@ -151,7 +151,7 @@ def settle_ready(
     学習済みのモデルの行ごとに, 言語モデル, 画像のモデル, 音のモデル, 文のモデル,
     VAE のどれかを決める関数
 
-    画像と音のモデルは, 書かなければ固定する. 配られた特徴をそのまま使う課題が
+    画像と音のモデルは書かなければ固定する. 配られた特徴をそのまま使う課題が
     多く, 固定した特徴は 1 回だけ計算すればよいため. 文のモデルと VAE はいつも固
     定する
 
@@ -194,7 +194,7 @@ def settle_ready(
             # 言語モデルとしての直し方まで伝えないように, 種類を残す
             network["reads"] = family
             faults.append((name, (
-                f"{place} は、{UNUSABLE[family]}モデルです。{OTHER_MODELS}" + (
+                f"{place} は{UNUSABLE[family]}モデルです。{OTHER_MODELS}" + (
                     "潜在表現の中で画像の生成を学ぶなら、「"
                     f"{LATENT_EXAMPLE}」のように VAE を書いてください。"
                     if family == "scenery" else ""
@@ -224,12 +224,12 @@ def settle_ready(
                 reading.models[name].pop("checkpointing", None)
         elif network.pop("whole", False):
             faults.append((name, (
-                "「全体」を付けられるのは、画像と音のモデルだけです。"
+                "「全体」を付けられるのは画像と音のモデルだけです。"
                 f"{place} は言語モデルなので、「全体」を消してください。"
             )))
         elif "layer" in network:
             faults.append((name, (
-                "層の番号を書けるのは、画像、音、文の特徴を取り出すモデルだけで"
+                "層の番号を書けるのは画像、音、文の特徴を取り出すモデルだけで"
                 f"す。{place} は続きを書く言語モデルで、続きを最後の層の値から決"
                 f"めるので、「, 層 {network['layer']}」を消してください。"
             )))
@@ -262,13 +262,13 @@ def latent_fault(
     network, part = reading.networks[name], reading.networks[name].get("part")
     if family != LATENT:
         message = (
-            f"「{part}」を付けられるのは、画像と潜在表現の間を行き来するモデル "
+            f"「{part}」を付けられるのは画像と潜在表現の間を行き来するモデル "
             f"(VAE) だけです。{place} は VAE ではないので、「, {part}」を消す"
             f"か、{LATENT_SAMPLE} のような VAE を書いてください。"
         )
     elif not part:
         message = (
-            f"{place} は、画像と潜在表現の間を行き来するモデル (VAE) です。画像"
+            f"{place} は画像と潜在表現の間を行き来するモデル (VAE) です。画像"
             "を潜在表現に移すなら「, encoder」、潜在表現を画像に戻すなら「, dec"
             "oder」を、行の終わりに付けてください。両方を使うなら、2 行に分けて"
             "書きます。"
@@ -281,12 +281,12 @@ def latent_fault(
         )
     elif network.pop("whole", False):
         message = (
-            "「全体」を付けられるのは、画像と音の特徴を取り出すモデルだけです。"
+            "「全体」を付けられるのは画像と音の特徴を取り出すモデルだけです。"
             f"{place} は VAE なので、「全体」を消してください。"
         )
     elif "layer" in network:
         message = (
-            "層の番号を書けるのは、画像、音、文の特徴を取り出すモデルだけです。"
+            "層の番号を書けるのは画像、音、文の特徴を取り出すモデルだけです。"
             f"{place} は VAE なので、「, 層 {network['layer']}」を消してください"
             "。"
         )
@@ -325,7 +325,7 @@ def feature_kind(shapes: Shapes, node: ast.AST) -> str:
     公開のモデルの, 音の刻みか画像の位置ごとの特徴から計算した値の, 軸の並びを
     返す関数
 
-    default_spec は, 2 つの軸のうち大きい方を, 刻みか位置が並ぶ軸とみなす. 特徴
+    default_spec は 2 つの軸のうち大きい方を, 刻みか位置が並ぶ軸とみなす. 特徴
     の数の方が大きいことも多いので, 式から決めて伝える
 
     Parameters
@@ -358,7 +358,7 @@ def feature_kind(shapes: Shapes, node: ast.AST) -> str:
         kind = ""
     else:
         # 位置ごとの計算では, 並びの分かる値にそろえる. 長さ 1 の軸を残してまと
-        # めた値などは, 並びが分からなくてもよい
+        # めた値などは並びが分からなくてもよい
         parts = node.args if called else ast.iter_child_nodes(node)
         kinds = {feature_kind(shapes, item) for item in parts} - {""}
         kind = kinds.pop() if len(kinds) == 1 else ""
@@ -437,7 +437,7 @@ def public_message(
             given in others and given in data
         ):
             message = (
-                f"{name} は{reader}なので、{given} は渡せません。渡せるのは、"
+                f"{name} は{reader}なので、{given} は渡せません。渡せるのは"
                 f"{word}のデータか、式で作った{word}だけです。"
             )
             return message
@@ -484,7 +484,7 @@ def letters_message(reading: Reading, name: str, given: str) -> str:
         直す所の文
     """
     message = f"{name} は文のモデルなので、{given} は渡せません。" + (
-        "渡せるのは、文字の列を 1 つだけです: "
+        "渡せるのは文字の列を 1 つだけです: "
         f"{'、'.join(spoken(reading)[:SHOWN_NAMES])}。" if spoken(reading)
         else "渡せるのは文字の列だけですが、入れたデータには見つかりません。画像"
         "や音に文を付けるなら、フォルダの直下に表 metadata.csv を置き、列 file_n"
@@ -547,14 +547,14 @@ def sound_message(sizes: Shapes, name: str) -> str:
         ):
             continue
         message = (
-            f"音のモデル {name} に渡せるのは、1 チャンネルの波形だけです。"
+            f"音のモデル {name} に渡せるのは 1 チャンネルの波形だけです。"
             f"{text} の 1 件の形は違います。"
         )
         if len(shape) == 3 and isinstance(shape[1], int) and (
             shape[1] <= CHANNELS
         ):
             message = (
-                f"音のモデル {name} に渡せるのは、1 チャンネルの波形だけです。"
+                f"音のモデル {name} に渡せるのは 1 チャンネルの波形だけです。"
                 f"{text} のチャンネルの数は {shape[1]} です。「mean({text}, dim"
                 "=1)」のように、1 つにまとめて渡してください。"
             )
@@ -584,7 +584,7 @@ def latent_message(sizes: Shapes, name: str) -> str:
         shape = sizes.tree(tree)
         if shape is not None and len(shape) != 4:
             message = (
-                f"{name} に渡せるのは、潜在表現 (チャンネル x 高さ x 幅) を何件"
+                f"{name} に渡せるのは潜在表現 (チャンネル x 高さ x 幅) を何件"
                 f"か並べたものだけです。{ast.unparse(tree)} の形は違います。"
             )
             return message
@@ -607,7 +607,7 @@ def picture_message(sizes: Shapes, name: str) -> str:
     ----------
     message: str
         直す所の文 (合っているか, 分からなければ空). 高さと幅がモデルに合うか
-        は, モデルを読む学習のコードが確かめる
+        はモデルを読む学習のコードが確かめる
     """
     for tree in [tree for given in passed_trees(sizes.reading, name)
                  for tree in given]:
@@ -622,12 +622,12 @@ def picture_message(sizes: Shapes, name: str) -> str:
             )
         elif len(shape) != 4:
             message = (
-                f"画像のモデル {name} に渡せるのは、画像 (色 x 高さ x 幅) だけ"
+                f"画像のモデル {name} に渡せるのは画像 (色 x 高さ x 幅) だけ"
                 f"です。{text} の 1 件の形は違います。"
             )
         elif isinstance(shape[1], int) and shape[1] != 3:
             message = (
-                f"画像のモデル {name} が受け取るのは、赤、緑、青の 3 つの色の画"
+                f"画像のモデル {name} が受け取るのは赤、緑、青の 3 つの色の画"
                 f"像です。{text} の色の数は {shape[1]} です。" + (
                     f"灰色の画像なら、「cat({text}, {text}, {text}, dim=1)」の"
                     "ように、同じ値を 3 つ並べて渡してください。"
@@ -655,7 +655,7 @@ def image_side(place: str) -> int:
     ----------
     side: int
         名前の終わりの方の 3 桁の数 (vit-base-patch16-384 なら 384. resnet-152
-        のような層の数は, 区切りの 14 でも 16 でも割れないので読まない)
+        のような層の数は区切りの 14 でも 16 でも割れないので読まない)
     """
     name = place.rstrip("/").rsplit("/", 1)[-1]
     sides = [side for side in map(int, re.findall(r"[-_](\d{3})(?!\w)", name))
@@ -677,7 +677,7 @@ def latent_size(shape: Optional[list]) -> list[int]:
     Returns
     ----------
     size: list[int]
-        高さと幅 (今の大きさに一番近い, VAE が読める大きさ. 大きい画像は, 縦横
+        高さと幅 (今の大きさに一番近い, VAE が読める大きさ. 大きい画像は縦横
         の比を保って縮める)
     """
     sides = (shape or [])[1:]
@@ -781,7 +781,7 @@ def fed_names(reading: Reading, kind: str) -> dict[str, dict]:
     fed: dict[str, dict] = {}
 
     # 特徴のモデルは自分で大きさを合わせられるので, VAE か, 大きいモデルを先に見
-    # る (渡す画像は, 先に見つけた方に合わせる)
+    # る (渡す画像は先に見つけた方に合わせる)
     sides = own_sides(reading)
     for name in sorted(public_names(reading, kind), key=lambda name: (
         "part" not in reading.networks[name], -sides.get(name, 0)
@@ -817,7 +817,7 @@ def fitting_steps(
     ----------
     steps: list[dict]
         ML-EDA の手順 (その種類のモデルが無いか, もうそろっていれば空). 音の周波
-        数は, 元の音と同じでも書く. 学習のコードがこの手順から読み, モデルに合う
+        数は元の音と同じでも書く. 学習のコードがこの手順から読み, モデルに合う
         かを確かめるため
     """
     if not public_names(reading, kind):
@@ -887,7 +887,7 @@ def fitting_text(
         )
         texts.append(
             ("" if drafted else
-             f"公開の画像のモデル {models} に渡せるように、画像は、{size}「"
+             f"公開の画像のモデル {models} に渡せるように、画像は{size}「"
              f"{COLOR_STEP}」で 3 つの色にそろえてください。")
             + "値の範囲は学習のコードがモデルに合わせるので、「画素の正規化」と"
             "「学習済みのモデルの画像の前処理」は足さないでください。" + (
@@ -900,17 +900,17 @@ def fitting_text(
     if models and sound in names:
         texts.append(
             ("" if drafted else
-             f"公開の音のモデル {models} に渡せるように、音声は、「リサンプリン"
+             f"公開の音のモデル {models} に渡せるように、音声は「リサンプリン"
              f"グ」で {SOUND_RATE:,} Hz に、「チャンネル数の統一」で 1 チャンネ"
              "ルにそろえてください。長さが違う音声があれば、「長さの統一」も足し"
              "てください。")
-            + "「学習済みのモデルの特徴の抽出」は、学習のコードが行うので足さないでく"
+            + "「学習済みのモデルの特徴の抽出」は学習のコードが行うので足さないでく"
             "ださい。"
         )
 
     # 画像や音と組にした配列の形は, 手順で変えられない
     texts += [
-        f"{name} は、" + (
+        f"{name} は " + (
             f"3 x {side} x {side} の形" if side and not fitted else
             "3 x 高さ x 幅の形" if side else
             f"3 x 高さ x 幅 (高さと幅は {LATENT_STEP} の倍数) の形"
@@ -919,7 +919,7 @@ def fitting_text(
         if name in names and name != picture and name not in files
     ]
     texts += [
-        f"{name} は、{SOUND_RATE:,} Hz の 1 チャンネルの波形で、値が -1 から 1 "
+        f"{name} は {SOUND_RATE:,} Hz の 1 チャンネルの波形で、値が -1 から 1 "
         "の配列にしておいてください。" for name in fed_names(reading, SOUND)
         if name in names and name != sound and name not in files
     ]
@@ -952,7 +952,7 @@ def kept_text(reading: Reading) -> str:
         f"{'、'.join(fixed)} は配られた重みのまま使い、学習では変えません (言語"
         "モデルと違い、何も書かなければ固定します)。変えるなら、行の終わりに「"
         ", LoRA 8」を足してください。" if fixed else "",
-        f"{'、'.join(tuned)} は、配られた重みを残したまま、足した小さな重み (Lo"
+        f"{'、'.join(tuned)} は配られた重みを残したまま、足した小さな重み (Lo"
         "RA) だけを学習します。" if tuned else "",
         f"{'、'.join(settled)} は配られた重みのまま使い、学習では変えません。"
         if settled else ""
@@ -961,6 +961,6 @@ def kept_text(reading: Reading) -> str:
         layer = reading.networks[name].get("layer")
         if layer is not None:
             place = f"{layer} 番目の層" if layer else "最初の層に入る前"
-            text += f"{name} が出すのは、{place}の特徴です。"
+            text += f"{name} が出すのは{place}の特徴です。"
 
     return text

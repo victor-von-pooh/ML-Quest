@@ -71,7 +71,7 @@ def spelled_logic(checker: "Checker", text: str) -> str:
 
 def combined(node: ast.AST) -> list[ast.expr]:
     """
-    かつ, または, 否定で組み合わせた 1 つずつを返す関数
+    かつ, または否定で組み合わせた 1 つずつを返す関数
 
     Parameters
     ----------
@@ -103,7 +103,7 @@ def is_logic(node: ast.AST) -> bool:
     Returns
     ----------
     logic: bool
-        違うかを比べる式か, かつ, または, 否定なら True
+        違うかを比べる式か, かつ, または否定なら True
     """
     logic = bool(combined(node)) or isinstance(node, ast.Compare) and (
         len(node.ops) == 1 and isinstance(node.ops[0], ast.NotEq)
@@ -205,7 +205,7 @@ def spliced(source: str, node: ast.AST) -> str:
     text: str
         式
     """
-    # 構文木の位置は, 文字でなく UTF-8 のバイトで数えた数
+    # 構文木の位置は文字でなく UTF-8 のバイトで数えた数
     whole, start = source.encode(), node.col_offset
     text = whole[start:node.end_col_offset]
     for item in outer_logic(node):

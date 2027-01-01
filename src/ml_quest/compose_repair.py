@@ -86,7 +86,7 @@ PAIRED_CALLS = ("max", "min", "sort")
 NUMBERED = re.compile(r"\s*\[\s*-?\d+\s*\]")
 
 # 値の後に付けて書くと, このライブラリの同じ名前の関数と違う計算になることのある
-# 関数. std と var は, 個数で割るか, 個数から 1 を引いた数で割るかが NumPy と
+# 関数. std と var は個数で割るか, 個数から 1 を引いた数で割るかが NumPy と
 # PyTorch で違う. roll は全ての軸を 1 列に並べてからずらし, transpose は全ての軸を逆
 # に並べ, trace は前の 2 つの軸を使い, dist は差の長さ 1 つを返す
 UNLIKE = ("std", "var", "roll", "transpose", "trace", "dist", "count")
@@ -95,7 +95,7 @@ UNLIKE = ("std", "var", "roll", "transpose", "trace", "dist", "count")
 FLATTENED = ("cumsum", "cumprod")
 
 # 並びを渡さない np.stack(A) と np.concatenate(A) は, A の行を 1 つずつ取り出してつ
-# なぐ. stack(A) は, A に軸を足す計算
+# なぐ. stack(A) は A に軸を足す計算
 JOINING = re.compile(
     r"(?<!\w)(?:np|numpy|jnp|torch)\.(?:stack|cat|concatenate)(?=\()"
 )
@@ -148,7 +148,7 @@ def repaired(
     fixed: str
         直した式 (意味が変わらないと言い切れないか, 直す所が残るなら空)
     """
-    # 掛け算の記号を省いた式は, 記号を足した後でないと呼び出しを読めないので, 終わり
+    # 掛け算の記号を省いた式は記号を足した後でないと呼び出しを読めないので, 終わり
     # にもう 1 度試す. 条件で選んだ値の mean も, 値の前に書き直した後でないと読めない
     calls, chosen = (functools.partial(step, looped=looped)
                      for step in (spelled_calls, spelled_masked))
@@ -160,7 +160,7 @@ def repaired(
         steps = [SURE_STEPS.get(step, step) for step in steps
                  if step not in (spelled_bars, spelled_labels)]
     # 「(a) | (b)」の縦線を絶対値と読まないように, 論理の書き方を先に直す. 絶対値の
-    # 縦線を含む式は, それを直した後でないと読めないので, もう 1 度試す
+    # 縦線を含む式はそれを直した後でないと読めないので, もう 1 度試す
     plain = spelled_picks(checker, spelled_reserved(
         checker, plain_line(text).replace("**", "^")
     ))
@@ -168,7 +168,7 @@ def repaired(
     fixed = spelled_logic(checker, spelled_alike(
         checker, spelled_masked(checker, plain, looped)
     ))
-    # keepdim= に書く True と False と, 軸を足す None は, 名前のつもりの語ではない
+    # keepdim= に書く True と False と, 軸を足す None は名前のつもりの語ではない
     if any(keyword.iskeyword(word) and word not in checker.names
            and word not in ("True", "False", "None")
            for word in re.findall(NAME, fixed)):
@@ -222,7 +222,7 @@ def spelled_reserved(checker: "Checker", text: str) -> str:
     ----------
     spelled: str
         直した式. 例: 杭[from_, 0] (その名前の列が無い語と, and や if のように式で
-        意味のある語は, 元のまま)
+        意味のある語は元のまま)
     """
     spelled = text
     for word in dict.fromkeys(re.findall(NAME, text)):
@@ -680,7 +680,7 @@ def spelled_pointed(checker: "Checker", text: str) -> str:
     if not places:
         return text
 
-    # 後ろに ( が続く語は, 名前と同じつづりの関数
+    # 後ろに ( が続く語は名前と同じつづりの関数
     words = "|".join(map(re.escape, sorted(places, key=len, reverse=True)))
     numbered = re.sub(
         rf"(?<![\w.])['\"「]?({words})['\"」]?(?!\w|\s*\()",
@@ -752,7 +752,7 @@ def spelled_words(
         usable = [*FUNCTIONS, *checker.models] if called else checker.names
         if word in usable or word in CONSTANTS:
             continue
-        # 1 文字の D と d や, 2 文字の名前は, 別の物のことが多い
+        # 1 文字の D と d や, 2 文字の名前は別の物のことが多い
         renamed = None if called else checker.renamed.get(word)
         same = [renamed] if renamed else [] if sure and not called else [
             name for name in dict.fromkeys(usable)
@@ -848,7 +848,7 @@ def spelled_lists(
         inner = unwrapped(pieces[place]) if len(pieces) > place else None
 
         # 並びの次に書いた数は, つなぐ値でなく軸の番号. cat([0, 0], x) のよう
-        # に, 並べた値と別の値をつなぐ式は, そのまま読める
+        # に, 並べた値と別の値をつなぐ式はそのまま読める
         rest = pieces[place + 1:]
         if name in ("cat", "stack"):
             rest[:1] = map(axis_named, rest[:1])
@@ -1345,7 +1345,7 @@ def pinned_value(
         pinned = {**named, **dict(zip(rest, values))}
     moved = {place: item for place, item in pinned.items() if item != place}
 
-    # 座標を入れ替えて書いた v(t, x) は, どちらのつもりか分からない
+    # 座標を入れ替えて書いた v(t, x) はどちらのつもりか分からない
     if any(item in places for item in moved.values()):
         return None
     written = ", ".join(f"{place}={moved[place]}" for place in places
@@ -1443,7 +1443,7 @@ def is_product(
     ----------
     missing: bool
         書き忘れと言い切れれば True (関数やモデルの名前の後と, 呼び出しの後
-        の括弧は, 場所や番号を渡すつもりのことがあるので False)
+        の括弧は場所や番号を渡すつもりのことがあるので False)
     """
     word, opened = re.fullmatch(NAME, after), after == "("
     if not (word or opened) or not before:

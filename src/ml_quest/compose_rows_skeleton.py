@@ -98,7 +98,7 @@ class Picked:
         Returns
         ----------
         picked: torch.Tensor
-            選んだ件の値. 並べる行は, 1 件の最初の軸でつなぐ
+            選んだ件の値. 並べる行は 1 件の最初の軸でつなぐ
         """
         rows = self.rows[index]
         picked = self.values[rows].flatten(rows.dim() - 1, rows.dim())
@@ -163,7 +163,7 @@ def near_values(
             "1 回の記録が、並べる行の数より長いかを確認してください。"
         ])
 
-    # 表の列は小さいので先に並べ, 写真や音は, 使うときに 1 回分だけを読む
+    # 表の列は小さいので先に並べ, 写真や音は使うときに 1 回分だけを読む
     values = split_values(dataset, split, {
         name: part if isinstance(part, str) or "rows" not in part
         else part["of"] for name, part in names.items()

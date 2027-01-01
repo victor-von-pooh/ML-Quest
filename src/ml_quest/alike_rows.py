@@ -37,7 +37,7 @@ def rows_alike(data: Any, column: str) -> bool:
         続く 2 件の差の中央値が, 離れた 2 件の差の中央値の ALIKE_SHARE 倍より
         小さいか. 大きさが違って比べられる件が無ければ False
     """
-    # 全体から同じ間隔で選ぶので, 選んだ件どうしは, 多くが別のフォルダか離れた
+    # 全体から同じ間隔で選ぶので, 選んだ件どうしは多くが別のフォルダか離れた
     # 時刻になる
     folders = data.frame[column].to_numpy()
     starts = np.flatnonzero(folders[:-1] == folders[1:])

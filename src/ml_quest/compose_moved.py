@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 入れた配列の軸を並べ替えて読んでいることの伝え方. ファイ
-# ルの軸の順で書いた式は, 大きさが合わないとだけ伝えても, どこを直すかが分からない
+# ルの軸の順で書いた式は大きさが合わないとだけ伝えても, どこを直すかが分からない
 from dataclasses import replace
 import re
 from typing import Mapping
@@ -41,7 +41,7 @@ def tell_moved(reading: Reading, traits: Mapping[str, Mapping]) -> None:
             # 同じ配列の文は, 初めの 1 か所だけに足す
             trait = waiting.pop(name)
             faults[index] = replace(fault, message=(
-                f"{fault.message}{name} は、ファイルの {size_text(trait['stored'])}"
+                f"{fault.message}{name} はファイルの {size_text(trait['stored'])}"
                 " の最後の軸を先頭に移して、"
                 f"{size_text(trait['shape'])} の順で読んでいます。モデルの行の大"
                 "きさも、[ ] の番号と dim も、この順で書いてください。"

@@ -112,7 +112,7 @@ def stale_reading(problem: dict) -> list[str]:
     if time != reading.get("time_column"):
         keys.append(TIME_COLUMN)
 
-    # 表のファイルや画像は, 数値の配列と答えても読み方が変わらない
+    # 表のファイルや画像は数値の配列と答えても読み方が変わらない
     arrays = needs_arrays(problem)
     array = CONTENT_LOADERS.get(loader) == "array"
     if (array or loader in NUMPY_LOADERS) and arrays != reading.get(
@@ -186,7 +186,7 @@ def stale_message(problem: dict) -> Optional[str]:
         で読んだかの記録が無ければ None)
     """
     # 時刻の列に答えない課題では, 時刻の間隔を使わない. 記録の無い前の問題の設
-    # 定は, 合っていることも多いので止めない. クラスの名前を読んでいないだけなら,
+    # 定は合っていることも多いので止めない. クラスの名前を読んでいないだけなら,
     # 今の式には出てこない
     problem = upgrade_problem(problem)
     recorded = isinstance(get_value(problem, "data.reading"), dict)
@@ -271,7 +271,7 @@ def usable_options(problem: dict, location: Path) -> dict:
     ----------
     options: dict
         今の設定 (答えから足すものを除く. まとめる歩数, フォルダや時刻や録音の分
-        け方, 求めたい配列など. 目標の写真にするカメラは, 今の答え). 読み込みの種
+        け方, 求めたい配列など. 目標の写真にするカメラは今の答え). 読み込みの種
         類が替わるなら, 新しい種類にもある設定だけ
     """
     # 種類が替わるのは numpy のファイルと撮影のフォルダだけなので, ほかは候補を
@@ -456,7 +456,7 @@ def data_changes(before: dict, after: dict) -> list[dict]:
         if isinstance(choice, dict)
     } for question in QUESTIONS}
 
-    # 配列や画像の列は, ファイルの場所や値の範囲の一覧で, 使う人は選ばない
+    # 配列や画像の列はファイルの場所や値の範囲の一覧で, 使う人は選ばない
     if get_value(after, "data.loader") in CONTENT_LOADERS:
         titles.pop("information.columns")
     changes = []
@@ -525,7 +525,7 @@ def lost_columns(
         changes.append({
             "id": key, "title": titles[key], "before": copy.deepcopy(value),
             "after": copy.deepcopy(get_value(after, key)),
-            "text": f"{place}選んでいた{shown}は、データに無くなりました。",
+            "text": f"{place}選んでいた{shown}はデータに無くなりました。",
         })
 
     return changes
@@ -575,7 +575,7 @@ def change_text(
     Returns
     ----------
     text: str
-        「時刻の間隔: 1 日 → 31 日」の形の文. 名前の並びは, 増えたものと
+        「時刻の間隔: 1 日 → 31 日」の形の文. 名前の並びは増えたものと
         減ったもの. 画面の言葉で書けない値なら, 変わったことだけ
     """
     if key == "data.options":
@@ -642,7 +642,7 @@ def options_text(title: str, before: dict, after: dict) -> str:
         「読み方の設定の「配列の名前」: x → 指定なし」の形の文. 名前か値を
         画面の言葉で書けない設定が 1 つでもあれば, 変わったことだけを書く
     """
-    # 設定の内部のキーと値は, コードを書かない人には読めないので出さない
+    # 設定の内部のキーと値はコードを書かない人には読めないので出さない
     try:
         known = import_eda().OPTION_NAMES
     except ValueError:
