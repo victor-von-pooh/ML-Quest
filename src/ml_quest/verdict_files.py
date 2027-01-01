@@ -4,8 +4,7 @@
 比べる相手との差の表) を読んで, 結果の良し悪しを判定する
 
 判定の計算と文は ml_quest.verdict が持ち, ここは評価のファイルを安全に読んで
-評価の表にして渡す. ML-Dashboard と ML-Provide が同じ読み方をするため, 読み方
-の決まりはこのモジュールだけが持つ
+評価の表にして渡す. 読み方の決まりはこのモジュールだけが持つ
 
 - evaluations/ とファイルはリンクを辿らず (O_NOFOLLOW), 待たずに
   (O_NONBLOCK) 開き, 開いたものが普通のファイルかを確かめてから読む
@@ -74,9 +73,8 @@ EVALUATIONS_DIR = "evaluations"
 RUN_PROBLEM_FILE = "problem.yaml"
 MAX_PROBLEM_BYTES = 1024 * 1024
 
-# 実験の設定と, 求めた値のファイルと, 読む大きさの上限 (求めた値が範囲の端で
-# 止まったかを知るために読む). 求めた値は進捗の GET のたびに読むので, 8 万個
-# ほどまでにする
+# 実験の設定と, 求めた値のファイルと, 読む大きさの上限. 求めた値は進捗の GET の
+# たびに読むので, 8 万個ほどまでにする
 RUN_CONFIG_FILE = "config.yaml"
 MAX_CONFIG_BYTES = 1024 * 1024
 SOLUTION_FILE = "solution.json"
@@ -99,14 +97,13 @@ UNREAD_REASON = "評価の記録を読めないので、守る条件を満たし
 
 # trivial_<分割> の表が無いときに, 比べる相手との差の表を探して読む評価の
 # ファイルの数の上限 (名前の順に先頭から). 進捗の GET のたびに evaluations/
-# の全てを見ないため. ML-Quest のテンプレートが書く評価は数個なので足りる
+# の全てを見ないため
 MAX_COMPARE_FILES = 64
 
 # 差の表を探して読んだ結果のキャッシュ. キーはファイルの場所, デバイス,
-# i-node, 大きさ, 更新の時刻 (mtime と ctime) と, 大文字と小文字だけが違う
-# 名前が他にあるか.
-# 値は 1 行の表の評価か None (差の表になれないファイル). 変わっていない
-# ファイルを進捗の GET のたびに読み直さないため. 上限を超えたら空にする
+# i-node, 大きさ, 更新の時刻と, 大文字と小文字だけが違う名前が他にあるか. 値は
+# 1 行の表の評価か None. 変わっていないファイルを進捗の GET のたびに読み直さ
+# ないため. 上限を超えたら空にする
 COMPARE_CACHE: dict[tuple[Any, ...], Optional[Evaluation]] = {}
 MAX_COMPARE_CACHE = 1024
 
@@ -396,9 +393,8 @@ def read_plain_file(
     普通のファイルを, 上限の大きさまで読む関数
 
     確かめてから読むまでの間にリンクや FIFO に替わっても, 外のファイルを読まず,
-    読み込みで待ち続けないように, リンクを辿らず待たずに開き, 開いたものが普通の
-    ファイルかを確かめてから読む. dir_fd を使えない環境では, lstat で
-    確かめたファイルと開いたファイルが同じかも比べる
+    読み込みで待ち続けないようにする. dir_fd を使えない環境では, lstat で確かめた
+    ファイルと開いたファイルが同じかも比べる
 
     Parameters
     ----------
@@ -506,9 +502,7 @@ def load_evaluations(
     """
     評価のファイルを読み, 読めて形と名前の合うものだけを返す関数
 
-    悪いファイル (リンク, 普通でないファイル, 上限を超えるファイル, 読めない
-    ファイル, JSON の辞書でないファイル, 形か名前の合わないファイル) だけを
-    飛ばす
+    悪いファイルだけを飛ばす
 
     Parameters
     ----------
@@ -517,10 +511,9 @@ def load_evaluations(
     files: list[Path]
         verdict_file_paths が集めたファイル
     limit: int = MAX_EVALUATION_BYTES
-        1 つのファイルの大きさの上限 (超えるファイルは飛ばす)
+        1 つのファイルの大きさの上限
     names: Optional[set[str]] = None
-        evaluations/ にあるファイルの名前 (大文字と小文字だけが違う name
-        を見分けるため. None なら files の名前)
+        evaluations/ にあるファイルの名前 (None なら files の名前)
 
     Returns
     ----------
@@ -528,8 +521,7 @@ def load_evaluations(
         ファイルの名前の順の評価
     """
     # evaluations/ もリンクを辿らずに開き, 中のファイルはその dir_fd から.
-    # dir_fd を使えない環境では, evaluations/ の入れ替わりをデバイスと
-    # i-node で確かめる
+    # dir_fd を使えない環境では, 入れ替わりをデバイスと i-node で確かめる
     evaluations: list[Evaluation] = []
     dir_fd = open_plain_dir(folder)
     identity = dir_identity(folder) if dir_fd is None else None
@@ -583,10 +575,9 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     Returns
     ----------
     evaluations: list[Evaluation]
-        式ごとの値などの表と, 範囲の端で止まった求める値の表と, 始めの値を何
-        通り試したかの表と, 条件の守り具合だけを測る値の表と, 早く終えた学習の
-        表と, 平均と比べた式と同じモデルを使う値の表と, 言語モデルの調整で何の
-        文に近づけたかの表 (式ごとの値の表が無い実験では空)
+        式ごとの値の表と, 範囲の端で止まった求める値, 始めの値の試し方, 条件の
+        守り具合, 早く終えた学習, 平均と比べた値, 言語モデルの調整の表. 式ごと
+        の値の表が無い実験では空
     """
     names = {f"{name}.json" for name in COMPOSED_EVALUATIONS}
     evaluations = load_evaluations(
@@ -920,12 +911,10 @@ def read_verdict(run_dir: Path) -> Verdict:
     Returns
     ----------
     verdict: Verdict
-        読めて形の合う評価で判定した結果. 悪いファイルは飛ばし, 判定に
-        使う名前のファイルが無ければ記録していない. 調べられない場所や,
-        深すぎる入れ子などの予期しないエラーは判定できない. 今のやり方を
-        答えたのに比べたかどうかの記録が無ければ, 比べていないものとして
-        判定する (note_silent_current). できていない評価の記録があれば,
-        その記録を読めなくても緑にしない (note_missing)
+        読めて形の合う評価で判定した結果. 悪いファイルは飛ばし, 予期しない
+        エラーは判定できない. 今のやり方を答えたのに比べたかどうかの記録が
+        無ければ, 比べていないものとして判定する (note_silent_current).
+        できていない評価の記録があれば緑にしない (note_missing)
     """
     folder = run_dir / EVALUATIONS_DIR
     try:
@@ -1061,33 +1050,31 @@ def note_silent_current(
     今のやり方や損得を答えたのに, 比べたか, 数えたかを何も残していない実験の
     評価に, 比べなかったことと, 損得で数えなかったことの評価を足す関数
 
-    前の学習のスクリプトは今のやり方の値をどの行にも合わせられないときと,
-    損得で数えられないときに, train.log に書くだけで評価には何も残さない.
-    そのまま判定すると, 常に同じ値を返すモデルに指標で勝っただけで
-    「比べる相手を上回りました」になる. ML-Dashboard の実験の画面も評価を
-    自分で読んで verdict_of に渡すので, 先にこの関数を通す (read_verdict と
-    判定が食い違わないように)
+    前の学習のスクリプトは, 今のやり方の値を合わせられないときと損得で数えられ
+    ないときに train.log へ書くだけで, 評価には何も残さない. そのまま判定すると,
+    常に同じ値を返すモデルに指標で勝っただけで「比べる相手を上回りました」に
+    なる. ML-Dashboard の実験の画面とも判定が食い違わないよう, verdict_of に渡す
+    前にこの関数を通す
 
     Parameters
     ----------
     evaluations: list[Evaluation]
         実験の評価
     problem: Optional[dict]
-        実験にコピーした問題の設定 (無ければ None)
+        実験にコピーした問題の設定
     names: Optional[set[str]] = None
-        実験の評価のファイルの名前 (拡張子を除く. 読まなかったものも含む).
-        evaluations が実験の全ての評価なら要らない
+        実験の評価のファイルの名前 (拡張子を除く). evaluations が全ての評価
+        なら要らない
 
     Returns
     ----------
     noted: list[Evaluation]
-        今のやり方をデータの上の決まりで答えていて, 学習のスクリプトが
-        比べられる問題 (answers_current) で, 判定に使う分割の表に今の
-        やり方の行が無く, 今のやり方との差の表 (baseline_<分割>) も
-        比べなかったことの評価も, できていない評価の記録も無ければ, 比べ
-        なかったことの評価を足した並び. 損得で数えなかったことの評価
-        (silent_payoff) と, 予測を使わずに決める場合と比べていないことの評価
-        (silent_plain) も足す. 他は evaluations のまま
+        次の評価を足した並び. どれも当たらなければ evaluations のまま
+
+        - 比べなかったこと: 学習のスクリプトが比べられる問題
+          (answers_current) なのに, 分割の表に今のやり方の行が無いとき
+        - 損得で数えなかったこと (silent_payoff)
+        - 予測を使わずに決める場合と比べていないこと (silent_plain)
     """
     found = (silent_payoff(evaluations, problem),
              silent_plain(evaluations, problem))
@@ -1157,17 +1144,15 @@ def silent_payoff(
     evaluations: list[Evaluation]
         実験の評価
     problem: Optional[dict]
-        実験にコピーした問題の設定 (無ければ None)
+        実験にコピーした問題の設定
 
     Returns
     ----------
     noted: Optional[Evaluation]
         今の学習のスクリプトなら数える課題 (answers_payoff) は, 数えたか分から
-        ないという理由と次にすることの表 (decision_<分割>). 数える仕組みが
-        まだ無い課題 (uncountable_reason) は, その理由の表
-        (decision_uncountable). 損の差の表がある, 損得を答えていない, 判定の表
-        が無い, 損得で数える評価の途中でエラーが出た (できていない評価の
-        記録がある) のどれかなら None
+        ないという理由と次にすることの表 (decision_<分割>). 数える仕組みがまだ
+        無い課題 (uncountable_reason) はその理由の表. 損の差の表があるか, 損得
+        を答えていないか, 判定の表が無ければ None
     """
     # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 損の差の表が
     # 無いときだけ)
@@ -1211,14 +1196,13 @@ def silent_plain(
     evaluations: list[Evaluation]
         実験の評価
     problem: Optional[dict]
-        実験にコピーした問題の設定 (無ければ None)
+        実験にコピーした問題の設定
 
     Returns
     ----------
     noted: Optional[Evaluation]
         理由と次にすることの 1 行の表 (decision_no_prediction). 相手の行が
-        ある, 損の差の表が無いか数えられなかった理由だけ, 相手の要らない課題
-        (needs_plain_rival) のどれかなら None
+        あるか, 損の差の表が無いか, 相手の要らない課題なら None
     """
     tables = judged_tables({evaluation.name: evaluation
                             for evaluation in evaluations})

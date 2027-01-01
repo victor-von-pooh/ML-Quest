@@ -68,12 +68,10 @@ METRIC_NAME = re.compile(r"[A-Za-z0-9_.@-]+")
 # く英数字と _ と -)
 ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 
-# 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 課題, 分解,
-# 決めることの文, 成功の基準, 役割の文の答えは README の要約の文に
-# しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
-# は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
-# 座標系はテンプレートが使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
-# の文が読む). 課題の形の答えはテンプレートを選ぶことと要約の文にしか使わない
+# 骨組みを組める error の項目の場所 (同じ場所か, その下の項目). 文の答えは
+# README の要約にしか使わないので,「それでも書き出す」と指定すれば書き出せる.
+# 損得と制約は推論パッケージの既定値になるので, error が残るときは既定値を
+# 付けずに書き出す
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
@@ -84,13 +82,11 @@ EXPORTABLE_ERRORS = (
 )
 
 # 時系列の予測の何期先 (horizon) の名前. 持ち主は ML-EDA の PARAM_NAMES.
-# ML-Quest の中心は ML-EDA に依存しないのでコピーを置き, ML-EDA を入れた
-# 環境のテスト (tests/test_names.py) で同じことを確かめる
+# ML-EDA に依存しないのでコピーを置き, テストで同じことを確かめる
 HORIZON_NAME = "何期先"
 
-# 結論の文に使う言葉が空のとき, 確認に出す文. 対象を選ぶか振り分けるで出す
-# (推論の段階が, 結論と見込みの損を問題の言葉で書けないため). 文の末尾の
-# 「。」は finding が付ける
+# 結論の文に使う言葉が空のとき, 確認に出す文. 推論の段階が, 結論と見込みの損を
+# 問題の言葉で書けないため
 TERMS_MISSING = {
     "action": "決めた行動の言い方が空です。「150 件のうち 30 件」のように、"
               "何をする数かが分からない結論になります。「を読む」「に連絡す"
@@ -253,18 +249,16 @@ COLUMN_LISTS = ["information.columns", f"{PART}.series_by",
 # 使わない列の問い (information の下. 分からない列と使ってはいけない列)
 UNUSED_KEYS = ("unknown", "forbidden")
 
-# 問いでない項目の場所 (問題の設定の形にあるもの. 知らない項目に
-# しない). data と project は記録の辞書なので中を見ない. ml.parts は段の
-# 並びで, 段の中は PART_KNOWN_KEYS で見る
+# 問いでない項目の場所. data と project は記録の辞書なので中を見ない.
+# ml.parts は段の並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
     "format_version", "name", "created_at", "updated_at", "origin",
     "origin_part", "theme", "base", "data", "project", "action.part",
     "ml.parts"
 )
 
-# 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後
-# でない段の比べる相手, 古い問題の設定に残った学習済みのモデルの答え, 段に分けた
-# 問題で段の中に置く記録)
+# 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後でない
+# 段の比べる相手, 学習済みのモデルの答え, 段の中に置く記録)
 PART_RECORD_KEYS = (
     PART_TYPE, PART_SETTLED, "id", *PART_LINKS, "current", "ready", "data",
     "project"
@@ -660,9 +654,8 @@ def check_form(problem: dict) -> list[dict]:
         )]
         return found
 
-    # 学習のコードに入らない答えは, 書き出す前に伝える. 型を選んだときは,
-    # 残りの部品に答える前でもテンプレートが決まっている. テンプレートが受ける答えでも, 選んだ
-    # 出力の形では使わないものがある
+    # 学習のコードに入らない答えは, 書き出す前に伝える. テンプレートが受ける
+    # 答えでも, 選んだ出力の形では使わないものがある
     left = unused_answers(problem, role)
     for axis, values in unlearned_answers(problem).items():
         extra = [value for value in values if value not in left.get(axis, [])]
@@ -1034,9 +1027,9 @@ def target_findings(problem: dict) -> list[dict]:
         return found
     key = f"{PART}.target.extra" if extra else f"{PART}.horizon_mode"
 
-    # 意思決定は「意思決定しない」だけ (複数の値で判断する形は決まって
-    # いない). 位置を決めて動かす型は座標の列 (x, y など) をまとめた
-    # ずれで判断し, 推論の受け渡しにも渡さないので, 他の正解の列でも選べる
+    # 意思決定は「意思決定しない」だけ. 位置を決めて動かす型は座標の列を
+    # まとめたずれで判断し, 推論の受け渡しにも渡さないので, 他の正解の列でも
+    # 選べる
     kind = used_value(problem, "action.decision.type")
     if kind not in (None, "none") and not (kind == "move" and extra):
         found.append(finding(
@@ -1112,9 +1105,8 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
             "使わない列にするか、データの分析で過去の値にずらしてください。"
         ))
 
-    # 比べる相手の k 期前は答えの時刻から数える. 決める時点で分かるのは
-    # 何期先と何期前の和より前の値だけ (足りなければ, 相手だけがまだ分から
-    # ない値を使う)
+    # 比べる相手の k 期前は答えの時刻から数える. 決める時点で分かるのは, 何期先
+    # と何期前の和より前の値だけ
     horizon = active_value(problem, f"{PART}.horizon")
     current = active_value(problem, "action.current") or {}
     periods = current.get("periods") if isinstance(current, dict) else None
@@ -2138,11 +2130,11 @@ def check_compose(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (直す行ごとに error, 書いたとおりでよいかを見る行と, 入れたデータ
-        の今の形と合わない行ごとに warning, 推論パッケージにならない使う値の理
-        由ごとに info, まとめて分ける列か目標の写真にするカメラがデータに無いか,
-        続けて撮った写真の枚数か前の状態の行の数が合わなければ error. 式で組み
-        立てない問題では空)
+        確認. 式で組み立てない問題では空
+
+        - error: 直す行, データに無いカメラ, 合わない枚数や行の数
+        - warning: 書いたとおりでよいかを見る行, 今の形と合わない行
+        - info: 推論パッケージにならない使う値の理由
     """
     if not is_composed(problem):
         return []
@@ -4673,9 +4665,8 @@ def apart_findings(problem: dict, index: int, name: str) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (前の段が予測する列を, 予測の時点で分かる列に選んでいれば
-        warning, ほかは info が 1 つ. テンプレートをまだ決めていない段と, ほかの段
-        から何かを受け取る段と, 受け取るものを聞かない段は空)
+        確認. 前の段が予測する列を, 予測の時点で分かる列に選んでいれば
+        warning, ほかは info が 1 つ. 受け取る段では空
     """
     if links_columns(problem, index):
         key, title = "from", PART_LINKS_QUESTION["title"]
