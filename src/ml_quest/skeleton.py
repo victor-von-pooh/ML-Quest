@@ -153,9 +153,9 @@ CONCLUSION = $conclusion$process_task
 TRIVIAL_SPLITS = {"test": "テスト用", "valid": "検証用"}
 '''
 
-# 列の予測のテンプレートが, データセットの配列をモデルの入力に分けて渡す所 (学習済みの
-# モデルの tokenizer で番号にした文は, 1 件の配列の 2 つの行を input_ids と
-# attention_mask の 2 つの入力にする)
+# 列の予測のテンプレートが, データセットの配列をモデルの入力に分けて渡す所. 学習
+# 済みのモデルの tokenizer で番号にした文は, 1 件の配列の 2 つの行を input_ids と
+# attention_mask の 2 つの入力にする
 FEED = '''
 
 # モデルに渡す, 1 件の配列の行 (学習済みのモデルの tokenizer で番号にした文は
@@ -191,8 +191,8 @@ def feed(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return output
 '''
 
-# 入力が複素数の課題の feed に足す, モデルの出力が実数かの確認 (実数の正解に
-# 複素数の出力を渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため)
+# 入力が複素数の課題の feed に足す, モデルの出力が実数かの確認. 実数の正解に複素数
+# の出力を渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため
 CHECK_REAL = '''def check_real(output: torch.Tensor) -> None:
     """
     モデルの出力が, 正解と同じ実数かを確かめる関数
@@ -222,8 +222,8 @@ CHECK_REAL = '''def check_real(output: torch.Tensor) -> None:
 
 '''
 
-# 入力が複素数の課題で, feed がモデルを呼ぶ所に使う関数 (実数の層に複素数の値を
-# 渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため)
+# 入力が複素数の課題で, feed がモデルを呼ぶ所に使う関数. 実数の層に複素数の値を
+# 渡すと, PyTorch の英語のエラーで止まり, 直し方が分からないため
 CALL_MODEL = Template('''\
 def call_model(model: nn.Module, *given: Any, **named: Any) -> Any:
     """
@@ -290,9 +290,8 @@ COMPLEX_BATCH = '''\
 '''
 
 # 学習の後の評価を 1 つずつ行い, エラーが出た評価だけをやめて推論パッケージまで
-# 進む部分 (長い学習を評価の不具合で失わないため). できていない評価は実験に
-# 残し, 判定 (ml_quest.verdict の MISSING_EVALUATION) が読む. 残りの評価だけで
-# 「上回りました」と言わないため
+# 進む部分 (長い学習を評価の不具合で失わないため). 残りの評価だけで「上回りました」
+# と言わないよう, できていない評価は実験に残し, 判定が読む
 ATTEMPT = '''
 
 # できていない評価があるときに, 次にすること
@@ -880,9 +879,8 @@ def save_target_errors(
 $baseline
 '''
 
-# 列の予測の共通: 問題の設定で選んだ指標で, 正解の列ごとに比べる相手と
-# 比べた行を作る関数 (結果の良し悪しの判定の表に足す. スクリプトの先頭の
-# 定数は training_script が書く)
+# 列の予測の共通: 問題の設定で選んだ指標で, 正解の列ごとに比べる相手と比べた行を
+# 作る関数. スクリプトの先頭の定数は training_script が書く
 METRIC_COMMON = '''
 
 def compared_part(current: dict, split: str, rows: int) -> dict:
@@ -1441,9 +1439,9 @@ def classification_metric_rows(
     return rows
 '''
 
-# 回帰と予測で出力の形が分布: 水準ごとの分位点を pinball loss で学び, 0.5 の
-# 分位点で元の単位の誤差を記録. 評価と比べは 0.5 の分位点 (MedianModel) で,
-# 区間 (最も小さい水準から最も大きい水準まで) に入った割合も記録
+# 回帰と予測で出力の形が分布: 水準ごとの分位点を pinball loss で学び, 0.5 の分位点
+# で元の単位の誤差を記録. 評価と比べは 0.5 の分位点 (MedianModel) で, 区間に入った
+# 割合も記録
 DISTRIBUTION_CLASSES = '''
 
 class Step:
@@ -7481,12 +7479,9 @@ def project_check(problem: dict) -> tuple[Optional[str], list[dict]]:
     """
     骨組みを書き出せない理由と, 残っている組める確認の error を返す関数
 
-    答えの組で書き出せない理由 (pair_reason) を先に見る. 次に, 受け渡し
-    の値を作れるか (骨組みを組めない確認の error が無いか) を確かめる.
-    答えの組の理由はまだ答えていない問いが残っていても, 答えた問いだけ
-    で決まるなら返す (答えていない問いの催促より前に出すため).
-    「それでも書き出す」と指定すれば書き出せる error (open_errors) は
-    含めない
+    答えの組で書き出せない理由 (pair_reason) を先に見て, 次に受け渡しの値を作れる
+    かを確かめる. 答えていない問いの催促より前に出すため, 答えた問いだけで理由が
+    決まるなら返す. 「それでも書き出す」と指定すれば書き出せる error は含めない
 
     Parameters
     ----------
@@ -7529,30 +7524,25 @@ def project_finding(
     """
     答えの組で骨組みを書き出せない理由を, 確認の 1 件の形で返す関数
 
-    check には入れない (check を使う export_stages を, この関数が呼ぶ
-    ため). 場所は理由を直すために変える問いの識別子. 文は project_error
-    と同じ理由 (「。」で閉じる). 答えていない問いの催促と, 確認の error で
-    渡せない理由は返さない (check の項目に既に出ているため). まだ答えて
-    いない問いがあっても, 答えた問いだけで理由が決まれば返す
+    check を使う export_stages をこの関数が呼ぶので, check には入れない. 場所は
+    理由を直すために変える問いの識別子で, 文は project_error と同じ理由. 答えて
+    いない問いの催促と, 確認の error で渡せない理由は, check の項目に既に出ている
+    ので返さない
 
     Parameters
     ----------
     problem: dict
         問題の設定 (バージョン 1 も)
     found: Optional[list[dict]] = None
-        同じ問題の設定の check の結果 (省くと求める. 段を選んだときは,
-        取り出した段の check の結果)
+        同じ問題の設定の check の結果 (省くと求める)
     part: Optional[Union[str, int]] = None
-        段の名前か番号 (段に分けた問題で見る段. 段が 1 つの問題では
-        省いてよい)
+        段の名前か番号 (段が 1 つの問題では省いてよい)
 
     Returns
     ----------
     item: Optional[dict]
-        check と同じ形の error (段に分けた問題では, 場所を段の問いの場所
-        ml.parts.<番号>.… にし, 文の頭に「「<段の名前>」の段: 」を付ける).
-        答えの組で書き出せるか, 段に分けた問題で段を選ばなければ None.
-        合うテンプレートが無い問題も, 直す所は無いので None
+        check と同じ形の error. 段に分けた問題では, 場所を段の問いの場所にし,
+        文の頭に段の名前を付ける. 答えの組で書き出せるか, 段を選ばなければ None
     """
     # 段に分けた問題は選んだ段を取り出して見る (段を選ばなければ見ない)
     whole = upgrade_problem(problem)
@@ -8873,23 +8863,19 @@ def project_files(
     name: Optional[str]
         実験の名前
     data_file: Optional[Path]
-        プロジェクトに写すデータ (プロジェクトからの相対. 無ければ None)
+        プロジェクトに写すデータ (プロジェクトからの相対)
     info: Optional[dict]
-        入れたデータセットの説明 (データセットでなければ None)
+        入れたデータセットの説明
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けないか
     spec_exists: bool = False
-        書き出し先に定義 (models/model.yaml) が既にあるか (クラスタリングの
-        config に仮のモデルの目印を書かない)
+        書き出し先に定義 (models/model.yaml) が既にあるか
     current_key: str = "action.current"
-        比べる相手を答える場所 (段に分けた問題の最後でない段は
-        ml.parts.<番号>.current. 比べない理由の文に書く)
+        比べる相手を答える場所 (比べない理由の文に書く)
     images: Optional[dict] = None
-        プロジェクトにコピーする画像 (data.image_files の結果. 列の予測の
-        README に書く)
+        プロジェクトにコピーする画像 (data.image_files の結果)
     rows: Optional[int] = None
-        入れたデータの件数 (分からなければ None. 式で組み立てる問題の, 学習
-        の長さを決める)
+        入れたデータの件数 (式で組み立てる問題の, 学習の長さを決める)
 
     Returns
     ----------
@@ -9154,32 +9140,28 @@ def make_project(
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
         元の問題の設定 (problem.yaml か, それが入ったディレクトリ). コピーの
-        origin に絶対パスで残す (省略すると, 渡した問題の設定の origin を
-        そのまま残す)
+        origin に絶対パスで残す
     accept_errors: bool = False
-        「それでも書き出す」. 書き出せる確認の error (open_errors) が
-        残ったまま書き出すか (書き出すなら README に一覧を残す)
+        「それでも書き出す」. 書き出せる確認の error が残ったまま書き出すか
     inspected: Optional[dict] = None
-        同じ問題の設定の inspect_data の結果 (省くと求める. 段に分けた
-        問題では, その段の part_problem の結果)
+        同じ問題の設定の inspect_data の結果 (省くと求める)
     part: Optional[Union[str, int]] = None
-        段の名前か番号 (段が 2 つ以上の問題で必須. その段だけの問題の
-        設定から書き出し, コピーの origin_part に段の名前を残す)
+        段の名前か番号 (段が 2 つ以上の問題で必須). その段だけの問題の設定から
+        書き出し, コピーの origin_part に段の名前を残す
 
     Returns
     ----------
     written: list[str]
-        書いたファイル (プロジェクトからの相対パス. 表に場所を書いた画像は,
-        件数が多いのでフォルダの場所だけ)
+        書いたファイル (プロジェクトからの相対パス). 表に場所を書いた画像は,
+        件数が多いのでフォルダの場所だけ
 
     Raises
     ----------
     ValueError
-        渡せない問題の設定の場合, 書き出せない役割の場合, 入れた
-        データセットが役割に合わない場合, 入れたデータを今の答えで読み直して
-        いない場合 (reread_data で読み直す), 確認の error
-        (open_errors) が残り accept_errors でない場合, 上書きしない既に
-        あるファイルがある場合と, 元の場所が書き出すコピーそのものの場合
+        渡せない問題の設定の場合, 書き出せない役割の場合, 入れたデータセットが
+        役割に合わない場合, 今の答えで読み直していない場合, accept_errors で
+        ないのに error が残る場合, 上書きしない既にあるファイルがある場合と,
+        元の場所が書き出すコピーそのものの場合
     """
     # 書き出せるか (project_error と同じ決まり). 受け渡しの値 (バージョン 1 は先に
     # バージョン 2 へ移行). データはプロジェクトの data にコピーし, コピーした問題の設定は
