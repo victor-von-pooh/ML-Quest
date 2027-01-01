@@ -1377,7 +1377,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "issue.kpi.name", "section": 2, "kind": "text",
      "required": True, "when": DECIDES,
      "title": "何が変われば解けたと言えますか",
-     "help": "課題の数字を書きます。"},
+     "help": "課題の側の数字の名前を書きます。"},
     {"id": "issue.kpi.unit", "section": 2, "kind": "text",
      "required": False, "when": DECIDES,
      "title": "その数字の単位は何ですか",
@@ -1399,7 +1399,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "issue.guard.name", "section": 2, "kind": "text",
      "required": False, "when": GUARD_ASKED,
      "title": "引き換えに悪くしてはいけない数字はありますか (ガードレール指標)",
-     "help": "良くしたい数字と引き換えに悪くなる数字を書きます。"},
+     "help": "良くしたい数字と引き換えに悪くなりうる数字を書きます。"},
     {"id": "issue.guard.unit", "section": 2, "kind": "text",
      "required": False, "when": HAS_GUARD, "title": "その数字の単位は何ですか",
      "help": ""},
@@ -1421,7 +1421,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": "decomposition", "section": 3, "kind": "levers",
      "required": True, "when": DECIDES,
      "title": "課題を生んでいる要因と、打ち手は何ですか",
-     "help": "要因ごとに打ち手を書き、機械学習で手伝えるかを選びます。"},
+     "help": "要因ごとに打ち手を書き、機械学習で手伝うかを選びます。"},
 
     # 4. 決めること (機械学習を使うかに関わらず, 課題を解くために決めること)
     {"id": "action.what", "section": 4, "kind": "text", "required": True,
@@ -1480,7 +1480,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": "使うときにモデルへ渡すものを書きます。"},
     {"id": f"{PART}.what", "section": 5, "kind": "text", "required": True,
      "when": USES_ML, "title": "何を出させますか",
-     "help": "決めることのために、何が分かればよいかを書きます。",
+     "help": "4 の節で決めることのために、何が分かればよいかを書きます。",
      "kind_texts": {
          "build": {
              "help": "作りたいもののうち、機械学習が出すものを書きます。"},
@@ -1514,7 +1514,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.movable", "section": 5, "kind": "text",
      "required": False, "when": MOVES, "ask_when": MOVES,
      "title": "変えてよいものと、その範囲は何ですか",
-     "help": "変えてよいものと、その幅を 1 行に 1 つ書きます。"},
+     "help": "変えてよいものとその範囲を、1 行に 1 つ書きます。"},
     {"id": f"{PART}.builds", "section": 5, "kind": "choices",
      "required": False, "when": [USES_ML, OWN_ROLE], "ask_when": [OWN_ROLE],
      "choices": BUILDS, "title": "どう作りますか",
@@ -1763,7 +1763,7 @@ QUESTIONS: list[dict[str, Any]] = [
      "help": ""},
     {"id": f"{PART}.demand.date", "section": 5, "kind": "column",
      "required": True, "when": DEMAND, "title": "日付の列はどれですか",
-     "help": "1 行が 1 日の記録になる日付の列を選びます。"},
+     "help": "1 日に 1 行の記録になっている日付の列を選びます。"},
     {"id": f"{PART}.demand.units", "section": 5, "kind": "column",
      "required": True, "when": DEMAND, "title": "日ごとの販売数の列はどれですか",
      "help": "売れなかった日も販売数を 0 にして行を書きます。"},
@@ -1780,7 +1780,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.demand.horizon", "section": 5, "kind": "number",
      "required": False, "when": DEMAND,
      "title": "何日先までの需要の合計を予測しますか (予測期間の日数)",
-     "help": "発注してから次に届くまでの日数です。"},
+     "help": "発注してから、次の発注の分が届くまでの日数です。"},
     {"id": f"{PART}.demand.levels", "section": 5, "kind": "numbers",
      "required": False, "when": DEMAND,
      "title": "学ぶ分位点の水準は何ですか",
@@ -2098,7 +2098,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.downstream", "section": 5, "kind": "text",
      "required": False, "when": [USES_ML, DOWNSTREAM],
      "title": "後段は何で、出力に何を求めますか",
-     "help": "後段の名前を書き、出力に求める形と精度を添えます。"},
+     "help": "後段の名前を書き、出力に求める形と精度も書きます。"},
 
     # 6. 使える情報
     {"id": TEXT_COLUMN, "section": 6, "kind": "column",
@@ -2286,7 +2286,7 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.policy.approver", "section": 10, "kind": "text",
      "required": True, "when": AUTONOMOUS,
      "title": "方策を使ってよいかと、安全上の制約の範囲は誰が決めますか",
-     "help": "1 回ごとの行動を決める人ではありません。"},
+     "help": "方策を運用に出してよいかを決める人で、1 回ごとの行動を決める人ではありません。"},
 ]
 
 # 1 行の名前で答える文の問い (人や部署, 数字と単位, 処理と指標と環境と
