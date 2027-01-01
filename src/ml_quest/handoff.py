@@ -106,11 +106,9 @@ DEFAULT_SAFETY_KEY = "cost"
 MODEL_GUARD_KEYS = ("action_limits", "stop")
 
 # 一から学習する役割と正解の種類ごとの, モデルの作成のテンプレート
-# (ML-ModelControl の同梱の例の名前. 並べる, まとめる, 効果を見積もるは
-# 正解の種類を問わないので None. 異常は度合いの決め方が自己符号化器の
-# ときだけ. 効果を見積もるは方策でない効果の見積もりのときだけで, 記録で
-# 変えたものが値段の価格の最適化は正解の種類の代わりに price, 効果の
-# 決め方が S-learner の効果の見積もりは s_learner)
+# (ML-ModelControl の同梱の例の名前). 並べる, まとめる, 効果を見積もるは正解の
+# 種類を問わないので None. 価格の最適化は正解の種類の代わりに price, 効果の
+# 決め方が S-learner の効果の見積もりは s_learner で引く
 MODEL_EXAMPLES = {
     ("predict", "mask"): "unet_segmentation",
     ("predict", "anomaly"): "tabular_autoencoder",
@@ -139,14 +137,15 @@ PAIN_HEADS = {"build": "作りたいもの", "learn": "知りたいこと"}
 # (小さい順. 0.5 は評価と推論の点に使う)
 COLUMN_QUANTILES = (0.1, 0.5, 0.9)
 
-# 一から学習する列の予測 (分類, 回帰, 時系列の予測) のテンプレート (ML-ModelControl の
-# 同梱の例の名前). 入力が画像, 文, 点群, 表のどれかは入れたデータセットで決まり,
-# 問題の設定だけでは決まらないので, MODEL_EXAMPLES には入れず, 入力の種類
-# (image, text, pointcloud, table) とタスクで引く. 点群の分類は点ごとの全結合
-# と最大値のまとめで読むテンプレート. 文の分類は単語の番号を埋め込みと LSTM で読む
-# テンプレート (全結合では単語の番号の整数を読めず, 学習で止まるため). 時系列の予測の
-# データセットは決める時点の行に過去の値の列を並べた表なので, 表の回帰と同じ
-# 全結合のテンプレートにする
+# 一から学習する列の予測のテンプレート (ML-ModelControl の同梱の例の名前).
+# 入力の種類は入れたデータセットで決まり, 問題の設定だけでは決まらないので,
+# MODEL_EXAMPLES には入れず, 入力の種類とタスクで引く
+#
+# - 点群の分類: 点ごとの全結合と最大値のまとめで読む
+# - 文の分類: 単語の番号を埋め込みと LSTM で読む (全結合では単語の番号の
+#   整数を読めず, 学習で止まるため)
+# - 時系列の予測: データセットが決める時点の行に過去の値の列を並べた表なので,
+#   表の回帰と同じ全結合にする
 COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "cnn_classifier",
     ("text", "classification"): "lstm_classifier",
@@ -156,18 +155,14 @@ COLUMN_MODEL_EXAMPLES = {
     ("table", "forecasting"): "mlp",
 }
 
-# 学習済みの重みを元に学ぶ列の予測のテンプレート (ML-ModelControl の同梱の例の名前).
-# 学習のスクリプトは学習済みの重みを読むノードが無いと止まるので, 一から学習の
-# テンプレート (COLUMN_MODEL_EXAMPLES) とは分け, 学習済みの重みを読む部品を持つ例だけを
-# 置く. 引き方は COLUMN_MODEL_EXAMPLES と同じ. 画像の分類と回帰は学習済みの
-# 重みの resnet18 の後ろに全結合の頭を置いた例 (頭の出力はクラスの数か正解
-# の列の数. 学習済みのモデルの画像の前処理をかけて書き出した画像では
-# recipe_model_example で替える). 文の分類は学習済みの BERT の文全体の表現の
-# 後ろに全結合の頭を置いた例 (入力は input_ids と attention_mask. データの
-# 分析の段階で, 文を同じモデルの tokenizer で番号にする). 音声の分類は,
-# 学習済みの Whisper の tiny のエンコーダーが出す隠れ状態をフレームで平均し,
-# バッチ正規化でそろえてから後ろに全結合の頭を置いた例 (入力は
-# input_features. データの分析の段階で, 同じモデルの特徴の抽出をかける)
+# 学習済みの重みを元に学ぶ列の予測のテンプレート (ML-ModelControl の同梱の例の
+# 名前). 学習のスクリプトは学習済みの重みを読むノードが無いと止まるので,
+# COLUMN_MODEL_EXAMPLES とは分ける. 引き方は同じ
+#
+# - 画像の分類と回帰: resnet18 の後ろに全結合の頭を置いた例
+# - 文の分類: BERT の文全体の表現の後ろに全結合の頭を置いた例
+# - 音声の分類: Whisper の tiny の隠れ状態をフレームで平均し, バッチ正規化で
+#   そろえてから全結合の頭を置いた例
 BASED_COLUMN_MODEL_EXAMPLES = {
     ("image", "classification"): "pretrained_image_classifier",
     ("image", "regression"): "pretrained_image_regressor",
@@ -175,27 +170,18 @@ BASED_COLUMN_MODEL_EXAMPLES = {
     ("audio", "classification"): "pretrained_audio_classifier",
 }
 
-# 型 assembly の, 出力の部品の識別子, 入力の種類, 作り方の部品から勧める
-# 同梱の例 (ML-ModelControl). 音声から文を出す学習済みの重みの微調整は, 学習済み
-# の Whisper の tiny をそのまま置いた例 (入力は input_features と
-# decoder_input_ids. データの分析の段階で, 同じモデルの特徴の抽出と
-# tokenizer をかける). 文から文を出す学習済みの重みの微調整は, 日本語を英語に
-# 訳す学習済みの Marian をそのまま置いた例 (入力は input_ids, attention_mask,
-# decoder_input_ids. データの分析の段階で, 元の文と正解の文に同じモデルの
-# tokenizer をかける). 画像の説明文を出す学習済みの重みの微調整は, ViT と
-# GPT-2 を組んだ学習済みの VisionEncoderDecoder をそのまま置いた例 (入力は
-# pixel_values と decoder_input_ids. データの分析の段階で, 同じモデルの
-# 画像の前処理と tokenizer をかける). 音声の時間の区間を出す学習済みの重みの
-# 微調整は学習済みの wav2vec2-base の刻みごとの隠れ状態を, 特徴ごとにバッチ
-# 正規化でそろえてから刻みごとの全結合の頭に通す例 (入力は input_values.
-# データの分析の段階で, 同じモデルの特徴の抽出で長さをそろえる). 音声の
-# 雑音の除去を一から学ぶのは 1 次元の畳み込みで雑音にあたる差分を推定し,
-# 入力の波形に足す小さな例 (入力は波形. データの分析の段階で, 周波数,
-# チャンネル, 長さをそろえる). 数値の配列から数値の配列を一から学ぶのは,
-# 畳み込みで縮めて戻し, 正解の空間の大きさにそろえる例 (入力はチャンネル
-# ごとに標準化した配列). 例は空間の軸の数で決まるので, この表には置かず,
-# 入れたデータの形から選ぶ (ARRAY_MODEL_EXAMPLES). モデルの作成・選定の段階
-# は書き出したデータセットの形から array_model_example で決め直す
+# 型 assembly の, 出力の部品の識別子, 入力の種類, 作り方の部品から勧める同梱の
+# 例 (ML-ModelControl). データの分析の段階が, 例ごとに要る前処理をかける
+#
+# - 音声から文 (微調整): Whisper の tiny をそのまま置いた例
+# - 文から文 (微調整): 日本語を英語に訳す Marian をそのまま置いた例
+# - 画像の説明文 (微調整): ViT と GPT-2 を組んだ VisionEncoderDecoder
+# - 音声の時間の区間 (微調整): wav2vec2-base の刻みごとの隠れ状態を, 特徴ごと
+#   にバッチ正規化でそろえてから刻みごとの全結合の頭に通す例
+# - 音声の雑音の除去 (一から): 1 次元の畳み込みで雑音にあたる差分を推定し,
+#   入力の波形に足す小さな例
+# - 数値の配列 (一から): 畳み込みで縮めて戻し, 正解の空間の大きさにそろえる例.
+#   空間の軸の数で決まるので, この表には置かず ARRAY_MODEL_EXAMPLES から選ぶ
 ASSEMBLY_MODEL_EXAMPLES = {
     ("text", "audio", "based"): "pretrained_speech_to_text",
     ("text", "text", "based"): "pretrained_text_to_text",
@@ -215,15 +201,14 @@ COMPLEX_MODEL_EXAMPLES = {1: "wave_to_wave_1d", 2: "wave_to_wave_2d"}
 # 数値の配列から 1 件に 1 つの値やクラスを出す例. キーは空間の軸の数
 ARRAY_VALUE_EXAMPLES = {1: "field_to_value_1d", 2: "field_to_value_2d"}
 
-# 正解が数値の配列の問題の正解の種類と, 正解の配列の列の名前 (ML-EDA の
-# 数値の配列の読み込みが付ける名前. 1 つに決まるので問わない)
+# 正解が数値の配列の問題の正解の種類と, 正解の配列の列の名前 (1 つに決まるので
+# 問わない)
 ARRAY_KIND = "array"
 ARRAY_TARGET = "target"
 
 # 文の戻し方で替える同梱の例. キーは ASSEMBLY_MODEL_EXAMPLES の例と, データ
-# セットのレシピの正解の文の戻し方 (frames.py の TEXT_DECODINGS のキー).
-# 戻し方は受け渡しの時点では決まらない (使う人が選ぶ学習済みのモデルで決まる)
-# ので, 受け渡しは既定の戻し方の例を返し, モデルの作成・選定の段階が
+# セットのレシピの正解の文の戻し方. 戻し方は受け渡しの時点では決まらないので,
+# 受け渡しは既定の戻し方の例を返し, モデルの作成・選定の段階が
 # recipe_model_example でレシピに合う例に替える
 DECODING_EXAMPLES = {
     ("pretrained_speech_to_text", "ctc"): "pretrained_speech_to_text_ctc",
@@ -512,16 +497,15 @@ def array_model_example(
     数値の配列のデータセットの形から, 勧める同梱の例と, 例に渡す形を返す
     関数
 
-    受け渡しの model.example は入れたデータの形から決める. チャンネルの軸
-    の読み方はデータの分析の段階で替えられるので, モデルの作成・選定の段階
-    はデータセットを書き出した後にこの関数で例を決め直す. 例の大きさを
-    合わせる計算は ML-ModelControl の array_values が持つので, ここでは
-    渡す形だけを返す
+    チャンネルの軸の読み方はデータの分析の段階で替えられるので, モデルの作成・
+    選定の段階は, データセットを書き出した後にこの関数で例を決め直す. 例の大き
+    さを合わせる計算は ML-ModelControl の array_values が持つので, ここでは渡す
+    形だけを返す
 
     Parameters
     ----------
     inputs: Optional[dict]
-        ML-EDA の model_inputs の返り値 (None はデータセットがまだ無い)
+        ML-EDA の model_inputs の返り値
     kind: Optional[str] = None
         dataset.yaml の kind. 画像も数値の配列も 1 件が 3 軸になり, 入力の形
         では見分けられないので, 正解が 1 件に 1 つの値のデータセットでは渡す
@@ -529,14 +513,12 @@ def array_model_example(
     Returns
     ----------
     found: Optional[dict]
-        example (ARRAY_MODEL_EXAMPLES か, 正解が複素数の配列なら
-        COMPLEX_MODEL_EXAMPLES か, 正解が 1 件に 1 つの値なら
-        ARRAY_VALUE_EXAMPLES の名前. 1 件に 1 つの値から場を出す
-        など, 入力と正解で空間の軸の数が違うか, 空間が 3 次元か, 入力の
-        軸が短すぎるか, 入力だけが複素数で, 合う例が無ければ None) と,
-        1 件の形 (チャンネル, 空間...) の input_shape と target_shape (正解が
-        1 件に 1 つの値なら None). 正解が 1 件に 1 つの値なら, 出す数の個数
-        の outputs も. 入力が数値の配列のデータセットでなければ None
+        次の項目. 入力が数値の配列のデータセットでなければ None
+
+        - example: ARRAY_MODEL_EXAMPLES, COMPLEX_MODEL_EXAMPLES,
+          ARRAY_VALUE_EXAMPLES のどれかの名前. 合う例が無ければ None
+        - input_shape, target_shape: 1 件の形 (チャンネル, 空間...)
+        - outputs: 正解が 1 件に 1 つの値なら, 出す数の個数
     """
     inputs = inputs or {}
     given = inputs.get("inputs") or []
@@ -625,18 +607,16 @@ def recipe_model_example(
     """
     勧める同梱の例を, データセットのレシピに合う例に替える関数
 
-    文の戻し方と, 学習済みのモデルの画像の前処理をかけたかで替える. 受け渡しの
-    model.example と column_model_example はレシピを知らずに決めるので,
-    モデルの作成・選定の段階はデータセットを書き出した後にこの関数で例を
-    決め直す
+    文の戻し方と, 学習済みのモデルの画像の前処理をかけたかで替える. model.example
+    と column_model_example はレシピを知らずに決めるので, モデルの作成・選定の
+    段階は, データセットを書き出した後にこの関数で例を決め直す
 
     Parameters
     ----------
     example: Optional[str]
-        受け渡しの model.example か column_model_example の例 (None は勧める
-        例が無い)
+        受け渡しの model.example か column_model_example の例
     recipe: Optional[dict]
-        ML-EDA の当てはめたレシピ (None はまだ無い)
+        ML-EDA の当てはめたレシピ
 
     Returns
     ----------
@@ -807,12 +787,9 @@ def column_model_applies(problem: dict) -> bool:
     列の予測 (分類, 回帰, 時系列の予測) のテンプレートが, 問題の設定から当たるかを
     返す関数
 
-    入力の種類 (画像, 文, 音声, 点群, 表) は入れたデータセットで決まるので,
-    ここでは求めない.
-    当たるのは列の予測 (予測で正解の種類が列) を一から学習するか学習済みの
-    重みを元に学び, タスクが作り方の対応表 (一から学習は
-    COLUMN_MODEL_EXAMPLES, 学習済みの重みは BASED_COLUMN_MODEL_EXAMPLES) にある
-    とき
+    入力の種類は入れたデータセットで決まるので, ここでは求めない. 当たるのは,
+    列の予測を一から学習するか学習済みの重みを元に学び, タスクが作り方の対応表
+    にあるとき
 
     Parameters
     ----------
@@ -846,28 +823,24 @@ def column_model_example(
     一から学習するか学習済みの重みを元に学ぶ列の予測 (分類, 回帰, 時系列の予測)
     の, モデルの作成のテンプレートの名前を返す関数
 
-    問題の設定が決めること (column_model_applies) を判定し, 入れたデータセット
-    で決まる入力の種類 (画像, 文, 音声, 表) は受け取って引く. 対応表は作り方で
-    選ぶ (column_examples). 問題の設定だけで決まるテンプレートは model_example. 画像
-    は前処理のかけ方でテンプレートが替わるので, 返した名前をデータセットのレシピと
-    ともに recipe_model_example に渡して決め直す
+    問題の設定が決めること (column_model_applies) を判定し, 入力の種類は受け取って
+    引く. 対応表は作り方で選ぶ (column_examples). 画像は前処理のかけ方でテンプ
+    レートが替わるので, 返した名前をレシピとともに recipe_model_example に渡して
+    決め直す
 
     Parameters
     ----------
     problem: dict
         問題の設定 (バージョン 1 かバージョン 2)
     input_kind: Optional[str]
-        データセットの入力の種類 (image: 4 次元の入力 1 つ, text: 語彙の
-        大きさを持つ 2 次元の入力 1 つ, audio: 音声の入力, pointcloud:
-        (点の数, 3) の 3 次元の入力 1 つ, table: 他の 2 次元の入力 1 つ.
-        求められないか他の形の場合は None)
+        データセットの入力の種類 (image, text, audio, pointcloud, table の
+        どれか). 求められないか他の形なら None
 
     Returns
     ----------
     example: Optional[str]
         同梱の例の名前 (一から学習なら COLUMN_MODEL_EXAMPLES, 学習済みの重みを
-        元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES. 列の予測でないか, 作り方と
-        タスクと入力の種類に合う例が無ければ None)
+        元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES). 合う例が無ければ None
     """
     example = None
     if column_model_applies(problem):
@@ -998,26 +971,25 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
     Returns
     ----------
     stages: dict
-        data (データの分析), model (モデルの作成. テンプレートの名前 example も),
-        training (学習・評価. 最良を選ぶ指標 metric, 監視する指標 monitor
-        と向き mode も), inference (推論. ML-Inference が読む形の意思決定
-        decision と, ガードレール指標 guard も) ごとの値と,
-        part (役割の答え), form (課題の形の答えと画面の言葉. form_of と
-        同じ), requires (要る機能の名前), needs (段階ごとの
-        要否. stage_needs と同じ), policy (方策の
-        守り. 方策でなければ None), rank (ランキングの反応の表の列と件数.
-        ランキングで学習しなければ None), group (群を作る列, 群の数, 安定性の
-        数え方. クラスタリングで学習しなければ None), anomaly (異常の検知の度合いの
-        決め方, 列, 回せる件数の上限. 異常の検知でなければ None),
-        uplift (効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方.
-        効果の見積もりでなければ None), price (価格の最適化の値段,
-        売れた数, 原価, 商品の id, 行の id の列と予測に使う列. 価格の最適化
-        でなければ None), demand (需要の予測と発注の商品の id, 日付, 売れた数,
-        在庫の数, 行の id の列, 商品の特徴の列, 先の期間の日数と学ぶ水準.
-        需要の予測と発注でなければ None), project (書き出したプロジェクトの
-        path. データセットとモデルの定義の場所は data の project_dataset
-        と model の project_model_spec. 記録が無ければ None). 段に分けた
-        問題では, 段のつなぎ chain (part, index, final, inputs, outputs) も
+        次の項目. 役割に合わないものは None
+
+        - data: データの分析
+        - model: モデルの作成 (テンプレートの名前 example も)
+        - training: 学習・評価 (指標の metric, monitor, mode も)
+        - inference: 推論 (意思決定 decision と, ガードレール指標 guard も)
+        - part: 役割の答え
+        - form: 課題の形の答えと画面の言葉 (form_of と同じ)
+        - requires: 要る機能の名前
+        - needs: 段階ごとの要否 (stage_needs と同じ)
+        - policy: 方策の守り
+        - rank: ランキングの反応の表の列と件数
+        - group: 群を作る列, 群の数, 安定性の数え方
+        - anomaly: 異常の検知の度合いの決め方, 列, 回せる件数の上限
+        - uplift: 効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方
+        - price: 価格の最適化の値段, 売れた数, 原価, 商品の id, 行の id の列
+        - demand: 需要の予測と発注の列と, 先の期間の日数と学ぶ水準
+        - project: 書き出したプロジェクトの path
+        - chain: 段に分けた問題の段のつなぎ
 
     Raises
     ----------
@@ -1198,8 +1170,7 @@ def stage_needs(
     """
     後ろの 4 つの段階ごとに, 要るかを問題の設定から決める関数
 
-    handoff がエラーを出す問題 (機械学習を使わないか答えていない, 確認に
-    error が残る) でも返す. 決められない段階は要るとして返す
+    handoff がエラーを出す問題でも返す. 決められない段階は要るとして返す
 
     Parameters
     ----------
@@ -1211,17 +1182,17 @@ def stage_needs(
     Returns
     ----------
     needs: dict
-        data, model, train, infer ごとの {"needed": bool}. infer は学習を
-        要するか training も持つ (どの作り方も学習するので, 機械学習を使う
-        なら真. 機械学習を使わないなら偽). 合うテンプレートが無い問題は学習の
-        コードを自分で用意するので, どの段階も要らない. 書いた式から組み
-        立てる問題は学習の段階と, データを使うならデータの分析の段階と, 学習
-        の後に使う値を計算できるなら推論の段階だけが要る. 要らない理由の文を
-        reason に持つ. 言語モデルを学習する問題は使う値を書かなくても推論の段
-        階が要り, infer に written (新しい文の続きを書くか) の真を持つ. 求める
-        値があって学習するモデルが無い問題は, infer に answers (答えの表がある
-        か) の真を持つ. 推論の段階も要るときは, 答えの表と, 学習の後に使う値を
-        計算する推論パッケージの両方がある
+        data, model, train, infer ごとの {"needed": bool} と, 要らない理由の
+        reason. 役割ごとに次のものを持つ
+
+        - infer の training: 学習を要するか
+        - infer の written: 言語モデルを学習する問題で, 新しい文の続きを書くか
+        - infer の answers: 学習するモデルが無い問題で, 答えの表があるか
+
+        合うテンプレートが無い問題は学習のコードを自分で用意するので, どの段階
+        も要らない. 書いた式から組み立てる問題は, 学習の段階と, データを使うなら
+        データの分析の段階と, 学習の後に使う値を計算できるなら推論の段階だけが
+        要る
 
     Raises
     ----------
@@ -1322,8 +1293,8 @@ def export_stages(
     骨組みを組めない error が無ければ, 確認を除いた後ろの段階ごとの値と,
     残っている組める error を返す関数
 
-    骨組みの書き出しと, データの分析の段階のレシピの下書きが使う (推論の
-    段階に渡す値は handoff で, 全ての error で止まる)
+    骨組みの書き出しと, データの分析の段階のレシピの下書きが使う. 推論の段階に
+    渡す値は handoff で, 全ての error で止まる
 
     Parameters
     ----------
@@ -1645,11 +1616,9 @@ def model_answer_version(
     データセットの要らない問題で, 問題の設定の答えのうちモデルの定義の形に
     効くものだけのバージョン (中身の sha256) を返す関数
 
-    dataset_answer_version と違い, 入れる答えを決めた一覧で持つ. 方策の
-    定義の形は観測と行動の大きさで決まり, その大きさは環境が決めるため.
-    方策か, 環境の登録名を入れる. 登録名を答えていなければ, 行動の範囲と
-    止める条件の名前ごとの要素の数も入れる. 損得の値, 評価の指標, 安全上の
-    制約の数の値を変えても替わらない
+    方策の定義の形は観測と行動の大きさで決まり, その大きさは環境が決めるので,
+    dataset_answer_version と違って入れる答えを一覧で持つ. 損得の値, 評価の
+    指標, 安全上の制約の数の値を変えても替わらない
 
     Parameters
     ----------
@@ -2369,12 +2338,10 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (その他と, テンプレートが記録しない指標は代わりの指標), monitor
-        (valid/<指標>), mode (min か max), other (その他なら書いた名前
-        name と向き better の辞書. テンプレートが記録しない指標なら, name は指標
-        の表の値で, better は表の向き. 他は None). 異常の検知の距離に
-        基づく度合い (学習しない) の場合と, テンプレートを使わない場合は other の
-        他も全て None
+        metric (テンプレートが記録しない指標は代わりの指標), monitor
+        (valid/<指標>), mode (min か max), other (その他なら書いた名前 name と
+        向き better の辞書). 学習しない場合と, テンプレートを使わない場合は
+        other の他も全て None
     """
     # 学習しない異常の検知の距離に基づく度合いと, テンプレートを使わない問題は指標
     # を問わない
@@ -2641,20 +2608,17 @@ def drop_columns(problem: dict) -> list[str]:
     """
     学習に使わずに落とす列を返す関数
 
-    予測の時点で分からない列と使ってはいけない列に加えて, 今のやり方の
-    列 (今のやり方で行動したか, 置いた量) も落とす. 今のやり方は決める
-    ことの結果なので, 予測の時点では分からず, 学習に入れると答えが漏れる
-    ため (比べる相手としてだけ使う). ユーザーが予測の時点で分かる列に
-    入れた場合は落とさない (確認が注意を出す). 分かる列を答えたときは,
-    使ってよいか決めていない列も落とす (分かる列は学習に使ってよい列
-    なので, それ以外を使うと答えが漏れうるため). 相手をまとめる列は相手
-    ごとに分けるなら落とす (落としても ML-EDA が元の表の値で分割する). 時刻
-    の順で分けるなら, 店の違いのような手がかりになるので残す. 画像, 文,
-    音声, 点群のファイルの読み込みでは, ファイル一覧の ID のような列
-    (FILE_ID_COLUMNS) も落とす (使ってはいけない列を問わないため. 予測の
-    時点で分かる列も問わないので, 分かる列の答えに関わらず落とす).
-    数値の配列では, ファイルの場所は学習に使われず, 1 件ごとの誤差の表が件の
-    名前に使うので落とさない
+    予測の時点で分からない列と使ってはいけない列に加えて, 次の列も落とす
+
+    - 今のやり方の列: 決めることの結果で, 学習に入れると答えが漏れるため.
+      ユーザーが予測の時点で分かる列に入れた場合は落とさない
+    - 使ってよいか決めていない列: 分かる列を答えたとき. 分かる列以外を使うと
+      答えが漏れうるため
+    - 相手をまとめる列: 相手ごとに分けるとき. 時刻の順で分けるなら, 店の違い
+      のような手がかりになるので残す
+    - ファイル一覧の ID のような列 (FILE_ID_COLUMNS): 画像, 文, 音声, 点群の
+      ファイルの読み込み. 数値の配列は, 1 件ごとの誤差の表が件の名前に使うの
+      で落とさない
 
     Parameters
     ----------

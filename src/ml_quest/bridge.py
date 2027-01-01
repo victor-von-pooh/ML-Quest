@@ -102,9 +102,8 @@ SEGMENTS_STEP_NOTE = ("区間は、データの分析の段階で刻みごとの
                       "正解の手順に区間を刻みに分ける手順 (segment_frames) を"
                       "置いてください。")
 
-# 時間の区間のレシピの下書きで, 勧める同梱の例が無いとき (一から学習) の
-# 1 件ごとの前処理. 16 kHz の 1 チャンネルにし, 先頭から長さをそろえる
-# (区間は音声の先頭から数えるので, 先頭を残す)
+# 時間の区間のレシピの下書きで, 勧める同梱の例が無いときの 1 件ごとの前処理.
+# 区間は音声の先頭から数えるので, 16 kHz の 1 チャンネルにして先頭を残す
 SEGMENT_ITEM_STEPS = [
     {"op": "resample", "rate": 16000},
     {"op": "mix_channels", "channels": 1},
@@ -125,10 +124,9 @@ DENOISE_GROUP_NOTE = ("1 つの正解の音声に違う雑音を足した件が�
                       "検証用やテスト用に分かれないよう、正解の音声ごとに"
                       "分けます。")
 
-# 雑音の除去のレシピの下書きの 1 件ごとの前処理と正解の手順. 入力を
-# 16 kHz の 1 チャンネルにし, 長さをそろえる. 正解の手順 (align_audio) は,
-# 1 件ごとの前処理の 3 つの値で正解の音声を入力と同じ形にそろえる (値は
-# 1 件ごとの前処理だけに書く)
+# 雑音の除去のレシピの下書きの 1 件ごとの前処理と正解の手順. 入力を 16 kHz の
+# 1 チャンネルにし, 長さをそろえる. 正解の手順 (align_audio) は, 1 件ごとの
+# 前処理の 3 つの値で正解の音声を入力と同じ形にそろえる
 DENOISE_ITEM_STEPS = [
     {"op": "resample", "rate": 16000},
     {"op": "mix_channels", "channels": 1},
@@ -136,9 +134,9 @@ DENOISE_ITEM_STEPS = [
 ]
 DENOISE_TARGET_STEPS = [{"op": "align_audio"}]
 
-# 正解が数値の配列の問題のレシピの下書きの 1 件ごとの前処理と正解の手順.
-# 入力はチャンネルごとに学習用の平均と標準偏差で標準化し, 正解は元の単位の
-# まま書き出す (標準化は学習のスクリプトが行い, 元の単位に戻して測る)
+# 正解が数値の配列の問題のレシピの下書きの 1 件ごとの前処理と正解の手順. 標準化
+# は学習のスクリプトが行って元の単位に戻して測るので, 入力はチャンネルごとに標準
+# 化し, 正解は元の単位のまま書き出す
 ARRAY_ITEM_STEPS = [{"op": "standardize_array"}]
 ARRAY_TARGET_STEPS = [{"op": "align_array"}]
 
@@ -348,11 +346,9 @@ COMPOSE_VALID_NOTE = (
 # グラフのレシピの鍵から, 画面での呼び名
 GRAPH_PARTS = {"nodes": "頂点", "edges": "辺", "graphs": "グラフ"}
 
-# 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前.
-# 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES. ML-Quest の中心は ML-EDA に
-# 依存しないのでコピーを置き, ML-EDA を入れた環境のテスト
-# (tests/test_names.py) で同じことを確かめる. 画面に op と引数の英字を
-# 出さないため
+# 区間の下書きの通知で, 長さをそろえる手順と秒数の引数を呼ぶ画面の名前 (画面に
+# op と引数の英字を出さないため). 持ち主は ML-EDA の STEP_NAMES と PARAM_NAMES.
+# ML-EDA に依存しないのでコピーを置き, テストで同じことを確かめる
 LENGTH_STEP_NAMES = {
     "fix_length": "長さの統一",
     "pretrained_feature_extractor": "学習済みのモデルの特徴の抽出",
@@ -367,9 +363,8 @@ STANDARDIZED_TASKS = ("classification", "regression", "forecasting")
 HUGGINGFACE_STEPS = ("pretrained_tokenizer", "pretrained_feature_extractor",
                      "pretrained_image_processor")
 
-# 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の
-# 割合の既定値 (2 つの群の差で数える Qini と, 商品ごとの利益と発注の損の
-# 比べの揺れを抑えるため, 他より多く検証用とテスト用に置く)
+# 効果の見積もり, 価格の最適化と需要の予測と発注のレシピの分割の割合の既定値.
+# 比べの揺れを抑えるため, 他より多く検証用とテスト用に置く
 UPLIFT_VALID_RATIO = 0.2
 UPLIFT_TEST_RATIO = 0.2
 
@@ -383,9 +378,8 @@ EXPORTS = {kind: (function, *PAIR_NAMES[kind])
 TIME_SPLITS = ("time", "group_time")
 GROUP_SPLITS = tuple(item["value"] for item in SPLITS if item["grouped"])
 
-# 書き出しの分割のしかた (ML-EDA のバージョン 2 の書き出しの split の method.
-# レシピの分割と違い, 時刻と層化の分け方を持たない) と, 書いていない割合の
-# ML-EDA の既定
+# 書き出しの分割のしかた (ML-EDA のバージョン 2 の書き出しの split の method) と,
+# 書いていない割合の ML-EDA の既定
 SPLIT_METHODS = ("random", "group", "none")
 SPLIT_DEFAULTS = {"valid": 0.2, "test": 0.0}
 
@@ -405,9 +399,9 @@ STEP_ENTRIES = {
     "export_capture_clouds": ("capture", "cloud"),
 }
 
-# 欠損値と種類の列はテンプレートが読めない. その列を直す手順を勧める通知. 手順
-# の名前は ML-Fathom の画面と同じ日本語 (ユーザーはデータの分析の画面で
-# 読み, その名前で手順の一覧を探す)
+# 欠損値と種類の列はテンプレートが読めないので, その列を直す手順を勧める通知.
+# ユーザーはデータの分析の画面で読んで手順の一覧を探すので, 手順の名前は
+# ML-Fathom の画面と同じ日本語にする
 MISSING_NOTE = ("テンプレートは数の列だけを読むので、欠損値を読めません。欠損値は"
                 "「欠損の補完」か「欠損のある行の削除」の手順で無くして"
                 "ください。種類の列は「ワンホットエンコード」の手順で数の列"
@@ -437,10 +431,8 @@ def require_column_part(problem: dict, purpose: str) -> None:
     Raises
     ----------
     ValueError
-        方策の役割 (データの分析の段階を通らない) の場合と, 列の予測
-        でも, ファイルの組でも, 画像か表の生成でも, 異常の検知でも, 効果の
-        見積もりでも, 価格の最適化でも, 需要の予測と発注でもない
-        場合
+        方策の役割 (データの分析の段階を通らない) の場合と, 題に挙げた役割の
+        どれでもない場合
     """
     # 方策は環境とのやり取りで集めるので, データの分析の段階が無い. 他の
     # 役割のデータの約束はデータの分析の段階のバージョンの更新の後
@@ -641,13 +633,13 @@ def recipe_from(problem: dict) -> dict:
     Returns
     ----------
     start: dict
-        load (場所, 読み込みの種類と設定. データを入れていなければ None),
-        recipe (ML-EDA のレシピの形. ファイルの組の役割では None),
-        export (ML-EDA でファイルの組を書き出す設定. 関数の名前 function,
-        入力と正解のフォルダ inputs と targets, 分割 split, グループ
-        groups, 正解の出どころ origin, 他の引数 options. 列の予測では
-        None), notes (通知の文の並び. 確認の error が残っていれば, その
-        文も)
+        次の項目. 役割に合わないものは None
+
+        - load: 場所, 読み込みの種類と設定
+        - recipe: ML-EDA のレシピの形
+        - export: ML-EDA でファイルの組を書き出す設定 (function, inputs,
+          targets, split, groups, origin, options)
+        - notes: 通知の文の並び. 確認の error が残っていれば, その文も
 
     Raises
     ----------
@@ -1038,21 +1030,19 @@ def text_recipe(
     example: Optional[str]
         勧める同梱の例 (受け渡しの model.example. 無ければ None)
     drafted: bool
-        書き出せるテンプレートの組か (正解の文の手順は, この組で勧める例に
-        EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる)
+        書き出せるテンプレートの組か. 正解の文の手順は, この組で勧める例に
+        EXAMPLE_TARGET_STEPS の手順がある場合だけ下書きに入れる
     notes: list
         通知の文の並び (書き足す)
     writer: Optional[str] = None
         勧める例のモデルの代わりに書く, 改行や字下げが残る学習済みのモデル
-        (writer_of の値. None なら例のモデルのまま)
+        (writer_of の値)
 
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ (正解の文の列, task: none, 除く列, 無作為の分割.
-        正解の文の手順を入れるなら, 勧める例の 1 件ごとの前処理と, 正解の
-        文を番号にする手順も). 正解の文の列が決まっていなければ target を
-        書かない
+        ML-EDA のレシピ (正解の文の列, task: none, 除く列, 無作為の分割).
+        正解の文の列が決まっていなければ target を書かない
     """
     # 除く列と分割. 正解の文は値をそのまま学ぶタスクでないので task: none
     steps: list[dict] = []
@@ -1118,10 +1108,8 @@ def segments_recipe(
     ----------
     recipe: dict
         ML-EDA のレシピ (区間の列, task: none, 除く列, 無作為の分割, 区間を
-        刻みごとのクラスにする手順と, 音声を先頭から決まった秒にそろえる
-        1 件ごとの前処理. 勧める例があれば, その学習済みのモデルの特徴の
-        抽出で長さをそろえる). 区間の列が決まっていなければ target を
-        書かない
+        刻みごとのクラスにする手順, 音声の長さをそろえる前処理). 区間の列が
+        決まっていなければ target を書かない
     """
     # 除く列と分割. 区間は値をそのまま学ぶタスクでないので task: none
     steps: list[dict] = []
@@ -1388,13 +1376,14 @@ def compose_recipe(problem: dict, notes: list) -> dict:
     Returns
     ----------
     recipe: dict
-        ML-EDA のレシピ. 分割はデータに書いてある分け方 (無ければ無作為で, 文
-        を番号にする課題は問いの列でまとめて分ける. まとめて分ける列を答えて
-        いれば, その列. モデルの無い課題は分割しない). 式で使わない列は削除す
-        る. 正解の配列を使うときだけ目的変数があり, 画像や音声と組にした配列か,
-        一緒に置いた表の列を使うときだけ, それを入力データに足す. 公開のモデルに渡す
-        画像の色の数と大きさ, 音の周波数とチャンネルの数はそのモデルに合わせ
-        る. 行の組か順に頼る式のある課題も分割しない
+        ML-EDA のレシピ. 式で使わない列は削除する
+
+        - 分割: データに書いてある分け方. 無ければ無作為で, まとめて分ける列を
+          答えていればその列. モデルの無い課題と, 行の組か順に頼る式のある課題
+          は分割しない
+        - 目的変数: 正解の配列を使うときだけ
+        - 入力データ: 組にした配列か, 一緒に置いた表の列を使うときだけ足す
+        - 公開のモデルに渡す画像と音は, そのモデルの形に合わせる
     """
     kind, reading = content_kind_of(problem), read_composed(problem)
     names = used_data(problem, reading)
@@ -2200,8 +2189,8 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     """
     データの分析の段階で決めたレシピを問題の設定に反映する関数
 
-    自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは方針を
-    黙って変えないように, 食い違いかユーザーが選ぶ問いとして返す
+    自動で反映するのは目的の列とタスクだけ. 列の使い方の食い違いは方針を黙って
+    変えないように, 食い違いかユーザーが選ぶ問いとして返す
 
     Parameters
     ----------
@@ -2214,11 +2203,9 @@ def apply_recipe(problem: dict, recipe: dict) -> dict:
     Returns
     ----------
     result: dict
-        problem (反映した問題の設定 (バージョン 2). レシピも data.recipe に持つ.
-        書き出しの設定は data.export),
-        changes (変えた点の文), conflicts (確認の形の食い違い),
-        choices (列ごとの選ぶ問い. 分からない列か, 分かる列を答えたのに
-        決めていない列をレシピで使った場合)
+        problem (反映した問題の設定. レシピは data.recipe, 書き出しの設定は
+        data.export に持つ), changes (変えた点の文), conflicts (確認の形の
+        食い違い), choices (列ごとの選ぶ問い)
     """
     # 目的の列とタスク (新しい目的の列は列の使い方から外す. バージョン 1 は先に
     # 移す). ファイルの組の役割は書き出しの設定
@@ -3535,20 +3522,20 @@ def apply_group(problem: dict, group: dict) -> dict:
     problem: dict
         問題の設定 (クラスタリングで学習する役割)
     group: dict
-        選び方 (columns, id, k, stability のうち変えるもの. 受け渡しの
-        group と同じ形. id の None は行を見分ける列を外す)
+        選び方 (columns, id, k, stability のうち変えるもの. 受け渡しの group と
+        同じ形. id の None は行を見分ける列を外す)
 
     Returns
     ----------
     result: dict
-        problem (反映した問題の設定 (バージョン 2)), changes (変えた点の文),
-        conflicts と choices (いつも空)
+        problem (反映した問題の設定), changes (変えた点の文), conflicts と
+        choices (いつも空)
 
     Raises
     ----------
     ValueError
-        クラスタリングで学習する役割でない場合, 選び方の形のエラー, 群を作る列, 群の数か数え方が空になる場合, 反映
-        した後の問題の設定にクラスタリングの確認の error がある場合
+        クラスタリングで学習する役割でない場合, 選び方の形のエラー, 群の選び方
+        が空になる場合と, 反映した後の確認に error がある場合
     """
     # 役割と選び方の形 (バージョン 1 は先に移す)
     updated = copy.deepcopy(upgrade_problem(problem))
