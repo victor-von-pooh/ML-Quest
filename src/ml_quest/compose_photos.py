@@ -1,6 +1,6 @@
-# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真か長い音か立体を丸ごと受
-# け取るか出すときに, メモリが足りるようにする部分. データの分析の手順の下書きで写真を
-# 縮め, 1 回に渡す件数を 1 件の大きさから決める
+# 役割「式で組み立てる」の課題で, 学習するモデルが大きい写真か長い音か立体を丸ごと
+# 受け取るか出すときに, メモリが足りるようにする部分. 下書きで写真を縮め, 1 回に
+# 渡す件数を 1 件の大きさから決める
 import ast
 import math
 from string import Template
@@ -22,8 +22,8 @@ from ml_quest.folder_pairs import mixed_files, paired_files
 from ml_quest.formula_syntax import constant_number, parse_formula
 from ml_quest.problem import content_kind_of, demonstrations_of
 
-# 下書きで縮めた後の長い辺と, 縮めた後の辺をそろえる倍数 (モデルが 3 回まで半分にで
-# きる). 短い辺が SHORT_SIDE より小さくなる, 細長い画像は縮めない
+# 下書きで縮めた後の長い辺と, 縮めた後の辺をそろえる倍数. 短い辺が SHORT_SIDE より
+# 小さくなる細長い画像は縮めない
 LONG_SIDE, SIDE_STEP, SHORT_SIDE = 256, 8, 64
 
 # 学習するモデルに 1 回に通す量の上限. 空間の軸の数と, 位置の軸のある値も出すモデルか
@@ -271,9 +271,9 @@ def sizing_data(
     """
     学習するモデルが受け取るものと出すものごとに, 大きさを決めるデータの名前を返す関数
 
-    ノイズを足した写真のように, データから計算した値はデータを小さくすると一緒に小
-    さくなる. 数で書いた大きさは変わらない. 見分けるために, データを大きくした問題を
-    読み直す
+    ノイズを足した写真のように, データから計算した値はデータを小さくすると一緒に
+    小さくなるが, 数で書いた大きさは変わらない. 見分けるために, データを大きくした
+    問題を読み直す
 
     Parameters
     ----------
@@ -460,10 +460,9 @@ def amount_room(
     Returns
     ----------
     rooms: Optional[dict[str, int]]
-        データの名前から, その大きさの値を計算するモデルの上限の, 一番小さいもの. モデ
-        ルが写真か音か立体を丸ごと計算し, その写真の長い辺が LONG_SIDE 以上か, 音の
-        長さが LONG_WAVE 以上か, 立体の長い辺が VOLUME_SIDE 以上か, 大きさがそろって
-        いないときだけ (ほかの課題では None)
+        データの名前から, その大きさの値を計算するモデルの上限の, 一番小さいもの.
+        モデルが写真か音か立体を丸ごと計算し, それが大きいか, 大きさがそろって
+        いないときだけ. ほかの課題では None
     """
     traits = data_traits(problem)
     if not traits or takes_all_rows(problem, reading):

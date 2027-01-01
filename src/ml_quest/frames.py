@@ -4,10 +4,10 @@
 # TARGET_KINDS, METHODS) と書き出す型の名前 (SKELETON_TYPES) をそのまま使う
 from typing import Optional
 
-# 出力の形ごとの枠. label は枠の日本語の呼び方, role は役割, outputs は問題の
-# 設定の出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に
-# 入る今の型 (部品の組の型 assembly は, 出力の部品ごとに枠が決まるので
-# どの枠にも入れない), condition は条件の入力 (文, 画像, 表の列) を受けるか
+# 出力の形ごとの枠. label は枠の日本語の呼び方, role は役割, outputs は問題の設定の
+# 出力の形, kinds は正解の種類 (問わない役割は空), skeletons は枠に入る今の型,
+# condition は条件の入力を受けるか. 型 assembly は出力の部品ごとに枠が決まるので,
+# どの枠にも入れない
 FRAMES = {
     "column": {
         "label": "列の予測", "role": "predict",
@@ -55,9 +55,8 @@ METHOD_PARTS = {
               "skeletons": ("column", "assembly")},
 }
 
-# 作り方の部品を差せる型の, 止める文に書く呼び方 (画面の文). 型 assembly
-# は今の型の問題の止める文を変えないように書かない (型 assembly の問題は
-# 作り方の部品を差せるので, この文で止まらない)
+# 作り方の部品を差せる型の, 止める文に書く呼び方 (画面の文). 型 assembly の問題は
+# 作り方の部品を差せてこの文で止まらないので, 書かない
 SKELETON_PLACES = {
     "column": "予測するで正解の種類が表の列",
 }
@@ -85,20 +84,21 @@ OUTPUT_PARTS = {
     "行動": ("act", "action", "action", ("policy",)),
 }
 
-# 1 件あたりの出力の形 (件数を除いた形). vector は (C) のベクトル 1 つ,
-# sequence は長さの軸と大きさの軸を持つ並び, grid は縦横 (と奥行き) の
-# 格子, set は順の無い N 個の集まり, array はチャンネルの軸と 1 つ以上の
-# 空間の軸を持つ配列 (軸の数はデータセットで決まるので, 問題の設定の時点では
-# sequence とも grid とも言えない)
+# 1 件あたりの出力の形 (件数を除いた形)
+#
+# - vector: (C) のベクトル 1 つ
+# - sequence: 長さの軸と大きさの軸を持つ並び
+# - grid: 縦横 (と奥行き) の格子
+# - set: 順の無い N 個の集まり
+# - array: チャンネルの軸と 1 つ以上の空間の軸を持つ配列. 軸の数はデータセット
+#   で決まるので, 問題の設定の時点では sequence とも grid とも言えない
 ITEM_SHAPES = ("vector", "sequence", "grid", "set", "array")
 
-# 型 assembly で書き出す出力の部品の, 問題の設定で決まる名乗り (キーは
-# OUTPUT_PARTS のキー). id は識別子, role と inputs は受ける役割と入力の
-# 種類, shape は 1 件あたりの出力の形 (ITEM_SHAPES), width は最後の次元の
-# 大きさのキー. skeleton_type は役割, 出力の形, 正解の種類, 入力の種類が
-# ここに当たる問題を型 assembly にし, 受け渡しの assembly もここから作る.
-# 部品の名乗り (assembly_parts.py の ASSEMBLY_OUTPUTS) も同じ値を使う. 今の
-# 型が受ける組とは重ねない
+# 型 assembly で書き出す出力の部品の, 問題の設定で決まる名乗り (キーは OUTPUT_PARTS
+# のキー). id は識別子, role と inputs は受ける役割と入力の種類, shape は 1 件あたり
+# の出力の形 (ITEM_SHAPES), width は最後の次元の大きさのキー. skeleton_type は,
+# ここに当たる問題を型 assembly にし, 受け渡しの assembly もここから作る. 今の型が
+# 受ける組とは重ねない
 ASSEMBLY_PAIRS = {
     "文": {"id": "text", "role": "predict",
            "inputs": ("audio", "text", "image"),

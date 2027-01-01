@@ -188,8 +188,8 @@ SEVERAL = [
 """),
 ]
 
-# 学習の前に train.log に書く, 使う表の列と入力データごとの 1 件の形 (入力データが 1 つの
-# INPUTS_LOG の代わり. names は PLACES が決めた入力データの名前)
+# 学習の前に train.log に書く, 使う表の列と入力データごとの 1 件の形 (入力データが
+# 1 つの INPUTS_LOG の代わり)
 MATERIALS_LOG = ('学習に使う表の列: "\n        f"{dataset.features}. '
                  '入力データごとの 1 件の形: "\n        '
                  'f"{material_shapes(names, x_train)}')
@@ -250,9 +250,9 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
     """
     前に書き出した学習のコードが, 今の問題の設定に合わなくなった理由を返す関数
 
-    コードは答えと, 入力データを足したかどうかで変わる. 足した入力データの列や名前を変えて
-    も, 同じコードで学習できる. 答えのバージョン (answer_version) はデータの分
-    析で決めるレシピを含まないので, 入力データは別に比べる
+    コードは答えと, 入力データを足したかどうかで変わる. 答えのバージョン
+    (answer_version) はデータの分析で決めるレシピを含まないので, 入力データは別に
+    比べる
 
     Parameters
     ----------
@@ -264,9 +264,8 @@ def outdated_code(written: dict, problem: dict) -> Optional[str]:
     Returns
     ----------
     reason: Optional[str]
-        答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで入力データの有る無しが違
-        えば OUTDATED_MATERIALS, 書き出し直さなくてよければ None. 式で組み立てる
-        問題は使う入力データが式の答えで決まるので, 答えだけを比べる
+        答えが変わっていれば OUTDATED_ANSWERS, 答えは同じで入力データの有る無しが
+        違えば OUTDATED_MATERIALS, 書き出し直さなくてよければ None
 
     Raises
     ----------

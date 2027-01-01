@@ -1,6 +1,6 @@
-# 役割「式で組み立てる」の, 式の値の大きさの計算. モデルが受け取る値の大きさ
-# を, 書かなくても式から決められるようにする. 大きさだけをたどり, 値は計算し
-# ない. 画面が書いた行をその場で確かめるので, PyTorch を読まない
+# 役割「式で組み立てる」の, 式の値の大きさの計算. モデルが受け取る値の大きさを,
+# 書かなくても式から決められるようにする. 大きさだけをたどって値は計算しない.
+# 画面が書いた行をその場で確かめるので, PyTorch を読まない
 import ast
 import math
 import re
@@ -37,9 +37,9 @@ Sizes = Optional[list]
 # 繰り返しの外の式を表す名前 (繰り返しの名前には付けられない)
 OUTSIDE = ""
 
-# 軸の数とチャンネルの数を比べられる種類ごとの, チャンネルか列の軸の場所と, 1 件
-# の形に書く軸の数の下限と上限. 点の集まりのほかは, チャンネルか列が 1 つなら, そ
-# の軸を省いて書ける (下限は省いたときの数)
+# 軸の数とチャンネルの数を比べられる種類ごとの, チャンネルか列の軸の場所と, 1 件の
+# 形に書く軸の数の下限と上限. 点の集まりのほかは, チャンネルか列が 1 つならその軸を
+# 省いて書ける
 CHANNEL_PLACES = {
     "image": (0, 2, 3), "wave": (0, 1, 2), "grid": (0, 1, 4),
     "series": (-1, 1, 2), "points": (-1, 2, 2)
@@ -80,9 +80,8 @@ class Shapes:
         self.reading = reading
         self.data = dict(data)
 
-        # どの式の大きさかを保存. 繰り返しの中の式なら, その繰り返しの名前
-        # (ほかの繰り返しの状態は, 全ての回数の値を並べたもの). 外の式なら
-        # OUTSIDE. None なら, どの状態も 1 回分の値とみなす
+        # どの式の大きさかを保存. 繰り返しの中の式ならその繰り返しの名前, 外の式
+        # なら OUTSIDE. None なら, どの状態も 1 回分の値とみなす
         self.place = place
 
         # 途中の量, 繰り返し, 式で書いた決まっている値の構文木を保存
@@ -297,9 +296,8 @@ class Shapes:
                   for state, tree in loop.starts.items()}
         kept, held = dict(self.found), self.busy
 
-        # 一緒に進む状態は互いを使うので, 始めの値の大きさから, 変わらなくな
-        # るまで進める. 1 つの状態の大きさは状態の数だけ進めれば全てに伝わ
-        # る. 状態を使う途中の量は進めるたびに求め直し
+        # 一緒に進む状態は互いを使うので, 始めの値の大きさから変わらなくなるまで
+        # 進める. 状態を使う途中の量は進めるたびに求め直し
         before, after = {}, starts
         for _ in range(2 * len(starts) + 1):
             if after == before:
@@ -339,9 +337,8 @@ class Shapes:
             return spread(*given)
         network = followed(self.reading, model)
         if "reads" in network:
-            # 位置と特徴の数, 潜在表現の大きさは公開のモデルを読むまで分からな
-            # い. 潜在表現から戻した画像は 3 つの色を持つ. 文は 1 つに 1 本の特
-            # 徴になる
+            # 位置と特徴の数, 潜在表現の大きさは公開のモデルを読むまで分からない.
+            # 潜在表現から戻した画像は 3 つの色, 文は 1 つに 1 本の特徴になる
             rows = given[0][:1] if given and given[0] else [ROWS]
             sizes = [*rows, *(
                 [3, None, None] if network.get("part") == "decoder"
@@ -383,9 +380,8 @@ class Shapes:
         rows = [ROWS] if not first or width is None else (
             first[:len(first) - width] or [ROWS]
         )
-        # 画像や波形のモデルは, 書いた大きさ (データをそのまま受け取るなら, 今
-        # のデータの形) と違う大きさでも使える. data は行を読み終えるまでは
-        # source に入っている
+        # 画像や波形のモデルは, 書いた大きさと違う大きさでも使える. data は行を
+        # 読み終えるまでは source に入っている
         wanted = received.get("shape", self.data.get(
             received.get("data", received.get("source"))
         ))

@@ -1,6 +1,6 @@
-# 役割「式で組み立てる」の, 式の値の大きさの食い違い. 書き出してから学習の始め
-# で止まる前に, その行で伝える. 大きさがはっきり分かる所だけを確かめる (件数や,
-# データを読むまで分からない大きさは, 学習のコードが始めに確かめる)
+# 役割「式で組み立てる」の, 式の値の大きさの食い違い. 書き出してから学習の始めで
+# 止まる前に, その行で伝える. 件数や, データを読むまで分からない大きさは学習の
+# コードが確かめるので, ここでははっきり分かる所だけを見る
 import ast
 import copy
 import itertools
@@ -1043,8 +1043,7 @@ def kept_hint(
         書き方の文 (それでもそろわなければ空)
     """
     # まとまらずに残った値はその元の所の直し方が後に付くので, 比べる方の列の軸を
-    # 残すことは勧めない
-    # 件数 x 件数 の表には, 終わりに軸を足すことを勧める
+    # 残すことは勧めない. 件数 x 件数 の表には, 終わりに軸を足すことを勧める
     lone = any(unmerged_message(shapes, node) for node in nodes) or any(
         pairs_cases(*pair) for pair in itertools.permutations(given, 2)
     )
@@ -1207,8 +1206,8 @@ def crossed_hint(
         if not crosses_rows(few, wide):
             continue
 
-        # 長さ 1 の軸を, 件の軸のすぐ後ろか, 終わりに足す. どちらでもそろうとき
-        # と, 多い方の長さ 1 の軸も広がるときは, どちらのつもりかを言い切れない
+        # 長さ 1 の軸を, 件の軸のすぐ後ろか終わりに足す. どちらでもそろうときは,
+        # どちらのつもりかを言い切れない
         place = next(index for index, size in enumerate(few) if is_rows(size))
         gap = [1] * (len(wide) - len(few))
         fits = [

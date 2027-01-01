@@ -1,6 +1,5 @@
-# 役割「式で組み立てる」の, NumPy と PyTorch の関数の呼び出しを, 同じ値になる式の書
-# き方に直す部分. asin(x), huber(x, y, delta=5), transpose(x, 1, 2) はどれも意
-# 味が 1 つに決まるので, 書き直してもらわずに読む
+# 役割「式で組み立てる」の, NumPy と PyTorch の関数の呼び出しを, 同じ値になる式の
+# 書き方に直す部分. 意味が 1 つに決まる呼び出しは, 書き直してもらわずに読む
 import ast
 import functools
 import itertools

@@ -73,11 +73,10 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        count (最大の値に 1 を足した数) と guess (CLASSES か AMOUNTS) と, 1 から始ま
-        れば first (1) と, 数えない所の番号とみなすものがあれば blank (BLANKS の 1
-        つ. count に入れない. UNKNOWN は種類の番号のときだけ数えない所とみなす).
-        選んだ種類の所だけを 1 にした並びなら, marks (True) と, count に種類の数. 値
-        が 0 か 1 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
+        count (最大の値に 1 を足した数), guess (CLASSES か AMOUNTS) と, 1 から始まれ
+        ば first, 数えない所の番号とみなすものがあれば blank (BLANKS の 1 つ. count
+        に入れない). 選んだ種類の所だけを 1 にした並びなら marks と, count に種類の
+        数. 整数でないか, 1 つだけか, MOST_KINDS より多ければ None
     """
     frame = data.frame
     ends = frame.reindex(columns=["target_min", "target_max"]).dropna()
@@ -277,11 +276,10 @@ def point_integers(data: Any, trait: Mapping) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        count (最大の値に 1 を足した数. 1 から始まる番号でも, そのまま使えるように)
-        と guess (CLASSES か AMOUNTS. 点の並びの順には意味が無いので, 隣と同じかでな
-        く名前で決める) と, 数えない所の番号とみなすものがあれば blank (BLANKS の 1
-        つ. count に入れない). 1 点に 1 つの整数でないか, 全て 0 か, MOST_KINDS より多
-        いか, BLANKS のほかに負の値があれば None
+        count (最大の値に 1 を足した数), guess (CLASSES か AMOUNTS. 点の並びの順には
+        意味が無いので名前で決める) と, 数えない所の番号とみなすものがあれば blank
+        (BLANKS の 1 つ. count に入れない). 1 点に 1 つの整数でないか, 全て 0 か,
+        MOST_KINDS より多いか, BLANKS のほかに負の値があれば None
     """
     if trait.get("complex") or trait.get("shape", [0])[1:] != [1]:
         return None
@@ -358,10 +356,9 @@ def value_integers(name: str, values: pd.Series) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        name と, count (最大の値に 1 を足した数. 1 から始まる番号でも, そのまま使える
-        ように) と, target_integers と同じ guess と, 0 から始まらなければ first (最小
-        の値). 値が 0 以上の整数でないか, 1 つだけか, MOST_KINDS 以上の値があれば
-        None
+        name, count (最大の値に 1 を足した数), target_integers と同じ guess と, 0 か
+        ら始まらなければ first (最小の値). 値が 0 以上の整数でないか, 1 つだけか,
+        MOST_KINDS 以上の値があれば None
     """
     held = values.dropna().astype(float)
     if held.empty or (held % 1 != 0).any() or not (

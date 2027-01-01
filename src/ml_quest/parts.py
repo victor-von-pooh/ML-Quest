@@ -555,9 +555,8 @@ def links_columns(problem: Any, index: int) -> bool:
     ):
         return False
 
-    # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる
-    # 列が無いのに必須で問うと, テンプレートを決める前の段で止まる. 後ろの段が
-    # 決まっていないうちも, 何でも渡せる問題になりうるので問わない
+    # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる列が
+    # 無いのに必須で問うと, テンプレートを決める前の段で止まる
     linked = bool(link_choices(problem, index)
                   or links_of(problem, index, "from")) or not (
         passes_any(problem)

@@ -124,8 +124,8 @@ class Checker:
         self.levels = levels
 
         # 式には書けない元のフォルダか列の名前から, 式で使う名前を保存. グラフの
-        # 頂点と辺の両方にある列には名前が 2 つあり, どちらのつもりかを決められ
-        # ないので, 直した例には使わない
+        # 頂点と辺の両方にある列は, どちらのつもりかを決められないので直した例に
+        # 使わない
         self.origins = {name: plain_name(origin) for name, origin
                         in renamed_data(traits).items()}
         counts = Counter(self.origins.values())
@@ -1371,9 +1371,9 @@ def check_sizes(
             add_fault(reading, "names", name, message, example)
             continue
 
-        # データをそのまま渡す所の形と, 公開のモデルの特徴から計算した値の形は,
-        # 学習のコードが埋める. データから計算した途中の量の形は埋められないの
-        # で, 今のデータの形から決める
+        # データをそのまま渡す所の形と, 公開のモデルの特徴から計算した値の形は学習
+        # のコードが埋める. データから計算した途中の量の形は埋められないので, 今の
+        # データの形から決める
         fill_fed(shapes, name)
         unsized = {key: port for key, port in network["inputs"].items()
                    if not {"shape", "formula"} & set(port)

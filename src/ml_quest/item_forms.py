@@ -45,14 +45,14 @@ def with_forms(data: Any, shapes: Optional[dict]) -> Optional[dict]:
     Returns
     ----------
     traits: Optional[dict]
-        形か周波数のそろわない画像, 音声, 点群に, shape (一番多い形. 数が同じなら先の
-        件の形. 同じ長さの音声が少なければ, 真ん中の長さ), forms (形ごとの件の数. 種
-        類が多ければ, 代わりに下書きのそろえ方で変わる件の数 changes) を足した記録.
-        同じ形の件が 1 組も無い画像と点群と, 真ん中の長さにする音声には, scattered
-        (True) も足す. 音声には rate (一番多い周波数) と, 周波数の違う件があれば
-        rates (その件の数) も足す. 件と同じ種類の相手には shape と, 件とは大きさ (音
-        声では周波数かチャンネルの数) が別なら apart (True) を足す. 全てそろっていれ
-        ば, 渡したもの
+        形か周波数のそろわない画像, 音声, 点群に, 次の印を足した記録. 全てそろって
+        いれば渡したもの
+
+        - shape: 一番多い形 (同じ長さの音声が少なければ, 真ん中の長さ)
+        - forms: 形ごとの件の数 (種類が多ければ, 代わりに changes)
+        - scattered: 同じ形の件が 1 組も無い画像と点群と, 真ん中の長さにする音声
+        - rate, rates: 音声の, 一番多い周波数と周波数の違う件の数
+        - apart: 件と同じ種類の相手で, 件とは大きさが別なとき
     """
     name, source = CONTENT_NAMES.get(data.kind), data.source or {}
     trait = (shapes or {}).get(name, {})

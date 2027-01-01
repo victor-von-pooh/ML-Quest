@@ -86,9 +86,13 @@ PAIRED_CALLS = ("max", "min", "sort")
 NUMBERED = re.compile(r"\s*\[\s*-?\d+\s*\]")
 
 # 値の後に付けて書くと, このライブラリの同じ名前の関数と違う計算になることのある
-# 関数. std と var は個数で割るか, 個数から 1 を引いた数で割るかが NumPy と
-# PyTorch で違う. roll は全ての軸を 1 列に並べてからずらし, transpose は全ての軸を逆
-# に並べ, trace は前の 2 つの軸を使い, dist は差の長さ 1 つを返す
+# 関数
+#
+# - std, var: 個数で割るか, 個数から 1 を引いた数で割るかが違う
+# - roll: 全ての軸を 1 列に並べてからずらす
+# - transpose: 全ての軸を逆に並べる
+# - trace: 前の 2 つの軸を使う
+# - dist: 差の長さ 1 つを返す
 UNLIKE = ("std", "var", "roll", "transpose", "trace", "dist", "count")
 
 # 軸を書かなければ, 全ての軸を 1 列に並べてから計算する関数

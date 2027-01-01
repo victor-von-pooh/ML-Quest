@@ -1,7 +1,7 @@
 # 数値の配列のフォルダか .npz で, どの配列を集めて 1 件にするかの決定. 部品にかかる
-# 力, 形, 温度の分布から, 部品が動いた量を求める課題では, 1 件に 2 種類以上の配列を
-# 使う. 種類ごとのフォルダも, クラスごとのフォルダも, 中のファイルの名前がそろうの
-# で, 名前だけでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
+# 力, 形, 温度の分布から動いた量を求める課題では, 1 件に 2 種類以上の配列を使う.
+# 種類ごとのフォルダもクラスごとのフォルダも中のファイルの名前がそろうので, 名前だ
+# けでは見分けられない. 読み方を件の数と一緒に見せて聞き, 答えで読み直す
 import copy
 from pathlib import Path
 from typing import Any, Optional
@@ -29,16 +29,16 @@ from ml_quest.questions import (
 INPUT_OPTION, TARGET_OPTION = "input", "target"
 
 # 1 つの .npz の読み込みの名前と拡張子, 入力と正解のほかの配列も読むかの設定の名前
-# (ML-EDA の写し. 同じことをテストで確かめる)
+# (ML-EDA の写し)
 FILE_LOADER, FILE_SUFFIX = "array_file", ".npz"
 EXTRA_OPTION = "extra_arrays"
 
 # 全ての件をまとめた .npy を配列ごとに置いたフォルダを読む, 設定 FOLDERS_OPTION の
-# 値 (ML-EDA の写し. 同じことをテストで確かめる)
+# 値 (ML-EDA の写し)
 STACKED_WAY = "stacked"
 
 # まとめた配列に見えるフォルダも, 1 つのファイルを 1 件として読む, 同じ設定の値
-# (ML-EDA の写し. 同じことをテストで確かめる)
+# (ML-EDA の写し)
 CLASS_WAY = "class"
 
 # 組の読み方で決まる, 読み込みの設定
@@ -85,17 +85,18 @@ def with_sets(
     ----------
     result: tuple[dict, Optional[dict]]
         読み方の設定 (組として読まなければ渡されたまま) と, 後で答え直されたかを
-        調べるための記録. ML-EDA の guess_kinds の結果 (files, clear, readings
-        と, 答えなくても入力と正解の組として読むフォルダでは, 使う種類の names と
-        件の数の items を持つ plain) と, 読んだときの way (問いの値) と sought
-        (求めたい配列. 選んでいなければ None) と, 読み方が 1 つしか無ければ
-        settled (True. まとめ方を聞かない. 1 つのファイルが 1 件のことも考えられる
-        unsure のデータでは聞く) と, 種類の数を役割を自動で決めるのに
-        使うなら gathered (True) と, 予測でも組として読めば求めたい配列を聞くかの
-        asks (1 種類なら False. 読み直すときは, 前の記録にあれば足す). readings
-        の項目には, 正解を名前で決めたかの named を足す. 動作の配列があれば,
-        with_action の acts と with_goal の leads も足す. 組に見えないか, 読み方を設
-        定で選んでいれば None. 1 件に 1 つの値のことは, 読んだ後に told_sets が足す
+        調べるための記録. 組に見えないか, 読み方を設定で選んでいれば記録は None
+
+        - ML-EDA の guess_kinds の結果 (files, clear, readings と, 答えなくても
+          組として読むフォルダでは plain)
+        - way: 読んだときの問いの値
+        - sought: 求めたい配列. 選んでいなければ None
+        - settled: 読み方が 1 つしか無く, まとめ方を聞かないか
+        - gathered: 種類の数を, 役割を自動で決めるのに使うか
+        - asks: 予測でも組として読めば, 求めたい配列を聞くか
+
+        readings の項目には, 正解を名前で決めたかの named を足す. 動作の配列が
+        あれば, with_action の acts と with_goal の leads も足す
     """
     seen = is_seen(problem, location, origin)
     packed = location.is_file() and location.suffix.lower() == FILE_SUFFIX
@@ -228,10 +229,9 @@ def with_action(problem: dict, record: dict, seen: bool) -> dict:
     Returns
     ----------
     record: dict
-        readings の項目に action (array_actions の action_choice) と, acts (仮に選ん
-        だ動作の配列を正解にして読むか. 式で組み立てない課題なら None) を足した記録.
-        動作の配列が無いか, この決まりの前に配列として入れたデータなら, 向きを変え
-        ないように元のまま. 前と同じ動作なら, 先頭の入力も前のまま
+        readings の項目に action (array_actions の action_choice) と, acts (仮に
+        選んだ動作の配列を正解にして読むか) を足した記録. 動作の配列が無いか, この
+        決まりの前に入れたデータなら, 向きを変えないように元のまま
     """
     # 前は表として読んだデータには, 変えてはいけない配列の向きが無い
     numbers = record.get("numbers") or []
@@ -274,10 +274,10 @@ def with_goal(problem: dict, record: dict, seen: bool) -> dict:
     Returns
     ----------
     record: dict
-        sought (選んだ配列) と, 動作の配列があれば acts (seeks_action の結果) と, 先
-        頭の入力を替えるなら leads (goal_lead の結果) と, 1 種類だけの配列を条件の
-        値から求めるなら alone (True) を足した記録. この決まりの前に同じ配列を選んで
-        読んだデータなら, 書いた式の名前が変わらないように, leads と alone は足さない
+        sought (選んだ配列) と, 動作の配列があれば acts (seeks_action の結果), 先頭
+        の入力を替えるなら leads (goal_lead の結果), 1 種類だけの配列を条件の値から
+        求めるなら alone を足した記録. この決まりの前に同じ配列を選んで読んだデータ
+        なら, 書いた式の名前が変わらないように leads と alone は足さない
     """
     record = {key: value for key, value in record.items()
               if key not in ("leads", "alone")}
@@ -304,8 +304,8 @@ def goal_lead(record: dict) -> Optional[str]:
     """
     読み方の 1 つ目の配列の代わりに, 先頭の入力にする配列の名前を返す関数
 
-    フォルダの中は名前の順なので, next_obs や episode が先頭になることがある. .npz で
-    は x や inputs のように入力らしい名前の配列を求めると, 入力にも同じ配列が選ばれる
+    フォルダの中は名前の順なので, next_obs や episode が先頭になることがある. .npz
+    では入力らしい名前の配列を求めると, 入力にも同じ配列が選ばれる
 
     Parameters
     ----------
@@ -315,9 +315,8 @@ def goal_lead(record: dict) -> Optional[str]:
     Returns
     ----------
     lead: Optional[str]
-        動作の結果を求めるなら, 動作を求めるときの先頭の入力. ほかでは, 1 つ目が記
-        録の番号か, .npz で 1 つ目を求めるときの, 番号でない初めの配列 (替えなくて
-        よければ None. 1 種類だけの配列は残りが値だけなので替えない)
+        動作の結果を求めるなら, 動作を求めるときの先頭の入力. ほかでは, 番号でない
+        初めの配列. 替えなくてよければ None
     """
     reading = reading_of(record)
     if reading is None or record.get("acts") or (
@@ -352,10 +351,8 @@ def seeks_action(problem: dict, record: dict) -> bool:
     ----------
     seeks: bool
         求めたい配列に動作を選んでいるか, 答えていなければ True. 動作の配列の名前を
-        自分で式に書いていれば, 選ばないかぎり, その名前で使えるように False. 1 件
-        に 1 つの数の動作は, 求めるときも名前が変わらないので, 一度仮に選んだら, ほ
-        かの配列を target と書くまで True. 1 件に 1 つの文字の動作はそのままでは正
-        解にできないので False
+        自分で式に書いていれば, その名前で使えるように False. 1 件に 1 つの文字の
+        動作は, そのままでは正解にできないので False
     """
     choice = (reading_of(record) or {}).get("action")
     if choice is None or record["sought"] is not None:
@@ -435,9 +432,8 @@ def apart_sets(problem: dict, record: Optional[dict]) -> Optional[dict]:
     Returns
     ----------
     record: Optional[dict]
-        way を組にし, apart (True. 組でしか読めない) を足した記録. 種類と件を
-        名前と形から決められないか, 「式で組み立てる」で自分で読み方を選んでいるか,
-        もう組として読んでいたなら None
+        way を組にし, apart を足した記録. 種類と件を名前と形から決められないか,
+        自分で読み方を選んでいるか, もう組として読んでいたなら None
     """
     if record is None or not record["clear"] or (
         record["way"] != SINGLE_WAY or composes_with(problem, record)
@@ -465,17 +461,15 @@ def told_sets(
     values: list[str]
         1 件に 1 つの値なので, 表の列にした種類の名前
     numbers: list[str]
-        値のうち, 式で組み立てる課題で求めたい配列に選べる数の名前. 全ての件をまと
-        めた配列や .npz の値は, 種類の名前に入らないので, values には無い
+        値のうち, 式で組み立てる課題で求めたい配列に選べる数の名前
     seen: bool
         前に入れたデータを, もう一度読むところか (is_seen)
 
     Returns
     ----------
     record: dict
-        values と numbers と, 組にして読んだなら apart (値と配列は形が違い, 組でし
-        か読めない) を足し, asks と sought と, 動作を正解にするかの acts を決め直し
-        た記録
+        values と numbers と, 組にして読んだなら apart を足し, asks と sought と
+        acts を決め直した記録
     """
     lead = given_value(record)
     if lead is not None and lead not in values:
@@ -543,8 +537,8 @@ def predicts_arrays(problem: dict, record: dict) -> bool:
     Returns
     ----------
     predicts: bool
-        選ぶなら True. 残りの配列を使わず, 名前で分かる入力と正解だけを読むデータ
-        と, asks の無い, 前に入れたデータの記録なら, 前の読み方を変えない
+        選ぶなら True. 名前で分かる入力と正解だけを読むデータと, asks の無い前の
+        記録なら, 前の読み方を変えない
     """
     paired = record.get("plain") is not None and not (
         record.get("settled") or record.get("unsure")
@@ -705,8 +699,8 @@ def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
     1 件に 2 種類以上の入力の配列がそろうことを, 役割を自動で決めるのに使うかを返
     す関数
 
-    「予測する」のテンプレートは入力の配列を 1 種類しか使わない. 自動で入ると, 気付かな
-    いうちに, 残りの配列を使わないモデルになる
+    「予測する」のテンプレートは入力の配列を 1 種類しか使わないので, 自動で入ると,
+    気付かないうちに残りの配列を使わないモデルになる
 
     Parameters
     ----------
@@ -721,8 +715,7 @@ def gathers_inputs(problem: dict, location: Path, record: dict) -> bool:
     ----------
     gathered: bool
         正解のほかに 2 種類以上の配列があるなら True. 役割を自分で選んでいるか,
-        前に入れたデータの読み直しなら, 前の問題の答えを変えないように, 前の記録
-        のまま
+        読み直しなら, 前の問題の答えを変えないように前の記録のまま
     """
     if not record["clear"] or len(record["readings"][0]["names"]) < 3:
         return False

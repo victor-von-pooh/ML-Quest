@@ -65,10 +65,9 @@ class Columns(NamedTuple):
     sizes: Mapping[str, tuple[float, float]]
         状態と操作と報酬の列の名前から, 値の中心と幅
     reward: Optional[str] = None
-        報酬の列の, 式で使う名前 (記録に無ければ None)
+        報酬の列の, 式で使う名前
     success: Optional[str] = None
-        成功した行にだけ 1 が付く列の, 式で使う名前 (記録に無いか, 数の報酬があ
-        れば None)
+        成功した行にだけ 1 が付く列の, 式で使う名前
     task: Optional[str] = None
         作業の文の列の, 式で使う名前 (作業を区別しない記録では None)
     tasks: tuple[str, ...] = ()
@@ -96,7 +95,7 @@ class Pictures(NamedTuple):
     images: tuple[str, ...]
         カメラの画像の, 式で使う名前
     state: Optional[str]
-        状態の列をまとめた名前 (記録に状態が無ければ None)
+        状態の列をまとめた名前
     action: str
         何歩分かの操作の列をまとめた名前
     steps: int
@@ -110,10 +109,9 @@ class Pictures(NamedTuple):
     frames: int = 1
         まねるモデルに渡す, 続けて撮った写真の枚数 (1 は今の写真だけ)
     still: Optional[int] = None
-        今の状態のまま動かないことを表す列が, 状態の何列目から始まるか (操作と比
-        べられる列が無い記録では None)
+        今の状態のまま動かないことを表す列が, 状態の何列目から始まるか
     goals: tuple[str, ...] = ()
-        目標の写真の, 式で使う名前 (付けていない記録では空)
+        目標の写真の, 式で使う名前
     past: int = 0
         まねるモデルに渡す, 前の状態の行の数 (0 は今の状態だけ)
     depths: tuple[str, ...] = ()
