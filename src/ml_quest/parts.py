@@ -23,7 +23,7 @@ PART_LINKS = ("from", "uses")
 # 段の名前の無い段に付ける名前の形
 DEFAULT_NAME = "{number} 段目"
 
-# 表の列を入力にする予測の, 正解の種類 (ほかの種類の雛形は, 画像や文などの
+# 表の列を入力にする予測の, 正解の種類 (ほかの種類のテンプレートは, 画像や文などの
 # 中身を入力にする)
 COLUMN_INPUT_KINDS = ("column", "anomaly", "demand")
 
@@ -330,7 +330,7 @@ def merge_part(
 
 def is_own_part(problem: Any, index: int) -> bool:
     """
-    段の雛形が「合う雛形は無い」かを返す関数
+    段のテンプレートが「合うテンプレートは無い」かを返す関数
 
     Parameters
     ----------
@@ -342,7 +342,7 @@ def is_own_part(problem: Any, index: int) -> bool:
     Returns
     ----------
     own: bool
-        合う雛形が無いと答えた段か
+        合うテンプレートが無いと答えた段か
     """
     # 段の中の役割の答え
     part = parts_of(problem)[index]
@@ -365,8 +365,8 @@ def lacks_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     lacks: bool
-        合う雛形が無いと答えたか, 表の列の予測でない雛形 (画像の生成,
-        効果の見積もりなど) に決めた段か. 雛形か正解の種類をまだ決めて
+        合うテンプレートが無いと答えたか, 表の列の予測でないテンプレート (画像の生成,
+        効果の見積もりなど) に決めた段か. テンプレートか正解の種類をまだ決めて
         いない段は偽
     """
     # 正解の種類で分かれるのは予測だけ
@@ -381,7 +381,7 @@ def lacks_columns(problem: Any, index: int) -> bool:
 
 def takes_no_columns(problem: Any, index: int) -> bool:
     """
-    表の列を入力にしない雛形に決めた段かを返す関数
+    表の列を入力にしないテンプレートに決めた段かを返す関数
 
     Parameters
     ----------
@@ -393,8 +393,8 @@ def takes_no_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     lacks: bool
-        生成か行動の雛形か, 式で組み立てる段か, 自分で行動を選ぶ方策を学ぶ
-        段か, 正解が画像や文などの予測の雛形に決めた段か. 前の段の出力の列
+        生成か行動のテンプレートか, 式で組み立てる段か, 自分で行動を選ぶ方策を学ぶ
+        段か, 正解が画像や文などの予測のテンプレートに決めた段か. 前の段の出力の列
         を入れる所が無い
     """
     # 正解の種類で分かれるのは予測だけ. 方策は環境とのやり取りで学び, 表の列は
@@ -424,7 +424,7 @@ def passes_any(problem: Any) -> bool:
     Returns
     ----------
     passes: bool
-        合う雛形の無い段があるか, 後ろに段があるのに出力の列を持たない段が
+        合うテンプレートの無い段があるか, 後ろに段があるのに出力の列を持たない段が
         あるか, 前に段があるのに表の列を入力にしない段があるか, ほかの段から
         受け取るもの (uses) を書いた段があるか
     """
@@ -467,7 +467,7 @@ def must_join(problem: Any) -> bool:
 
 def is_undecided_part(problem: Any, index: int) -> bool:
     """
-    雛形をまだ決めていない段かを返す関数
+    テンプレートをまだ決めていない段かを返す関数
 
     Parameters
     ----------
@@ -503,12 +503,12 @@ def links_of(problem: Any, index: int, name: str) -> list[dict]:
     Returns
     ----------
     links: list[dict]
-        辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合う雛形の
-        無い段と, 表の列を入力にしない雛形の段は, 前の段の出力を入れる列が
+        辞書の並び (答えが無いか, 手で崩れて並びでなければ空). 合うテンプレートの
+        無い段と, 表の列を入力にしないテンプレートの段は, 前の段の出力を入れる列が
         無いので, その段の from は残っていても除く. 出力の列を持たない段を
-        指す from も除く (列を予測する雛形に戻せば読む)
+        指す from も除く (列を予測するテンプレートに戻せば読む)
     """
-    # 読まない答えも消さずに残し, 雛形を選び直せば戻る形
+    # 読まない答えも消さずに残し, テンプレートを選び直せば戻る形
     part = parts_of(problem)[index]
     given = part.get(name) if isinstance(part, dict) else None
     if not isinstance(given, list) or (
@@ -542,12 +542,12 @@ def links_columns(problem: Any, index: int) -> bool:
     Returns
     ----------
     linked: bool
-        つなぎを問うなら真. 対象は, 2 段目からの, 表の列を入力にする雛形の
-        段と, 雛形をまだ決めていない段. 何でも渡せる問題と, この段か後ろの
-        段の雛形をまだ決めていないときは, 前の段に出力の列があるか, つなぎの
+        つなぎを問うなら真. 対象は, 2 段目からの, 表の列を入力にするテンプレートの
+        段と, テンプレートをまだ決めていない段. 何でも渡せる問題と, この段か後ろの
+        段のテンプレートをまだ決めていないときは, 前の段に出力の列があるか, つなぎの
         答えが残っている段に限る
     """
-    # 雛形の無い段と, 列を入力にしない雛形の段は, 列でなく受け取るもの
+    # テンプレートの無い段と, 列を入力にしないテンプレートの段は, 列でなく受け取るもの
     # (uses) で答える
     if (
         index == 0 or is_own_part(problem, index)
@@ -556,7 +556,7 @@ def links_columns(problem: Any, index: int) -> bool:
         return False
 
     # 前の段を替えて合わなくなったつなぎは, 直せるように問い続ける. つなげる
-    # 列が無いのに必須で問うと, 雛形を決める前の段で止まる. 後ろの段が
+    # 列が無いのに必須で問うと, テンプレートを決める前の段で止まる. 後ろの段が
     # 決まっていないうちも, 何でも渡せる問題になりうるので問わない
     linked = bool(link_choices(problem, index)
                   or links_of(problem, index, "from")) or not (
@@ -950,7 +950,7 @@ def part_outputs(problem: Any, index: int) -> list[str]:
     ----------
     outputs: list[str]
         目的変数とまとめて予測する列 (target.column と target.extra.
-        文字でない値は除く). 出力の列を持たない段は, 前に選んだ雛形の答え
+        文字でない値は除く). 出力の列を持たない段は, 前に選んだテンプレートの答え
         が残っていても空
     """
     # 列の名前の決まる出力 (列の予測) だけ

@@ -25,7 +25,7 @@ TIME_DTYPE = "int64"
 # ML-ModelControl に依存できないので, 両方を入れた環境のテストで確かめる).
 # condition は画像の生成の条件の次元で, 約束の項目には使わない (データセット
 # から求める処理が使う側にまだ無く, 学習のスクリプトが確かめるため).
-# vocabulary は型 assembly の文の語彙の数で, 既製の重みで決まるので
+# vocabulary は型 assembly の文の語彙の数で, 学習済みの重みで決まるので
 # ML-ModelControl の書き換える引数には無い. classes は型 assembly の時間の
 # 区間のクラスの数, channels は雑音の除去の音声と数値の配列のチャンネルの
 # 数 (数値の配列は出力の最後の次元でなく, 件数の次の次元)
@@ -50,7 +50,7 @@ WIDTH_LABELS = {
 # 作る. 戻し方の無い部品 (時間の区間, 雑音の除去, 数値の配列) は, 足す入力
 # (inputs), 入力にそろうか (aligned), 推論の手順 (procedure) を 1 つずつ
 # 持つ. data は入力の種類で決まるデータの入力 (ASSEMBLY_DATA_INPUTS) の
-# 代わりの項目で, 部品が既製のモデルの前処理でなく波形や配列をそのまま
+# 代わりの項目で, 部品が学習済みのモデルの前処理でなく波形や配列をそのまま
 # 受ける場合に持つ
 ASSEMBLY_CONTRACTS: dict[str, dict] = {
     "text": {
@@ -94,10 +94,10 @@ ASSEMBLY_CONTRACTS: dict[str, dict] = {
 # 型 assembly のデータの入力の項目 (入力の種類ごと). 項目は名前, 説明, 型.
 # 音声と画像は前処理で名前が決まる 1 つなので名前を問わない (Whisper の
 # 特徴の抽出なら input_features, ViT の画像の前処理なら pixel_values).
-# 文は既製のモデルの tokenizer で番号にした input_ids と attention_mask の
+# 文は学習済みのモデルの tokenizer で番号にした input_ids と attention_mask の
 # 2 つで, 学習のスクリプトは ML-EDA の model_inputs の名前で渡す
 ASSEMBLY_DATA_INPUTS = {
-    "audio": [(None, "データセットの入力 (音声の特徴. 注意のマスクを返す既製の"
+    "audio": [(None, "データセットの入力 (音声の特徴. 注意のマスクを返す学習済みの"
                "モデルはまだ使えない)", None)],
     "image": [(None, "データセットの入力 (画像の画素の値)", None)],
     "text": [
@@ -287,7 +287,7 @@ def assembly_contract(
         decoding = decoding or DEFAULT_DECODING
         if decoding not in TEXT_DECODINGS:
             raise ValueError(
-                f"データセットのレシピの文の戻し方 {decoding} は、今の雛形"
+                f"データセットのレシピの文の戻し方 {decoding} は、今のテンプレート"
                 f"にありません (書き出せるのは "
                 f"{'、'.join(TEXT_DECODINGS)})。新しいバージョンの ML-EDA で"
                 "データセットを書き出し直してください。"
@@ -563,7 +563,7 @@ def input_findings(contract: dict, inputs: dict, widths: dict) -> list[dict]:
         found += wrong
     else:
         found += [finding("error", f"inputs.{name}",
-                          f"入力 {name} は雛形が渡さないので除いてください "
+                          f"入力 {name} はテンプレートが渡さないので除いてください "
                           f"(入力は {'、'.join(names)})")
                   for name in rest]
 

@@ -2,7 +2,7 @@
 図面, プログラム, グラフ, 手順のように, 決まった書き方の文にできるものを出す
 課題のテスト
 
-課題の形の問いに答えるところから始め, 文を出す雛形が合うと答えること, 正解の
+課題の形の問いに答えるところから始め, 文を出すテンプレートが合うと答えること, 正解の
 用意のしかたと学習の結果では分からないことを伝えること, 学習のコードを書き
 出せることを確かめる. 題材は, 寸法の文から CAD のプログラムを書く課題と,
 図形の画像から SVG を書く課題
@@ -40,7 +40,7 @@ REQUEST = "request"
 # 件数
 ROWS = 24
 
-# 文から文を出すときに下書きに書く, 改行を保つ既製のモデルと, 元の文が日本語の
+# 文から文を出すときに下書きに書く, 改行を保つ学習済みのモデルと, 元の文が日本語の
 # ときに勧めるモデル
 WRITER = "facebook/bart-base"
 MULTILINGUAL = "google/byt5-small"
@@ -49,7 +49,7 @@ MULTILINGUAL = "google/byt5-small"
 ENGLISH = "plate {} x {} x 5 mm, center hole {} mm"
 JAPANESE = "幅 {}、奥行き {}、厚さ 5 の板。中央に直径 {} の穴"
 
-# 話した言葉を書くときには選ばないように, 既製の Whisper が決めている記号
+# 話した言葉を書くときには選ばないように, 学習済みの Whisper が決めている記号
 SYMBOLS = '"#()*+/:;<=>@[\\]^_`{|}~'
 
 # 学習に要るライブラリ
@@ -140,7 +140,7 @@ def written_problem(
     target: str
         正解の文の列
     *shape: str
-        手元に残したいもの, 材料, 出すものの形, 手がかり
+        成果物, 入力データ, 出すものの形, 手がかり
 
     Returns
     ----------
@@ -183,7 +183,7 @@ def test_every_written_shape_has_words() -> None:
 @pytest.mark.parametrize("material", ["text", "image", "wave"])
 def test_written_shape_is_ready(shape: str, material: str) -> None:
     """
-    決まった書き方の文にできるものは, 文を出す雛形が合うと答え, 正解の用意の
+    決まった書き方の文にできるものは, 文を出すテンプレートが合うと答え, 正解の用意の
     しかたと, 学習の結果では分からないことを伝える
     """
     problem = shaped_problem("work", material, shape, "labels")
@@ -218,7 +218,7 @@ def test_sentences_explain_drawing() -> None:
     support = form_support(shaped_problem("work", "image", "drawing",
                                           "labels"))
     assert support["text"] == (
-        "「予測する」の雛形 (文の予測) が、答えの全てに合います。「図面や CAD "
+        "「予測する」のテンプレート (文の予測) が、答えの全てに合います。「図面や CAD "
         "の操作列」は、SVG や CAD のプログラムのような、決まった書き方の文と"
         "して学びます。正解の列には、その文を入れておいてください。学習の結果"
         "に出るのは、正解の文との文字や単語の違いです。図面として開けるか、"
@@ -254,7 +254,7 @@ def test_checker_alone_is_not_ready() -> None:
     support = form_support(shaped_problem("work", "image", "program",
                                           "teacher"))
     assert support["status"] == "partial"
-    assert ("この雛形で始めるなら、正解の文が要ります。「プログラムや数式」"
+    assert ("このテンプレートで始めるなら、正解の文が要ります。「プログラムや数式」"
             "は、Python のコードや LaTeX の式のような、決まった書き方の文と"
             "して学びます。") in support["text"]
 
@@ -271,7 +271,7 @@ def test_checker_alone_is_not_ready() -> None:
 
 def test_policy_plan_keeps_its_template() -> None:
     """
-    環境の中で試して計画を学ぶ課題は, 今まで通り強化学習の雛形になる
+    環境の中で試して計画を学ぶ課題は, 今まで通り強化学習のテンプレートになる
     """
     problem = shaped_problem("solution", "environment", "plan", "reward")
     assert get_value(problem, f"{PART}.role") == "effect"
@@ -283,7 +283,7 @@ def test_policy_plan_keeps_its_template() -> None:
 def test_cad_program_project(tmp_path: Path) -> None:
     """
     寸法の文から CAD のプログラムを書く課題が, 問いに答えるだけで書き出せる.
-    レシピの下書きは, 改行を保つ既製のモデルを元の文と正解の文の両方に書き,
+    レシピの下書きは, 改行を保つ学習済みのモデルを元の文と正解の文の両方に書き,
     元の文が日本語のときのモデルと, 改行が消えるモデルがあることも伝える
     """
     problem = written_problem(tmp_path, write_parts(tmp_path), PROGRAM,
@@ -357,7 +357,7 @@ def test_svg_project_uses_same_code(tmp_path: Path) -> None:
 
 def save_tiny_writer(root: Path, transformers: object) -> Path:
     """
-    小さな BART と, バイトごとの語彙の tokenizer を保存する関数 (既製の重みの
+    小さな BART と, バイトごとの語彙の tokenizer を保存する関数 (学習済みの重みの
     代わり)
 
     Parameters
@@ -503,7 +503,7 @@ def test_symbols_are_written_from_speech(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    音声からプログラムを書く課題では, 既製の Whisper が選ばないかっこや引用符
+    音声からプログラムを書く課題では, 学習済みの Whisper が選ばないかっこや引用符
     も, 学習用の正解に出てくれば書ける. 小さな Whisper に同じ記号を選ばせない
     設定を書き, 2 つの音から 2 つの行を書けるまで学んで, テスト用の CER と
     推論の文で確かめる (ライブラリが無ければ飛ばす. ネットワークを使わない)

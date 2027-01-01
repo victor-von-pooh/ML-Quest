@@ -93,7 +93,7 @@ def mixed_files(problem: dict, names: list[str]) -> dict[str, str]:
 
 def materials_text(problem: dict, names: list[str]) -> str:
     """
-    組にしたものと, 一緒に置いた表の列と, 文のモデルに渡す列を材料に足すことを伝え
+    組にしたものと, 一緒に置いた表の列と, 文のモデルに渡す列を入力データに足すことを伝え
     る文を作る関数
 
     Parameters
@@ -124,7 +124,7 @@ def materials_text(problem: dict, names: list[str]) -> str:
         )
     listed = " と、".join(f"{word} {'、'.join(group)}"
                          for word, group in parts.items())
-    text = f"材料に、{listed} を足してください。" if listed else ""
+    text = f"入力データに、{listed} を足してください。" if listed else ""
 
     return text
 

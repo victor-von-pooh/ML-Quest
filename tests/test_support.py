@@ -52,9 +52,9 @@ def formed_problem(
     Parameters
     ----------
     keeps: list
-        手元に残したいもの
+        成果物
     materials: Optional[list]
-        材料 (None は答えない)
+        入力データ (None は答えない)
     shapes: list
         出すものの形
     clues: list
@@ -121,7 +121,7 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
                       "untrained", "missing"), problem
     assert bool(support["templates"]) == (status in ("ready", "partial"))
     unused = [item["unused"] for item in support["templates"]]
-    # 「式で組み立てる」は雛形を使わないので, 足りないものは無い
+    # 「式で組み立てる」はテンプレートを使わないので, 足りないものは無い
     assert all(unused) or support["needs"] or status == "ready" or (
         get_value(problem, ROLE) == COMPOSE
     ), problem
@@ -153,7 +153,7 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
                  for axis in ("keeps", "clues")]
         assert all(picks) or not any(picks), problem
 
-    # 必ず知らせる注意は, 合う雛形があるときだけ. 結論か次の文にもある
+    # 必ず知らせる注意は, 合うテンプレートがあるときだけ. 結論か次の文にもある
     assert not support["notes"] or status == "ready", problem
     assert all(note in support["text"] or note in support["next"]
                for note in support["notes"]), problem
@@ -165,8 +165,8 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
         plain = re.sub(r"「[^」]*」", "", text)
         assert not [word for word in (*ADVICE, *INNER) if word in plain], text
 
-        # 雛形の名前の後の括弧に, 同じ名前を重ねない
-        for name, learned in re.findall(r"「([^」]*)」の雛形 \(([^)]*)\)",
+        # テンプレートの名前の後の括弧に, 同じ名前を重ねない
+        for name, learned in re.findall(r"「([^」]*)」のテンプレート \(([^)]*)\)",
                                         text):
             assert name not in learned.split("、"), text
 
@@ -197,7 +197,7 @@ def with_value(problem: dict, key: str, value: Any) -> dict:
 
 def test_every_template_is_ready() -> None:
     """
-    雛形の表の行から作れる組は, 雛形に要るものが答えにあれば, どれも書き
+    テンプレートの表の行から作れる組は, テンプレートに要るものが答えにあれば, どれも書き
     出せると答える
     """
     for row in TEMPLATES:
@@ -231,8 +231,8 @@ def test_plain_answers_are_ready(case: tuple) -> None:
     assert (role, kind) in [(item["role"], item["kind"])
                             for item in support["templates"]]
 
-    # データの中身を見て書き出す雛形では, データも要ると伝える. 目的の式がある
-    # 動き方では, 式で解く道も続ける
+    # データの中身を見て書き出すテンプレートでは, データも要ると伝える. 目的の式がある
+    # 方策では, 式で解く道も続ける
     needs_data = kind in ("text", "segments", "audio", "array")
     guides = [text for text in support["next"] if text != SOLVE_STEP]
     assert guides[-1] == (
@@ -264,8 +264,8 @@ def test_any_answers_have_a_reply() -> None:
 
 def test_waits_for_three_answers() -> None:
     """
-    手元に残したいもの, 出すものの形, 手がかりの 3 つに答えるまでと, 機械
-    学習を使わない問題では何も返さない. 材料は答えなくてもよい
+    成果物, 出すものの形, 手がかりの 3 つに答えるまでと, 機械
+    学習を使わない問題では何も返さない. 入力データは答えなくてもよい
     """
     full = ("answers", "table", "class", "labels")
     for index in (0, 2, 3):
@@ -331,29 +331,29 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert states(absent)["shapes", "order"] == "apart"
     assert absent["text"] == (
         "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
-        "この課題に使える雛形は、まだありません。材料の「グラフ」に対応する"
-        "雛形は、まだ 1 つもありません。"
+        "この課題に使えるテンプレートは、まだありません。入力データの「グラフ」に対応する"
+        "テンプレートは、まだ 1 つもありません。"
     )
 
-    # 2 つ以上のときは, 全てに対応する 1 つの雛形が無いとは読めない文
+    # 2 つ以上のときは, 全てに対応する 1 つのテンプレートが無いとは読めない文
     both = form_support(shaped_problem("solution", "graph", "weights",
                                        "reward"))
-    assert "材料の「グラフ」、出すものの形の「モデルの重み」は、どれも対応する"\
-        "雛形がまだありません。" in both["text"]
+    assert "入力データの「グラフ」、出すものの形の「モデルの重み」は、どれも対応する"\
+        "テンプレートがまだありません。" in both["text"]
 
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
         "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
-        "この課題に使える雛形は、まだありません。足りないのは、「画像」を"
-        "受け取り、「位置ごとの値」を出す雛形です。1 つずつなら、どの答えに"
-        "も、使える雛形があります。"
+        "この課題に使えるテンプレートは、まだありません。足りないのは、「画像」を"
+        "受け取り、「位置ごとの値」を出すテンプレートです。1 つずつなら、どの答えに"
+        "も、使えるテンプレートがあります。"
     )
 
 
 def test_material_is_not_talked_away() -> None:
     """
-    材料を表に変えれば雛形が出る課題でも, 事実と違う答えは勧めない
+    入力データを表に変えればテンプレートが出る課題でも, 事実と違う答えは勧めない
     """
     support = form_support(shaped_problem("answers", "model", "order",
                                           "labels"))
@@ -364,7 +364,7 @@ def test_material_is_not_talked_away() -> None:
 
 def test_near_template_tells_what_is_left() -> None:
     """
-    近い雛形があれば, どれから始められて, 何を使わないかを返す
+    近いテンプレートがあれば, どれから始められて, 何を使わないかを返す
     """
     problem = shaped_problem("model", "capture", "three_d", "formula")
     support = form_support(problem)
@@ -376,14 +376,14 @@ def test_near_template_tells_what_is_left() -> None:
     assert states(support)["clues", "formula"] == "absent"
     assert states(support)["shapes", "three_d"] == "used"
     assert "点群の予測" in support["text"]
-    assert "「数式や観測の仕組み」に対応する雛形は、まだ 1 つもありません"\
+    assert "「数式や観測の仕組み」に対応するテンプレートは、まだ 1 つもありません"\
         in support["text"]
     assert "点群だけです" in support["text"]
 
 
 def test_partial_always_tells_why() -> None:
     """
-    近い雛形があるときは, 使わない答えを必ず文で伝える. 「どちらか 1 つだけ
+    近いテンプレートがあるときは, 使わない答えを必ず文で伝える. 「どちらか 1 つだけ
     なら使えます」は, 片方だけにすると残りの答えを減らさずに使えるときだけ
     """
     names = {(axis, choice["value"]): choice["label"].split(" (")[0]
@@ -407,13 +407,13 @@ def test_partial_always_tells_why() -> None:
     kept = form_support(formed_problem(["answers", "finding"], ["table"],
                                        ["value"], ["labels"]))
     assert "どちらか 1 つだけなら" not in kept["text"]
-    assert "「分かったこと」を使う雛形はありますが" in kept["text"]
+    assert "「分かったこと」を使うテンプレートはありますが" in kept["text"]
 
 
 def test_ties_are_not_narrowed() -> None:
     """
-    同じだけ近い雛形が 2 つあれば, 1 つに絞らない. どちらかしか使わない
-    材料は, 両方とも使えるとは言わない
+    同じだけ近いテンプレートが 2 つあれば, 1 つに絞らない. どちらかしか使わない
+    入力データは, 両方とも使えるとは言わない
     """
     problem = formed_problem(["answers"], ["image", "points"], ["class"],
                              ["labels"])
@@ -423,7 +423,7 @@ def test_ties_are_not_narrowed() -> None:
                   for item in support["templates"]) == ["image", "points"]
     assert states(support)["materials", "image"] == "apart"
     assert states(support)["materials", "points"] == "apart"
-    assert "材料の「画像」「点群」は、どちらか 1 つだけなら使えます。"\
+    assert "入力データの「画像」「点群」は、どちらか 1 つだけなら使えます。"\
         "一緒に使うことは、まだできません。" in support["text"]
     assert "この組み合わせではまだ使えません" not in support["text"]
 
@@ -437,7 +437,7 @@ def test_ties_are_not_narrowed() -> None:
 def test_materials_are_joined(materials: list, shape: str) -> None:
     """
     値やクラスを当てる課題では, 画像, 文, 表の列を一緒に使えると答え, データ
-    の分析で材料を足すことを伝える. 足した後は伝えない
+    の分析で入力データを足すことを伝える. 足した後は伝えない
     """
     problem = formed_problem(["answers"], materials, [shape], ["labels"])
     support = form_support(problem)
@@ -454,7 +454,7 @@ def test_materials_are_joined(materials: list, shape: str) -> None:
 @pytest.mark.parametrize("materials", [["table", "series"], ["image"]])
 def test_single_data_is_not_joined(materials: list) -> None:
     """
-    1 つのデータの読み込みで足りる材料では, 足すようには伝えない
+    1 つのデータの読み込みで足りる入力データでは, 足すようには伝えない
     """
     support = form_support(formed_problem(["answers"], materials, ["value"],
                                           ["labels"]))
@@ -464,7 +464,7 @@ def test_single_data_is_not_joined(materials: list) -> None:
 
 def test_joined_materials_split_into_stages() -> None:
     """
-    一緒に使う材料は, 出すものの形を段に分ける課題でも, どの段でも使える
+    一緒に使う入力データは, 出すものの形を段に分ける課題でも, どの段でも使える
     """
     problem = formed_problem(["answers"], ["image", "table"],
                              ["class", "value"], ["labels"])
@@ -536,9 +536,9 @@ def ready_parts(
     Parameters
     ----------
     keeps: list
-        手元に残したいもの (分ける前の答え. 下も同じ)
+        成果物 (分ける前の答え. 下も同じ)
     materials: Optional[list]
-        材料
+        入力データ
     shapes: list
         出すものの形
     clues: list
@@ -549,7 +549,7 @@ def ready_parts(
     Returns
     ----------
     found: list[tuple]
-        段で出す形と, その段で使う残したいものと手がかりと, 最後の段にしか
+        段で出す形と, その段で使う成果物と手がかりと, 最後の段にしか
         置けないかの組
     """
     found = []
@@ -578,7 +578,7 @@ def fewest_stages(parts: list[tuple], shapes: set, wanted: set) -> int:
     shapes: set
         どれかの段で出す形
     wanted: set
-        どれかの段で使う残したいものと手がかり
+        どれかの段で使う成果物と手がかり
 
     Returns
     ----------
@@ -700,14 +700,14 @@ def test_split_conclusion_comes_first() -> None:
         ["answers"], ["image"], ["class", "dense"], ["labels"]
     ))["text"]
     assert text.startswith("課題を「クラス」を出す段と「位置ごとのクラス」を"
-                           "出す段に分ければ、どの段のモデルも、今ある雛形で"
+                           "出す段に分ければ、どの段のモデルも、今あるテンプレートで"
                            "学習できます。")
     assert "一度に学べるのはどちらか 1 つだけです。" in text
 
 
 def test_lacking_template_is_not_offered() -> None:
     """
-    環境が答えに無い課題では, 並び順と値を強化学習の雛形で一度に学べるように
+    環境が答えに無い課題では, 並び順と値を強化学習のテンプレートで一度に学べるように
     読める文を出さない
     """
     support = form_support(formed_problem(
@@ -715,7 +715,7 @@ def test_lacking_template_is_not_offered() -> None:
         ["labels", "reward"]
     ))
     assert support["status"] == "stages"
-    assert "一度に学ぶ雛形はありますが" not in support["text"]
+    assert "一度に学ぶテンプレートはありますが" not in support["text"]
     assert "一度に学べるのはどちらか 1 つだけです。" in support["text"]
 
 
@@ -737,7 +737,7 @@ def test_clues_are_chosen_per_stage() -> None:
     assert "手がかりは、「クラス」を出す段では「正解がある」、「集合やグループ"\
         "」を出す段では「データ自身」を選んでください。" in support["next"]
 
-    # 段ごとに違うのが手がかりだけでも, 残したいものも全ての段に入れる
+    # 段ごとに違うのが手がかりだけでも, 成果物も全ての段に入れる
     kept = [{"value": "answers", "label": "1 件ごとの答え"}]
     assert [(stage["keeps"], stage["clues"])
             for stage in support["stages"]] == [
@@ -748,8 +748,8 @@ def test_clues_are_chosen_per_stage() -> None:
 
 def test_split_reason_names_the_unused_clue() -> None:
     """
-    1 つの雛形が両方の形を出せても, 手がかりの全てを使うなら 2 つの段. その
-    雛形が使えない手がかりを, 分ける理由として伝える
+    1 つのテンプレートが両方の形を出せても, 手がかりの全てを使うなら 2 つの段. その
+    テンプレートが使えない手がかりを, 分ける理由として伝える
     """
     both = form_support(formed_problem(["answers"], ["table"],
                                        ["class", "set"],
@@ -757,7 +757,7 @@ def test_split_reason_names_the_unused_clue() -> None:
     assert both["status"] == "stages"
     assert [stage["shapes"] for stage in both["stages"]] == [["class"],
                                                              ["set"]]
-    assert "一度に学ぶ雛形はありますが、その雛形では、手がかりの「実験や介入の"\
+    assert "一度に学ぶテンプレートはありますが、そのテンプレートでは、手がかりの「実験や介入の"\
         "記録」が使えません。" in both["text"]
     assert "学ぶ出力は 1 つだけ" not in both["text"]
 
@@ -797,10 +797,10 @@ def test_some_stages_tell_each_reason() -> None:
     assert [stage["ready"] for stage in support["stages"]] == [
         True, False, False, False
     ]
-    for text in ("「クラス」を出す段のモデルは、今ある雛形で学習できます。",
-                 "「モデルの重み」に対応する雛形は、まだ 1 つもありません。",
-                 "「位置ごとの値」を出す雛形はありますが、ほかの答え (手元に"
-                 "残したいもの、材料、手がかり) と組み合わせては、まだ使え"
+    for text in ("「クラス」を出す段のモデルは、今あるテンプレートで学習できます。",
+                 "「モデルの重み」に対応するテンプレートは、まだ 1 つもありません。",
+                 "「位置ごとの値」を出すテンプレートはありますが、ほかの答え"
+                 " (成果物、入力データ、手がかり) と組み合わせては、まだ使え"
                  "ません。",
                  "「三味線の譜面」は自分の言葉の答えなので、"):
         assert text in support["text"]
@@ -809,7 +809,7 @@ def test_some_stages_tell_each_reason() -> None:
 def test_unused_clue_is_told_with_some_stages() -> None:
     """
     一部の段だけ学べるときに, どの段も使わない手がかりが残れば, それも
-    伝える. 既製のモデルを使うなら, 学習のコードが要らないことも伝える
+    伝える. 学習済みのモデルを使うなら, 学習のコードが要らないことも伝える
     """
     support = form_support(formed_problem(
         ["answers"], ["image"], ["class", "map"],
@@ -817,13 +817,13 @@ def test_unused_clue_is_told_with_some_stages() -> None:
     ))
     assert support["status"] == "some_stages"
     assert "手がかりの「数式や観測の仕組み」「別のモデルや検証器」は、どれも"\
-        "対応する雛形がまだありません。" in support["text"]
-    assert support["next"][-1].startswith("既製のモデルをそのまま使うなら")
+        "対応するテンプレートがまだありません。" in support["text"]
+    assert support["next"][-1].startswith("学習済みのモデルをそのまま使うなら")
 
 
 def test_near_stage_has_a_start() -> None:
     """
-    近い雛形しか無い段は, 書き出せるとは言わずに, 始点にする雛形を返す
+    近いテンプレートしか無い段は, 書き出せるとは言わずに, 始点にするテンプレートを返す
     """
     support = form_support(formed_problem(
         ["answers"], ["image"], ["class", "dense"], ["labels"],
@@ -837,9 +837,9 @@ def test_near_stage_has_a_start() -> None:
     }
 
     # 使えないのは条件との組み合わせで, 形そのものではない
-    assert "「位置ごとのクラス」を出す雛形はありますが、付けたい条件の「不確か"\
+    assert "「位置ごとのクラス」を出すテンプレートはありますが、付けたい条件の「不確か"\
         "さを付ける」と一緒には、まだ使えません。" in support["text"]
-    assert any("「位置ごとのクラス」を出す段では、近い雛形を選び" in text
+    assert any("「位置ごとのクラス」を出す段では、近いテンプレートを選び" in text
                for text in support["next"])
 
 
@@ -856,16 +856,16 @@ def test_stage_without_environment_is_told() -> None:
     assert [(stage["role_name"], stage["ready"])
             for stage in support["stages"]] == [("予測する", True),
                                                 ("強化学習", False)]
-    assert "「動作の系列」を出す段に一番近いのは「強化学習」の雛形ですが、「環境"\
-        "やシミュレータ」が無いと、この雛形では学べません。" in support["text"]
-    assert any(text.startswith("「動作の系列」を出す段では、材料の「環境やシミュ"
+    assert "「動作の系列」を出す段に一番近いのは「強化学習」のテンプレートですが、「環境"\
+        "やシミュレータ」が無いと、このテンプレートでは学べません。" in support["text"]
+    assert any(text.startswith("「動作の系列」を出す段では、入力データの「環境やシミュ"
                                "レータ」が実際にあるなら、")
                for text in support["next"])
 
 
 def test_only_environment_missing_is_not_split() -> None:
     """
-    環境さえあれば 1 つの雛形が答えの全てに合う課題は, 段に分けない
+    環境さえあれば 1 つのテンプレートが答えの全てに合う課題は, 段に分けない
     """
     problem = formed_problem(["behavior"], ["table"], ["value", "motion"],
                              ["reward"])
@@ -894,7 +894,7 @@ def test_deciding_problem_is_told_to_join(kind: Optional[str]) -> None:
 
 def test_many_shapes_are_answered_quickly() -> None:
     """
-    材料に答えず, 出すものの形を全て選んでも, 待たずに答える. 学べると言う
+    入力データに答えず, 出すものの形を全て選んでも, 待たずに答える. 学べると言う
     形は, その形だけの課題でも学べる
     """
     shapes = [choice["value"] for choice in AXIS_CHOICES["shapes"]]
@@ -920,7 +920,7 @@ def test_dropping_plans_keeps_the_best_split(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    雛形の組が多すぎて途中で落としても, 段の数と使わない答えは, 落とさない
+    テンプレートの組が多すぎて途中で落としても, 段の数と使わない答えは, 落とさない
     ときと同じになる
     """
     problem = formed_problem(
@@ -942,22 +942,22 @@ def test_dropping_plans_keeps_the_best_split(
 ])
 def test_broken_materials_do_not_stop(materials: list, status: str) -> None:
     """
-    手で書いたファイルの, 文字でない材料でも止まらず, 雛形が無いとは言い
+    手で書いたファイルの, 文字でない入力データでも止まらず, テンプレートが無いとは言い
     切らない
     """
     support = form_support(formed_problem(["answers"], materials, ["class"],
                                           ["labels"]))
     assert support["status"] == status
     if status == "missing":
-        assert support["text"] == ("材料の答えを読めないので、使える雛形が"
+        assert support["text"] == ("入力データの答えを読めないので、使えるテンプレートが"
                                    "あるかを判定できません。")
-        assert support["next"][0] == "材料を選び直してください。"
+        assert support["next"][0] == "入力データを選び直してください。"
 
 
 def test_notes_tell_the_limits_of_a_ready_template() -> None:
     """
-    合う雛形があるときは, 出せないもの, 読めない材料, 選ぶ出力の形, 式で解く
-    道を, 必ず知らせる注意として返す. 合う雛形が無ければ空
+    合うテンプレートがあるときは, 出せないもの, 読めない入力データ, 選ぶ出力の形, 式で解く
+    道を, 必ず知らせる注意として返す. 合うテンプレートが無ければ空
     """
     cases = [
         ((["answers"], ["image"], ["located"], ["labels"]),
@@ -980,7 +980,7 @@ def test_notes_tell_the_limits_of_a_ready_template() -> None:
             assert note.startswith(head), note
 
 
-# 前の段の出力を使わない, 2 つ目の段の答え (材料, 出すものの形と, 残りの
+# 前の段の出力を使わない, 2 つ目の段の答え (入力データ, 出すものの形と, 残りの
 # 答え)
 SECOND_STAGES = {
     "図形の写真の仕分け (自前の学習)": ("image", "dense", {
@@ -1070,7 +1070,7 @@ def test_split_problem_exports_each_stage(
 
 def test_one_output_can_answer_two_shapes() -> None:
     """
-    分布の雛形は 0.5 の分位点も出すので, 値と分布を選んだ課題は書き出せる.
+    分布のテンプレートは 0.5 の分位点も出すので, 値と分布を選んだ課題は書き出せる.
     分布を選ぶように伝え, 選んだ後は伝えない
     """
     problem = answer(shaped_problem("answers", "table", None, "labels"),
@@ -1083,7 +1083,7 @@ def test_one_output_can_answer_two_shapes() -> None:
     problem = answer(problem, f"{PART}.output", "distribution")
     assert advice not in form_support(problem)["next"]
 
-    # クラスの雛形はクラスごとの確率も出すので, スコアにも答える
+    # クラスのテンプレートはクラスごとの確率も出すので, スコアにも答える
     scored = form_support(formed_problem(["answers"], ["table"],
                                          ["class", "score"], ["labels"]))
     assert scored["status"] == "ready"
@@ -1104,7 +1104,7 @@ def test_coordinates_have_no_uncertainty() -> None:
 
 def test_text_templates_read_no_other_columns() -> None:
     """
-    文を出す雛形は中身を 1 つだけ読むので, 画像と表の両方を使えるとは言わ
+    文を出すテンプレートは中身を 1 つだけ読むので, 画像と表の両方を使えるとは言わ
     ない. 表の中の文を読む課題では, 文の列だけを使うと伝える
     """
     both = form_support(formed_problem(["work"], ["image", "table"],
@@ -1119,7 +1119,7 @@ def test_text_templates_read_no_other_columns() -> None:
 
 def test_narrow_output_is_told() -> None:
     """
-    選択肢の言葉より雛形の出力が狭いときは, 出せないものを伝える
+    選択肢の言葉よりテンプレートの出力が狭いときは, 出せないものを伝える
     """
     located = form_support(shaped_problem("answers", "image", "located",
                                           "labels"))
@@ -1145,7 +1145,7 @@ def test_ready_made_model_is_conditional() -> None:
     support = form_support(problem)
     assert support["status"] == "partial"
     assert "数式や観測の仕組み" in support["text"]
-    assert "既製のモデルをそのまま使うなら、学習のコードは要りません。" in (
+    assert "学習済みのモデルをそのまま使うなら、学習のコードは要りません。" in (
         support["next"]
     )
 
@@ -1169,13 +1169,13 @@ def test_unlearned_solution_can_use_formulas(
     keep: str, solvable: bool
 ) -> None:
     """
-    解か動き方を残す課題では, 「学ばない」を選んでも, 式で組み立てる道を先に伝
-    え, 「合う雛形は無い」を自動では入れない
+    解か方策を残す課題では, 「学ばない」を選んでも, 式で組み立てる道を先に伝
+    え, 「合うテンプレートは無い」を自動では入れない
 
     Parameters
     ----------
     keep: str
-        手元に残したいもの
+        成果物
     solvable: bool
         式で組み立てる道を伝えるか
 
@@ -1191,7 +1191,7 @@ def test_unlearned_solution_can_use_formulas(
     assert ("「式で組み立てる」" in support["next"][0]) is solvable
     assert "学習のコードは要りません" in support["text"]
 
-    # 自分で「合う雛形は無い」を選んだ後の, 要約の文にも残す
+    # 自分で「合うテンプレートは無い」を選んだ後の, 要約の文にも残す
     chosen = answer(problem, ROLE, OWN)
     assert form_support(chosen)["status"] == "untrained"
     assert any("「式で組み立てる」" in line
@@ -1208,7 +1208,7 @@ def test_fitting_template_tells_formulas(
     answers: tuple[str, ...], told: bool
 ) -> None:
     """
-    雛形が合っても, 解か動き方を目的の式で決める課題では, 式で解く道を伝える
+    テンプレートが合っても, 解か方策を目的の式で決める課題では, 式で解く道を伝える
 
     Parameters
     ----------
@@ -1230,8 +1230,8 @@ def test_fitting_template_tells_formulas(
 
 def test_unlearned_with_near_template() -> None:
     """
-    学ばないと答えても近い雛形があれば, 学習するときの始点も伝える.「合う
-    雛形は無い」を自分で選べば, 学習のコードは要らないと答える
+    学ばないと答えても近いテンプレートがあれば, 学習するときの始点も伝える.「合う
+    テンプレートは無い」を自分で選べば, 学習のコードは要らないと答える
     """
     problem = shaped_problem("answers", "image", "class", "unlearned")
     support = form_support(problem)
@@ -1249,7 +1249,7 @@ def test_unlearned_with_near_template() -> None:
 
 def test_own_words_are_not_judged() -> None:
     """
-    自分の言葉の答えは, 雛形があるともないとも言わない
+    自分の言葉の答えは, テンプレートがあるともないとも言わない
     """
     near = formed_problem(["answers"], ["table"], ["class"],
                           ["labels", "専門家の口伝"])
@@ -1266,12 +1266,12 @@ def test_own_words_are_not_judged() -> None:
 
 def policy_answers(*materials: str, first: Optional[str] = None) -> dict:
     """
-    動き方を報酬から学ぶ課題に, 画面と同じ順に答えた問題の設定を作る関数
+    方策を報酬から学ぶ課題に, 画面と同じ順に答えた問題の設定を作る関数
 
     Parameters
     ----------
     *materials: str
-        材料
+        入力データ
     first: Optional[str] = None
         課題の形より先に選ぶ役割 (None は選ばない)
 
@@ -1291,7 +1291,7 @@ def policy_answers(*materials: str, first: Optional[str] = None) -> dict:
 
 
 # 環境やシミュレータが答えに無いときに, needs に入るもの
-ENVIRONMENT = {"axis": "materials", "axis_name": "材料",
+ENVIRONMENT = {"axis": "materials", "axis_name": "入力データ",
                "value": "environment", "label": "環境やシミュレータ"}
 
 
@@ -1304,7 +1304,7 @@ def test_policy_with_environment_is_ready(
 ) -> None:
     """
     環境があれば, 観測の数値を一緒に選んでも, 観測から動作を決める役割から
-    始めても, 強化学習の雛形で書き出せると答える. 読めない観測も伝える
+    始めても, 強化学習のテンプレートで書き出せると答える. 読めない観測も伝える
     """
     problem = policy_answers(*materials, first=first)
     support = form_support(problem)
@@ -1314,7 +1314,7 @@ def test_policy_with_environment_is_ready(
         "強化学習"
     ]
     assert support["text"] == (
-        "「強化学習」の雛形が、答えの全てに合います。観測に使えるのは数値の"
+        "「強化学習」のテンプレートが、答えの全てに合います。観測に使えるのは数値の"
         "並びだけで、画像や点群はまだ使えません。"
     )
     assert support["next"] == [
@@ -1338,17 +1338,17 @@ def test_policy_without_environment_is_partial(first: Optional[str]) -> None:
         "role": "effect", "role_name": "強化学習", "kind": None, "unused": {}
     }]
     assert support["text"] == (
-        "一番近いのは「強化学習」の雛形ですが、「環境やシミュレータ」が無いと"
-        "、この雛形では学べません。行動を試し、その結果から学ぶためです。"
-        "報酬の付いた記録だけから動き方を学ぶなら、「式で組み立てる」に式の例"
+        "一番近いのは「強化学習」のテンプレートですが、「環境やシミュレータ」が無いと"
+        "、このテンプレートでは学べません。行動を試し、その結果から学ぶためです。"
+        "報酬の付いた記録だけから方策を学ぶなら、「式で組み立てる」に式の例"
         "があります。"
     )
     assert support["next"] == [
-        "材料の「環境やシミュレータ」が実際にあるなら、答えに足してください。",
+        "入力データの「環境やシミュレータ」が実際にあるなら、答えに足してください。",
         "答えの全てに合わせて学ぶ場合、良し悪しを数の式で書けるなら (例: 元の"
         "入力と作り直した出力の差を小さくする、方程式を満たす)、「式で組み立"
         "てる」を選びます。",
-        "人が見たり聞いたりして決めるしかないなら、「合う雛形は無い」を選びま"
+        "人が見たり聞いたりして決めるしかないなら、「合うテンプレートは無い」を選びま"
         "す。"
     ]
 
@@ -1362,9 +1362,9 @@ def test_act_is_supported_without_keeps(
     materials: list[str], status: str, role: str, last: bool
 ) -> None:
     """
-    観測から動作を決める役割を選び, 添え書きのとおりに材料, 出すものの形,
-    手がかりだけに答えても, 雛形があるかと何が足りないかを答える. 役割を
-    最後に選んでも同じ. 雛形が決まらない間は, 選んだ役割を消さない
+    観測から動作を決める役割を選び, 添え書きのとおりに入力データ, 出すものの形,
+    手がかりだけに答えても, テンプレートがあるかと何が足りないかを答える. 役割を
+    最後に選んでも同じ. テンプレートが決まらない間は, 選んだ役割を消さない
     """
     steps = [(ROLE, "act"), (f"{PART}.materials", materials),
              (f"{PART}.shapes", ["motion"]), (f"{PART}.clues", ["reward"])]
@@ -1384,7 +1384,7 @@ def test_act_is_supported_without_keeps(
 
 def test_other_roles_wait_for_keeps() -> None:
     """
-    観測から動作を決める役割と強化学習のほかは, 手元に残したいものに自分で
+    観測から動作を決める役割と強化学習のほかは, 成果物に自分で
     答えるまで判定しない
     """
     for role in ("effect", "predict", "own"):
@@ -1405,9 +1405,9 @@ def test_control_without_environment(
 ) -> None:
     """
     シミュレータの無い空調の制御では, 記録だけから学ぶ式の例が入り, 環境があれ
-    ば強化学習の雛形で学べることも伝える. 役割を選んだ後は, 選んだ雛形について
-    伝える. 合う雛形は無いと選べば, 使わない答えのある予測の雛形より先に, 環境
-    だけが足りない強化学習の雛形を伝える
+    ば強化学習のテンプレートで学べることも伝える. 役割を選んだ後は, 選んだテンプレートについて
+    伝える. 合うテンプレートは無いと選べば, 使わない答えのある予測のテンプレートより先に, 環境
+    だけが足りない強化学習のテンプレートを伝える
     """
     problem = shaped_problem()
     for axis, values in zip(AXES, (["behavior"], materials, [shape],
@@ -1419,10 +1419,10 @@ def test_control_without_environment(
     policy = [{"role": "effect", "role_name": "強化学習", "kind": None,
                "unused": {}}]
     assert support["needs"] == []
-    assert any("「環境やシミュレータ」も選ぶと、「強化学習」の雛形で学べます。"
+    assert any("「環境やシミュレータ」も選ぶと、「強化学習」のテンプレートで学べます。"
                in text for text in support["next"])
 
-    # 近い雛形はどれも選べる. 選んだ雛形について伝える
+    # 近いテンプレートはどれも選べる. 選んだテンプレートについて伝える
     choices = next(item["choices"] for item in questions(problem)
                    if item["id"] == ROLE)
     for role in [item["value"] for item in choices]:
@@ -1443,8 +1443,8 @@ def test_control_without_environment(
 
 def test_only_lack_is_always_told() -> None:
     """
-    環境さえあれば答えの全てに合う課題では, 答えの全てに合うほかの雛形が
-    無い限り, 強化学習の雛形と, 環境が足りないことを必ず伝える
+    環境さえあれば答えの全てに合う課題では, 答えの全てに合うほかのテンプレートが
+    無い限り, 強化学習のテンプレートと, 環境が足りないことを必ず伝える
     """
     policy = next(row for row in TEMPLATES if row["skeleton"] == "policy")
     seen = 0
@@ -1469,8 +1469,8 @@ def test_only_lack_is_always_told() -> None:
 
 def test_chosen_role_keeps_better_template() -> None:
     """
-    近いだけの雛形を選んだ後も, 答えの全てに合う雛形があれば, そちらを
-    伝える (合う雛形が無いとは言わない)
+    近いだけのテンプレートを選んだ後も, 答えの全てに合うテンプレートがあれば, そちらを
+    伝える (合うテンプレートが無いとは言わない)
     """
     problem = shaped_problem("solution", "table", "value", "reward")
     assert form_support(problem)["status"] == "ready"
@@ -1492,7 +1492,7 @@ def test_environment_goes_with_observations() -> None:
     support = form_support(problem)
     assert_sound(support, problem)
     assert "(行動の効果の見積もり、強化学習)" in support["text"]
-    assert "材料の「表」「環境やシミュレータ」は" not in support["text"]
+    assert "入力データの「表」「環境やシミュレータ」は" not in support["text"]
     assert "手がかりの「報酬や目的関数」「実験や介入の記録」は" in (
         support["text"]
     )
@@ -1506,7 +1506,7 @@ def test_collecting_in_environment_is_enough(
     collect: Optional[str], status: str
 ) -> None:
     """
-    環境で試して集めると答えていれば, 材料に環境を選んでいなくても足りない
+    環境で試して集めると答えていれば, 入力データに環境を選んでいなくても足りない
     とは言わない. 確認と役割の選択肢の文も同じ判断にする
     """
     problem = answer(policy_answers("series"), ROLE, "effect")
@@ -1544,7 +1544,7 @@ def test_policy_does_not_read_images(materials: tuple) -> None:
 
 def test_names_match_the_choices() -> None:
     """
-    雛形の名前は, 役割の問いの選択肢の名前と同じになる (強化学習と効果の
+    テンプレートの名前は, 役割の問いの選択肢の名前と同じになる (強化学習と効果の
     見積もりは, 役割の値が同じ)
     """
     for keeps, materials, shapes, clues in product(
@@ -1564,7 +1564,7 @@ def test_names_match_the_choices() -> None:
 
 def test_template_names_are_complete() -> None:
     """
-    どの雛形にも, 学ぶことの短い名前がある (役割の名前と同じになるものを
+    どのテンプレートにも, 学ぶことの短い名前がある (役割の名前と同じになるものを
     除く)
     """
     pairs = {(row["skeleton"], row["output"]) for row in SINGLE_ROWS}
@@ -1602,37 +1602,37 @@ def test_broken_output_does_not_crash(value: object) -> None:
 
 def test_summary_tells_what_is_lacking() -> None:
     """
-    合う雛形の無い課題の要約の文に, 何が足りないかを足す. 学ばない課題には,
+    合うテンプレートの無い課題の要約の文に, 何が足りないかを足す. 学ばない課題には,
     学習のコードを用意するようには伝えない. 合う課題の要約は増えない
     """
     lines = describe(answer(shaped_problem(*UNIQUE["写真から深度"]), ROLE,
                             OWN))
-    assert "学習のコード: 合う雛形が無いので、自分で用意する。" in lines
-    assert any(line.startswith("雛形の状況: ") and "位置ごとの値" in line
+    assert "学習のコード: 合うテンプレートが無いので、自分で用意する。" in lines
+    assert any(line.startswith("テンプレートの状況: ") and "位置ごとの値" in line
                for line in lines)
     untrained = describe(answer(
         shaped_problem("solution", "graph", "order", "unlearned"), ROLE, OWN
     ))
     assert "学習のコード: 学ばない課題なので、要らない。" in untrained
-    assert not [line for line in untrained if "雛形" in line]
+    assert not [line for line in untrained if "テンプレート" in line]
     plain = shaped_problem("answers", "table", "class", "labels")
-    assert not [line for line in describe(plain) if "雛形" in line]
+    assert not [line for line in describe(plain) if "テンプレート" in line]
 
-    # 近い雛形があるときは, 合う雛形が無いことを 2 行とも言わない
+    # 近いテンプレートがあるときは, 合うテンプレートが無いことを 2 行とも言わない
     near = describe(answer(answer(plain, f"{PART}.clues",
                                   ["labels", "formula"]), ROLE, OWN))
-    assert "学習のコード: 答えの全てに合う雛形が無いので、自分で用意する。"\
+    assert "学習のコード: 答えの全てに合うテンプレートが無いので、自分で用意する。"\
         in near
-    assert any(line.startswith("雛形の状況: 「予測する」の雛形")
+    assert any(line.startswith("テンプレートの状況: 「予測する」のテンプレート")
                for line in near)
 
     # 段に分ければ学べるときは, 分け方も残す
     split = answer(answer(plain, f"{PART}.shapes", ["class", "value"]),
                    ROLE, OWN)
-    assert any(line.startswith("雛形の状況: ") and "段に分ければ" in line
+    assert any(line.startswith("テンプレートの状況: ") and "段に分ければ" in line
                for line in describe(split))
 
-    # 合う雛形があるのに使わないと決めたとき
+    # 合うテンプレートがあるのに使わないと決めたとき
     chosen = answer(plain, ROLE, OWN)
     assert get_value(chosen, ROLE) == OWN
-    assert "学習のコード: 雛形を使わずに、自分で用意する。" in describe(chosen)
+    assert "学習のコード: テンプレートを使わずに、自分で用意する。" in describe(chosen)

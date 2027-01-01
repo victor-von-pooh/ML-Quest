@@ -21,7 +21,7 @@ from ml_quest.support import ends_chain
 COLUMNS = ["shop", "item", "day", "price", "stock", "coupon", "bought",
            "sold"]
 
-# 雛形ごとの, 段の問いの答え (課題の形の部品のほか)
+# テンプレートごとの, 段の問いの答え (課題の形の部品のほか)
 STAGE_ANSWERS = {
     "column": {
         "role": "predict", "target.kind": "column", "output": "class",
@@ -70,7 +70,7 @@ STAGE_ANSWERS = {
 SAME_ANSWERS = {"what": "試しの出力", "unit": "row", "method": "scratch",
                 "baseline": "今のやり方"}
 
-# 最後の段の雛形ごとの, 損得と制約
+# 最後の段のテンプレートごとの, 損得と制約
 DECISIONS = {
     "demand": {"type": "order", "shortage_cost": 5, "holding_cost": 1,
                "max_order": 100},
@@ -78,7 +78,7 @@ DECISIONS = {
     "uplift": {"type": "treat", "budget": 10},
 }
 
-# 手元に残したいもの, 材料, 出すものの形, 手がかりの答えと, 返る段の雛形
+# 成果物, 入力データ, 出すものの形, 手がかりの答えと, 返る段のテンプレート
 CASES = {
     "並び順と発注の数": (
         (["answers", "solution"], ["table"], ["value", "order"],
@@ -104,7 +104,7 @@ def split_problem(kind: Optional[str], answers: tuple) -> dict:
     kind: Optional[str]
         課題の種類 (答えていないなら None)
     answers: tuple
-        手元に残したいもの, 材料, 出すものの形, 手がかりの答え
+        成果物, 入力データ, 出すものの形, 手がかりの答え
 
     Returns
     ----------
@@ -164,7 +164,7 @@ def answer_stages(problem: dict, skeletons: tuple) -> dict:
     problem: dict
         段に分けた問題の設定
     skeletons: tuple
-        段ごとの雛形の型
+        段ごとのテンプレートの型
 
     Returns
     ----------
@@ -216,7 +216,7 @@ def test_every_stage_is_exported(
     name: str, kind: str, tmp_path: Path
 ) -> None:
     """
-    段ごとに違う残したいものと手がかりを, 返した値のとおりに答えると, どの
+    段ごとに違う成果物と手がかりを, 返した値のとおりに答えると, どの
     段も書き出せる. 最後の段にしか置けない段は, 最後に並べて文でも伝える
     """
     answers, skeletons = CASES[name]
@@ -265,7 +265,7 @@ def test_every_stage_is_exported(
 @pytest.mark.parametrize("kind", ["build", "decide"])
 def test_wrong_order_is_told(name: str, kind: str, tmp_path: Path) -> None:
     """
-    最後の段にしか置けない雛形を途中の段に置くと, 書き出す前の確認が 1 つの
+    最後の段にしか置けないテンプレートを途中の段に置くと, 書き出す前の確認が 1 つの
     error で伝える. 書き出せない段と, error の付く段は同じ
     """
     answers, skeletons = CASES[name]
@@ -303,8 +303,8 @@ def test_rule_can_stay_in_the_middle(name: str) -> None:
 @pytest.mark.parametrize("kind", ["build", "learn", "decide", None])
 def test_check_agrees_with_the_table(kind: Optional[str]) -> None:
     """
-    段の分け方で最後の段に置く雛形と, 途中の段に置くと確認が error にする
-    雛形は, 雛形の表の全ての行で同じ
+    段の分け方で最後の段に置くテンプレートと, 途中の段に置くと確認が error にする
+    テンプレートは, テンプレートの表の全ての行で同じ
     """
     for row in TEMPLATES:
         problem = split_problem(kind, (None,) * 4)

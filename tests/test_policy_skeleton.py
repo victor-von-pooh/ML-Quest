@@ -32,7 +32,7 @@ GUARDS = [("policy.fallback", "action"), ("policy.fallback_action", "0"),
           ("policy.approver", "設備の責任者")]
 
 # 環境ごとの行動の範囲と止める条件の答え (CartPole は観測 4 と行動 2,
-# Pendulum は観測 3 と連続の行動 1, 自作の環境の雛形は観測 2 と行動 3)
+# Pendulum は観測 3 と連続の行動 1, 自作の環境のテンプレートは観測 2 と行動 3)
 LIMITS = {
     "CartPole-v1": ("# 左右に押すだけ\n選んでよい行動の番号: 0, 1",
                     "# 台車が中心から 2 m を出たら\n"
@@ -140,7 +140,7 @@ def train(project: Path, *overrides: str) -> Path:
 def test_policy_project(tmp_path: Path) -> None:
     """
     環境の登録名を答えた方策の問題の設定から, Gymnasium の環境で学ぶ
-    雛形を書き出せることを確かめる関数
+    テンプレートを書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -151,7 +151,7 @@ def test_policy_project(tmp_path: Path) -> None:
     ----------
     None
     """
-    # エラーが無く, 書き出せる. 自作の環境の雛形は書かない
+    # エラーが無く, 書き出せる. 自作の環境のテンプレートは書かない
     problem = policy_problem("CartPole-v1")
     assert [item for item in check(problem) if item["level"] == "error"] == []
     assert project_error(problem) is None
@@ -211,7 +211,7 @@ def test_policy_project(tmp_path: Path) -> None:
 def test_policy_loss_metric(tmp_path: Path) -> None:
     """
     指標に loss を選んだ古い方策の問題の設定も, 選択肢が強化学習の
-    言葉で, 今まで通り valid/loss を min で監視する雛形を書き出せること
+    言葉で, 今まで通り valid/loss を min で監視するテンプレートを書き出せること
     を確かめる関数
 
     Parameters
@@ -252,7 +252,7 @@ def test_policy_loss_metric(tmp_path: Path) -> None:
 
 def test_policy_env_template(tmp_path: Path) -> None:
     """
-    環境の登録名を答えない方策では, 自作の環境の雛形を書き出すことを
+    環境の登録名を答えない方策では, 自作の環境のテンプレートを書き出すことを
     確かめる関数
 
     Parameters
@@ -264,7 +264,7 @@ def test_policy_env_template(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 雛形の env.py に違反の信号の名前を書く. 決めた行動が番号でも値でも
+    # テンプレートの env.py に違反の信号の名前を書く. 決めた行動が番号でも値でも
     # ない文なら, 止める動きにして答えの文を添える
     problem = answer(policy_problem(), f"{PART}.policy.safety_key", "unsafe")
     problem = answer(problem, f"{PART}.policy.fallback_action", "止める")
@@ -303,7 +303,7 @@ def test_policy_env_template(tmp_path: Path) -> None:
 
 def test_policy_errors(tmp_path: Path) -> None:
     """
-    方策の雛形を書き出せない場合が make_project と同じ文になり, レシピの
+    方策のテンプレートを書き出せない場合が make_project と同じ文になり, レシピの
     下書きが無いことを確かめる関数
 
     Parameters
@@ -919,7 +919,7 @@ def test_policy_unread_fallback(tmp_path: Path) -> None:
 
 def test_policy_env_spaces(tmp_path: Path) -> None:
     """
-    自作の環境の雛形の観測と行動の空間が, 安全上の制約の答えの要素の数と
+    自作の環境のテンプレートの観測と行動の空間が, 安全上の制約の答えの要素の数と
     範囲に合うことを確かめる関数
 
     Parameters
@@ -1276,7 +1276,7 @@ def test_policy_unread_fallback_training(tmp_path: Path, case: str) -> None:
 
 def test_policy_sample_stop(tmp_path: Path) -> None:
     """
-    自作の環境の雛形が見本のままなら, 学習を始めずに直し方を伝えて止まる
+    自作の環境のテンプレートが見本のままなら, 学習を始めずに直し方を伝えて止まる
     ことを確かめる関数 (ML-Found と Gymnasium が無ければ飛ばす)
 
     Parameters

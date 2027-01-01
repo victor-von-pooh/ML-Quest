@@ -566,7 +566,7 @@ def question_table() -> list[dict]:
     ----------
     rows: list[dict]
         行の並び. key (項目の場所), section (節の番号), section_title
-        (節の名前), title (問いの題. 課題の種類や雛形の有無で題が替わる
+        (節の名前), title (問いの題. 課題の種類やテンプレートの有無で題が替わる
         問いは, 全ての題を「 / 」でつないだもの), kind (問いの種類),
         required (必須か), choices (選べる値の value と label の並び. 選ぶ
         問い, はいかいいえの問い, 段の型, 意思決定の型, 今のやり方の書き方

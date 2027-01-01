@@ -24,7 +24,7 @@ ANOMALY_DATASET = "outputs/dataset"
 ANOMALY_RIDGE = 0.001
 
 # 件数の上限 (config の anomaly.capacity) の名前. 推論パッケージには振り分けの
-# 意思決定の capacity として渡るので, その欄の名前を使う. 雛形が書く評価の
+# 意思決定の capacity として渡るので, その欄の名前を使う. テンプレートが書く評価の
 # 説明, train.log, config の注と README の文に入れる
 CAPACITY_NAME = DECISION_FIELD_NAMES["capacity"]
 
@@ -43,7 +43,7 @@ ANOMALY_HEAD = '''"""
 
 正常の行が多い表 (ML-EDA の異常の検知の表) の学習用の正常の行から, 自己
 エンコーダーの再構成誤差か距離に基づく異常スコアを作り, 行ごとの異常スコアと
-その評価, 推論の段階が読む成果物を残す雛形なので, 目印 (TODO) の所を書き
+その評価, 推論の段階が読む成果物を残すテンプレートなので, 目印 (TODO) の所を書き
 足す
 """
 import json
@@ -1315,7 +1315,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-ANOMALY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+ANOMALY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1542,7 +1542,7 @@ def anomaly_readme(
     names = {item["value"]: item["label"] for item in ANOMALY_SCORES}
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (正常の行が多い表の, 行ごとの"
+             "ML-Found の学習のプロジェクトのテンプレート (正常の行が多い表の, 行ごとの"
              "異常スコアを作り, 異常スコアの評価と推論の段階が読む成果物を"
              "残す).", "",
              "## 課題から行動まで", ""]
@@ -1566,10 +1566,10 @@ def anomaly_readme(
         "1. **データの分析** (ML-EDA): ML-EDA の異常の検知の表 "
         "(バージョン 1 の `task: anomaly`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
-        "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
+        "ML-Quest の `recipe_from` のレシピのテンプレートで ML-EDA の "
         f"`export_dataset` を使う. 異常スコアに使う列は {columns}, {label}, "
         f"行の id は {key}. 学習用は正常の行だけで, 異常の行は検証用とテスト"
-        "用に入る. 雛形は数の列だけを読むので, 欠損値は `impute` か "
+        "用に入る. テンプレートは数の列だけを読むので, 欠損値は `impute` か "
         "`drop_missing` で無くし, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw
            else ""),

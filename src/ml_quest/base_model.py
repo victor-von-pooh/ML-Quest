@@ -3,7 +3,7 @@
 
 どの公開のモデルのどの層に知りたい情報が残っているかを測ると, その層から
 モデルを組める. 選んだモデルと層を問題の設定に残し, レシピの下書きと勧める
-雛形を, 選んだモデルと層にそろえる. 使う人に聞く答えではないので問いには
+テンプレートを, 選んだモデルと層にそろえる. 使う人に聞く答えではないので問いには
 せず, 測った側 (ML-Studio) が書く
 """
 
@@ -47,14 +47,14 @@ BASE_RATE, BASE_SECONDS, BASE_SIDE, BASE_LENGTH = 16000, 5, 224, 128
 # める)
 BASE_STEP_NAMES = {
     "fix_length": "長さの統一",
-    "pretrained_feature_extractor": "既製のモデルの特徴の抽出",
-    "pretrained_image_processor": "既製のモデルの画像の前処理",
-    "pretrained_tokenizer": "既製のモデルの tokenizer でトークン化",
+    "pretrained_feature_extractor": "学習済みのモデルの特徴の抽出",
+    "pretrained_image_processor": "学習済みのモデルの画像の前処理",
+    "pretrained_tokenizer": "学習済みのモデルの tokenizer でトークン化",
     "resample": "リサンプリング",
     "resize": "画像のリサイズ",
 }
 BASE_PARAM_NAMES = {
-    "model": "既製のモデルの名前", "rate": "標本化の周波数",
+    "model": "学習済みのモデルの名前", "rate": "標本化の周波数",
     "revision": "モデルのリビジョン",
 }
 
@@ -216,7 +216,7 @@ def has_layer_example(problem: dict, base: dict) -> bool:
 
 def used_base(problem: dict, input_kind: Optional[str]) -> Optional[dict]:
     """
-    レシピの下書きと雛形に使う, 元にする公開のモデルの記録を返す関数
+    レシピの下書きとテンプレートに使う, 元にする公開のモデルの記録を返す関数
 
     Parameters
     ----------
@@ -228,7 +228,7 @@ def used_base(problem: dict, input_kind: Optional[str]) -> Optional[dict]:
     Returns
     ----------
     base: Optional[dict]
-        base_of の値. 列の予測を既製の重みを元に学ぶのでないか, 入力の種類か
+        base_of の値. 列の予測を学習済みの重みを元に学ぶのでないか, 入力の種類か
         タスクが合わなければ None
     """
     # 入れたデータの種類, 作り方, タスクの全てが合うか
@@ -403,10 +403,10 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
         reason = (f"{BASE_KIND_NAMES[base['kind']]}のモデルなので、入れた"
                   "データでは使いません")
         if kind not in BASE_KIND_NAMES and method in BASED_METHODS:
-            # 表, 点群, 数値の配列, グラフには, 代わりに使う既製のモデルの例
+            # 表, 点群, 数値の配列, グラフには, 代わりに使う学習済みのモデルの例
             # が無く, 学習が始まらない
             level = "warning"
-            reason += ("。このままでは学習が始まりません。使う既製のモデルを"
+            reason += ("。このままでは学習が始まりません。使う学習済みのモデルを"
                        "自分で足すのでなければ、作り方を"
                        f"「{METHOD_NAMES['scratch']}」に直してください")
     elif isinstance(method, str) and method not in BASED_METHODS:
@@ -432,8 +432,8 @@ def is_table(problem: dict, base: dict) -> bool:
     """
     入れたデータが, 選んだモデルに渡す中身の無い表かを返す関数
 
-    表の列に書いた音声や画像の場所は, 足した材料になり, 記録を使うのは先頭の
-    材料だけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは, 全
+    表の列に書いた音声や画像の場所は, 足した入力データになり, 記録を使うのは先頭の
+    入力データだけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは, 全
     て表とみなす
 
     Parameters
@@ -464,7 +464,7 @@ def base_item_steps(base: dict) -> list[dict]:
     公開のモデルの層を選べる部品に渡す, レシピの 1 件ごとの前処理の下書きを
     返す関数
 
-    特徴を取り出す前処理は部品の中で行うので, 音声と画像では, 既製のモデルの
+    特徴を取り出す前処理は部品の中で行うので, 音声と画像では, 学習済みのモデルの
     前処理の手順は置かない
 
     Parameters

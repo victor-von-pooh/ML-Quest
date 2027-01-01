@@ -32,11 +32,11 @@ MADE = "作った画像: Dec(r[-1])\n戻した画像: Dec(z)"
 
 # 画像の特徴も使う行と, 画像を直すモデルの行と, もっと大きい画像を読むモデルの特
 # 徴を当てる行
-SEEN = "\nE: 既製のモデル facebook/dinov2-small, 全体\nf = E(image)"
+SEEN = "\nE: 学習済みのモデル facebook/dinov2-small, 全体\nf = E(image)"
 REPAIRED = ("\nG: モデル spoiled -> image と同じ\n"
             "spoiled = image + 0.3 * noise(image)\nmade = sigmoid(G(spoiled))")
 NEAR = "差: mse(made, image) + mean((E(made) - f)^2)"
-BIGGER = ("\nB: 既製のモデル google/vit-base-patch16-384, 全体\ng = B(image)\n"
+BIGGER = ("\nB: 学習済みのモデル google/vit-base-patch16-384, 全体\ng = B(image)\n"
           "P: モデル f -> g と同じ")
 
 
@@ -57,8 +57,8 @@ def flowing(place: str = TAESD, steps: int = 4) -> str:
         「式で使うもの」に書く行
     """
     names = "\n".join([
-        f"Enc: 既製のモデル {place}, encoder",
-        f"Dec: 既製のモデル {place}, decoder",
+        f"Enc: 学習済みのモデル {place}, encoder",
+        f"Dec: 学習済みのモデル {place}, decoder",
         "V: モデル x, t -> z と同じ", "z = Enc(image)", "e = noise(z)",
         "t = uniform_noise(z[:, :1, 0, 0])", "w = reshape(t, -1, 1, 1, 1)",
         "x = (1 - w) * z + w * e",
@@ -118,25 +118,25 @@ def test_vae_has_two_sides() -> None:
 
 
 @pytest.mark.parametrize(("line", "terms", "place", "words"), [
-    (f"E: 既製のモデル {TAESD}", "a: mean(E(image)^2)", ("names", 1),
+    (f"E: 学習済みのモデル {TAESD}", "a: mean(E(image)^2)", ("names", 1),
      "画像を潜在表現に移すなら「, encoder」、潜在表現を画像に戻すなら「, decode"
      "r」を"),
-    (f"E: 既製のモデル {TAESD}, encoder, LoRA 8", "a: mean(E(image)^2)",
+    (f"E: 学習済みのモデル {TAESD}, encoder, LoRA 8", "a: mean(E(image)^2)",
      ("names", 1), "LoRA を足せません。"),
-    (f"E: 既製のモデル {TAESD}, encoder, 全体", "a: mean(E(image)^2)",
+    (f"E: 学習済みのモデル {TAESD}, encoder, 全体", "a: mean(E(image)^2)",
      ("names", 1), "「全体」を消してください。"),
-    ("E: 既製のモデル facebook/dinov2-small, encoder", "a: mean(E(image)^2)",
+    ("E: 学習済みのモデル facebook/dinov2-small, encoder", "a: mean(E(image)^2)",
      ("names", 1), "facebook/dinov2-small は VAE ではないので"),
     # 文から画像を作るモデルの全体
-    ("E: 既製のモデル stabilityai/stable-diffusion-2-1, encoder",
+    ("E: 学習済みのモデル stabilityai/stable-diffusion-2-1, encoder",
      "a: mean(E(image)^2)", ("names", 1),
-     f"「Enc: 既製のモデル {TAESD}, encoder」のように VAE を"),
+     f"「Enc: 学習済みのモデル {TAESD}, encoder」のように VAE を"),
     # 画像を, 潜在表現から戻す側に渡している
-    (f"E: 既製のモデル {TAESD}, decoder", "a: mean(E(image)^2)",
+    (f"E: 学習済みのモデル {TAESD}, decoder", "a: mean(E(image)^2)",
      ("terms", 1), "E は潜在表現を画像に戻すモデルなので、image は渡せません"),
-    (f"E: 既製のモデル {TAESD}, decoder\nx: 求める 4 x 8",
+    (f"E: 学習済みのモデル {TAESD}, decoder\nx: 求める 4 x 8",
      "a: mean(E(x)^2)", ("names", 1), "潜在表現 (チャンネル x 高さ x 幅) を"),
-    (f"E: 既製のモデル {TAESD}, encoder", "a: mean(E(age)^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {TAESD}, encoder", "a: mean(E(age)^2)", ("terms", 1),
      "E は画像のモデルなので、age は渡せません。")
 ])
 def test_faults_of_vae(
@@ -160,7 +160,7 @@ def test_searched_latent_is_accepted() -> None:
     モデルを学習せず, 画像に戻した値が近くなる潜在表現を求める課題も書ける
     """
     reading = read_compose(
-        f"D: 既製のモデル {TAESD}, decoder\np: 求める 1 x 4 x 28 x 28",
+        f"D: 学習済みのモデル {TAESD}, decoder\np: 求める 1 x 4 x 28 x 28",
         "a: mean((D(p) - views)^2)", None, IMAGES
     )
     assert reading.faults == []

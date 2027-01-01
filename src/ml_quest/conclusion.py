@@ -27,7 +27,7 @@ from ml_quest.verdict import MIN_METRIC_ROWS, VerdictLevel
 # またぐか, 幅が無い)
 Side = Literal["reached", "missed", "unsure"]
 
-# 「どれにするか」の答え (same: 差が無い, neither: どちらも守る線を守れて
+# 「どれにするか」の答え (same: 差が無い, neither: どちらもしきい値を守れて
 # いない, unknown: まだ分からない)
 ChoiceAnswer = Literal["first", "second", "same", "neither", "unknown"]
 
@@ -40,7 +40,7 @@ USABLE_NAMES: dict[str, str] = {
 # 答えの理由 (画面の文)
 REACHED = "使ってよい線に届いています。"
 MISSED = "使ってよい線に届いていません。"
-GUARD_MISSED = "守る線 ({name}) を守れていません。"
+GUARD_MISSED = "しきい値 ({name}) を守れていません。"
 SIMPLE_REACHED = "ただし、簡単なやり方でも同じ線に届きます。"
 SIMPLE_NEAR = "ただし、簡単なやり方でも同じ線に届くかもしれません。"
 SIMPLE_UNCHECKED = (
@@ -59,12 +59,12 @@ LOSES_SIMPLE = "簡単なやり方より悪い結果です。"
 BETTER = "同じ件で比べて、もう一方より良い結果です。"
 SAME = "差があっても、気にしない範囲に収まります。"
 IDENTICAL = "測った全ての件で、2 つの結果が同じ数です。"
-OTHER_GUARD_MISSED = "もう一方は、守る線 ({name}) を守れていません。"
+OTHER_GUARD_MISSED = "もう一方は、しきい値 ({name}) を守れていません。"
 
 # 言い切るのに足りないもの (画面の文)
 WIDE_LINE = "90% 信頼区間が線をまたいでいます。" + MORE_ITEMS
-WIDE_GUARD = "守る線 ({name}) を守れているかを言い切れません。" + MORE_ITEMS
-NO_GUARD = "守る線 ({name}) を確かめられません。{reason}"
+WIDE_GUARD = "しきい値 ({name}) を守れているかを言い切れません。" + MORE_ITEMS
+NO_GUARD = "しきい値 ({name}) を確かめられません。{reason}"
 WIDE_DIFFERENCE = "比べる相手との差がはっきりしません。" + MORE_ITEMS
 NO_LINE = "使ってよい線か、比べる相手の結果が必要です。"
 SET_LINE = "使ってよい線を決めると、言い切れます。"
@@ -96,7 +96,7 @@ FEW_COUNTED_GROUPS = (
     "{place}数えた件のまとまりが {count} 個と少ないので、90% 信頼区間は目安"
     "です。言い切るにはまとまりが {needed} 個以上必要です。"
 )
-FEW_GUARD = "守る線 ({name}) を"
+FEW_GUARD = "しきい値 ({name}) を"
 
 # 環境で動かした結果の限界 (画面の文)
 SIMULATED = (
@@ -262,7 +262,7 @@ def shown_name(metric: str) -> str:
 
 def guard_state(result: dict) -> tuple[Optional[str], list[str]]:
     """
-    守る線を守れているかを調べる関数
+    しきい値を守れているかを調べる関数
 
     Parameters
     ----------
@@ -377,7 +377,7 @@ def few_limits(
     Parameters
     ----------
     counted: list[tuple[Optional[str], str, int, int]]
-        答えに使った項目ごとの, 守る線の画面の名前 (主な項目は None), 指標の
+        答えに使った項目ごとの, しきい値の画面の名前 (主な項目は None), 指標の
         種類 (METRIC_FORMS), 数えた件の数, まとまりの数 (まとまりが無ければ
         件の数). 主な項目が先
     unit: str
@@ -386,7 +386,7 @@ def few_limits(
     Returns
     ----------
     limits: list[str]
-        割合でない項目のうち, 最も少ないものの文 (同じ数なら主な項目. 守る線
+        割合でない項目のうち, 最も少ないものの文 (同じ数なら主な項目. しきい値
         なら, どの項目かも書く). 足りていれば空
     """
     few = [(groups, count, name) for name, form, count, groups in counted
@@ -406,7 +406,7 @@ def counted_guards(
     result: dict
 ) -> list[tuple[Optional[str], str, int, int]]:
     """
-    守る線の項目を, few_limits に渡す形にする関数
+    しきい値の項目を, few_limits に渡す形にする関数
 
     Parameters
     ----------
@@ -416,7 +416,7 @@ def counted_guards(
     Returns
     ----------
     counted: list[tuple[Optional[str], str, int, int]]
-        守る線ごとの, 画面の名前, 指標の種類, 数えた件の数, まとまりの数
+        しきい値ごとの, 画面の名前, 指標の種類, 数えた件の数, まとまりの数
     """
     counted: list[tuple[Optional[str], str, int, int]] = [
         (shown_name(entry["name"]), entry["form"], entry["count"],
@@ -433,7 +433,7 @@ def judge_usable(
     """
     「使ってよいか」に答える関数
 
-    守る線, 使ってよい線, 今のやり方, 簡単なやり方の順に見る. 線が無ければ
+    しきい値, 使ってよい線, 今のやり方, 簡単なやり方の順に見る. 線が無ければ
     今のやり方を線の代わりにし, それも無ければ簡単なやり方と比べる. 割合で
     ない項目を数えた件が少なければ, 良くても条件付きまでにする.
 
@@ -472,12 +472,12 @@ def judge_usable(
             require_same(result, rival)
     limits = measured_limits(result)
 
-    # 守る線を 1 つでもはっきり守れていなければ, 主な項目を見ない
+    # しきい値を 1 つでもはっきり守れていなければ, 主な項目を見ない
     broken, unsure = guard_state(result)
     if broken is not None:
         return Usable("bad", [GUARD_MISSED.format(name=broken)], [], limits)
 
-    # 主な項目. 使えないと分かっていれば, 守る線の不明は答えを変えない
+    # 主な項目. 使えないと分かっていれば, しきい値の不明は答えを変えない
     if line is not None:
         answer = judge_line(result, line, current, simple)
     elif current is not None:
@@ -647,7 +647,7 @@ def judge_choice(
     """
     2 つの候補の「どれにするか」に答える関数
 
-    守る線を守れていない候補は, 主な項目が良くても選ばない. 割合でない項目を
+    しきい値を守れていない候補は, 主な項目が良くても選ばない. 割合でない項目を
     数えた件が少ないときは, 答えを変えずに限界の文だけを足す. 差は同じ件
     どうしで取り, 2 つの誤差の偏りが打ち消し合うので, 本当は悪いほうを選ぶ
     ことは少ないため
@@ -681,7 +681,7 @@ def judge_choice(
     if alone > 0:
         limits.append(ONE_SIDED.format(count=alone, unit=first["unit"]))
 
-    # 守る線を守れていない候補を除く
+    # しきい値を守れていない候補を除く
     states = {"first": guard_state(first), "second": guard_state(second)}
     broken = [name for name, state in states.items() if state[0] is not None]
     if len(broken) == 2:
@@ -723,7 +723,7 @@ def judge_choice(
         if margin is None:
             missing.append(SET_MARGIN)
 
-    # 選ぶ候補 (差が無ければ両方) の守る線がはっきりしないうちは選ばない
+    # 選ぶ候補 (差が無ければ両方) のしきい値がはっきりしないうちは選ばない
     chosen = [answer] if answer in states else list(states)
     unsure = list(dict.fromkeys(
         text for name in chosen for text in states[name][1]

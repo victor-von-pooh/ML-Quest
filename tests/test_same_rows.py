@@ -158,7 +158,7 @@ def constant_model(module: Any, dataset: Any, value: float) -> Any:
     dataset: Any
         データセット
     value: float
-        返す値 (分類は当たりのクラスの点)
+        返す値 (分類は陽性クラスの点)
 
     Returns
     ----------

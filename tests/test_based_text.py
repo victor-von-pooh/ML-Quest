@@ -9,7 +9,7 @@ from ml_quest import (
     project_error, recipe_from, record_project
 )
 
-# 学習の呼び方と学習に要るライブラリは, 既製の重みの雛形のテストと同じ
+# 学習の呼び方と学習に要るライブラリは, 学習済みの重みのテンプレートのテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_based_skeleton import run_train  # noqa: E402
 from test_content_skeleton import TRAINING  # noqa: E402
@@ -61,7 +61,7 @@ def write_requests(root: Path) -> Path:
 def save_tiny_bert(root: Path, transformers: object) -> Path:
     """
     要望の文の語彙だけの tokenizer と, 小さな BERT を一時ディレクトリに
-    保存する関数 (ネットワークを使わないため. 既製の重みの代わり)
+    保存する関数 (ネットワークを使わないため. 学習済みの重みの代わり)
 
     Parameters
     ----------
@@ -139,7 +139,7 @@ def floors_problem(root: Path) -> dict:
 
 def test_based_text_example() -> None:
     """
-    文の分類で既製の重みを元に学ぶ作り方を選ぶと, 既製の BERT を読む雛形
+    文の分類で学習済みの重みを元に学ぶ作り方を選ぶと, 学習済みの BERT を読むテンプレート
     を勧めることを確認する関数
 
     Parameters
@@ -163,7 +163,7 @@ def test_based_text_trains(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    要望の文から階数を分類する問題を頭だけ学習で書き出し, 文を既製の
+    要望の文から階数を分類する問題を頭だけ学習で書き出し, 文を学習済みの
     モデルの tokenizer で番号にして bert_classifier を置くと, 1 エポックで
     推論パッケージまで通ることを確認する関数 (PyTorch, transformers, 段階の
     ライブラリが無ければ飛ばす. ネットワークを使わない)
@@ -189,7 +189,7 @@ def test_based_text_trains(
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     saved = save_tiny_bert(tmp_path, transformers)
 
-    # 雛形は問題の設定と文の入力から引く
+    # テンプレートは問題の設定と文の入力から引く
     problem = floors_problem(tmp_path)
     assert project_error(problem) is None
     example = column_model_example(problem, "text")
@@ -197,7 +197,7 @@ def test_based_text_trains(
     project = tmp_path / "project"
     make_project(problem, project)
 
-    # データの分析の段階: 文を既製のモデルの tokenizer で番号にする
+    # データの分析の段階: 文を学習済みのモデルの tokenizer で番号にする
     start = recipe_from(problem)
     start["recipe"]["item_steps"] = [{
         "op": "pretrained_tokenizer", "model": str(saved), "length": LENGTH
@@ -238,7 +238,7 @@ def test_based_text_trains(
     assert bundle["inputs"]["attention_mask"]["row"] == 1
     assert bundle["inputs"]["input_ids"]["tokenizer"]["model"] == str(saved)
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "既製の重みを読むノード: bert" in log
+    assert "学習済みの重みを読むノード: bert" in log
 
     # 頭だけ学習なので, BERT の重みは保存したまま
     final = torch.load(runs[0], weights_only=True)
@@ -253,5 +253,5 @@ def test_based_text_trains(
     stopped = run_train(project, "trainer.epochs=1")
     assert stopped.returncode == 1
     assert "pretrained_tokenizer のモデル" in stopped.stdout
-    assert "文を番号にした tokenizer の手順と既製の重みをそろえる" in stopped.stdout
+    assert "文を番号にした tokenizer の手順と学習済みの重みをそろえる" in stopped.stdout
     assert len(list((project / "outputs").glob("*/*/*/train.log"))) == 1

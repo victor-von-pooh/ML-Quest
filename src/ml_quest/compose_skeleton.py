@@ -696,7 +696,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
 # 番号の並びにして書き出した文の列も, 一緒に取り出すように替える所
 LETTER_LINES = (
     ('        式の名前から, 列の名前\n',
-     '        式の名前から, 列の名前 (文の列は, 番号の並びにした材料の名前)\n'),
+     '        式の名前から, 列の名前 (文の列は, 番号の並びにした入力データの名前)\n'),
     ('        式の名前から, (件数, 列の数) の値\n',
      '        式の名前から, (件数, 列の数) の値 (文の列は, 件ごとに番号とマスク)\n'),
     ('    for name, written in names.items():\n',
@@ -769,7 +769,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     return values
 '''
 
-# 材料が 2 つ以上あるデータの, 1 件ごとの中身を取り出す関数
+# 入力データが 2 つ以上あるデータの, 1 件ごとの中身を取り出す関数
 MATERIAL_VALUES = '''\
 def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
@@ -782,7 +782,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     split: str
         分割の名前
     names: dict
-        式の名前から, 材料の名前 (1 件の中身は x)
+        式の名前から, 入力データの名前 (1 件の中身は x)
 
     Returns
     ----------
@@ -793,7 +793,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     missing = [part for part in names.values() if part not in parts]
     if missing:
         stop("データセットに、式で使う配列がありません。", [
-            f"データの分析で、材料に {part} を足して書き出してください。"
+            f"データの分析で、入力データに {part} を足して書き出してください。"
             for part in missing
         ])
     values = {name: open_values(parts[part]) for name, part in names.items()}
@@ -805,10 +805,10 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
 TRUTH_LINES = (
     ('組にした配列を取り出す関数\n',
      '組にした配列と, 正解を取り出す関数\n'),
-    ('        式の名前から, 材料の名前 (1 件の中身は x)\n',
-     '        式の名前から, 材料の名前 (1 件の中身は x, 正解は y か target)\n'),
+    ('        式の名前から, 入力データの名前 (1 件の中身は x)\n',
+     '        式の名前から, 入力データの名前 (1 件の中身は x, 正解は y か target)\n'),
     ('    parts = dataset.materials(split)\n',
-     '    # 正解の配列は, 材料とは別に書き出される. y という名前の材料もあれば,\n'
+     '    # 正解の配列は, 入力データとは別に書き出される. y という名前の入力データもあれば,\n'
      '    # target で引く\n'
      '    parts, target = dataset.materials(split), dataset.arrays(split)[1]\n'
      '    if target is not None:\n'
@@ -822,7 +822,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     """
     分割 1 つの, 1 件ごとの中身と, 組にした配列と, 表の列を取り出す関数
 
-    正解の配列があれば, target と, 同じ名前の材料が無ければ y の名前で取り出す
+    正解の配列があれば, target と, 同じ名前の入力データが無ければ y の名前で取り出す
 
     Parameters
     ----------
@@ -831,7 +831,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     split: str
         分割の名前
     names: dict
-        式の名前から, 材料の名前 (1 件の中身は x, 表の列は $place.<列の名前>
+        式の名前から, 入力データの名前 (1 件の中身は x, 表の列は $place.<列の名前>
         か, その並び)
 
     Returns
@@ -839,7 +839,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
-    # 正解の配列は, 材料とは別に書き出される
+    # 正解の配列は, 入力データとは別に書き出される
     parts, target = dataset.materials(split), dataset.arrays(split)[1]
     if target is not None:
         parts["target"] = target
@@ -857,7 +857,7 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
                if part not in parts and part not in places]
     if missing:
         stop("データセットに、式で使う値がありません。", [
-            f"データの分析で、材料に {part.removeprefix('$place.')} を足して書"
+            f"データの分析で、入力データに {part.removeprefix('$place.')} を足して書"
             "き出してください。" for part in missing
         ])
     values = {name: open_values(
@@ -1312,7 +1312,7 @@ if __name__ == "__main__":
 ''')
 
 # config の基準 (ML-Found のプロジェクトの形)
-CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1485,7 +1485,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         shape, kind, low, high, cycles, complex, data), width, depth,
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
         コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
-        ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 既製のモ
+        ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 学習済みのモ
         デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
         の特徴を取り出すモデルでは side, 層の番号を書いたモデルでは layer, 画
         像の大きさを自分で合わせるなら resize も) で, LoRA を切って呼ぶだけのモ
@@ -2271,7 +2271,7 @@ def forgets_fast(reading: Reading) -> bool:
       かった
     - モデルの出す選びやすさで手を引き (pick), その良し悪しで学ぶ課題. たまにし
       か来ない報酬では, 覚えた良い手を手放すことが増えた
-    - 既製の言語モデルを使う課題と, 公開のモデルを調整する課題 (公開のモデルの特
+    - 学習済みの言語モデルを使う課題と, 公開のモデルを調整する課題 (公開のモデルの特
       徴を使うだけの課題では短くする)
 
     Parameters
@@ -2405,7 +2405,7 @@ def compose_text(
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
         "直してから\n# 定義を消す\n" + (
-            "# 既製のモデルは, pretrained に書いた名前の重みを読む\n"
+            "# 学習済みのモデルは, pretrained に書いた名前の重みを読む\n"
             if ready else ""
         ) + (PUBLIC_NOTE if public else "") + (FED_NOTE if any(
             "formula" in port for row in rows.values()
@@ -2560,7 +2560,7 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     places: dict[str, Any]
         表なら列の名前 (何行かの値を並べた名前では, 列の並び), 1 件の中身で学ぶデ
         ータなら x (中身) か y (正解. 組にした配列に y があれば target) か, 組に
-        した配列と文の列の材料の名前か, beside_name と「.」の後ろに付けた, 一緒
+        した配列と文の列の入力データの名前か, beside_name と「.」の後ろに付けた, 一緒
         に置いた表の列の名前 (何列かをまとめた名前では, その並び). 1 件の中身で
         学ぶデータの, 前後の行の値に付けた名前では, of (元の値の, データの中の名
         前) と rows (並べる行がどの件かの列の並び). グラフなら, 書き出した値の名
@@ -2623,7 +2623,7 @@ def compose_readme(problem: dict) -> str:
     rows, names = network_rows(shrunk, reading), used_data(shrunk, reading)
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, ML-Found の学習"
-             "のプロジェクト. 雛形は使わず, 問題に書いた式から学習のコードを組"
+             "のプロジェクト. テンプレートは使わず, 問題に書いた式から学習のコードを組"
              "み立てた.", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
 
@@ -2744,7 +2744,7 @@ def compose_steps(problem: dict) -> list[dict]:
                     f"「{TASK_NAMES['none']}」にしてください。目的変数は要りま"
                     f"せん。{added}{numbered}{fitting}{tokens}{split}{sized}"
         })
-    # 既製のモデルだけなら, モデルの段階ですることは無い
+    # 学習済みのモデルだけなら, モデルの段階ですることは無い
     kept = kept_text(reading)
     if any("spec" in row and "pretrained" not in row for row in rows.values()):
         steps.append({"stage": "model", "optional": True,
@@ -2885,7 +2885,7 @@ def model_step(rows: dict[str, dict]) -> str:
     Parameters
     ----------
     rows: dict[str, dict]
-        config の networks (既製でない, 定義を持つモデルが 1 つ以上)
+        config の networks (学習済みでない, 定義を持つモデルが 1 つ以上)
 
     Returns
     ----------
@@ -2906,7 +2906,7 @@ def model_step(rows: dict[str, dict]) -> str:
     names = "、".join(f"`{Path(row['spec']).stem}`" for row in others)
     waits = waits_training(first)
     text = "".join([
-        f"既製のモデル ({loaded}) は、既製の重みを読んで学習します。"
+        f"学習済みのモデル ({loaded}) は、学習済みの重みを読んで学習します。"
         if loaded else "",
         f"何もしなければ、標準の定義 ({ready}) で学習します。定義のファイルが無"
         "ければ、初めて学習するときに自動で書きます。" if ready else "",
@@ -3732,7 +3732,7 @@ def write_models(problem: dict, path: Path) -> list[str]:
 
     学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは, 学習す
     る前にモデルの作成の段階で開けるようにするため. 書かないのは, 同じ場所に
-    定義が既にあるとき (手で直した定義を消さない. 既製のモデルの名前だけは新
+    定義が既にあるとき (手で直した定義を消さない. 学習済みのモデルの名前だけは新
     しくする), 形がデータで決まるとき, ML-ModelControl が入っていないとき
 
     Parameters

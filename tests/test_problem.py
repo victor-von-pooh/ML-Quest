@@ -73,7 +73,7 @@ def test_examples_are_consistent() -> None:
 
 def test_examples_make_project(tmp_path: Path) -> None:
     """
-    機械学習を使う全ての見本から, 雛形が書き出せることを確かめる関数
+    機械学習を使う全ての見本から, テンプレートが書き出せることを確かめる関数
 
     Parameters
     ----------
@@ -88,7 +88,7 @@ def test_examples_make_project(tmp_path: Path) -> None:
     scripts = {
         "総菜を作る量": "train.py", "解約の引き止め": "train.py",
         "図形の写真の仕分け (自前の学習)": "train.py",
-        "話した数字の聞き分け (既製の重みを元に学ぶ)": "train.py",
+        "話した数字の聞き分け (学習済みの重みを元に学ぶ)": "train.py",
         "クーポンを配る相手 (効果の見積もり)": "train.py",
     }
     exit_only = "問い合わせの振り分け (機械学習なし)"
@@ -303,7 +303,7 @@ def test_handoff_values() -> None:
     assert stages["inference"]["decision"]["type"] == "quantity"
     assert stages["inference"]["conclusion"] == {"group_by": "store"}
 
-    # 分類: 選ぶ型に当たりのクラスを足す. 交差エントロピーは小さいほど良い
+    # 分類: 選ぶ型に陽性クラスを足す. 交差エントロピーは小さいほど良い
     stages = handoff(example_problem("解約の引き止め"))
     assert stages["data"]["split"] == "stratified"
     assert stages["model"]["outputs"] is None
@@ -427,7 +427,7 @@ def test_read_columns(tmp_path: Path) -> None:
 
 def test_make_project(tmp_path: Path) -> None:
     """
-    雛形が ML-Found のプロジェクトの形で書き出され, 学習のスクリプトが
+    テンプレートが ML-Found のプロジェクトの形で書き出され, 学習のスクリプトが
     Python として読め, 79 文字以内であることを確かめる関数
 
     Parameters
@@ -896,7 +896,7 @@ def test_guard_counted() -> None:
     with pytest.raises(ValueError):
         answer(problem, "issue.guard.counted", "complaints")
 
-    # 割合の量の守る線は 0 から 1 (% のままはエラー)
+    # 割合の量のしきい値は 0 から 1 (% のままはエラー)
     percent = answer(chosen, "issue.guard.line", 5)
     assert any("0.05" in item["message"] for item in check(percent)
                if item["id"] == "issue.guard.line")
@@ -954,7 +954,7 @@ def test_guard_counts_match_inference() -> None:
 
 def test_guard_line_finite() -> None:
     """
-    手で書いた NaN と無限大の守る線を, 受け渡しで None にすることを確かめる
+    手で書いた NaN と無限大のしきい値を, 受け渡しで None にすることを確かめる
     関数
 
     Parameters
@@ -976,7 +976,7 @@ def test_guard_line_finite() -> None:
 
 def test_output_use() -> None:
     """
-    予測の使い道と後段と制約を書けて, 意思決定と後段の食い違いを確かめ,
+    予測の使い道と下流と制約を書けて, 意思決定と下流の食い違いを確かめ,
     要約に出ることを確かめる関数
 
     Parameters
@@ -987,7 +987,7 @@ def test_output_use() -> None:
     ----------
     None
     """
-    # 後段に渡すときだけ後段の問いが要り, 書かなければ見直し
+    # 下流に渡すときだけ下流の問いが要り, 書かなければ見直し
     problem = example_problem("総菜を作る量")
     needed = {item["id"]: item["applies"] for item in questions(problem)}
     assert needed["ml.parts.0.consumer"]
@@ -996,7 +996,7 @@ def test_output_use() -> None:
     assert "ml.parts.0.downstream" in levels(downstream)["warning"]
     downstream = answer(downstream, "ml.parts.0.downstream", "発注の仕組み. 個数")
     assert "ml.parts.0.downstream" not in levels(downstream)["warning"]
-    assert any("後段が求めるもの: 発注の仕組み" in text
+    assert any("下流が求めるもの: 発注の仕組み" in text
                for text in describe(downstream))
 
     # 自動で決めるのに意思決定しないは見直し

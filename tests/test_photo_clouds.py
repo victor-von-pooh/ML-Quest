@@ -331,7 +331,7 @@ def test_clouds_alone_are_read_as_before(tmp_path: Path) -> None:
 
 def test_other_answers_get_no_draft(tmp_path: Path) -> None:
     """
-    3D の形を出す課題でないか, 自分で式を書いてあれば, 例を入れない. 写真を材料に選
+    3D の形を出す課題でないか, 自分で式を書いてあれば, 例を入れない. 写真を入力データに選
     んでいない課題と, 形を 2 つ選んだ課題にも入れない
     """
     source = write_solids(tmp_path / "data")

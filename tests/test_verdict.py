@@ -396,7 +396,7 @@ def test_name_ends_with_parenthesis() -> None:
     ----------
     None
     """
-    name = "既製の特徴の上に頭だけ学習したモデル (backbone: whisper-tiny)"
+    name = "学習済みの特徴の上に頭だけ学習したモデル (backbone: whisper-tiny)"
     verdict = verdict_from_row({
         "rows": 12, "correct": 8, "trivial_correct": 11,
         "trivial_name": name,
@@ -637,7 +637,7 @@ def test_verdict_from_diff_table() -> None:
 
 def test_verdict_from_template_diff_tables() -> None:
     """
-    効果の見積もり, 需要の予測と発注, 異常の検知の雛形が書く差の表で,
+    効果の見積もり, 需要の予測と発注, 異常の検知のテンプレートが書く差の表で,
     判定が灰にならず, 指標の向きと名前が文に出ることを確かめる関数
 
     Parameters

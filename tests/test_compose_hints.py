@@ -385,7 +385,7 @@ def test_unclear_call_has_both_ways(formula: str) -> None:
     ("L: モデル tokens -> 1000, 語彙 1000", "番号を受け取るモデル"),
     ("E: 学習済み resnet50", "公開されている学習済みのモデル"),
     ("u: GNN 点, 辺 -> 1", "頂点の表と辺の表を 1 つのフォルダに入れて"),
-    ("policy: Qwen2.5-0.5B, LoRA 8", "「policy: 既製のモデル Qwen/"),
+    ("policy: Qwen2.5-0.5B, LoRA 8", "「policy: 学習済みのモデル Qwen/"),
     ("env: gym CartPole", "外のプログラム"),
 ])
 def test_unwritable_kinds_are_told(line: str, words: str) -> None:

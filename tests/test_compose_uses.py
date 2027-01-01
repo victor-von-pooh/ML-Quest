@@ -509,7 +509,7 @@ def test_uses_are_written_only_when_answered(tmp_path: Path) -> None:
 ])
 def test_written_texts_are_not_uses(line: str) -> None:
     """
-    既製のモデルが書く文は, 書かなくても推論の段階で受け取れる. 使う値の欄に書い
+    学習済みのモデルが書く文は, 書かなくても推論の段階で受け取れる. 使う値の欄に書い
     たら, それを伝え, 候補にも出さない
 
     Parameters
@@ -521,7 +521,7 @@ def test_written_texts_are_not_uses(line: str) -> None:
     ----------
     None
     """
-    names = ("qa: 文 問い に続けて 答え\npolicy: 既製のモデル Qwen/Small, LoRA 8\n"
+    names = ("qa: 文 問い に続けて 答え\npolicy: 学習済みのモデル Qwen/Small, LoRA 8\n"
              "出力 = policy(qa, qa_mask)")
     reading = read_compose(names, "誤差: ce(出力, qa_labels)",
                            data={"問い": [1], "答え": [1]}, uses=line)
@@ -537,7 +537,7 @@ def test_written_texts_are_not_uses(line: str) -> None:
     (True, "点", "mean(点)"),
     (True, "ce(出力, qa_labels)", "ce(出力, qa_labels)"),
     (True, "softmax(出力, dim=-1)", ""),
-    # 調整しない既製のモデルが付ける点数
+    # 調整しない学習済みのモデルが付ける点数
     (False, "logp(judge(qa, qa_mask), qa_labels)",
      "mean(logp(judge(qa, qa_mask), qa_labels))")
 ])
@@ -551,7 +551,7 @@ def test_scores_of_answers_are_measured(
     Parameters
     ----------
     tuned: bool
-        調整したモデルの点数か (False なら, 固定した既製のモデルの点数)
+        調整したモデルの点数か (False なら, 固定した学習済みのモデルの点数)
     formula: str
         使う値の式
     measure: str
@@ -562,8 +562,8 @@ def test_scores_of_answers_are_measured(
     None
     """
     names = "\n".join([
-        "qa: 文 問い に続けて 答え", "policy: 既製のモデル Qwen/Small, LoRA 8",
-        *([] if tuned else ["judge: 既製のモデル Qwen/Small, 固定"]),
+        "qa: 文 問い に続けて 答え", "policy: 学習済みのモデル Qwen/Small, LoRA 8",
+        *([] if tuned else ["judge: 学習済みのモデル Qwen/Small, 固定"]),
         "出力 = policy(qa, qa_mask)", "点 = logp(出力, qa_labels)"
     ])
     data = {"問い": [1], "答え": [1]}

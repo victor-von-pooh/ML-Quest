@@ -641,7 +641,7 @@ def test_answers_of_graphs_are_suggested(
     assert use_faults(problem, "\n".join(lines)) == ""
 
 
-# 値を当てる課題として, 雛形の全てに合う答え
+# 値を当てる課題として, テンプレートの全てに合う答え
 VALUES = {
     "keeps": ["answers"], "shapes": ["value"], "clues": ["labels"],
     "materials": ["table"], "role": "predict", "target.kind": "column",
@@ -695,7 +695,7 @@ def role_of(problem: dict) -> tuple:
 
 def test_graphs_alone_point_to_formulas(tmp_path: Path) -> None:
     """
-    グラフのデータだけを入れた課題でも, 課題の形に答えた後でも, 雛形が合うと言
+    グラフのデータだけを入れた課題でも, 課題の形に答えた後でも, テンプレートが合うと言
     わずに, 式で組み立てることを理由と一緒に勧める
     """
     problem = answer(new_problem("道の網"), "ml.use", True)
@@ -707,10 +707,10 @@ def test_graphs_alone_point_to_formulas(tmp_path: Path) -> None:
         support = form_support(answered(problem, given))
         assert support["status"] == "missing" and support["templates"] == []
         assert support["text"].startswith("入れたデータは、頂点と辺のグラフ")
-        assert "材料の「グラフ」に対応する雛形は、まだ" in support["text"]
+        assert "入力データの「グラフ」に対応するテンプレートは、まだ" in support["text"]
         assert "「式で組み立てる」を選びます" in support["next"][0]
         assert role_of(answered(problem, given)) == (None, ["compose", "own"])
-    with pytest.raises(ValueError, match="「予測する」の雛形は、材料の「グラ"):
+    with pytest.raises(ValueError, match="「予測する」のテンプレートは、入力データの「グラ"):
         answer(problem, f"{PART}.role", "predict")
 
 
@@ -750,7 +750,7 @@ def test_saved_roles_do_not_break_export(tmp_path: Path) -> None:
     problem = {**problem, "data": graphs["data"],
                "information": graphs["information"]}
     message = project_error(problem)
-    assert message is not None and "材料の「グラフ」という答えに合" in message
+    assert message is not None and "入力データの「グラフ」という答えに合" in message
     assert "「式で組み立てる」を選ぶと" in message
     with pytest.raises(ValueError, match="「式で組み立てる」を選ぶと"):
         make_project(problem, tmp_path / "project")

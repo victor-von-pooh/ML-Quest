@@ -105,12 +105,12 @@ SCAN_USE_SAMPLES = [
               "図と STL のファイルになります。表面だけなら = と書きます。"}
 ]
 LATENT_NAME_SAMPLES = [
-    {"write": "Enc: 既製のモデル madebyollin/taesd, encoder",
+    {"write": "Enc: 学習済みのモデル madebyollin/taesd, encoder",
      "means": "公開の VAE の、画像を潜在表現に移す側。縦横が 8 分の 1 の小さな"
               "表現になるので、画像の生成を手元の PC で学べます。重みは変えませ"
               "ん。Stable Diffusion の VAE のような大きいものは、メモリを何倍も"
               "使うので、手元の PC では、小さい VAE の TAESD を勧めます。"},
-    {"write": "Dec: 既製のモデル madebyollin/taesd, decoder",
+    {"write": "Dec: 学習済みのモデル madebyollin/taesd, decoder",
      "means": "同じ VAE の、潜在表現を画像に戻す側。"},
     {"write": "z = Enc(image)",
      "means": "入れた画像の潜在表現。image は、入れたデータの画像です。"},
@@ -140,7 +140,7 @@ LATENT_USE_SAMPLES = [
      "means": "学んだモデルが作った画像。画像のファイルになります。"}
 ]
 TEXT_NAME_SAMPLES = [
-    {"write": "T: 既製のモデル sentence-transformers/"
+    {"write": "T: 学習済みのモデル sentence-transformers/"
               "paraphrase-multilingual-MiniLM-L12-v2",
      "means": "公開の文のモデル。日本語の文も読め、意味の近い文を、近い数の並び"
               "にします。重みは変えません。"},
@@ -170,7 +170,7 @@ ASK_NAME_SAMPLES = [
               "、答え は、入れた表の列の名前です。「, 」で並べた列は、書いた順"
               "に、空の行を挟んで 1 つの問いにつなぎます。長すぎる件は、途中で"
               "切らず、学習に使いません。"},
-    {"write": "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8",
+    {"write": "policy: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8",
      "means": "調整する公開の言語モデル。LoRA 8 は、元の重みは変えずに、足した"
               "小さい重みだけを学習する書き方です。"}
 ]

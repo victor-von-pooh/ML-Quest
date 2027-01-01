@@ -9,7 +9,7 @@ from ml_quest import (
 from ml_quest.examples import EXAMPLES
 from ml_quest.handoff import export_stages
 
-# 作り方の問いと, 書き出せない作り方を選ぶ見本 (効果の見積もりは既製の重み
+# 作り方の問いと, 書き出せない作り方を選ぶ見本 (効果の見積もりは学習済みの重み
 # を読む形を持たない)
 METHOD = "ml.parts.0.method"
 COUPON = "クーポンを配る相手 (効果の見積もり)"
@@ -193,7 +193,7 @@ def test_finding_when_settled() -> None:
         other = answer(other, key, value)
     assert project_finding(other) is None
 
-    # 効果の見積もりで作り方を既製の重みにすると作り方の問いに結ぶ
+    # 効果の見積もりで作り方を学習済みの重みにすると作り方の問いに結ぶ
     problem = answer(example_problem(COUPON), METHOD, "head")
     item = project_finding(problem)
     message = project_error(problem)
@@ -218,7 +218,7 @@ def test_finding_for_chained() -> None:
     None
     """
     # 2 段目に 1 段目と同じ答えを入れ, 正解の種類を画像の領域, 作り方を
-    # 頭だけにする (既製の重みを元に学ぶ雛形は列の予測だけなので書き出せ
+    # 頭だけにする (学習済みの重みを元に学ぶテンプレートは列の予測だけなので書き出せ
     # ない)
     problem = add_part(example_problem("総菜を作る量"), "傘")
     for key, value in EXAMPLES["総菜を作る量"]:

@@ -17,7 +17,7 @@ PART = "ml.parts.0"
 
 def test_skeleton_type_examples() -> None:
     """
-    見本の問題の設定の雛形の型が, 書き出す雛形と合うことを確かめる関数
+    見本の問題の設定のテンプレートの型が, 書き出すテンプレートと合うことを確かめる関数
 
     Parameters
     ----------

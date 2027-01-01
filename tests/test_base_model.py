@@ -53,7 +53,7 @@ def based_problem(
     root: Path, kind: str, method: str = "head", task: str = "classification"
 ) -> dict:
     """
-    既製の重みを元に学ぶ問題を, 元にするモデルの記録を付けずに作る関数
+    学習済みの重みを元に学ぶ問題を, 元にするモデルの記録を付けずに作る関数
 
     Parameters
     ----------
@@ -143,7 +143,7 @@ def test_recipe_and_example_follow_base(
 def test_project_follows_base(tmp_path: Path, kind: str) -> None:
     """
     書き出すプロジェクトの案内と, 学習に要る機能が, 選んだモデルと層に
-    なり, 既製のモデルの前処理を足す案内が消えることを確かめる関数
+    なり, 学習済みのモデルの前処理を足す案内が消えることを確かめる関数
 
     Parameters
     ----------
@@ -191,7 +191,7 @@ def test_project_follows_base(tmp_path: Path, kind: str) -> None:
 def test_unused_base_changes_nothing(tmp_path: Path) -> None:
     """
     一から学習する問題と, 別の種類のデータの問題では, 記録があってもレシピ,
-    雛形, 書き出すプロジェクトが変わらず, 使わないことを確認で伝えることを
+    テンプレート, 書き出すプロジェクトが変わらず, 使わないことを確認で伝えることを
     確かめる関数
 
     Parameters
@@ -241,7 +241,7 @@ def test_unused_base_changes_nothing(tmp_path: Path) -> None:
 ])
 def test_base_needs_matching_answers(tmp_path: Path, change: dict) -> None:
     """
-    データの種類が合っても, 列を予測し, 層から組む例のあるタスクで, 既製の
+    データの種類が合っても, 列を予測し, 層から組む例のあるタスクで, 学習済みの
     重みを元に学ぶのでなければ, 記録を使わないことを確かめる関数
 
     Parameters
@@ -291,7 +291,7 @@ def test_used_base_has_no_finding(tmp_path: Path) -> None:
     assert [(item["level"], item["id"]) for item in found] == [
         ("info", "ml.parts.0.method")
     ]
-    assert ("6 番目の層の後 (層 6)) は、作り方で「既製の特徴の上に頭だけ学習」"
+    assert ("6 番目の層の後 (層 6)) は、作り方で「学習済みの特徴の上に頭だけ学習」"
             in found[0]["message"])
 
     # タスクもまだ答えていなければ, 同じことを伝える
@@ -538,15 +538,15 @@ def told(problem: dict, plain: dict) -> list[str]:
 
 @pytest.mark.parametrize("kind, late, other", [
     ("audio",
-     "「既製のモデルの特徴の抽出」を「長さの統一」に替え、「リサンプリング」の"
+     "「学習済みのモデルの特徴の抽出」を「長さの統一」に替え、「リサンプリング」の"
      "「標本化の周波数」を 24000 にし、データ",
      "段階で、「リサンプリング」の「標本化の周波数」を 8000 にし、データ"),
     ("image",
-     "「既製のモデルの画像の前処理」を「画像のリサイズ」に替え、データ", None),
+     "「学習済みのモデルの画像の前処理」を「画像のリサイズ」に替え、データ", None),
     ("text",
-     "「既製のモデルの tokenizer でトークン化」を足して、「既製のモデルの名前」"
+     "「学習済みのモデルの tokenizer でトークン化」を足して、「学習済みのモデルの名前」"
      "を someone/words、「モデルのリビジョン」を c0ffee にし、データ",
-     "段階で、「既製のモデルの tokenizer でトークン化」の「既製のモデルの名前」"
+     "段階で、「学習済みのモデルの tokenizer でトークン化」の「学習済みのモデルの名前」"
      "を someone/other にし、データ"),
 ])
 def test_applied_recipe_must_fit_base(
@@ -696,7 +696,7 @@ def test_table_does_not_use_base(tmp_path: Path) -> None:
             texts = told_unused(problem, kind)
             assert len(texts) == 1 and f"{name}の{unused}" in texts[0]
 
-            # 表に既製のモデルの作り方が残ると学習が始まらないので, 直す所を
+            # 表に学習済みのモデルの作り方が残ると学習が始まらないので, 直す所を
             # 警告で伝える
             based = with_base(problem, BASES[kind])
             found = next(item for item in check(based)
@@ -756,7 +756,7 @@ def test_type_keeps_base(tmp_path: Path, kind: str) -> None:
 
     # カードの一覧と, 選んだ後の答え
     shown = {item["value"]: item["shown"] for item in part_types(problem, 0)}
-    assert "作り方: 既製の特徴の上に頭だけ学習" in shown["classification"]
+    assert "作り方: 学習済みの特徴の上に頭だけ学習" in shown["classification"]
     assert "作り方: 一から学習" in shown["forecasting"]
     typed = apply_type(problem, 0, "classification")
     assert get_value(typed, f"{PART}.method") == "head"
@@ -861,7 +861,7 @@ def test_type_before_data(
     tmp_path: Path, kind: str, level: Optional[str], method: str
 ) -> None:
     """
-    音声のモデルの記録がある問題で型を選んだ後に, 既製のモデルの例が無い種類
+    音声のモデルの記録がある問題で型を選んだ後に, 学習済みのモデルの例が無い種類
     のデータを入れると, 作り方を直すよう警告し, 型を選び直すと一から学習にな
     ることを確かめる関数
 

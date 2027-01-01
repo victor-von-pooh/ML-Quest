@@ -191,7 +191,7 @@ def test_select_rule() -> None:
 
 def test_loss_needs_known_class(tmp_path: Path) -> None:
     """
-    振り分けの今のやり方の損は, 当たりのクラスがデータの値に無ければ, 当たり
+    振り分けの今のやり方の損は, 陽性クラスがデータの値に無ければ, 当たり
     を 0 行と数えずに理由を言うことを確かめる関数
 
     Parameters
@@ -209,7 +209,7 @@ def test_loss_needs_known_class(tmp_path: Path) -> None:
     assert inspect_data(problem)["baseline"]["total"] == 30 * 10 + 30 * 1
 
     problem = answer(problem, "ml.parts.0.positive", "わるい")
-    reason = ("当たりのクラス わるい が目的変数 label の値に無いので、"
+    reason = ("陽性クラス わるい が目的変数 label の値に無いので、"
               "今のやり方の損は求めません。")
     assert inspect_data(problem)["baseline"] == {"reason": reason}
     result = decision_sensitivity(problem, {"miss_cost": [1, 10]})
@@ -392,7 +392,7 @@ def test_baseline_reference(tmp_path: Path) -> None:
 
 def test_missing_parts(tmp_path: Path) -> None:
     """
-    損得の値の列がデータに無い場合と, 振り分けの当たりのクラスが無い場合は,
+    損得の値の列がデータに無い場合と, 振り分けの陽性クラスが無い場合は,
     落ちずに損を求めない理由を返すことを確かめる関数
 
     Parameters
@@ -422,9 +422,9 @@ def test_missing_parts(tmp_path: Path) -> None:
                for note in result["notes"])
     assert "求められません" in inspect_data(problem)["baseline"]["reason"]
 
-    # 当たりのクラスの無い振り分け
+    # 陽性クラスの無い振り分け
     triage = answer(triage_problem(tmp_path), "ml.parts.0.positive", None)
     result = decision_sensitivity(triage, {"miss_cost": [1, 10]})
     assert result["data"] is None
-    assert any("当たりのクラスが決まっていない" in note
+    assert any("陽性クラスが決まっていない" in note
                for note in result["notes"])

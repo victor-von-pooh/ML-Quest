@@ -158,7 +158,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -182,7 +182,7 @@ def run_script(
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    雛形で短く学習し, 実験のディレクトリを返す関数
+    テンプレートで短く学習し, 実験のディレクトリを返す関数
 
     Parameters
     ----------
@@ -285,7 +285,7 @@ def test_rank_questions() -> None:
 def test_rank_handoff() -> None:
     """
     ランキングの問題の設定が渡せ, 分割は時刻の順で, 反応の表の列と件数が
-    渡り, モデルの作成の雛形が 2 塔の例になることを確かめる関数
+    渡り, モデルの作成のテンプレートが 2 塔の例になることを確かめる関数
 
     Parameters
     ----------
@@ -341,7 +341,7 @@ def test_rank_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表でないデータと, 古い問題の設定に残った選べない作り方 (既製の
+    # 表でないデータと, 古い問題の設定に残った選べない作り方 (学習済みの
     # モデルをそのまま)
     images = rank_problem()
     images["data"] = {"source": str(tmp_path / "images"),
@@ -360,7 +360,7 @@ def test_rank_errors(tmp_path: Path) -> None:
 
 def test_rank_project(tmp_path: Path) -> None:
     """
-    データを入れないランキングの問題の設定から雛形を書き出し, config,
+    データを入れないランキングの問題の設定からテンプレートを書き出し, config,
     README, スクリプトが反応の表の保存場所と列を指すことを確かめる関数
 
     Parameters
@@ -495,7 +495,7 @@ def test_rank_placeholder(tmp_path: Path) -> None:
 
 def test_rank_training(tmp_path: Path) -> None:
     """
-    ランキングの雛形を書き換えずに, 同梱の例 two_tower_retrieval の大きさを
+    ランキングのテンプレートを書き換えずに, 同梱の例 two_tower_retrieval の大きさを
     合わせた定義で学び, ランキングの推論パッケージでユーザーごとに上位 K 件を並べ,
     推論パッケージの Recall@K と NDCG がテスト用の評価と同じになることと, 大きさの
     合わない定義では出力先を作る前に止まることを確かめる関数 (PyTorch と
@@ -557,7 +557,7 @@ def check_bundle(run: Path, dataset: str, row: dict) -> None:
     run: Path
         実験のディレクトリ
     dataset: str
-        反応の表の場所 (雛形が読んだコピー)
+        反応の表の場所 (テンプレートが読んだコピー)
     row: dict
         テスト用の評価の表の行
 
@@ -890,7 +890,7 @@ def test_rank_inference_skips(tmp_path: Path) -> None:
 
 def test_rank_metrics_found(tmp_path: Path) -> None:
     """
-    書き出した雛形の Recall@K と NDCG が, ML-Found の求め方 (正解の無い
+    書き出したテンプレートの Recall@K と NDCG が, ML-Found の求め方 (正解の無い
     ユーザーを数えない, 数えるユーザーがいなければ 0) と手で数えた値になる
     ことを確かめる関数
 

@@ -56,7 +56,7 @@ def test_every_metric_has_note():
 def test_every_named_metric_has_note():
     """
     名前の表 (METRIC_NAMES) の指標は, 別名を除いて全て意味の文を持つ.
-    選べる指標は METRICS に, 雛形が評価に書くだけの指標は
+    選べる指標は METRICS に, テンプレートが評価に書くだけの指標は
     METRIC_EXTRA_NOTES に置き, 両方には置かない
     """
     values = {item["value"] for item in METRICS}
@@ -180,17 +180,17 @@ def test_chained_problem_does_not_pick_part():
     assert metric_note("loss", first) != METRIC_SHARED_NOTES["loss"]
 
 
-# 雛形は書かず, ML-Inference の検索の推論パッケージの評価だけが書く指標
+# テンプレートは書かず, ML-Inference の検索の推論パッケージの評価だけが書く指標
 INFERENCE_ONLY = ("ndcg_at_k",)
 
-# 雛形が better を持たない判定の表にだけ参考として書く指標 (文の出力の部品の
+# テンプレートが better を持たない判定の表にだけ参考として書く指標 (文の出力の部品の
 # WER と, 数値の配列の部品の相対 L2 誤差)
 TRIVIAL_ONLY = ("wer", "relative_l2")
 
 
 def test_extra_better_matches_skeletons() -> None:
     """
-    選べない指標の向きが, 全ての指標にあり, 雛形が評価に書く向きと同じ
+    選べない指標の向きが, 全ての指標にあり, テンプレートが評価に書く向きと同じ
     ことを確かめる関数
 
     Returns
@@ -198,7 +198,7 @@ def test_extra_better_matches_skeletons() -> None:
     None
     """
     assert set(METRIC_EXTRA_BETTER) == set(METRIC_EXTRA_NOTES)
-    # 雛形は向きの辞書を書き出すスクリプトの文に持つので, その文から探す
+    # テンプレートは向きの辞書を書き出すスクリプトの文に持つので, その文から探す
     source = Path(__file__).parents[1] / "src" / "ml_quest"
     skeletons = "".join(path.read_text(encoding="utf-8")
                         for path in source.glob("*_skeleton.py"))

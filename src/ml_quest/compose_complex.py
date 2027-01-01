@@ -50,7 +50,7 @@ def check_complex(shapes: Shapes, traits: Mapping[str, Mapping]) -> None:
     reading = shapes.reading
 
     # 出すものは, モデルの行に「複素数」と書いたものと, 複素数と同じ形にす
-    # るもの. 途中の量の種類は出すものの種類で決まるので, 先に決める. 既製の
+    # るもの. 途中の量の種類は出すものの種類で決まるので, 先に決める. 学習済みの
     # モデルには受け取るものの形が無く, ほかのモデルと同じ形にするモデルの形は,
     # 相手の行だけで決まる
     waves = {name for name, trait in traits.items() if trait.get("complex")}

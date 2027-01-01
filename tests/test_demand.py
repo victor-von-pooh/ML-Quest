@@ -255,7 +255,7 @@ def test_demand_check() -> None:
 
 def test_demand_handoff() -> None:
     """
-    需要の予測と発注の受け渡しに, 列, 期間, 学ぶ水準, 発注の判断, 雛形
+    需要の予測と発注の受け渡しに, 列, 期間, 学ぶ水準, 発注の判断, テンプレート
     が同じ形で入ることを確かめる関数
 
     Parameters
@@ -279,7 +279,7 @@ def test_demand_handoff() -> None:
         "record_id", "product_id", "date", "stock", 7, "drop"
     )
 
-    # 水準の数を出す雛形と, pinball loss を最小にする学習
+    # 水準の数を出すテンプレートと, pinball loss を最小にする学習
     assert stages["model"]["example"] == "tabular_demand"
     assert model_example(demand_problem()) == "tabular_demand"
     assert MODEL_EXAMPLES[("predict", "demand")] == "tabular_demand"
@@ -306,7 +306,7 @@ def test_demand_handoff() -> None:
     assert decision_text(DECISION) == text
     assert text + "。" in describe(demand_problem())
 
-    # 一から学習しない場合の雛形無し
+    # 一から学習しない場合のテンプレート無し
     tuned = answer(demand_problem(), f"{PART}.method", "finetune")
     assert model_example(tuned) is None
 
@@ -349,7 +349,7 @@ def test_demand_levels() -> None:
 
 def test_demand_recipe() -> None:
     """
-    需要の予測と発注のレシピの雛形と反映を確かめる関数
+    需要の予測と発注のレシピのテンプレートと反映を確かめる関数
 
     Parameters
     ----------
@@ -359,7 +359,7 @@ def test_demand_recipe() -> None:
     ----------
     None
     """
-    # 雛形は需要の記録の表 (task: demand) の発注を決める日の順の分割
+    # テンプレートは需要の記録の表 (task: demand) の発注を決める日の順の分割
     start = recipe_from(demand_problem())
     recipe = start["recipe"]
     assert recipe == {
@@ -403,7 +403,7 @@ def test_demand_recipe() -> None:
 
 def test_demand_recipe_matches_ml_eda(tmp_path: Path) -> None:
     """
-    レシピの雛形を ML-EDA が読み, 需要の記録の表を書き出せることを確かめる
+    レシピのテンプレートを ML-EDA が読み, 需要の記録の表を書き出せることを確かめる
     関数
 
     Parameters

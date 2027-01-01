@@ -109,7 +109,7 @@ def write_inputs(
     outputs: Optional[int] = None, steps: tuple = ()
 ) -> None:
     """
-    雛形を書き出し, データセットと全結合 1 層の定義を置く関数
+    テンプレートを書き出し, データセットと全結合 1 層の定義を置く関数
 
     Parameters
     ----------
@@ -120,7 +120,7 @@ def write_inputs(
     test: float
         テスト用の分割の割合 (0 ならテスト用の分割を作らない)
     outputs: Optional[int] = None
-        モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
+        モデルの出力の大きさ (分布のテンプレートの水準の数. 省略はデータセットの
         出力の大きさ)
     steps: tuple = ()
         足す前処理の手順 (行の集計と先の値は, 値を学ぶ手順より前でなければ
@@ -196,7 +196,7 @@ def train_project(
     outputs: Optional[int] = None, steps: tuple = ()
 ) -> Path:
     """
-    雛形を書き出し, データセットと全結合 1 層の定義を置いて学習する関数
+    テンプレートを書き出し, データセットと全結合 1 層の定義を置いて学習する関数
 
     Parameters
     ----------
@@ -209,7 +209,7 @@ def train_project(
     extra: list[str]
         学習のスクリプトに渡す「項目=値」
     outputs: Optional[int] = None
-        モデルの出力の大きさ (分布の雛形の水準の数. 省略はデータセットの
+        モデルの出力の大きさ (分布のテンプレートの水準の数. 省略はデータセットの
         出力の大きさ)
     steps: tuple = ()
         足す前処理の手順
@@ -500,7 +500,7 @@ def decision_values(
     act: torch.Tensor
         行動した行の目印
     actual: torch.Tensor
-        正解が当たりのクラスの行の目印
+        正解が陽性クラスの行の目印
 
     Returns
     ----------
@@ -547,7 +547,7 @@ def test_outcomes_positive_written(
     tmp_path: Path, positive: object, written: str, threshold: str
 ) -> None:
     """
-    分類の雛形が, 問題の当たりのクラスと損得から決めた境目を, 見逃しと空振り
+    分類のテンプレートが, 問題の陽性クラスと損得から決めた境目を, 見逃しと空振り
     の表のために書き込むことを確かめる関数 (答えたままの文字で, 答えていな
     ければ None. 対象を選ぶ型の境目は等しい確率で行動しない)
 
@@ -556,7 +556,7 @@ def test_outcomes_positive_written(
     tmp_path: Path
         一時ディレクトリ
     positive: object
-        問題の当たりのクラスの答え
+        問題の陽性クラスの答え
     written: str
         学習のスクリプトに書く値の式
     threshold: str
@@ -566,8 +566,8 @@ def test_outcomes_positive_written(
     ----------
     None
     """
-    # 解約の見本の当たりのクラスを変える (データは入れない). 当たりのクラス
-    # が決まっていないときは, 当たりのクラスが要らない意思決定にする
+    # 解約の見本の陽性クラスを変える (データは入れない). 陽性クラス
+    # が決まっていないときは, 陽性クラスが要らない意思決定にする
     problem = example_problem("解約の引き止め")
     problem["ml"]["parts"][0]["positive"] = positive
     if positive is None:
@@ -597,7 +597,7 @@ def test_outcomes_threshold_written(
     costs: Optional[dict]
 ) -> None:
     """
-    分類の雛形の見逃しと空振りの表の境目が, 推論の段階と同じ損の比から決まる
+    分類のテンプレートの見逃しと空振りの表の境目が, 推論の段階と同じ損の比から決まる
     ことを確かめる関数 (振り分けは境目と等しい確率で回す. 損を列の名前で
     書いた場合と, 意思決定しない場合は境目を書かない)
 
@@ -640,7 +640,7 @@ def test_outcomes_threshold_written(
 
 def test_trivial_classification(tmp_path: Path) -> None:
     """
-    表の分類の雛形が, テスト用の分割で当てた数と, 学習用で一番多い答え
+    表の分類のテンプレートが, テスト用の分割で当てた数と, 学習用で一番多い答え
     で当たる数を書くことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 
@@ -718,7 +718,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
         "correct": row["correct"],
     }]
 
-    # 当たりのクラス (yes) についての見逃しと空振りの表. 答えは問題の損得
+    # 陽性クラス (yes) についての見逃しと空振りの表. 答えは問題の損得
     # から決めた境目 (1500 / (24000 × 0.2)) より大きい確率の行
     outcomes = read_outcomes(run, "test")
     positive = dataset.info["classes"].index("yes")
@@ -767,7 +767,7 @@ def test_trivial_classification(tmp_path: Path) -> None:
 
 def test_trivial_regression_valid(tmp_path: Path) -> None:
     """
-    テスト用の分割の無い表の回帰の雛形が, 検証用の分割で, 学習用の平均
+    テスト用の分割の無い表の回帰のテンプレートが, 検証用の分割で, 学習用の平均
     より誤差が小さい行と大きい行の数を書くことを確かめる関数 (PyTorch と
     段階のライブラリが無ければ飛ばす)
 
@@ -922,7 +922,7 @@ def process_problem(root: Path) -> dict:
 
 def test_process_origin_written(tmp_path: Path) -> None:
     """
-    列の予測で正解が今の処理の出力なら, 雛形の README と学習のスクリプトに
+    列の予測で正解が今の処理の出力なら, テンプレートの README と学習のスクリプトに
     処理の名前と設定を残し, そうでなければ残さないことを確かめる関数
 
     Parameters
@@ -1006,7 +1006,7 @@ def test_process_origin_training(tmp_path: Path) -> None:
 
 def test_trivial_forecast_rivals(tmp_path: Path) -> None:
     """
-    何期先を当てる時系列の予測の雛形が, 平均, 中央値, 最も多い値と, 何期先
+    何期先を当てる時系列の予測のテンプレートが, 平均, 中央値, 最も多い値と, 何期先
     に合わせた今のやり方を比べる相手の行に書くことを確かめる関数 (PyTorch
     と段階のライブラリが無ければ飛ばす)
 
@@ -1241,7 +1241,7 @@ def test_baseline_with_shaped_rows(
 
 def test_multi_target_regression(tmp_path: Path) -> None:
     """
-    目的変数の他にもまとめて予測する列を答えた回帰の雛形が, 正解の列ごと
+    目的変数の他にもまとめて予測する列を答えた回帰のテンプレートが, 正解の列ごと
     に標準化して学び, 列ごとの予測を返す推論パッケージを作ることを確かめる
     関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -1280,7 +1280,7 @@ def test_multi_target_regression(tmp_path: Path) -> None:
                         ["trainer.epochs=5"])
 
     # 列ごとの標準化の幅はモデルと同じ機器に置く (CI は CPU なので, Mac の
-    # GPU で止まらない書き方かを雛形の文で確かめる)
+    # GPU で止まらない書き方かをテンプレートの文で確かめる)
     script = (tmp_path / "project" / "train.py").read_text(encoding="utf-8")
     assert "torch.as_tensor(self.scale, device=pred.device)" in script
 
@@ -1343,7 +1343,7 @@ def test_multi_target_regression(tmp_path: Path) -> None:
 @pytest.mark.parametrize("named", [True, False])
 def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
     """
-    今のやり方を電話したかの列で書いた分類の雛形が, 結果の良し悪しの判定
+    今のやり方を電話したかの列で書いた分類のテンプレートが, 結果の良し悪しの判定
     の表の 2 行目に今のやり方を置くことと, 相手の名前は比べる相手の名前を
     答えれば「今のやり方 (<名前>)」, 答えなければ「今のやり方」にすることを
     確かめる関数 (PyTorch と段階のライブラリが無ければ飛ばす)
@@ -1420,7 +1420,7 @@ def test_trivial_classification_current(tmp_path: Path, named: bool) -> None:
 
 def test_decision_table_triage_current(tmp_path: Path) -> None:
     """
-    振り分ける損得の分類の雛形が, 損の差の表に, いつも行動する場合,
+    振り分ける損得の分類のテンプレートが, 損の差の表に, いつも行動する場合,
     いつも行動しない場合, 今のやり方の 3 つの相手を書き, その数が学習した
     モデルで数え直した値と合うことを確かめる関数 (PyTorch と段階のライブ
     ラリが無ければ飛ばす)
@@ -1506,7 +1506,7 @@ def test_trivial_forecast_multi_current(
     tmp_path: Path, case: str, low: float, high: float
 ) -> None:
     """
-    複数の値をまとめて当てる時系列の予測の雛形が, 正解の列ごとに作った今の
+    複数の値をまとめて当てる時系列の予測のテンプレートが, 正解の列ごとに作った今の
     やり方を比べる相手の行と比べの表に書くことを確かめる関数 (PyTorch と
     段階のライブラリが無ければ飛ばす)
 
@@ -1632,7 +1632,7 @@ def test_loss_unseen_class_finite() -> None:
     ----------
     None
     """
-    # 雛形の関数だけを読み込む (データセットは名前とクラスだけの代わり)
+    # テンプレートの関数だけを読み込む (データセットは名前とクラスだけの代わり)
     torch = pytest.importorskip("torch")
     from types import SimpleNamespace
     from typing import Optional

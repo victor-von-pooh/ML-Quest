@@ -61,7 +61,7 @@ def test_quantity_costs(decision: dict, expected: dict) -> None:
 @pytest.mark.parametrize("form", ["point", "distribution"])
 def test_decision_table_quantity(tmp_path: Path, form: str) -> None:
     """
-    量を決める型の回帰の雛形が, 推論の段階 (ML-Inference の decide) と
+    量を決める型の回帰のテンプレートが, 推論の段階 (ML-Inference の decide) と
     同じ置く量で損の差の表を書き, 判定がその表で決まることを確かめる
     関数 (PyTorch と段階のライブラリが無ければ飛ばす)
 

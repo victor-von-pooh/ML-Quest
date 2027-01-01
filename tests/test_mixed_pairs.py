@@ -178,7 +178,7 @@ def attached(source: Path, texts: Optional[tuple] = None) -> dict:
 
 def materials_of(problem: dict) -> list[dict]:
     """
-    レシピの下書きの材料を返す関数
+    レシピの下書きの入力データを返す関数
 
     Parameters
     ----------
@@ -188,7 +188,7 @@ def materials_of(problem: dict) -> list[dict]:
     Returns
     ----------
     materials: list[dict]
-        材料
+        入力データ
     """
     materials = recipe_from(problem)["recipe"]["materials"]
 
@@ -405,7 +405,7 @@ def test_uneven_sounds_are_evened(
     tmp_path: Path, sounds: tuple, model: str, steps: list
 ) -> None:
     """
-    長さ, 周波数, チャンネルの数のそろわない音声の相手は, その材料だけにかける手順
+    長さ, 周波数, チャンネルの数のそろわない音声の相手は, その入力データだけにかける手順
     を下書きに入れ, そのまま書き出せる. モデルの行に大きさを書けば, そろっている音
     声でも, それに合わせる
     """
@@ -422,7 +422,7 @@ def test_uneven_sounds_are_evened(
     note = next(note for note in recipe_from(problem)["notes"]
                 if "組にした音声 sound は、" in note)
     assert "「長さの統一」で" in note
-    assert "「書き出す材料」の下書きに入れてあります。" in note
+    assert "「書き出す入力データ」の下書きに入れてあります。" in note
     arrays = exported(problem, tmp_path / "dataset")
     count = round(steps[-1]["seconds"] * 8000)
     assert arrays["sound"].shape[1:] == (1, count)
@@ -539,7 +539,7 @@ def test_uneven_and_large_pictures(
     assert start["recipe"]["materials"][0]["item_steps"][-1] == {
         "op": "resize", "width": expected[1], "height": expected[0]
     }
-    assert "「書き出す材料」の下書きに" in "".join(start["notes"])
+    assert "「書き出す入力データ」の下書きに" in "".join(start["notes"])
     assert "手順を外して" not in "".join(start["notes"])
     arrays = exported(problem, tmp_path / "dataset")
     assert arrays["photo"].shape[1:] == (3, *expected)
@@ -577,8 +577,8 @@ def test_partners_fit_public_models(tmp_path: Path, more: int) -> None:
     ))
     picture, sound = ("photo", "audio") if more else ("image", "sound")
     problem = attached(source, (
-        "E: 既製のモデル facebook/dinov2-small\n"
-        "A: 既製のモデル facebook/wav2vec2-base\n"
+        "E: 学習済みのモデル facebook/dinov2-small\n"
+        "A: 学習済みのモデル facebook/wav2vec2-base\n"
         "G: モデル 384 -> 16\nH: モデル 768 -> 16",
         f"組: nce(G(E({picture})), H(A({sound})))"
     ))
@@ -602,7 +602,7 @@ def test_unknown_models_follow_what_is_given(given: str, kind: str) -> None:
     名前から種類の分からない公開のモデルは, 渡しているものが写真か音かで決める
     """
     reading = read_compose(
-        "E: 既製のモデル someone/original-net", f"a: mean(E({given})^2)",
+        "E: 学習済みのモデル someone/original-net", f"a: mean(E({given})^2)",
         data={"audio": [1, 8000], "photo": [3, 32, 32]}
     )
     assert reading.networks["E"]["reads"] == kind
@@ -663,7 +663,7 @@ def test_train_on_mixed_pairs(tmp_path: Path, texts: tuple) -> None:
 
 def test_public_sound_model_takes_partners(tmp_path: Path) -> None:
     """
-    公開の音のモデルに, 写真の相手の音声を渡す学習が, 終わりまで通る. 周波数は, 材料
+    公開の音のモデルに, 写真の相手の音声を渡す学習が, 終わりまで通る. 周波数は, 入力データ
     だけにかけた手順から読む
     """
     for module in TUNING:
@@ -671,7 +671,7 @@ def test_public_sound_model_takes_partners(tmp_path: Path) -> None:
     ears = save_ears(tmp_path / "ears")
     problem = attached(write_pairs(tmp_path / "data", sounds=(
         {"count": 4000},
-    )), (f"A: 既製のモデル {ears}\nG: モデル image -> 16\nf = A({{other}})\n"
+    )), (f"A: 学習済みのモデル {ears}\nG: モデル image -> 16\nf = A({{other}})\n"
          "H: モデル f -> 16", "組: nce(G(image), H(f))"))
     project = tmp_path / "project"
     make_project(problem, project, accept_errors=True)

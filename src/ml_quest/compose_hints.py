@@ -11,7 +11,7 @@ from ml_quest.formula_syntax import OTHER_NAMES
 
 # まだ書けない課題で, 形だけを残す道
 OWN_WAY = (
-    "この部分が要る課題なら、「合う雛形は無い」を選ぶと、書いた形をそのまま残"
+    "この部分が要る課題なら、「合うテンプレートは無い」を選ぶと、書いた形をそのまま残"
     "せます。"
 )
 
@@ -23,28 +23,28 @@ PROGRESS_WAY = (
 )
 
 # 公開されている言語モデルを調整する行の書き方の例
-READY_EXAMPLE = "policy: 既製のモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8"
+READY_EXAMPLE = "policy: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8"
 
 # 公開されている画像のモデルの特徴を使う行の書き方の例
-IMAGE_EXAMPLE = "E: 既製のモデル facebook/dinov2-small"
+IMAGE_EXAMPLE = "E: 学習済みのモデル facebook/dinov2-small"
 
 # 公開されている音のモデルの特徴を使う行の書き方の例
-SOUND_EXAMPLE = "E: 既製のモデル ntu-spml/distilhubert"
+SOUND_EXAMPLE = "E: 学習済みのモデル ntu-spml/distilhubert"
 
 # 公開されている文のモデルの特徴を使う行の書き方の例
 TEXT_EXAMPLE = (
-    "T: 既製のモデル sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    "T: 学習済みのモデル sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 )
 
 # 画像を潜在表現に移す公開の VAE を使う行の書き方の例
-LATENT_EXAMPLE = "Enc: 既製のモデル madebyollin/taesd, encoder"
+LATENT_EXAMPLE = "Enc: 学習済みのモデル madebyollin/taesd, encoder"
 
 # 続きを書く言語モデル, 画像, 音, 文のモデル, VAE のほかの, 式で使えない公開のモ
 # デルの案内
 OTHER_MODELS = (
     "この種類の公開のモデルは、式ではまだ使えません。使えるのは、続きを書く形の"
     "言語モデル、画像、音、文の特徴を取り出すモデル、画像と潜在表現の間を行き来"
-    "するモデル (VAE) です。使える雛形があるかを、「学習のコードは、どの雛形から"
+    "するモデル (VAE) です。使えるテンプレートがあるかを、「学習のコードは、どのテンプレートから"
     "始めますか」の選択肢で確かめてください。"
 )
 
@@ -65,7 +65,7 @@ KINDS: tuple[tuple[str, str], ...] = (
      f"{IMAGE_EXAMPLE}」、音の特徴を取り出すモデルなら「{SOUND_EXAMPLE}」、"
      f"文の特徴を取り出すモデルなら「{TEXT_EXAMPLE}」、"
      f"画像を潜在表現に移す VAE なら「{LATENT_EXAMPLE}」のように書いてくださ"
-     "い。ほかのモデルは、使える雛形があるかを、「学習のコードは、どの雛形から"
+     "い。ほかのモデルは、使えるテンプレートがあるかを、「学習のコードは、どのテンプレートから"
      "始めますか」の選択肢で確かめてください。自分で学習したモデルなら、"
      "「u: モデル x -> 1, 重み weights.pth」と書くと読み込めます。"),
     (r"\b[Gg]ym|\benv\b|(?<!\w)(?:強化学習の)?環境(?!\w)|シミュレータ|"

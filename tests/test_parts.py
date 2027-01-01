@@ -189,7 +189,7 @@ def test_dataset_answer_version_of_parts() -> None:
     ----------
     None
     """
-    # 段の中の評価の指標, 説明の文, 当たりのクラスでは替わらない
+    # 段の中の評価の指標, 説明の文, 陽性クラスでは替わらない
     problem = umbrella_problem()
     base = dataset_answer_version(problem)
     for key, value in (("ml.parts.1.evaluation.metric", "f1"),
@@ -325,7 +325,7 @@ def test_asked_questions() -> None:
     確かめる関数
 
     正解の列と段のつなぎ, 意思決定, データの分け方を変える任意の問いだけが
-    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く. 当たりのクラスは,
+    印を持つ. 段に分けた問題でも, 段ごとの問いに印が付く. 陽性クラスは,
     行動を決めない意思決定を答えた後だけ印が外れる (ask_when で外れる場合).
     7 の意思決定にまだ答えていなければ印が付く
 
@@ -400,13 +400,13 @@ def test_asked_questions() -> None:
     assert shown["action.current"]["applies"] is True
     assert shown["action.current"]["ask"] is False
 
-    # 当たりのクラスは, 行動を決めないと答えた分類では問わない (問いは
+    # 陽性クラスは, 行動を決めないと答えた分類では問わない (問いは
     # 出たまま. 最後でない段も意思決定しないので問わない)
     assert items["ml.parts.1.positive"]["applies"] is True
     assert items["ml.parts.1.positive"]["ask"] is False
     assert "ask_when" not in items["ml.parts.1.positive"]
 
-    # 振り分けると答えると, 最後の段の当たりのクラスだけを問う
+    # 振り分けると答えると, 最後の段の陽性クラスだけを問う
     problem = answer(umbrella_problem(), "action.decision", {
         "type": "triage", "miss_cost": 10, "false_alarm_cost": 1,
     })
@@ -791,7 +791,7 @@ def test_previous_part_without_columns_is_allowed() -> None:
 
 def test_chained_handoff(tmp_path: Path) -> None:
     """
-    段ごとの受け渡し, 段のつなぎ, 段ごとの雛形の書き出しと記録を確かめる関数
+    段ごとの受け渡し, 段のつなぎ, 段ごとのテンプレートの書き出しと記録を確かめる関数
 
     Parameters
     ----------
@@ -839,7 +839,7 @@ def test_chained_handoff(tmp_path: Path) -> None:
     assert "段: 天気 → 傘。" in sentences
     assert "「傘」の段の入力 降水量: 「天気」の段の出力 降水量。" in sentences
 
-    # 段ごとの雛形 (コピーは段が 1 つで, 元の段の名前を持つ) と記録
+    # 段ごとのテンプレート (コピーは段が 1 つで, 元の段の名前を持つ) と記録
     origin = tmp_path / "problem.yaml"
     for name in ("天気", "傘"):
         path = tmp_path / name
@@ -867,7 +867,7 @@ def test_chained_handoff(tmp_path: Path) -> None:
 def test_part_current(tmp_path: Path) -> None:
     """
     最後でない段の比べる相手を問い, 段の中に書き, 取り出した段では
-    action.current として雛形が比べることを確かめる関数
+    action.current としてテンプレートが比べることを確かめる関数
 
     Parameters
     ----------
@@ -936,7 +936,7 @@ def test_part_current(tmp_path: Path) -> None:
     assert kept["action"]["current"] == final
     assert "current" not in kept["ml"]["parts"][0]
 
-    # 段の雛形のコピーは action.current を持ち, データがあれば比べる (データ
+    # 段のテンプレートのコピーは action.current を持ち, データがあれば比べる (データ
     # を読む ML-EDA が無ければ飛ばす)
     pytest.importorskip("ml_eda")
     source = tmp_path / "weather.csv"

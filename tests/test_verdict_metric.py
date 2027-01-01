@@ -572,7 +572,7 @@ def transcription_rows(rows: int) -> list[dict[str, Any]]:
         文ごとに比べた行と CER の行
     """
     constant = "常に学習用で最も多い文「low」を返すモデル"
-    before = "微調整の前の既製のモデル (whisper: tiny)"
+    before = "微調整の前の学習済みのモデル (whisper: tiny)"
     found = [
         {"rows": rows, "better_rows": 0, "worse_rows": rows,
          "trivial_answer": "low", "trivial_name": constant,
@@ -635,7 +635,7 @@ def test_transcription_text() -> None:
     verdict = judge(rows)
     assert verdict.text is not None
     assert verdict.text.startswith(
-        "テスト用の 4 件のうち、微調整の前の既製のモデル (whisper: tiny) より"
+        "テスト用の 4 件のうち、微調整の前の学習済みのモデル (whisper: tiny) より"
     )
     assert "最も手強かったのは微調整の前のモデルです。" in verdict.text
 
@@ -687,7 +687,7 @@ def segment_rows(rows: int) -> list[dict[str, Any]]:
         比べた行と区間の誤り率の行
     """
     constant = "常に区間を出さないモデル"
-    head = "既製の特徴の上に頭だけ学習したモデル (backbone: tiny)"
+    head = "学習済みの特徴の上に頭だけ学習したモデル (backbone: tiny)"
     found = [
         {"rows": rows, "better_rows": rows - 1, "worse_rows": 0,
          "trivial_answer": None, "trivial_name": constant,
@@ -724,7 +724,7 @@ def test_segment_error_text() -> None:
     verdict = judge(segment_rows(4))
     assert verdict.text is not None
     assert verdict.text.startswith(
-        "テスト用の 4 件のうち、既製の特徴の上に頭だけ学習したモデル "
+        "テスト用の 4 件のうち、学習済みの特徴の上に頭だけ学習したモデル "
         "(backbone: tiny) より誤った秒が短い件が 1 件、長い件が 2 件でした。"
     )
 
@@ -777,7 +777,7 @@ def test_segment_constant_name() -> None:
     verdict = judge(segment_rows(4))
     assert verdict.text is not None
     assert (
-        "この判定は、常に同じ区間を返すモデルと、既製の特徴の上に頭だけ学習"
+        "この判定は、常に同じ区間を返すモデルと、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。"
     ) in verdict.text
 
@@ -995,7 +995,7 @@ def test_si_sdr_higher_is_better() -> None:
 
     # 最も手強い相手は, 良い向きにそろえた差が最も小さい相手 (割合で選ぶ
     # と, 負の値の相手で順が逆になる)
-    head = "既製の特徴の上に頭だけ学習したモデル (backbone: tiny)"
+    head = "学習済みの特徴の上に頭だけ学習したモデル (backbone: tiny)"
     close = {**metric_row("clean", 8.0, 7.5, head, 2.0, 40, "si_sdr",
                           "SI-SDR"), "trivial_kind": "head"}
     far = {**metric_row("clean", 8.0, -7.5, head, 2.0, 40, "si_sdr",

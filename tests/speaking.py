@@ -181,7 +181,7 @@ def save_speaker(
     letters: str = LETTERS, chat: Optional[str] = None
 ) -> Path:
     """
-    小さな言語モデルと tokenizer を, 既製の重みの代わりに保存する関数
+    小さな言語モデルと tokenizer を, 学習済みの重みの代わりに保存する関数
 
     Parameters
     ----------

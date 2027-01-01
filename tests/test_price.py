@@ -244,7 +244,7 @@ def test_price_check() -> None:
 
 def test_price_handoff() -> None:
     """
-    価格の最適化の受け渡しに, 列, 値段の判断, 雛形が同じ形で入ることを
+    価格の最適化の受け渡しに, 列, 値段の判断, テンプレートが同じ形で入ることを
     確かめる関数
 
     Parameters
@@ -267,7 +267,7 @@ def test_price_handoff() -> None:
             data["unlabeled"]) == ("record_id", "price", "unit_cost",
                                    "product_id", "drop")
 
-    # 売れた数の 1 を出す雛形と, 誤差を最小にする学習
+    # 売れた数の 1 を出すテンプレートと, 誤差を最小にする学習
     assert stages["model"]["outputs"] == 1
     assert stages["model"]["example"] == "tabular_price"
     assert model_example(price_problem()) == "tabular_price"
@@ -294,14 +294,14 @@ def test_price_handoff() -> None:
     assert decision_text(DECISION) == text
     assert text + "。" in describe(price_problem())
 
-    # 一から学習しない場合の雛形無し
+    # 一から学習しない場合のテンプレート無し
     tuned = answer(price_problem(), f"{PART}.method", "finetune")
     assert model_example(tuned) is None
 
 
 def test_price_recipe() -> None:
     """
-    価格の最適化のレシピの雛形と反映を確かめる関数
+    価格の最適化のレシピのテンプレートと反映を確かめる関数
 
     Parameters
     ----------
@@ -311,7 +311,7 @@ def test_price_recipe() -> None:
     ----------
     None
     """
-    # 雛形は値段を変えた記録の表 (task: price) の値段の段で層を作る分割
+    # テンプレートは値段を変えた記録の表 (task: price) の値段の段で層を作る分割
     start = recipe_from(price_problem())
     recipe = start["recipe"]
     assert recipe == {
@@ -345,7 +345,7 @@ def test_price_recipe() -> None:
 
 def test_price_recipe_matches_ml_eda(tmp_path: Path) -> None:
     """
-    レシピの雛形を ML-EDA が読み, 値段を変えた記録の表を書き出せることを
+    レシピのテンプレートを ML-EDA が読み, 値段を変えた記録の表を書き出せることを
     確かめる関数
 
     Parameters

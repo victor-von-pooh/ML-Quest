@@ -44,7 +44,7 @@ def linked(
     """
     names = "\n".join([
         # 特徴を受け取るモデルを先に書いても, 公開のモデルから組み立てる
-        "P: モデル h -> 8", f"E: 既製のモデル {place}, 全体{option}",
+        "P: モデル h -> 8", f"E: 学習済みのモデル {place}, 全体{option}",
         f"h = E({first})", f"g = E({second})",
         "za = P(h) / norm(P(h), dim=1, keepdim=True)",
         "zb = P(g) / norm(P(g), dim=1, keepdim=True)",

@@ -118,7 +118,7 @@ def robot_problem(
     Parameters
     ----------
     materials: list[str]
-        材料
+        入力データ
     records: Optional[Path] = None
         実演の記録のフォルダ (None なら入れない)
     steps: int = 2
@@ -206,14 +206,14 @@ def action_names(steps: int) -> list[str]:
 ])
 def test_robot_answers_are_ready(materials: list[str]) -> None:
     """
-    ロボットの課題として自然に答えると, 「実演をまねる」の雛形に決まる.
+    ロボットの課題として自然に答えると, 「実演をまねる」のテンプレートに決まる.
     評価の値が良くても成功は分からないことと, 記録の入れ方と, 1 度に出す行動の
     歩数の答え方を伝える
 
     Parameters
     ----------
     materials: list[str]
-        材料
+        入力データ
 
     Returns
     ----------
@@ -236,7 +236,7 @@ def test_robot_answers_are_ready(materials: list[str]) -> None:
 def test_other_robots_are_not_ready() -> None:
     """
     実演でなく報酬から学ぶ課題, 手がかりが正解だけの課題, 点群と関節の角度を
-    一緒に使う課題は, 実演をまねる雛形に決めない
+    一緒に使う課題は, 実演をまねるテンプレートに決めない
 
     Parameters
     ----------
@@ -264,7 +264,7 @@ def test_records_decide_answers(
 ) -> None:
     """
     実演の記録を入れると, 先に役割を選んでも後からでも, 正解にする行動, 学習に
-    使う列, 実演ごとの分割, 材料の組が決まり, 残りの問いに答えると, そのまま
+    使う列, 実演ごとの分割, 入力データの組が決まり, 残りの問いに答えると, そのまま
     書き出せることを確かめる関数
 
     Parameters
@@ -274,7 +274,7 @@ def test_records_decide_answers(
     cameras: tuple
         カメラの名前
     materials: list[str]
-        材料
+        入力データ
     first: Optional[str]
         先に入れるもの (robot_problem)
 
@@ -627,7 +627,7 @@ def test_robot_train_script_runs(
     cameras: tuple
         カメラの名前
     materials: list[str]
-        材料
+        入力データ
 
     Returns
     ----------
@@ -673,7 +673,7 @@ def test_robot_train_script_runs(
         "names": ACTION, "steps": 2
     }
 
-    # 学習したモデルに, 材料を名前で渡した出力. 状態の組は 1 件ずつ違うので,
+    # 学習したモデルに, 入力データを名前で渡した出力. 状態の組は 1 件ずつ違うので,
     # 標準化した状態で件を合わせる
     model = modelcontrol.build_model(spec)
     model.load_state_dict(torch.load(run / "final_model.pt",

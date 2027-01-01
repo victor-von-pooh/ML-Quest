@@ -72,8 +72,8 @@ ENV_ID = re.compile(r"(?:[\w.]+:)?(?:[\w-]+/)?[\w.-]+", re.ASCII)
 # 決めることの文, 成功の基準, 役割の文の答えは, README の要約の文に
 # しか使わないので, 「それでも書き出す」と指定すれば書き出せる. 損得と制約
 # は推論パッケージの既定値になるので, error が残るときは既定値を付けずに書き出す.
-# 座標系は雛形が使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
-# の文が読む). 課題の形の答えは, 雛形を選ぶことと要約の文にしか使わない
+# 座標系はテンプレートが使わない (予測を入力に重ねて見る画面と, 位置の指標の単位
+# の文が読む). 課題の形の答えは, テンプレートを選ぶことと要約の文にしか使わない
 EXPORTABLE_ERRORS = (
     "issue", "decomposition", "action.who", "action.when", "action.what",
     "action.basis", "action.decision", "action.terms", "verification",
@@ -111,7 +111,7 @@ COLUMN_OUTPUTS = ["class", "value", "distribution", "position"]
 # その回り道の文 (1 点 1 行の表のクラス分類)
 COLUMN_HINTS = {
     "region": "点ごとか画素ごとのクラスを 1 行 1 件の表にしたなら、出力の"
-              "形を「クラス」にすると、分類の雛形を書き出せます",
+              "形を「クラス」にすると、分類のテンプレートを書き出せます",
 }
 
 # バージョン 2 のデータセットで骨組みを書き出せる正解の種類 (予測の役割)
@@ -263,7 +263,7 @@ RECORD_KEYS = (
 )
 
 # 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後
-# でない段の比べる相手, 古い問題の設定に残った既製のモデルの答え, 段に分けた
+# でない段の比べる相手, 古い問題の設定に残った学習済みのモデルの答え, 段に分けた
 # 問題で段の中に置く記録)
 PART_RECORD_KEYS = (
     PART_TYPE, PART_SETTLED, "id", *PART_LINKS, "current", "ready", "data",
@@ -609,7 +609,7 @@ def check_missing(problem: dict) -> list[dict]:
         )
         if not required or not applies(problem, question):
             continue
-        # 手元に残したいものは, 役割だけに答えた問題なら役割から決まる
+        # 成果物は, 役割だけに答えた問題なら役割から決まる
         value = (used_value(problem, KEEPS_KEY)
                  if question["id"] == KEEPS_KEY
                  else get_value(problem, question["id"]))
@@ -628,7 +628,7 @@ def check_missing(problem: dict) -> list[dict]:
 
 def check_form(problem: dict) -> list[dict]:
     """
-    選んだ雛形と, 課題の形の答えの食い違いを一覧にする関数
+    選んだテンプレートと, 課題の形の答えの食い違いを一覧にする関数
 
     Parameters
     ----------
@@ -638,11 +638,11 @@ def check_form(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (近くない雛形を選んでいれば, どの答えに合わないかの error.
-        雛形が使わない答えがあれば warning. 一緒に使う材料をレシピに足して
+        確認 (近くないテンプレートを選んでいれば, どの答えに合わないかの error.
+        テンプレートが使わない答えがあれば warning. 一緒に使う入力データをレシピに足して
         いなければ, 足し方の info か warning)
     """
-    # 選べる雛形が決まるのは, 雛形を決める部品の全てに答えた後
+    # 選べるテンプレートが決まるのは, テンプレートを決める部品の全てに答えた後
     key = f"{PART}.role"
     role = active_value(problem, key)
     if role in (None, *FREE_ROLES):
@@ -650,9 +650,9 @@ def check_form(problem: dict) -> list[dict]:
     values = form_values(problem, key)
     name = role_name(problem, role)
     if values is not None and role not in values:
-        # グラフから学ぶ雛形はまだ無いので, 選び直す先は 1 つ
+        # グラフから学ぶテンプレートはまだ無いので, 選び直す先は 1 つ
         step = (COMPOSE_STEP.rstrip("。") if holds_graphs(problem)
-                else "雛形を選び直してください")
+                else "テンプレートを選び直してください")
         found = [finding(
             "error", key,
             misfit_text(str(role), form_answers(problem),
@@ -661,7 +661,7 @@ def check_form(problem: dict) -> list[dict]:
         return found
 
     # 学習のコードに入らない答えは, 書き出す前に伝える. 型を選んだときは,
-    # 残りの部品に答える前でも雛形が決まっている. 雛形が受ける答えでも, 選んだ
+    # 残りの部品に答える前でもテンプレートが決まっている. テンプレートが受ける答えでも, 選んだ
     # 出力の形では使わないものがある
     left = unused_answers(problem, role)
     for axis, values in unlearned_answers(problem).items():
@@ -672,7 +672,7 @@ def check_form(problem: dict) -> list[dict]:
             left = {**left, axis: [*left.get(axis, []), *extra]}
     found = [finding(
         "warning", key,
-        f"「{name}」の雛形は、{unused_text(left)}を使いません。使うように"
+        f"「{name}」のテンプレートは、{unused_text(left)}を使いません。使うように"
         "するには、書き出した学習のコードを自分で直してください"
     )] if left else []
 
@@ -711,7 +711,7 @@ def check_form(problem: dict) -> list[dict]:
 
 def check_joined(problem: dict, role: Any) -> list[dict]:
     """
-    一緒に使うと答えた材料を, レシピに足したかを確かめる関数
+    一緒に使うと答えた入力データを, レシピに足したかを確かめる関数
 
     Parameters
     ----------
@@ -723,23 +723,23 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (足していない材料があれば, 足し方. レシピを反映する前は info,
+        確認 (足していない入力データがあれば, 足し方. レシピを反映する前は info,
         足さないまま反映した後は warning)
     """
     waiting = waiting_materials(problem, role)
     if not waiting:
         return []
 
-    # どの材料を足すかは, データを入れるまで分からない
+    # どの入力データを足すかは, データを入れるまで分からない
     names = unused_text({"materials": waiting})
     if content_kind_of(problem) is None and (
         get_value(problem, "data.loader") is None
     ):
         text = (f"{names}を一緒に使うには、データの分析で、読み込んだデータ"
-                "のほかの材料をレシピに足してください。")
+                "のほかの入力データをレシピに足してください。")
     else:
         text = (f"{names}は、このままでは学習に使いません。使うなら、データの"
-                "分析で、レシピの材料に足してください。")
+                "分析で、レシピの入力データに足してください。")
     made = isinstance(get_value(problem, "data.recipe"), dict)
     text += ("学習のコードは、そのレシピを問題の設定に反映した後に書き出し"
              "てください。")
@@ -756,14 +756,14 @@ def check_joined(problem: dict, role: Any) -> list[dict]:
 
 def joins_by_formula(problem: dict, waiting: list[str]) -> bool:
     """
-    足していない材料を, 式で組み立てる役割なら, 問いだけで一緒に使えるかを返す関数
+    足していない入力データを, 式で組み立てる役割なら, 問いだけで一緒に使えるかを返す関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     waiting: list[str]
-        レシピに足していない材料の答え
+        レシピに足していない入力データの答え
 
     Returns
     ----------
@@ -780,7 +780,7 @@ def joins_by_formula(problem: dict, waiting: list[str]) -> bool:
 
 def check_captures(problem: dict) -> list[dict]:
     """
-    点群を出す雛形に要る撮影があるかを確かめる関数
+    点群を出すテンプレートに要る撮影があるかを確かめる関数
 
     Parameters
     ----------
@@ -790,10 +790,10 @@ def check_captures(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (点群を出す段で, 材料にも入れたデータにも, カメラの位置と深度が
+        確認 (点群を出す段で, 入力データにも入れたデータにも, カメラの位置と深度が
         分かる撮影が無い場合と, 入れた撮影に深度が無い場合の warning)
     """
-    # 近い雛形として自分で選んだ場合も, データを用意する前に伝える
+    # 近いテンプレートとして自分で選んだ場合も, データを用意する前に伝える
     kind = "point_cloud"
     if not is_items_part(problem) or (
         active_value(problem, f"{PART}.target.kind") != kind
@@ -958,13 +958,13 @@ def check_task(problem: dict) -> list[dict]:
             f"必要です (今は{TASK_NAMES[task]})"
         ))
 
-    # 分類で行動を決めるなら当たりのクラス
+    # 分類で行動を決めるなら陽性クラス
     if task == "classification" and kind in ("select", "triage") and (
         not active_value(problem, f"{PART}.positive")
     ):
         found.append(finding(
             "error", f"{PART}.positive",
-            f"「{DECISION_NAMES[kind]}」判断には、当たりのクラス (行動の"
+            f"「{DECISION_NAMES[kind]}」判断には、陽性クラス (行動の"
             "対象) が必要です"
         ))
 
@@ -1928,7 +1928,7 @@ def policy_unfit_text(problem: dict, metric: str) -> Optional[str]:
 
 def stand_in_metric(problem: dict) -> Optional[str]:
     """
-    最良を選ぶ指標がその他か, 雛形が記録しない指標のときに, 最良の
+    最良を選ぶ指標がその他か, テンプレートが記録しない指標のときに, 最良の
     モデルを選ぶ代わりの指標を返す関数
 
     Parameters
@@ -1939,11 +1939,11 @@ def stand_in_metric(problem: dict) -> Optional[str]:
     Returns
     ----------
     metric: Optional[str]
-        今の答えに合う候補のうち, その他ではなく, 雛形が記録する先頭の
-        指標 (無ければ loss. 最良を選ぶ指標がその他でも, 雛形が記録しない
+        今の答えに合う候補のうち, その他ではなく, テンプレートが記録する先頭の
+        指標 (無ければ loss. 最良を選ぶ指標がその他でも, テンプレートが記録しない
         指標でもなければ None)
     """
-    # 雛形はその他の指標と記録しない組の指標を記録しないので, 型が必ず
+    # テンプレートはその他の指標と記録しない組の指標を記録しないので, 型が必ず
     # 記録する候補の先頭. 今の答えに合わない指標は確認の error が伝える
     chosen = active_value(problem, f"{PART}.evaluation.metric")
     if chosen != "other" and not unrecorded_metric(problem):
@@ -1958,7 +1958,7 @@ def stand_in_metric(problem: dict) -> Optional[str]:
 
 def unrecorded_metric(problem: dict) -> Optional[str]:
     """
-    最良を選ぶ指標が, 今の答えに合う候補なのに雛形が記録しない指標なら,
+    最良を選ぶ指標が, 今の答えに合う候補なのにテンプレートが記録しない指標なら,
     その値を返す関数
 
     Parameters
@@ -1985,7 +1985,7 @@ def unrecorded_metric(problem: dict) -> Optional[str]:
 
 def other_metric_findings(problem: dict) -> list[dict]:
     """
-    最良を選ぶ指標がその他か, 雛形が記録しない指標のときに, 記録され
+    最良を選ぶ指標がその他か, テンプレートが記録しない指標のときに, 記録され
     ないことと代わりの指標を伝える確認を作る関数
 
     Parameters
@@ -2000,7 +2000,7 @@ def other_metric_findings(problem: dict) -> list[dict]:
         空)
     """
     # 書き出しは止めず, 成功の基準と見比べられるように. 表の指標で
-    # 雛形が記録しないものは, 表の名前で同じことを伝える
+    # テンプレートが記録しないものは, 表の名前で同じことを伝える
     stand_in = stand_in_metric(problem)
     unrecorded = unrecorded_metric(problem)
     if unrecorded is not None and stand_in is not None:
@@ -3343,7 +3343,7 @@ def price_columns(problem: dict) -> list[dict]:
             found.append(finding(
                 "error", item,
                 f"{name} は売れ行きの予測に使う列にもあります。{title}は予測に"
-                "使う列に入れません (値段の列は雛形が入力の最後に足します)"
+                "使う列に入れません (値段の列はテンプレートが入力の最後に足します)"
             ))
         same = [key for key, value in named.items() if value == name]
         if same:
@@ -3833,7 +3833,7 @@ def check_method(problem: dict) -> list[dict]:
     確かめる関数
 
     答えは読めるまま残し, 別の作り方に読み替えない. 作り方を選び直す
-    までは書き出せない (雛形の型の判定も同じ文で止める)
+    までは書き出せない (テンプレートの型の判定も同じ文で止める)
 
     Parameters
     ----------
@@ -3868,9 +3868,9 @@ def retired_method_message(problem: dict) -> Optional[str]:
     message: Optional[str]
         選び直すよう伝える文 (選べる作り方か, 答えていなければ None)
     """
-    # 規則は使わない出口か比べる相手へ. 既製のモデルは, 列の予測と部品の
+    # 規則は使わない出口か比べる相手へ. 学習済みのモデルは, 列の予測と部品の
     # 組 (文, 時間の区間) なら重みを元に学ぶ作り方へ, 他の型は今書き出せる
-    # 一から学習へ案内. 部品の組の既製のモデルは, データの分析の段階の
+    # 一から学習へ案内. 部品の組の学習済みのモデルは, データの分析の段階の
     # 前処理の手順で選ぶ
     method = active_value(problem, f"{PART}.method")
     if method not in RETIRED_METHODS:
@@ -3884,9 +3884,9 @@ def retired_method_message(problem: dict) -> Optional[str]:
                     "規則を「機械学習を使わない比べる相手」に書いて"
                     "ください。")
     elif is_column_part(problem):
-        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 "
-                    f"({BASED_TEXT}) を選んでください。既製のモデルは、"
-                    "モデルの作成・選定の段階で選びます。ここで答えた既製の"
+        message += ("学習済みのモデルを使うなら、その重みを元に学ぶ作り方 "
+                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは、"
+                    "モデルの作成・選定の段階で選びます。ここで答えた学習済みの"
                     "モデルの出どころ、名前、重みは使いません。")
     elif assembly_output(
         active_value(problem, f"{PART}.role"),
@@ -3894,15 +3894,15 @@ def retired_method_message(problem: dict) -> Optional[str]:
         active_value(problem, f"{PART}.target.kind"),
         content_kind_of(problem)
     ) is not None:
-        message += ("既製のモデルを使うなら、その重みを元に学ぶ作り方 "
-                    f"({BASED_TEXT}) を選んでください。既製のモデルは、"
+        message += ("学習済みのモデルを使うなら、その重みを元に学ぶ作り方 "
+                    f"({BASED_TEXT}) を選んでください。学習済みのモデルは、"
                     "データの分析の段階で前処理の手順と一緒に選びます。"
-                    "ここで答えた既製のモデルの出どころ、名前、重みは"
+                    "ここで答えた学習済みのモデルの出どころ、名前、重みは"
                     "使いません。")
     else:
         message += ("この役割で今書き出せるのは"
                     f"「{METHOD_NAMES['scratch']}」だけです。"
-                    "ここで答えた既製のモデルの出どころ、名前、重みは"
+                    "ここで答えた学習済みのモデルの出どころ、名前、重みは"
                     "使いません。")
 
     return message
@@ -4108,7 +4108,7 @@ def env_id_of(problem: dict) -> Optional[str]:
 
 def check_consumer(problem: dict) -> list[dict]:
     """
-    予測の使い道と, 意思決定と後段の食い違いを確かめる関数
+    予測の使い道と, 意思決定と下流の食い違いを確かめる関数
 
     Parameters
     ----------
@@ -4120,7 +4120,7 @@ def check_consumer(problem: dict) -> list[dict]:
     found: list[dict]
         確認
     """
-    # 自動で決めるのに意思決定の無い場合と, 後段に渡すのに求めるものの無い場合
+    # 自動で決めるのに意思決定の無い場合と, 下流に渡すのに求めるものの無い場合
     found: list[dict] = []
     consumer = active_value(problem, f"{PART}.consumer")
     decision = active_value(problem, "action.decision") or {}
@@ -4146,8 +4146,8 @@ def check_consumer(problem: dict) -> list[dict]:
     ):
         found.append(finding(
             "warning", f"{PART}.downstream",
-            "予測を後段に渡すのに、後段が求める形と精度がありません。評価"
-            "は後段の結果で見るので、先に書いてください"
+            "予測を下流に渡すのに、下流が求める形と精度がありません。評価"
+            "は下流の結果で見るので、先に書いてください"
         ))
 
     return found
@@ -4183,7 +4183,7 @@ def check_guard(problem: dict) -> list[dict]:
         not isinstance(line, (int, float)) or isinstance(line, bool)
     ):
         found.append(finding("error", "issue.guard.line",
-                             "守る線は数にしてください"))
+                             "しきい値は数にしてください"))
     if active_value(problem, "issue.guard.better") not in (
         None, "lower", "higher"
     ):
@@ -4195,7 +4195,7 @@ def check_guard(problem: dict) -> list[dict]:
         found.append(finding(
             "info", "verification.success",
             f"ガードレール指標 ({name.strip()}) が成功の基準 (9) にありません。"
-            "守る線を割ったら成功と言わない、と書いておくと、良くしたい数字"
+            "しきい値を割ったら成功と言わない、と書いておくと、良くしたい数字"
             "だけを追わずに済みます"
         ))
 
@@ -4205,21 +4205,21 @@ def check_guard(problem: dict) -> list[dict]:
 def check_guard_counted(problem: dict, line: Any) -> list[dict]:
     """
     守る指標がたどり直しで数える量が意思決定の型にあるかと, 割合の量の
-    守る線が 0 から 1 かを確かめる関数
+    しきい値が 0 から 1 かを確かめる関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     line: Any
-        守る線の答え
+        しきい値の答え
 
     Returns
     ----------
     found: list[dict]
         確認
     """
-    # 型を変えた後の古い答えと, % のままの割合の線
+    # 型を変えた後の古い答えと, % のままの割合のしきい値
     found: list[dict] = []
     counted = active_value(problem, "issue.guard.counted")
     if not isinstance(counted, str) or counted == NOT_COUNTED:
@@ -4240,7 +4240,7 @@ def check_guard_counted(problem: dict, line: Any) -> list[dict]:
         found.append(finding(
             "error", "issue.guard.line",
             f"ガードレール指標が数える量 ({counts[counted]['description']}) は 0 から"
-            " 1 の割合なので、守る線も 0 から 1 で書いてください (5 % なら "
+            " 1 の割合なので、しきい値も 0 から 1 で書いてください (5 % なら "
             "0.05)"
         ))
 
@@ -4370,15 +4370,15 @@ def chained_check(problem: dict) -> list[dict]:
             elif key == "action.decision" and index < count - 1 and (
                 item["level"] == "error"
             ):
-                # 途中の段は損得と制約を持たないので, それが要る雛形は置けない.
+                # 途中の段は損得と制約を持たないので, それが要るテンプレートは置けない.
                 # 決まりで自動に決める使い道の warning は, 途中の段でも書き
                 # 出せるので伝えない
                 found.append(finding(
                     item["level"], f"ml.parts.{index}.role",
-                    f"「{name}」の段: この段の雛形は、最後の段にだけ置けます。"
+                    f"「{name}」の段: この段のテンプレートは、最後の段にだけ置けます。"
                     "学習に使う損得と制約の答えを、最後の段だけが持つためです。"
                     "この段を消して最後に足し直すか、最後の段"
-                    f"「{part_name(problem, count - 1)}」でこの雛形を選んで"
+                    f"「{part_name(problem, count - 1)}」でこのテンプレートを選んで"
                     "ください。"
                 ))
             elif is_part_item(key) or key == PART:
@@ -4436,7 +4436,7 @@ def chain_findings(problem: dict) -> list[dict]:
 
     # 出力の列をつなぐ段では, 何期先の当て方を range にできない. 何でも渡せる
     # 問題で見るのは, 列をつないだ段だけ. ほかの段は列の名前が要らないので
-    # 何でもよいが, 作ったものを使う段が無ければ伝える. 後ろに雛形をまだ
+    # 何でもよいが, 作ったものを使う段が無ければ伝える. 後ろにテンプレートをまだ
     # 決めていない段があるうちは, 何でも渡せる問題になりうるので伝えない.
     # 段を並べてよい課題では, 作ったものをほかのどの段も使わない段があって
     # よい (つないだ段もある問題では, つなぎ忘れに気付けるように伝える)
@@ -4534,7 +4534,7 @@ def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (無い段か自分の段を指せば error. 雛形のある段が受け取るなら
+        確認 (無い段か自分の段を指せば error. テンプレートのある段が受け取るなら
         info)
     """
     # 手で書いた名前の書き間違い
@@ -4547,7 +4547,7 @@ def use_findings(problem: dict, index: int, names: list[str]) -> list[dict]:
                      "ほかの段にありません。")
              for use in uses if use["part"].strip() not in others]
 
-    # 雛形の学習のコードは, 列のつなぎの他は読まない (雛形を決める前の段
+    # テンプレートの学習のコードは, 列のつなぎの他は読まない (テンプレートを決める前の段
     # では, 書き出すかがまだ決まらないので伝えない)
     if uses and not is_own_part(problem, index) and not is_undecided_part(
         problem, index
@@ -4586,7 +4586,7 @@ def link_findings(
     """
     # つなぎが無い段は前の段と切れている. 段の間で何でも渡せる問題では,
     # 何も受け取らずに渡すだけの段 (教師や評価器を作る段) もあるので, 作った
-    # ものを使う段が無いことだけを chain_findings が伝える. 雛形を決める前の
+    # ものを使う段が無いことだけを chain_findings が伝える. テンプレートを決める前の
     # 段も, つなげる列が無ければ問わない (links_columns). 段を並べてよい課題
     # では, つなぎが無い段を, 前の段の出力を使わない段とみなす
     key = f"ml.parts.{index}.from"
@@ -4674,7 +4674,7 @@ def apart_findings(problem: dict, index: int, name: str) -> list[dict]:
     ----------
     found: list[dict]
         確認 (前の段が予測する列を, 予測の時点で分かる列に選んでいれば
-        warning, ほかは info が 1 つ. 雛形をまだ決めていない段と, ほかの段
+        warning, ほかは info が 1 つ. テンプレートをまだ決めていない段と, ほかの段
         から何かを受け取る段と, 受け取るものを聞かない段は空)
     """
     if links_columns(problem, index):

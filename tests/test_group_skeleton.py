@@ -112,7 +112,7 @@ def run_script(
     project: Path, extra: tuple = ()
 ) -> subprocess.CompletedProcess:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -322,7 +322,7 @@ def test_group_handoff() -> None:
     assert handoff(plain)["group"]["id"] is None
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
-    # 他の役割では None. 古い問題の設定に残った選べない作り方 (既製の
+    # 他の役割では None. 古い問題の設定に残った選べない作り方 (学習済みの
     # モデルをそのまま) は, 作り方を選び直すまで渡さない
     assert handoff(example_problem("総菜を作る量"))["group"] is None
     old = group_problem()
@@ -345,7 +345,7 @@ def test_group_errors(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 表でないデータと, 古い問題の設定に残った選べない作り方 (既製の
+    # 表でないデータと, 古い問題の設定に残った選べない作り方 (学習済みの
     # モデルをそのまま)
     images = group_problem()
     images["data"] = {"source": str(tmp_path / "images"),
@@ -364,7 +364,7 @@ def test_group_errors(tmp_path: Path) -> None:
 
 def test_apply_group(tmp_path: Path) -> None:
     """
-    グループの選び方を反映すると, 答え, 確認, 受け渡しと雛形の config が
+    グループの選び方を反映すると, 答え, 確認, 受け渡しとテンプレートの config が
     選んだ値と同じになり, 変えた点の文が残ることを確かめる関数
 
     Parameters
@@ -477,7 +477,7 @@ def test_apply_group_refuses() -> None:
 
 def test_group_project(tmp_path: Path) -> None:
     """
-    データを入れないクラスタリングの問題の設定から雛形を書き出し, config,
+    データを入れないクラスタリングの問題の設定からテンプレートを書き出し, config,
     README, スクリプトが表の保存場所と列を指すことと, 表が無ければ案内して
     止まることを確かめる関数
 
@@ -698,7 +698,7 @@ def test_group_functions(tmp_path: Path) -> None:
 
 def test_group_training(tmp_path: Path) -> None:
     """
-    クラスタリングの雛形を書き換えずに仮のモデルで学び, シルエット係数で最良を
+    クラスタリングのテンプレートを書き換えずに仮のモデルで学び, シルエット係数で最良を
     選び, グループの安定性とグループの要約, グループの割り当てを残すことと, 標本を変えて
     数える場合と, 大きさの合わない定義で出力先を作る前に止まることを確認
     る関数 (PyTorch と段階のライブラリが無ければ飛ばす)

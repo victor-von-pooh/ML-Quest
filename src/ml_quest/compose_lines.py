@@ -129,7 +129,7 @@ LORA_RANK = 8
 # 文の列の名前の終わり (列そのものは学習のコードが作る)
 JOINED = "_joined"
 
-# 文, 会話, 既製のモデル, 調整の前のモデルの行の書き方と, そのどれかを書こうと
+# 文, 会話, 学習済みのモデル, 調整の前のモデルの行の書き方と, そのどれかを書こうと
 # している行. 文の行は, 問いの列をいくつでも並べられるので, 「文」の後を分けて読
 # む
 TEXT_LINE = re.compile(r"文\s+(\S.*)$")
@@ -137,16 +137,16 @@ TEXT_BREAK, TEXT_FOLLOWED = re.compile(r"\s*[,、，]\s*"), "に続けて"
 TALK_LINE = re.compile(
     rf"会話\s+(?:({NAME}?)\s*に続けて\s*({NAME})|({NAME}))$"
 )
-READY_LINE = re.compile(r"既製のモデル\s*[,:]?\s*(.*)$")
+READY_LINE = re.compile(r"学習済みのモデル\s*[,:]?\s*(.*)$")
 UNTUNED_LINE = re.compile(rf"({NAME}?)\s*の\s*調整の?前(?:のモデル)?$")
 LANGUAGE_LINE = re.compile(
-    r"(?:文(?:章)?|会話)(?:\s+[^\W\d]|$)|既製のモデル|(?:.*の\s*)?調整の?前(?:のモデル)?$"
+    r"(?:文(?:章)?|会話)(?:\s+[^\W\d]|$)|学習済みのモデル|(?:.*の\s*)?調整の?前(?:のモデル)?$"
 )
 
-# 既製のモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
+# 学習済みのモデルを名前だけで書いた行 (Hugging Face の「持ち主/名前」の形)
 READY_NAME = re.compile(r"[\w.-]+/[\w.-]+(?:\s*,.*)?$")
 
-# 既製のモデルの名前の後に書ける, 学習の決まりと出すもの
+# 学習済みのモデルの名前の後に書ける, 学習の決まりと出すもの
 READY_LAYER = r"(?:層|layer)\s*\d+|\d+\s*層目"
 READY_OPTION = rf"LoRA\s*\d*|固定|全体|encoder|decoder|{READY_LAYER}"
 
@@ -458,7 +458,7 @@ FORMS = (
     "x, t -> 1」、"
     "計算して作る量「f = d(u, x)」、繰り返し「pos: 100 回, 始め x0, 次 pos + d"
     "t * vel[step]」、文「qa: 文 question に続けて answer」、会話「qa: 会話 m"
-    f"essages」、続けて記録した表の次の行「{ROW_EXAMPLE}」、既製のモデル「"
+    f"essages」、続けて記録した表の次の行「{ROW_EXAMPLE}」、学習済みのモデル「"
     f"{READY_EXAMPLE}」「{IMAGE_EXAMPLE}」「"
     f"{SOUND_EXAMPLE}」「{LATENT_EXAMPLE}」です。"
 )
@@ -562,7 +562,7 @@ class Reading:
     # 書き出した後は入れたデータと同じ扱いなので, defined には入れない
     rows: dict[str, dict] = field(default_factory=dict)
 
-    # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (既製のモデ
+    # モデルごとの, 受け取るものと出すものの形と, 幅などの決まり (学習済みのモデ
     # ルは pretrained に名前, 調整の前のモデルは of に相手だけ. 形から探す式には
     # 層が無いので, models にだけ入れて, ここには入れない)
     networks: dict[str, dict] = field(default_factory=dict)
@@ -934,7 +934,7 @@ def range_of(
     """
     ends = written_ends(text)
     if len(ends) != 2 or not all(map(is_end, ends)):
-        # 「既製のモデル ../my-model」のような, 範囲でない行も渡ってくる
+        # 「学習済みのモデル ../my-model」のような, 範囲でない行も渡ってくる
         return None
     low, high = (end_of(end, numbers) for end in ends)
     if low is None or high is None:
@@ -1187,7 +1187,7 @@ def check_taken(name: str, body: str) -> None:
         使えない名前の場合
     """
     law = LAW_LINE.match(body) is not None
-    called = law or is_model(body) or body.startswith("既製のモデル") or (
+    called = law or is_model(body) or body.startswith("学習済みのモデル") or (
         UNTUNED_LINE.match(body) is not None
     )
     if (called and name in FUNCTIONS) or (
@@ -1732,7 +1732,7 @@ def cycles_of(
 
 def is_language_row(text: str) -> bool:
     """
-    文か会話か既製のモデルか調整の前のモデルを書こうとした行かを返す関数
+    文か会話か学習済みのモデルか調整の前のモデルを書こうとした行かを返す関数
 
     Parameters
     ----------
@@ -1874,7 +1874,7 @@ def unread_constant(
         error = LineError(message, fixed and f"{name}: {fixed}", swapped)
     elif READY_NAME.match(body):
         error = LineError(f"この書き方は読めません。{FORMS}",
-                          f"{name}: 既製のモデル {body}")
+                          f"{name}: 学習済みのモデル {body}")
     else:
         error = LineError(f"この書き方は読めません。{FORMS}")
 
@@ -2920,7 +2920,7 @@ def plain_option(text: str) -> str:
 
 def read_language(name: str, body: str, reading: Reading) -> None:
     """
-    文, 会話, 既製のモデル, 調整の前のモデルの行を読む関数
+    文, 会話, 学習済みのモデル, 調整の前のモデルの行を読む関数
 
     Parameters
     ----------
@@ -2928,7 +2928,7 @@ def read_language(name: str, body: str, reading: Reading) -> None:
         名前
     body: str
         例: 文 question に続けて answer, 文 資料, 質問 に続けて 答え, 会話
-        messages, 会話 prompt に続けて chosen, 既製のモデル Qwen/Qwen3-0.6B,
+        messages, 会話 prompt に続けて chosen, 学習済みのモデル Qwen/Qwen3-0.6B,
         LoRA 8, policy の調整の前
     reading: Reading
         読んだものを足す先
@@ -3023,14 +3023,14 @@ def asked_columns(body: str) -> list[str]:
 
 def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
     """
-    既製のモデルの, 名前と学習の決まりを読む関数
+    学習済みのモデルの, 名前と学習の決まりを読む関数
 
     Parameters
     ----------
     name: str
         モデルの名前
     body: str
-        「既製のモデル」の後. 例: Qwen/Qwen2.5-0.5B-Instruct, LoRA 8
+        「学習済みのモデル」の後. 例: Qwen/Qwen2.5-0.5B-Instruct, LoRA 8
 
     Returns
     ----------
@@ -3052,8 +3052,8 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
     place = place.removeprefix("https://huggingface.co/")
     if not place or re.fullmatch(READY_OPTION, place, re.IGNORECASE):
         raise LineError(
-            "既製のモデルの名前がありません。Hugging Face の名前か、重みを置い"
-            "たフォルダの場所を書いてください。", f"{name}: 既製のモデル "
+            "学習済みのモデルの名前がありません。Hugging Face の名前か、重みを置い"
+            "たフォルダの場所を書いてください。", f"{name}: 学習済みのモデル "
             + ", ".join(["Qwen/Qwen2.5-0.5B-Instruct",
                          *filter(None, [place, *options])])
         )
@@ -3063,7 +3063,7 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
     if joined:
         raise LineError(
             f"「{joined.group(2)}」の前に「, 」がないので、モデルの名前の続きと"
-            "して読まれます。", f"{name}: 既製のモデル "
+            "して読まれます。", f"{name}: 学習済みのモデル "
             + ", ".join([*joined.groups(), *options])
         )
     model: dict = {}
@@ -3084,22 +3084,22 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
             raise LineError(
                 f"「{text}」を読めません。層の番号には、0 以上の整数を書いてくだ"
                 "さい。最後の層を使うなら、何も書かないでください。",
-                f"{name}: 既製のモデル {place}, 層 6"
+                f"{name}: 学習済みのモデル {place}, 層 6"
             )
         else:
             raise LineError(
-                f"「{text}」を読めません。既製のモデルの名前の後に書けるのは、"
+                f"「{text}」を読めません。学習済みのモデルの名前の後に書けるのは、"
                 "LoRA 8 (数は rank)、固定、全体 (画像と音のモデルで、1 件に 1 "
                 "本の特徴)、層 6 (画像、音、文のモデルで、6 番目の層の特徴)、en"
                 "coder と decoder (VAE で、画像を潜在表現に移す側と、画像に戻す"
                 "側) です。何も書かなければ、言語モデルは全ての重みを学習し、画"
                 "像、音、文のモデルは固定して、最後の層の特徴を使います。",
-                f"{name}: 既製のモデル {place}, LoRA 8"
+                f"{name}: 学習済みのモデル {place}, LoRA 8"
             )
     if "lora" in model and "frozen" in model:
         raise LineError(
             "LoRA は学習するモデルに付けるものなので、「固定」と一緒には書けま"
-            "せん。", f"{name}: 既製のモデル {place}, LoRA {model['lora']}"
+            "せん。", f"{name}: 学習済みのモデル {place}, LoRA {model['lora']}"
         )
     # 学習するモデルは, 途中の計算を捨ててメモリを減らす (長い文ほど効く)
     if "frozen" not in model:

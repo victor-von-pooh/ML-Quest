@@ -124,7 +124,7 @@ def attached(root: Path) -> dict:
 
 def export(problem: dict, project: Path) -> Path:
     """
-    レシピの雛形で, 雛形の場所にデータセットを書き出す関数
+    レシピのテンプレートで, テンプレートの場所にデータセットを書き出す関数
 
     Parameters
     ----------
@@ -177,7 +177,7 @@ def denoiser_spec() -> dict:
 
 def train(project: Path, extra: tuple = ()) -> tuple[Path, str]:
     """
-    書き出した雛形を書き換えずに, 別のプロセスで短く学習する関数
+    書き出したテンプレートを書き換えずに, 別のプロセスで短く学習する関数
 
     Parameters
     ----------
@@ -229,7 +229,7 @@ def history_rows(run: Path) -> list[dict]:
 def test_table_handoff() -> None:
     """
     表の生成の問題の設定が渡せ, 分割は無作為で, 分布の近さの監視になり,
-    モデルの作成の雛形が拡散の例になることを確かめる関数
+    モデルの作成のテンプレートが拡散の例になることを確かめる関数
 
     Parameters
     ----------
@@ -300,7 +300,7 @@ def test_table_errors(tmp_path: Path) -> None:
 
 def test_table_recipe() -> None:
     """
-    表の生成のレシピの雛形が目的変数の無い無作為の分割で, 反映すると
+    表の生成のレシピのテンプレートが目的変数の無い無作為の分割で, 反映すると
     そのまま返り, 食い違いを通知することを確かめる関数
 
     Parameters
@@ -311,7 +311,7 @@ def test_table_recipe() -> None:
     ----------
     None
     """
-    # 雛形 (データを入れていないので読み方は無い)
+    # テンプレート (データを入れていないので読み方は無い)
     problem = table_problem()
     start = recipe_from(problem)
     assert start["load"] is None and start["export"] is None
@@ -358,7 +358,7 @@ def test_table_loaders() -> None:
 
 def test_table_project(tmp_path: Path) -> None:
     """
-    表を入れた表の生成の問題の設定から雛形を書き出し, 案内どおりに
+    表を入れた表の生成の問題の設定からテンプレートを書き出し, 案内どおりに
     データセットを書き出せることを確かめる関数
 
     Parameters
@@ -518,7 +518,7 @@ def test_table_old_found(tmp_path: Path) -> None:
                           cwd=project, capture_output=True, text=True,
                           timeout=600)
     assert done.returncode == 1, done.stderr[-2000:]
-    assert ("この雛形は正解の出どころ self がある ML-Found が必要です. "
+    assert ("このテンプレートは正解の出どころ self がある ML-Found が必要です. "
             "ML-Found を git の main に上げてから学習し直してください"
             in done.stdout)
     assert not (project / "outputs").exists() or not any(
@@ -528,7 +528,7 @@ def test_table_old_found(tmp_path: Path) -> None:
 
 def test_table_training(tmp_path: Path) -> None:
     """
-    表の生成の雛形を書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
+    表の生成のテンプレートを書き換えずに同梱の例の幅を合わせた定義で学び, ノイズ
     だけの推論パッケージの返す表が見本の表とほぼ同じになることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -616,7 +616,7 @@ def script_module(root: Path) -> ModuleType:
     Parameters
     ----------
     root: Path
-        雛形を書き出す場所
+        テンプレートを書き出す場所
 
     Returns
     ----------
@@ -638,7 +638,7 @@ def script_module(root: Path) -> ModuleType:
 
 def test_table_functions(tmp_path: Path) -> None:
     """
-    雛形の列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
+    テンプレートの列の符号化と分布の近さの関数を, 小さな表と手計算で確かめる関数
     (PyTorch, ML-EDA, ML-Found が無ければ飛ばす)
 
     Parameters

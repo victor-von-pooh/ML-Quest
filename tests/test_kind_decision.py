@@ -194,7 +194,7 @@ def test_old_payoff_does_not_change_questions(kind: str) -> None:
             "lag", "mean"
         ]
 
-    # 当たりのクラスは流れで聞く. 題は行動を決める場合に限らない
+    # 陽性クラスは流れで聞く. 題は行動を決める場合に限らない
     positive = shown(problem)[f"{PART}.positive"]
     assert positive["ask"] is True and "行動" not in positive["title"]
 

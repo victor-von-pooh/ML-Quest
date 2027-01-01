@@ -119,7 +119,7 @@ def test_cameras_are_resized_apart(tmp_path: Path) -> None:
         "".join(start["notes"])
     )
     for key, text in {
-        "names": "E: 既製のモデル facebook/dinov2-small\nP: モデル 384 -> 4",
+        "names": "E: 学習済みのモデル facebook/dinov2-small\nP: モデル 384 -> 4",
         "terms": "まね: mse(P(E(camera_wrist)), action)",
         "measures": None, "uses": None
     }.items():
@@ -137,7 +137,7 @@ def test_camera_record_fits_draft(
     kind: str, material: str, tmp_path: Path
 ) -> None:
     """
-    カメラのある記録を入れると, 材料に画像を選んでいなくても, 例が記録の名前と値
+    カメラのある記録を入れると, 入力データに画像を選んでいなくても, 例が記録の名前と値
     の大きさに替わり, 直す所が無い. まとめる歩数を答えて読み直すと, 例も同じ歩数
     になる. 別の表に替えると, 初めの例に戻る
     """

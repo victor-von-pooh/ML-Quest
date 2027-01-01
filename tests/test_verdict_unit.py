@@ -67,7 +67,7 @@ def test_count_unit() -> None:
     assert count_unit(example_problem("解約の引き止め")) == "行"
     assert count_unit(example_problem("図形の写真の仕分け (自前の学習)")) == "件"
     assert count_unit(
-        example_problem("話した数字の聞き分け (既製の重みを元に学ぶ)")
+        example_problem("話した数字の聞き分け (学習済みの重みを元に学ぶ)")
     ) == "件"
     # 問題の設定が無いときは行 (今までの文のまま)
     assert count_unit(None) == "行"
@@ -162,7 +162,7 @@ def test_problem_unit(tmp_path: Path) -> None:
     assert (read_verdict(tmp_path).text or "").startswith("テスト用の 120 行")
 
     # 音声の問題の設定のコピーがあれば件
-    problem = example_problem("話した数字の聞き分け (既製の重みを元に学ぶ)")
+    problem = example_problem("話した数字の聞き分け (学習済みの重みを元に学ぶ)")
     (tmp_path / "problem.yaml").write_text(
         yaml.safe_dump(problem, allow_unicode=True), encoding="utf-8"
     )

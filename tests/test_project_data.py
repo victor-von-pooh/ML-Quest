@@ -56,7 +56,7 @@ def daily_csv(tmp_path: Path) -> Path:
 
 def test_recipe_horizon(tmp_path: Path) -> None:
     """
-    時系列の予測のレシピの雛形が, 過去の値の後に正解を何期先へずらす手順を
+    時系列の予測のレシピのテンプレートが, 過去の値の後に正解を何期先へずらす手順を
     置き, 決める時点の行から何期先の値を当てる表になることを確かめる関数
 
     Parameters
@@ -126,7 +126,7 @@ def test_recipe_horizon(tmp_path: Path) -> None:
 
 def test_copy_and_project(tmp_path: Path) -> None:
     """
-    データを写して入れると写した場所を使い, 雛形のプロジェクトにも
+    データを写して入れると写した場所を使い, テンプレートのプロジェクトにも
     写すことを確かめる関数
 
     Parameters
@@ -286,7 +286,7 @@ def test_recipe_read_options(tmp_path: Path) -> None:
 
 def test_recipe_round_trip(tmp_path: Path) -> None:
     """
-    問題の設定からのレシピの雛形が ML-EDA で書き出せ, データの分析で変えた
+    問題の設定からのレシピのテンプレートが ML-EDA で書き出せ, データの分析で変えた
     レシピを反映できることを確かめる関数
 
     Parameters
@@ -298,7 +298,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 雛形: 除く列, 系列ごとの 2 期前, 時刻の順の分割
+    # テンプレート: 除く列, 系列ごとの 2 期前, 時刻の順の分割
     eda = pytest.importorskip("ml_eda")
     path = daily_csv(tmp_path)
     problem = attach_data(example_problem("総菜を作る量"), path)
@@ -335,7 +335,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
         "op": "drop_columns", "columns": ["customers"]
     }
 
-    # 反映したレシピは次の雛形になる (往復で同じ)
+    # 反映したレシピは次のテンプレートになる (往復で同じ)
     assert recipe_from(result["problem"])["recipe"] == changed
 
     # 目的の列とタスクは反映し, 使ってはいけない列と漏れは食い違い
@@ -360,7 +360,7 @@ def test_recipe_round_trip(tmp_path: Path) -> None:
 
 def test_make_project_data_checks(tmp_path: Path) -> None:
     """
-    雛形を書き出すとき, データのコピーも上書きの確認に入り, 写した問題の
+    テンプレートを書き出すとき, データのコピーも上書きの確認に入り, 写した問題の
     設定がプロジェクトのデータを指すことを確かめる関数
 
     Parameters
@@ -444,7 +444,7 @@ def test_make_project_open_errors(tmp_path: Path) -> None:
 
 def test_make_project_check_errors(tmp_path: Path) -> None:
     """
-    問題の設定の確認の error のうち, 雛形を組めるもの (確認の方法, 損得
+    問題の設定の確認の error のうち, テンプレートを組めるもの (確認の方法, 損得
     など) は「それでも書き出す」で書き出せ, 組めないもの (目的変数など) は
     止まることと, キャッシュした分析の結果を渡せることを確かめる関数
 
@@ -583,7 +583,7 @@ BLOCKING_IDS = {
 
 def test_exportable_ids() -> None:
     """
-    全ての問いの項目の場所が, 雛形を組める error か組めない error かの
+    全ての問いの項目の場所が, テンプレートを組める error か組めない error かの
     どちらかに決まっていることを確かめる関数
 
     Parameters
@@ -629,7 +629,7 @@ EXPORTABLE_CASES = {
 @pytest.mark.parametrize("case", sorted(EXPORTABLE_CASES))
 def test_exportable_script(tmp_path: Path, case: str) -> None:
     """
-    雛形を組める error の種類ごとに, 「それでも書き出す」で書いた
+    テンプレートを組める error の種類ごとに, 「それでも書き出す」で書いた
     train.py の定数が Python の値として読め, 損得と制約の error では
     意思決定の既定値を付けないことを確かめる関数
 
@@ -1239,7 +1239,7 @@ def test_record_project(tmp_path: Path) -> None:
 
 def test_config_requires(tmp_path: Path) -> None:
     """
-    雛形の config の requires に, 学習のスクリプトが読み込むライブラリと
+    テンプレートの config の requires に, 学習のスクリプトが読み込むライブラリと
     問題の設定から必要な機能が入ることを確かめる関数
 
     Parameters
@@ -1268,7 +1268,7 @@ def test_config_requires(tmp_path: Path) -> None:
 
 def test_requires_in_ml_found(tmp_path: Path) -> None:
     """
-    雛形の requires の名前が ML-Found の登録簿にあり, 足りない機能が
+    テンプレートの requires の名前が ML-Found の登録簿にあり, 足りない機能が
     あれば学習の前に入れ方を示して止まることを確かめる関数
 
     ML-Found が入っていなければ飛ばす

@@ -36,7 +36,7 @@ UPLIFT_HEAD = '''"""
 $learner_doc
 を学び, 行ごとの効果 (処置したときの結果 − しないときの結果) とその評価
 (Qini の曲線と係数, 上位 K 割の効果の差), 推論の段階が読む成果物を残す
-雛形なので, 目印 (TODO) の所を書き足す
+テンプレートなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -1180,7 +1180,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-UPLIFT_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+UPLIFT_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1240,7 +1240,7 @@ MODEL_COMMENTS = {
                  "outcome",
 }
 
-# 効果の決め方ごとの, モデルの作成の雛形 (ML-ModelControl の同梱の例)
+# 効果の決め方ごとの, モデルの作成のテンプレート (ML-ModelControl の同梱の例)
 MODEL_NAMES = {"t_learner": "tabular_uplift",
                "s_learner": "tabular_uplift_s"}
 
@@ -1396,7 +1396,7 @@ def uplift_readme(
     single = uplift["learner"] == "s_learner"
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (無作為に配った記録の表で, "
+             "ML-Found の学習のプロジェクトのテンプレート (無作為に配った記録の表で, "
              "顧客ごとの効果を見積もり, 効果の評価と推論の段階が読む成果物を"
              "残す).", "",
              "## 課題から行動まで", ""]
@@ -1415,13 +1415,13 @@ def uplift_readme(
         "1. **データの分析** (ML-EDA): ML-EDA の介入の記録の表 "
         "(バージョン 1 の `task: uplift`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
-        "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
+        "ML-Quest の `recipe_from` のレシピのテンプレートで ML-EDA の "
         f"`export_dataset` を使う. 処置の列は `{uplift['treatment']}`, 結果"
         f"の列は `{uplift['outcome']}` ({names[uplift['outcome_kind']]}), "
         f"見積もりに使う列は {columns}, 行の id は {key}. 処置は無作為に"
         "配った記録を前提にする (ML-EDA の `describe_uplift` で処置群と対照群のバランス"
         "と, 配った後に決まる列を確かめる). 分割は処置で層を作る "
-        "`stratified` で, 全ての分割に処置群と対照群が入る. 雛形は数"
+        "`stratified` で, 全ての分割に処置群と対照群が入る. テンプレートは数"
         "の列だけを読むので, 欠損値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw

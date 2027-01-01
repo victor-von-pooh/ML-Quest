@@ -154,7 +154,7 @@ def test_audio_target_is_public() -> None:
 def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
     """
     音声から雑音を除く問題が型 assembly になり, 指標の既定, 受け渡し,
-    雛形の約束, レシピの下書きと反映, 書き出したファイルが部品の組に合う
+    テンプレートの約束, レシピの下書きと反映, 書き出したファイルが部品の組に合う
     ことを確かめる関数
 
     Parameters
@@ -187,7 +187,7 @@ def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["training"]["mode"] == "max"
     assert stages["data"]["target"] == "clean"
 
-    # 雛形の約束 (音声の入力 1 つと, 入力にそろう同じ形の波形. 戻し方と
+    # テンプレートの約束 (音声の入力 1 つと, 入力にそろう同じ形の波形. 戻し方と
     # 手順は無い)
     contract = model_contract(problem)
     assert contract is not None

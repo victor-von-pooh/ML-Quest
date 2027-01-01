@@ -55,7 +55,8 @@ LEFT_OUT_NAMES: dict[str, str] = {
     "learned": "学習に使った",
 }
 
-# 言い切れないときに, 件数を増やすよう勧める文. 値が線や比べる相手に近いと, 増やして
+# 言い切れないときに, 件数を増やすよう勧める文. 値がしきい値や比べる相手に
+# 近いと, 増やして
 # も言い切れないことがある
 MORE_ITEMS = "測る件数を増やすと、はっきりすることがあります。"
 
@@ -1396,7 +1397,7 @@ def clean_values(given: Any, entries: list[dict], name: str) -> dict:
     given: Any
         指標の名前から [分子, 分母]
     entries: list[dict]
-        評価の主な項目と守る線
+        評価の主な項目としきい値
     name: str
         件の識別子 (エラーの文に入れる)
 
@@ -1463,7 +1464,7 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
         - at: 件の時刻 (ISO 8601 の文字. 無くてよい)
         - values: 指標の名前から [分子, 分母]. 測れなかった指標は None
     entries: list[dict]
-        評価の主な項目と守る線. ほかの指標は落とす
+        評価の主な項目としきい値. ほかの指標は落とす
 
     Returns
     ----------
@@ -1611,7 +1612,7 @@ def measured(
             "整数にしてください。"
         )
 
-    # 主な項目と守る線
+    # 主な項目としきい値
     normalized = normalized_evaluation(evaluation)
     entries = [normalized["metric"], *normalized["guards"]]
     cleaned = clean_items(items, entries)

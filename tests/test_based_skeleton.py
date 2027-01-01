@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_content_skeleton import TRAINING, model_spec  # noqa: E402
 from test_examples_train import SHAPES, write_shapes  # noqa: E402
 
-# 既製の重みを元に学ぶ作り方
+# 学習済みの重みを元に学ぶ作り方
 BASED = ("head", "partial", "finetune")
 
 # 役割の場所
@@ -25,7 +25,7 @@ PART = "ml.parts.0"
 @pytest.mark.parametrize("method", BASED)
 def test_based_column_files(tmp_path: Path, method: str) -> None:
     """
-    列の予測で既製の重みを元に学ぶ作り方を選ぶと, 作り方に合わせた
+    列の予測で学習済みの重みを元に学ぶ作り方を選ぶと, 作り方に合わせた
     学習のスクリプト, config, README を書き出すことを確かめる関数
 
     Parameters
@@ -51,7 +51,7 @@ def test_based_column_files(tmp_path: Path, method: str) -> None:
     compile(script, "train.py", "exec")
     assert f'METHOD = "{method}"' in script
     assert "set_trainable(model, based" in script
-    assert "既製の重みを読むノード" in readme
+    assert "学習済みの重みを読むノード" in readme
     assert all(len(line) <= 79 for line in script.splitlines())
     lr = config["optimizer"]["params"]["lr"]
     assert lr == (0.001 if method == "head" else 0.0001)
@@ -61,7 +61,7 @@ def test_based_column_files(tmp_path: Path, method: str) -> None:
 
 def test_scratch_column_has_no_based_lines(tmp_path: Path) -> None:
     """
-    一から学習の列の予測の雛形には, 作り方の行を足さないことを確かめる
+    一から学習の列の予測のテンプレートには, 作り方の行を足さないことを確かめる
     関数
 
     Parameters
@@ -85,7 +85,7 @@ def test_scratch_column_has_no_based_lines(tmp_path: Path) -> None:
 @pytest.mark.parametrize("method", BASED)
 def test_based_other_types_stop(method: str) -> None:
     """
-    列の予測でない型で既製の重みを元に学ぶ作り方を選ぶと, 書き出す前に
+    列の予測でない型で学習済みの重みを元に学ぶ作り方を選ぶと, 書き出す前に
     理由を出して止めることを確かめる関数
 
     Parameters
@@ -170,7 +170,7 @@ def run_train(project: Path, *extra: str) -> subprocess.CompletedProcess:
 
 def test_head_trains_only_head(tmp_path: Path) -> None:
     """
-    頭だけ学習する雛形で, 外部の重みを読む畳み込みを止めて頭だけを学び,
+    頭だけ学習するテンプレートで, 外部の重みを読む畳み込みを止めて頭だけを学び,
     推論パッケージまで作ることを確かめる関数 (PyTorch と段階のライブラリ
     が無ければ飛ばす)
 
@@ -183,7 +183,7 @@ def test_head_trains_only_head(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 既製の重みの代わりに, 畳み込みの重みを保存して定義で読む
+    # 学習済みの重みの代わりに, 畳み込みの重みを保存して定義で読む
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -207,14 +207,14 @@ def test_head_trains_only_head(tmp_path: Path) -> None:
     final = torch.load(runs[0], weights_only=True)
     assert torch.equal(final["nodes.conv.weight"], base["weight"])
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "作り方: 既製の特徴の上に頭だけ学習" in log
-    assert "既製の重みを読むノード: conv" in log
+    assert "作り方: 学習済みの特徴の上に頭だけ学習" in log
+    assert "学習済みの重みを読むノード: conv" in log
     assert list(runs[0].parent.glob("inference/inference.yaml"))
 
 
 def test_based_stops_without_weights(tmp_path: Path) -> None:
     """
-    既製の重みを読むノードが無い定義では, 出力先を作る前に止まり,
+    学習済みの重みを読むノードが無い定義では, 出力先を作る前に止まり,
     一部を微調整で当たらない名前があれば止まることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 
@@ -239,7 +239,7 @@ def test_based_stops_without_weights(tmp_path: Path) -> None:
     )
     done = run_train(project)
     assert done.returncode == 1
-    assert "既製の重みを読むノードがありません" in done.stdout
+    assert "学習済みの重みを読むノードがありません" in done.stdout
     assert "モデルの作成・選定の段階で" in done.stdout
     assert "問題の設定の段階で" in done.stdout
     assert "README" not in done.stdout
@@ -262,10 +262,10 @@ def test_based_stops_without_weights(tmp_path: Path) -> None:
 @pytest.mark.parametrize("method", ("head", "partial"))
 def test_based_example_trains(tmp_path: Path, method: str) -> None:
     """
-    既製の重みの画像の分類の雛形 (ML-ModelControl の同梱の例) をデータに
+    学習済みの重みの画像の分類のテンプレート (ML-ModelControl の同梱の例) をデータに
     合わせて置くと, 頭だけ学習と一部の微調整が推論パッケージまで通ることを
     確かめる関数 (PyTorch, torchvision, 段階のライブラリが無ければ飛ばす.
-    既製の重みが手元に無ければ取得する)
+    学習済みの重みが手元に無ければ取得する)
 
     Parameters
     ----------
@@ -278,7 +278,7 @@ def test_based_example_trains(tmp_path: Path, method: str) -> None:
     ----------
     None
     """
-    # 雛形は問題の設定と画像の入力から引く
+    # テンプレートは問題の設定と画像の入力から引く
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -307,9 +307,9 @@ def test_based_example_trains(tmp_path: Path, method: str) -> None:
     assert len(runs) == 1
     assert list(runs[0].parent.glob("inference/inference.yaml"))
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "既製の重みを読むノード: backbone" in log
+    assert "学習済みの重みを読むノード: backbone" in log
 
-    # 頭だけなら既製の重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
+    # 頭だけなら学習済みの重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
     # fc) だけを学び, 前の層は読んだまま
     final = torch.load(runs[0], weights_only=True)
     base = models.get_model(
@@ -385,8 +385,8 @@ def write_sizes(root: Path) -> Path:
 @pytest.mark.parametrize("method", BASED)
 def test_based_regression_example(method: str) -> None:
     """
-    画像の回帰で既製の重みを元に学ぶ作り方を選ぶと, 書き出せて, 既製の
-    重みを読む回帰の雛形を勧めることを確かめる関数
+    画像の回帰で学習済みの重みを元に学ぶ作り方を選ぶと, 書き出せて, 学習済みの
+    重みを読む回帰のテンプレートを勧めることを確かめる関数
 
     Parameters
     ----------
@@ -397,7 +397,7 @@ def test_based_regression_example(method: str) -> None:
     ----------
     None
     """
-    # 文と表の回帰には既製の重みの雛形が無い
+    # 文と表の回帰には学習済みの重みのテンプレートが無い
     problem = regression_problem(method)
     assert project_error(problem) is None
     assert column_model_example(
@@ -410,10 +410,10 @@ def test_based_regression_example(method: str) -> None:
 @pytest.mark.parametrize("method", ("head", "partial"))
 def test_based_regression_trains(tmp_path: Path, method: str) -> None:
     """
-    既製の重みの画像の回帰の雛形 (ML-ModelControl の同梱の例) をデータに
+    学習済みの重みの画像の回帰のテンプレート (ML-ModelControl の同梱の例) をデータに
     合わせて置くと, 頭だけ学習と一部の微調整が推論パッケージまで通ることを
     確かめる関数 (PyTorch, torchvision, 段階のライブラリが無ければ飛ばす.
-    既製の重みが手元に無ければ取得する)
+    学習済みの重みが手元に無ければ取得する)
 
     Parameters
     ----------
@@ -426,7 +426,7 @@ def test_based_regression_trains(tmp_path: Path, method: str) -> None:
     ----------
     None
     """
-    # 雛形は問題の設定と画像の入力から引く
+    # テンプレートは問題の設定と画像の入力から引く
     for name in TRAINING:
         pytest.importorskip(name)
     torch = pytest.importorskip("torch")
@@ -476,9 +476,9 @@ def test_based_regression_trains(tmp_path: Path, method: str) -> None:
                             .read_text(encoding="utf-8"))
     assert bundle["output"]["form"] == "value"
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "既製の重みを読むノード: backbone" in log
+    assert "学習済みの重みを読むノード: backbone" in log
 
-    # 頭だけなら既製の重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
+    # 頭だけなら学習済みの重みは全て読んだまま. 一部なら最後の 2 つ (layer4 と
     # fc) だけを学ぶ
     final = torch.load(runs[0], weights_only=True)
     base = models.get_model(

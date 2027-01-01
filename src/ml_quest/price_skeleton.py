@@ -34,7 +34,7 @@ PRICE_HEAD = '''"""
 入力の最後の列に入れて販売数を学び, 商品ごとに値段の候補の中で上限を
 超えない, 利益 ((値段 − 原価) × 予測した数) が最も大きい値段を選んで, その
 評価 (販売数の誤差, 値段の弾力性, 見込みの利益の比べ), 推論の段階が読む
-成果物と推論パッケージを残す雛形なので, 目印 (TODO) の所を書き足す
+成果物と推論パッケージを残すテンプレートなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -1573,7 +1573,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-PRICE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+PRICE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1758,7 +1758,7 @@ def price_readme(
     decision = stages["inference"]["decision"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (試しに値段を変えた売れ行きの"
+             "ML-Found の学習のプロジェクトのテンプレート (試しに値段を変えた売れ行きの"
              "記録で, 値段を入れて販売数を学び, 商品ごとに利益が最も大きい"
              "値段を選び, その評価と推論の段階が読む成果物を残す).", "",
              "## 課題から行動まで", ""]
@@ -1779,12 +1779,12 @@ def price_readme(
         "1. **データの分析** (ML-EDA): ML-EDA の値段を変えた記録"
         "の表 (バージョン 1 の `task: price`) を config の `data.dataset` の場所 "
         f"(`{dataset}`) に書き出す. データの分析の段階の「この問題から始める」か, "
-        "ML-Quest の `recipe_from` のレシピの雛形で ML-EDA の "
+        "ML-Quest の `recipe_from` のレシピのテンプレートで ML-EDA の "
         f"`export_dataset` を使う. 値段の列は `{price['price']}`, 販売数の"
         f"列は `{price['units']}`, {cost}, {product}, 予測に使う列は "
         f"{columns}. 値段は試しに変えた記録 (無作為に近い) を前提にする "
         "(ML-EDA の `describe_price` で, 商品ごとの試した値段と, 値段と他の"
-        "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. 雛形は"
+        "列の偏りを確かめる). 分割は値段の段で層を作る `stratified`. テンプレートは"
         "数の列だけを読むので, 欠損値は `impute` か `drop_missing` で無く"
         "し, 種類の列は `one_hot` にする"
         + (f". 入れた表はこのフォルダの `{raw}` にコピーした" if raw

@@ -150,8 +150,8 @@ def test_handoff_needs() -> None:
 
 def test_every_method_trains() -> None:
     """
-    雛形を使う問題では, 役割, 作り方, 正解の種類のどの組でも推論が学習を
-    要することを確かめる関数 (合う雛形が無い問題は test_form.py)
+    テンプレートを使う問題では, 役割, 作り方, 正解の種類のどの組でも推論が学習を
+    要することを確かめる関数 (合うテンプレートが無い問題は test_form.py)
 
     Parameters
     ----------
@@ -181,7 +181,7 @@ def test_every_method_trains() -> None:
 
 def test_retired_method_needs() -> None:
     """
-    選べない作り方 (規則と既製のモデルをそのまま) の答えが残った古い問題
+    選べない作り方 (規則と学習済みのモデルをそのまま) の答えが残った古い問題
     でも, 段階を要らないとしないことを確かめる関数
 
     Parameters

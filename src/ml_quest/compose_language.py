@@ -1,4 +1,4 @@
-# 役割「式で組み立てる」の, 文と, 続きを書く形の既製の言語モデルの突き合わせ.
+# 役割「式で組み立てる」の, 文と, 続きを書く形の学習済みの言語モデルの突き合わせ.
 # 文の行の列がデータにあるか, 調整の前のモデルの相手がいるか, モデルと正解の渡
 # し方が合うかを確かめる. 画面が書いた行をその場で確かめるので, PyTorch を読
 # まない
@@ -57,7 +57,7 @@ def is_nested(value: Any) -> bool:
 
 def is_ready(reading: Reading, name: str) -> bool:
     """
-    既製のモデルか, その調整の前のモデルかを返す関数
+    学習済みのモデルか, その調整の前のモデルかを返す関数
 
     Parameters
     ----------
@@ -69,7 +69,7 @@ def is_ready(reading: Reading, name: str) -> bool:
     Returns
     ----------
     ready: bool
-        既製の言語モデルか, 画像か音の公開のモデルなら True
+        学習済みの言語モデルか, 画像か音の公開のモデルなら True
     """
     ready = "pretrained" in followed(reading, name)
 
@@ -78,7 +78,7 @@ def is_ready(reading: Reading, name: str) -> bool:
 
 def is_language(reading: Reading, name: str) -> bool:
     """
-    既製の言語モデルか, その調整の前のモデルかを返す関数
+    学習済みの言語モデルか, その調整の前のモデルかを返す関数
 
     Parameters
     ----------
@@ -101,7 +101,7 @@ def is_language(reading: Reading, name: str) -> bool:
 
 def ready_names(reading: Reading) -> list[str]:
     """
-    既製の言語モデルの名前を返す関数
+    学習済みの言語モデルの名前を返す関数
 
     Parameters
     ----------
@@ -121,7 +121,7 @@ def ready_names(reading: Reading) -> list[str]:
 
 def learned_names(reading: Reading) -> list[str]:
     """
-    学習する既製のモデルの名前を返す関数
+    学習する学習済みのモデルの名前を返す関数
 
     Parameters
     ----------
@@ -286,7 +286,7 @@ def text_faults(
         is_language(reading, name) for name in reading.models
     ):
         faults.append((next(iter(reading.sequences)), (
-            "文を番号の並びにするには、その文を読む既製のモデルが要ります。"
+            "文を番号の並びにするには、その文を読む学習済みのモデルが要ります。"
             f"「{READY_EXAMPLE}」のような行を足してください。"
         )))
     talks = talk_columns(reading)
@@ -445,8 +445,8 @@ def settle_untuned(reading: Reading) -> list[tuple[str, str]]:
             )
         elif "pretrained" not in reading.networks[owner]:
             message = (
-                f"「調整の前」と書けるのは、既製のモデルだけです。{owner} は"
-                "既製のモデルではありません。"
+                f"「調整の前」と書けるのは、学習済みのモデルだけです。{owner} は"
+                "学習済みのモデルではありません。"
             )
         elif leader.get("frozen"):
             message = (
@@ -470,7 +470,7 @@ def language_message(
     reading: Reading, tree: ast.expr, data: Mapping[str, Any]
 ) -> str:
     """
-    既製のモデルの呼び方と, 正解の渡し方の直す所を返す関数
+    学習済みのモデルの呼び方と, 正解の渡し方の直す所を返す関数
 
     Parameters
     ----------
@@ -498,7 +498,7 @@ def language_message(
             example = f"{name}({text}, {text}_mask)"
             if first in data and data[first] != [1]:
                 message = (
-                    f"既製のモデル {name} は続きを書く言語モデルなので、渡せる"
+                    f"学習済みのモデル {name} は続きを書く言語モデルなので、渡せる"
                     f"のは文だけです。{first} は渡せません。画像の特徴を使うな"
                     f"ら「{IMAGE_EXAMPLE}」、音の特徴を使うなら「"
                     f"{SOUND_EXAMPLE}」のように、そのモデルの名前を書いてくだ"
@@ -508,14 +508,14 @@ def language_message(
             if first in data and first in talk_columns(reading):
                 row = uses[first][0][1]
                 message = (
-                    f"既製のモデル {name} に、列 {first} をそのまま渡していま"
+                    f"学習済みのモデル {name} に、列 {first} をそのまま渡していま"
                     f"す。会話を番号の並びにした {row} を使い、{name}({row}, "
                     f"{row}_mask) のように書いてください。"
                 )
                 return message
             if first in data:
                 message = (
-                    f"既製のモデル {name} に、列 {first} をそのまま渡していま"
+                    f"学習済みのモデル {name} に、列 {first} をそのまま渡していま"
                     "す。「式で使うもの」に「文」の行を書いて番号の並びにし、そ"
                     f"の名前を渡してください (例: {text}: 文 {first}、"
                     f"{example})。"
@@ -523,7 +523,7 @@ def language_message(
                 return message
             if len(given) not in (1, 2):
                 message = (
-                    f"既製のモデル {name} に渡すのは、文と、文のある位置の印の "
+                    f"学習済みのモデル {name} に渡すのは、文と、文のある位置の印の "
                     f"2 つです。{example} のように書いてください。"
                 )
                 return message
@@ -554,7 +554,7 @@ def language_message(
 
 def moving_models(reading: Reading, tree: ast.AST) -> list[str]:
     """
-    式の値を小さくするときに変わる, 既製のモデルの名前を返す関数
+    式の値を小さくするときに変わる, 学習済みのモデルの名前を返す関数
 
     Parameters
     ----------
@@ -593,7 +593,7 @@ def moving_models(reading: Reading, tree: ast.AST) -> list[str]:
 
 def moving_note(reading: Reading, tree: ast.expr) -> str:
     """
-    2 つの既製のモデルを比べる式で, 両方が学習で変わることを伝える文を返す関
+    2 つの学習済みのモデルを比べる式で, 両方が学習で変わることを伝える文を返す関
     数
 
     手本まで変わると, 両方が同じ意味の無い文を書くようになっても, 違いは小さ
@@ -609,7 +609,7 @@ def moving_note(reading: Reading, tree: ast.expr) -> str:
     Returns
     ----------
     message: str
-        画面の文 (学習で変わる既製のモデルが 1 つ以下なら空)
+        画面の文 (学習で変わる学習済みのモデルが 1 つ以下なら空)
     """
     moving = moving_models(reading, tree)
     if len(moving) < 2:
@@ -626,7 +626,7 @@ def moving_note(reading: Reading, tree: ast.expr) -> str:
         f"{' と '.join(moving)} の両方が、この式で学習します。手本にするモデル"
         "まで変わると、どちらも正しい文を書けなくなったときにも、この式の値は"
         f"良くなります。{model} を手本にするなら、「式で使うもの」の行を"
-        f"「{model}: 既製のモデル {place}, 固定」にしてください。"
+        f"「{model}: 学習済みのモデル {place}, 固定」にしてください。"
     )
 
     return message

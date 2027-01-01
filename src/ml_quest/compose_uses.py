@@ -973,7 +973,7 @@ def each_names(reading: Reading) -> set[str]:
 
 def uses_text(checker: Checker, text: str) -> bool:
     """
-    文か既製の言語モデルを使う式かを返す関数
+    文か学習済みの言語モデルを使う式かを返す関数
 
     Parameters
     ----------
@@ -985,7 +985,7 @@ def uses_text(checker: Checker, text: str) -> bool:
     Returns
     ----------
     used: bool
-        文の行の名前か既製の言語モデルを, 途中の量を通してでも使っていれば
+        文の行の名前か学習済みの言語モデルを, 途中の量を通してでも使っていれば
         True
     """
     reading = checker.reading
@@ -1010,7 +1010,7 @@ def text_message(checker: Checker, name: str, text: str) -> str:
     name: str
         使う値の名前
     text: str
-        文か既製の言語モデルを使う式
+        文か学習済みの言語モデルを使う式
 
     Returns
     ----------
@@ -1034,7 +1034,7 @@ def text_message(checker: Checker, name: str, text: str) -> str:
             "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
             "きを書きます。この行を消してください。"
         ) if writing_names(reading) else (
-            "既製のモデルが書く文は、この欄に書きません。学習に使っていない件に"
+            "学習済みのモデルが書く文は、この欄に書きません。学習に使っていない件に"
             "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
             "さい。"
         )
@@ -1208,7 +1208,7 @@ def use_samples(
     ----------
     samples: list[dict]
         候補ごとの write (そのまま写せる行) と means (画面の文). 学習するモデル
-        も, 立体か輪郭になる求める値も, 形から探す式も無い課題と, 文を書く既製の
+        も, 立体か輪郭になる求める値も, 形から探す式も無い課題と, 文を書く学習済みの
         モデルでは空
     """
     if reading.law is not None:

@@ -10,7 +10,7 @@ from ml_quest import (
     make_project, recipe_from, recipe_model_example, record_project
 )
 
-# 図形の画像の置き方と学習の呼び方は, 他の既製の重みのテストと同じ
+# 図形の画像の置き方と学習の呼び方は, 他の学習済みの重みのテストと同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_based_skeleton import (  # noqa: E402
     BASED, PART, regression_problem, run_train, write_sizes
@@ -71,7 +71,7 @@ def save_tiny_vision(root: Path, transformers: Any, kind: str) -> Path:
 @pytest.mark.parametrize("method", BASED)
 def test_processed_image_example(method: str) -> None:
     """
-    既製のモデルの画像の前処理をかけたレシピでは, 前処理と同じモデルの本体を
+    学習済みのモデルの画像の前処理をかけたレシピでは, 前処理と同じモデルの本体を
     読む例に替え, かけていなければ torchvision の例のままにすることを
     確かめる関数
 
@@ -114,7 +114,7 @@ def test_processed_image_other_examples() -> None:
     ----------
     None
     """
-    # 一から学ぶなら, 前処理と合わせる既製の重みが無い
+    # 一から学ぶなら, 前処理と合わせる学習済みの重みが無い
     problem = example_problem(SHAPES)
     assert active_value(problem, f"{PART}.method") == "scratch"
     example = column_model_example(problem, "image")
@@ -125,7 +125,7 @@ def test_processed_image_other_examples() -> None:
 
 def test_processed_image_readme(tmp_path: Path) -> None:
     """
-    既製の重みを元に学ぶ README が, 画像の前処理をかけたときの例を案内する
+    学習済みの重みを元に学ぶ README が, 画像の前処理をかけたときの例を案内する
     ことを確かめる関数
 
     Parameters
@@ -141,7 +141,7 @@ def test_processed_image_readme(tmp_path: Path) -> None:
     problem["ml"]["parts"][0]["method"] = "head"
     make_project(problem, tmp_path)
     readme = (tmp_path / "README.md").read_text(encoding="utf-8")
-    assert ("画像に既製のモデルの前処理器 (`pretrained_image_processor`) を"
+    assert ("画像に学習済みのモデルの前処理器 (`pretrained_image_processor`) を"
             "かけたときは, ") in readme
     assert "`hf_image_classifier` (分類)" in readme
     assert "`hf_image_regressor` (回帰)" in readme
@@ -249,7 +249,7 @@ def test_processed_image_trains(
     assert len(runs) == 1
     assert (runs[0].parent / "inference/inference.yaml").is_file()
     log = (runs[0].parent / "train.log").read_text(encoding="utf-8")
-    assert "既製の重みを読むノード: backbone" in log
+    assert "学習済みの重みを読むノード: backbone" in log
 
     # 作り方ごとに学ぶ範囲. 頭だけは本体の全てを, 一部は最初の層 (0) を
     # 読んだまま残す
@@ -270,7 +270,7 @@ def test_processed_image_trains(
     stopped = run_train(project, "trainer.epochs=1")
     assert stopped.returncode == 1
     assert "pretrained_image_processor のモデル" in stopped.stdout
-    assert "画像をモデルの入力の形にする手順と既製の重みをそろえる" in (
+    assert "画像をモデルの入力の形にする手順と学習済みの重みをそろえる" in (
         stopped.stdout
     )
     assert len(list((project / "outputs").glob("*/*/*/train.log"))) == 1

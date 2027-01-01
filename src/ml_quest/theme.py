@@ -45,7 +45,7 @@ RATE_METRICS = tuple(dict.fromkeys(
      if row.get("range") == {"low": 0, "high": 1}]
     + [name for name, bounds in METRIC_EXTRA_RANGES.items()
        if bounds == {"low": 0, "high": 1}]
-    # 評価の守る線で使う割合 (問題の設定の指標の選択肢には無い)
+    # 評価のしきい値で使う割合 (問題の設定の指標の選択肢には無い)
     + ["precision", "recall"]
 ))
 
@@ -125,7 +125,7 @@ def normalized_evaluation(evaluation: dict) -> dict:
     """
     評価の書き方の違いをそろえる関数
 
-    省いた種類を入れ, 守る線を名前の順に並べ, 空の項目を除く. 同じ評価が,
+    省いた種類を入れ, しきい値を名前の順に並べ, 空の項目を除く. 同じ評価が,
     書き方の違いだけで別の評価にならないようにするため
 
     Parameters
@@ -148,11 +148,11 @@ def normalized_evaluation(evaluation: dict) -> dict:
     guards = [without_blanks(guard)
               for guard in normalized.get("guards") or []]
 
-    # 主な項目と守る線に種類を入れる
+    # 主な項目としきい値に種類を入れる
     for entry in [normalized["metric"], *guards]:
         entry["form"] = entry.get("form") or metric_form(entry["name"])
 
-    # 守る線の順
+    # しきい値の順
     normalized["guards"] = sorted(guards, key=lambda guard: (
         guard["name"], guard["better"], guard["line"]
     ))
@@ -164,7 +164,7 @@ def evaluation_version(evaluation: dict) -> str:
     """
     評価のバージョン (中身の sha256) を返す関数
 
-    測る項目, 守る線, 測り方, 測る条件, データの場所と読み方のどれかを変える
+    測る項目, しきい値, 測り方, 測る条件, データの場所と読み方のどれかを変える
     と替わる. 名前を直しても替わらない. 同じ場所のデータの中身が変わった
     ことは, 測った結果の data_version で見分ける (measurement.measured)
 
@@ -189,7 +189,7 @@ def evaluation_version(evaluation: dict) -> str:
 
 def has_metric_shape(value: Any) -> bool:
     """
-    評価の項目 (主な項目か守る線) の形かを返す関数
+    評価の項目 (主な項目かしきい値) の形かを返す関数
 
     Parameters
     ----------
@@ -223,7 +223,7 @@ def has_evaluation_shape(value: Any) -> bool:
     Returns
     ----------
     fits: bool
-        測り方が決まったどれかで, 主な項目があり, 守る線が全て項目の
+        測り方が決まったどれかで, 主な項目があり, しきい値が全て項目の
         形で line を持つか
     """
     # 測り方と主な項目
@@ -234,7 +234,7 @@ def has_evaluation_shape(value: Any) -> bool:
     if not has_metric_shape(value.get("metric")):
         return False
 
-    # 守る線 (無くてよい)
+    # しきい値 (無くてよい)
     guards = value.get("guards")
     if guards is None:
         return True
@@ -316,8 +316,8 @@ def with_theme(
         )
     if not has_evaluation_shape(evaluation):
         raise ValueError(
-            "評価には、測り方 (method) と主な項目 (metric) が必要です。守る線"
-            "には、名前と向きと線の数を書いてください。"
+            "評価には、測り方 (method) と主な項目 (metric) が必要です。しきい値"
+            "には、名前と向きと数を書いてください。"
         )
 
     # 写しを入れた問題の設定

@@ -114,7 +114,7 @@ def test_image_model_is_kept_as_published(
     画像のモデルは, 何も書かなければ固定する. LoRA を書いたときだけ学習する
     """
     reading = read_compose(
-        f"E: 既製のモデル {place}{option}\nP: モデル image -> 1",
+        f"E: 学習済みのモデル {place}{option}\nP: モデル image -> 1",
         "a: mean(E(image)^2) + mean(P(image)^2)", None, IMAGES
     )
     assert reading.faults == []
@@ -126,39 +126,39 @@ def test_image_model_is_kept_as_published(
 
 @pytest.mark.parametrize(("names", "terms", "place", "words"), [
     # まだ使えない種類
-    ("E: 既製のモデル stabilityai/sdxl-turbo", "a: mean(E(image)^2)",
+    ("E: 学習済みのモデル stabilityai/sdxl-turbo", "a: mean(E(image)^2)",
      ("names", 1), "文から画像を作るモデルです。この種類の公開のモデルは、式で"
                    "はまだ使えません。"),
-    ("E: 既製のモデル facebook/wav2vec2-base", "a: mean(E(image)^2)",
+    ("E: 学習済みのモデル facebook/wav2vec2-base", "a: mean(E(image)^2)",
      ("terms", 1), "E は音のモデルなので、image は渡せません。"),
-    ("E: 既製のモデル google-bert/bert-base-uncased", "a: mean(E(image)^2)",
+    ("E: 学習済みのモデル google-bert/bert-base-uncased", "a: mean(E(image)^2)",
      ("terms", 1), "E は文のモデルなので、image は渡せません。"),
     # 書けない指定
-    (f"E: 既製のモデル {DINO}, 平均", "a: mean(E(image)^2)",
+    (f"E: 学習済みのモデル {DINO}, 平均", "a: mean(E(image)^2)",
      ("names", 1), "「平均」を読めません。"),
-    ("E: 既製のモデル microsoft/resnet-50, LoRA 8", "a: mean(E(image)^2)",
+    ("E: 学習済みのモデル microsoft/resnet-50, LoRA 8", "a: mean(E(image)^2)",
      ("names", 1), "microsoft/resnet-50 には、LoRA を足せる層がありません。"),
-    ("E: 既製のモデル Qwen/Qwen2.5-0.5B, 全体\nqa: 文 image に続けて age",
+    ("E: 学習済みのモデル Qwen/Qwen2.5-0.5B, 全体\nqa: 文 image に続けて age",
      "a: mean(E(qa, qa_mask)^2)", ("names", 1),
      "「全体」を付けられるのは、画像と音のモデルだけです。"),
     # 画像でないもの
-    (f"E: 既製のモデル {DINO}", "a: mean(E(age)^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {DINO}", "a: mean(E(age)^2)", ("terms", 1),
      "E は画像のモデルなので、age は渡せません。"),
-    (f"E: 既製のモデル {DINO}", "a: mean(E(image, views)^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {DINO}", "a: mean(E(image, views)^2)", ("terms", 1),
      "E(image) のように、画像を 1 つだけ渡してください。"),
-    (f"E: 既製のモデル {DINO}", "a: mean(E^2)", ("terms", 1),
+    (f"E: 学習済みのモデル {DINO}", "a: mean(E^2)", ("terms", 1),
      "E(image) のように、画像を 1 つだけ渡してください。"),
-    ("E: 既製のモデル Qwen/Qwen2.5-0.5B", "a: mean(E(image)^2)", ("terms", 1),
+    ("E: 学習済みのモデル Qwen/Qwen2.5-0.5B", "a: mean(E(image)^2)", ("terms", 1),
      "続きを書く言語モデルなので、渡せるのは文だけです。"),
     # 画像と違う形
-    (f"E: 既製のモデル {DINO}\nx: 求める 3 x 224 x 224, 0..1",
+    (f"E: 学習済みのモデル {DINO}\nx: 求める 3 x 224 x 224, 0..1",
      "a: mean(E(x)^2)", ("names", 1),
      "x の大きさを、1 x 3 x 224 x 224 のように、先頭に枚数を付けて書いてくださ"
      "い。"),
-    (f"E: 既製のモデル {DINO}\ng = views[:, 0:1]", "a: mean(E(g)^2)",
+    (f"E: 学習済みのモデル {DINO}\ng = views[:, 0:1]", "a: mean(E(g)^2)",
      ("names", 1), "g の色の数は 1 です。灰色の画像なら、「cat(g, g, g, dim=1)"
                    "」のように"),
-    (f"E: 既製のモデル {DINO}\nx: 求める 2 x 8", "a: mean(E(x)^2)",
+    (f"E: 学習済みのモデル {DINO}\nx: 求める 2 x 8", "a: mean(E(x)^2)",
      ("names", 1), "x の 1 件の形は違います。")
 ])
 def test_faults_of_image_model(
@@ -185,7 +185,7 @@ def test_searched_picture_is_accepted() -> None:
     モデルを学習せず, 特徴が近くなる画像を求める課題も書ける
     """
     reading = read_compose(
-        f"E: 既製のモデル {DINO}\nx: 求める 1 x 3 x 224 x 224, 0..1\n"
+        f"E: 学習済みのモデル {DINO}\nx: 求める 1 x 3 x 224 x 224, 0..1\n"
         "h = E(views)", "a: mse(E(x)[:, 0], h[:, 0])", None, IMAGES
     )
     assert reading.faults == []
@@ -207,7 +207,7 @@ def test_model_shape_waits_for_features(tmp_path: Path) -> None:
     # 特徴と同じ形を出す, まねるモデル
     copied = picture_problem(
         tmp_path / "copied",
-        f"Q: モデル image -> h と同じ\nh = E(image)\nE: 既製のモデル {DINO}",
+        f"Q: モデル image -> h と同じ\nh = E(image)\nE: 学習済みのモデル {DINO}",
         "まねる: mse(Q(image), h)", count=6
     )
     rows = network_rows(copied, read_composed(copied))
@@ -301,8 +301,8 @@ def test_recipe_fits_pictures_to_model(
     assert start["recipe"]["item_steps"] == steps
     assert start["recipe"]["materials"][0]["name"] == "views"
     note = next(note for note in start["notes"] if "公開の画像のモデル" in note)
-    assert "「既製のモデルの画像の前処理」は足さないでください。" in note
-    side = image_side(names.split("既製のモデル ")[1].split(",")[0])
+    assert "「学習済みのモデルの画像の前処理」は足さないでください。" in note
+    side = image_side(names.split("学習済みのモデル ")[1].split(",")[0])
     assert f"views は、3 x {side} x {side} の形で" in note
     assert ("画像のリサイズ" in note) is ("E(image)" in names)
 

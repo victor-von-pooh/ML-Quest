@@ -284,7 +284,7 @@ def test_used_columns_reach_the_dataset(
     angles, lights = arrays[BESIDE_NAME].T
     np.testing.assert_allclose(lights, angles / 40)
     assert len(angles) < ITEMS and angles.min() >= BLANKS * 10
-    assert "材料に、表の列 角度、明るさ を足してください。" in (
+    assert "入力データに、表の列 角度、明るさ を足してください。" in (
         next_steps(problem)[0]["text"]
     )
     make_project(problem, tmp_path / "project", accept_errors=True)
@@ -310,7 +310,7 @@ def test_words_are_told_apart(pictures: Path) -> None:
 
 def test_recipe_without_the_column_is_refused(pictures: Path) -> None:
     """
-    データの分析で, 式で使う列を材料から外したら, 選ぶ列の名前を伝える
+    データの分析で, 式で使う列を入力データから外したら, 選ぶ列の名前を伝える
     """
     problem = written(attach_data(started(), str(pictures)), DRAWN)
     recipe = recipe_from(problem)["recipe"]
@@ -328,8 +328,8 @@ def test_columns_stay_beside_pairs(
     tmp_path: Path, folder: str, place: str
 ) -> None:
     """
-    組にした配列と表の列は, 一緒に使える. 表の列の名前が材料の名前と同じでも, 組
-    にした配列のフォルダの名前が表の列をまとめる材料の名前と同じでも, 取り違えない
+    組にした配列と表の列は, 一緒に使える. 表の列の名前が入力データの名前と同じでも, 組
+    にした配列のフォルダの名前が表の列をまとめる入力データの名前と同じでも, 取り違えない
 
     Parameters
     ----------
@@ -338,7 +338,7 @@ def test_columns_stay_beside_pairs(
     folder: str
         組にした配列のフォルダの名前
     place: str
-        表の列をまとめた材料の名前
+        表の列をまとめた入力データの名前
 
     Returns
     ----------

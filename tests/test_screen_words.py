@@ -4,7 +4,7 @@
 使わない語の表は同じフォルダの screen_words.json で, ML-Studio の
 parts/screen-words.json の写し. 写しを直さず, 語を足すときは ML-Studio の
 正を直してから写す. 画面に出る文は, ライブラリの文字列 (docstring と
-コメントを除く. 問いと確認の文, エラーの文, 書き出す雛形の中の文) と README.
+コメントを除く. 問いと確認の文, エラーの文, 書き出すテンプレートの中の文) と README.
 各アプリの画面の文は, 各アプリのテストが同じ表の写しで見る
 """
 
@@ -68,7 +68,7 @@ def found_words(text: str, functions: bool = True) -> list[str]:
         for pattern, instead in WORDS
         for match in re.finditer(pattern, text)
     ]
-    # 複数行の文字列は書き出すコードの雛形, # で始まる文字列はコードの例の
+    # 複数行の文字列は書き出すコードのテンプレート, # で始まる文字列はコードの例の
     # 中のコメントなので, 関数の名前を見ない
     code = "\n" in text.strip() or text.strip("'\"` ").startswith("#")
     if functions and not code:
@@ -191,7 +191,7 @@ def test_library_strings() -> None:
     """
     problems = []
     for path in sorted((ROOT / "src").rglob("*.py")):
-        # 雛形 (*skeleton.py) は学習のプロジェクトの README とスクリプトを
+        # テンプレート (*skeleton.py) は学習のプロジェクトの README とスクリプトを
         # 書き出す. コードを読む人に向けた文なので, 関数の名前は見ない
         functions = not path.name.endswith("skeleton.py")
         skipped = reading_lines(path)
@@ -241,7 +241,7 @@ def test_found_words() -> None:
     assert found_words("ML-EDA の describe_groups で確認します") == [
         "describe_groups (関数の名前)",
     ]
-    assert found_words("x = load_items(path)\n# 雛形") == []
+    assert found_words("x = load_items(path)\n# テンプレート") == []
     assert without_fields('f"値は {range_text(x)} です"') == 'f"値は  です"'
     assert without_fields('f"一式 {x!r:>{w}} 殻"') == 'f"一式  殻"'
     assert without_fields('f"{{一式}} {x}"') == 'f"{一式} "'

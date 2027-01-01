@@ -31,7 +31,7 @@ GENERATE_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 ML-EDA の画像のデータセットで, 拡散のモデル (ノイズを加えた画像から加えた
-ノイズを当てる) を学ぶ雛形なので, 目印 (TODO) の所を書き足す. データセットに
+ノイズを当てる) を学ぶテンプレートなので, 目印 (TODO) の所を書き足す. データセットに
 クラスの目的の値があれば, それを条件の入力にして学ぶ (classifier-free
 guidance). 無ければ条件の無い生成
 """
@@ -952,7 +952,7 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この雛形は正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
+            f"このテンプレートは正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
             "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
@@ -1209,7 +1209,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-GENERATE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+GENERATE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1439,7 +1439,7 @@ def generate_readme(
     # 筋道の要約
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (ML-EDA の画像のデータセットで, "
+             "ML-Found の学習のプロジェクトのテンプレート (ML-EDA の画像のデータセットで, "
              "拡散のモデルを学ぶ. データセットにクラスの目的の値があれば, それを"
              "条件にして作る).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
@@ -1470,7 +1470,7 @@ def generate_readme(
         + origin_note, "",
         "1. **データの分析** (ML-EDA): 画像のフォルダを "
         "ML-EDA の `image_folder` で読み, 目的変数の無いレシピ (`task: none`."
-        " `recipe_from` の雛形) でこのフォルダの `" + dataset + "` に"
+        " `recipe_from` のテンプレート) でこのフォルダの `" + dataset + "` に"
         "書き出す. 検証用の分割は必ず作る. 画像の大きさがそろわないなら, "
         "1 件ごとの前処理 (`item_steps`) に `resize` (`width`, `height`) を足して"
         "そろえる. チャンネルの数 (灰色と色付き) がそろわないなら, "

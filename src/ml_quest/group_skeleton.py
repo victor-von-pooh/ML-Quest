@@ -39,7 +39,7 @@ GROUP_HEAD = '''"""
 
 1 行が 1 つの対象の表で, 行の特徴から埋め込みを作るエンコーダーを対照学習
 (同じ行の 2 通りの崩し方の埋め込みを近づける) で学び, 埋め込みを k-means
-でグループに分けて, グループの安定性とグループの要約を残す雛形なので, 目印 (TODO) の所を
+でグループに分けて, グループの安定性とグループの要約を残すテンプレートなので, 目印 (TODO) の所を
 書き足す
 """
 import json
@@ -1446,7 +1446,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-GROUP_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+GROUP_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1639,7 +1639,7 @@ def group_readme(
     group = stages["group"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (1 行が 1 つの対象の表で, 行の"
+             "ML-Found の学習のプロジェクトのテンプレート (1 行が 1 つの対象の表で, 行の"
              "埋め込みを学び, グループに分けて, グループの安定性とグループの要約を残す).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]

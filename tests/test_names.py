@@ -2,7 +2,7 @@
 タスク, 指標, 役割, 出力の形の名前の表 (names.py) を確認するテスト
 
 問いの選択肢と判定の文が, この表の名前を使うことを確かめる. 学習の
-スクリプトの雛形 (書き出すもの) の文にコピーした名前が, この表と同じ
+スクリプトのテンプレート (書き出すもの) の文にコピーした名前が, この表と同じ
 ことも確かめる
 """
 
@@ -31,7 +31,7 @@ import ml_quest.questions  # noqa: F401
 
 QUESTIONS_MODULE = sys.modules["ml_quest.questions"]
 
-# 雛形の文 (モジュール, 定数) と, 文に名前をコピーした指標. 指標ごとに
+# テンプレートの文 (モジュール, 定数) と, 文に名前をコピーした指標. 指標ごとに
 # 下の METRIC_PATTERNS で名前の言い方を全て拾い, どれも表の名前かを見る
 SKELETON_TEXTS = [
     ("skeleton", "REGRESSION_STEP", ("mae", "rmse")),
@@ -124,7 +124,7 @@ def test_output_choices_use_output_names():
     """
     出力の形の選択肢は, 表の名前か, 表の名前の後ろに括弧で説明を添えた
     文. 表のキーは選択肢の値と同じ並び (action は観測から動作を決める
-    役割の形で, 方策の雛形が書く値でもある)
+    役割の形で, 方策のテンプレートが書く値でもある)
     """
     values = [item["value"] for item in OUTPUTS]
     assert values == list(OUTPUT_NAMES)
@@ -148,11 +148,11 @@ ROLE_LABELS = {
     "act": "観測から動作を決める (画像、指示の文、センサーの値から次の動作"
            "を決める方策。模倣学習、強化学習。例: アームのピックアンド"
            "プレイス)",
-    "compose": "式で組み立てる (合う雛形が無くても、使うものと式を書けば"
+    "compose": "式で組み立てる (合うテンプレートが無くても、使うものと式を書けば"
                "学習のコードを書き出せる。物理の方程式、最適な動かし方や"
                "配置、回る順番、割り当て、測った値に合う式の発見、複素数"
                "の計算、2 つのモデルの組み合わせなど)",
-    "own": "合う雛形は無い (学習のコードは書き出さず、書いた形をそのまま"
+    "own": "合うテンプレートは無い (学習のコードは書き出さず、書いた形をそのまま"
            "残す)",
 }
 OUTPUT_LABELS = {
@@ -207,7 +207,7 @@ def test_metric_titles_use_metric_names():
 
 def test_skeleton_constants_use_metric_names():
     """
-    雛形の書き出しの定数にコピーした指標の名前は, 表の名前と同じ
+    テンプレートの書き出しの定数にコピーした指標の名前は, 表の名前と同じ
     """
     skeleton = importlib.import_module("ml_quest.skeleton")
     for metric, item in skeleton.REGRESSION_METRICS.items():
@@ -219,7 +219,7 @@ def test_skeleton_constants_use_metric_names():
 
 def test_skeleton_texts_use_metric_names():
     """
-    雛形の文にコピーした指標の名前は, どれも表の名前と同じ (雛形は
+    テンプレートの文にコピーした指標の名前は, どれも表の名前と同じ (テンプレートは
     ML-Quest を読めないので, 名前を文にコピーしている)
     """
     for module, constant, metrics in SKELETON_TEXTS:
@@ -486,7 +486,7 @@ def test_compared_column_names():
 
 def test_inference_split_names_match():
     """
-    ML-Quest の判定と雛形の生成側が持つ分割の名前は, ML-Inference の
+    ML-Quest の判定とテンプレートの生成側が持つ分割の名前は, ML-Inference の
     SPLIT_NAMES と同じ (ML-Quest は ML-Inference に依存できないので,
     両方を入れた環境で確かめる)
     """
@@ -499,7 +499,7 @@ def test_inference_split_names_match():
     for split, title in verdict.DIFF_SPLITS:
         if split != "all":
             assert splits[split] == title
-    # 雛形の頭 (書き出す学習のスクリプト) の判定の表の分割の名前
+    # テンプレートの頭 (書き出す学習のスクリプト) の判定の表の分割の名前
     found = re.search(r"^TRIVIAL_SPLITS = (\{.*\})$", skeleton.HEAD, re.M)
     assert found is not None
     for split, title in ast.literal_eval(found.group(1)).items():
@@ -549,7 +549,7 @@ def test_modelcontrol_width_names_match():
     """
     from ml_quest.contract import WIDTH_LABELS
 
-    # 語彙の数は既製の重みで決まり, 同梱の例の書き換える引数に無い
+    # 語彙の数は学習済みの重みで決まり, 同梱の例の書き換える引数に無い
     templates = pytest.importorskip("ml_modelcontrol.templates")
     for key, label in WIDTH_LABELS.items():
         if key == "vocabulary":

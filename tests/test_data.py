@@ -227,7 +227,7 @@ def test_stale_time_column_and_file(tmp_path: Path) -> None:
 
 def test_classification_values(tmp_path: Path) -> None:
     """
-    分類の当たりのクラスの候補と, 小数のラベルと, 値に無いクラスと, 少ない
+    分類の陽性クラスの候補と, 小数のラベルと, 値に無いクラスと, 少ない
     行の確認の結果を確かめる関数
 
     Parameters
@@ -285,13 +285,13 @@ def test_matched_value(
     answered: str, values: list[str], found: Optional[str]
 ) -> None:
     """
-    当たりのクラスの答えと同じ値を選ぶ決まりが, 書き出す学習のスクリプトと
+    陽性クラスの答えと同じ値を選ぶ決まりが, 書き出す学習のスクリプトと
     同じことを確かめる関数
 
     Parameters
     ----------
     answered: str
-        当たりのクラスの答え
+        陽性クラスの答え
     values: list[str]
         目的の列の値
     found: Optional[str]

@@ -469,7 +469,7 @@ class Checker:
             if model is not None and is_language(self.reading, owner):
                 text = next(iter(self.reading.sequences), "qa")
                 message = (
-                    f"既製のモデル {name} には、{name}({text}, {text}_mask) の"
+                    f"学習済みのモデル {name} には、{name}({text}, {text}_mask) の"
                     "ように、読ませる文を括弧の中に書いてください。"
                 )
                 return message
@@ -791,7 +791,7 @@ def check_periodic(shapes: Shapes) -> None:
 
 def note_moving(reading: Reading) -> None:
     """
-    手本にする既製のモデルまで学習で変わる式に, 確認を求める文を足す関数
+    手本にする学習済みのモデルまで学習で変わる式に, 確認を求める文を足す関数
 
     Parameters
     ----------
@@ -1209,7 +1209,7 @@ def check_learned(reading: Reading) -> None:
         *reading.unknowns
     ]
     if not learned and not reading.calculated:
-        ready = next((f"{name}: 既製のモデル {network['pretrained']}, LoRA 8"
+        ready = next((f"{name}: 学習済みのモデル {network['pretrained']}, LoRA 8"
                       for name, network in reading.networks.items()
                       if "pretrained" in network), None)
         reading.faults.append(Fault(

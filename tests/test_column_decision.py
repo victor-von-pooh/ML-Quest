@@ -117,9 +117,9 @@ def expected_values(
     decision: dict
         意思決定 (損得の列は save_value)
     probability: torch.Tensor
-        行ごとの当たりのクラスの確率
+        行ごとの陽性クラスの確率
     actual: torch.Tensor
-        正解が当たりのクラスの行の目印
+        正解が陽性クラスの行の目印
     saved: torch.Tensor
         行ごとの save_value の値
     act: Optional[torch.Tensor] = None
@@ -162,7 +162,7 @@ def test_payoff_columns() -> None:
     ----------
     None
     """
-    # 同じ列は 1 つ, 数だけなら None, 当たりのクラスが無ければ None
+    # 同じ列は 1 つ, 数だけなら None, 陽性クラスが無ければ None
     triage = {"type": "triage", "miss_cost": "loss",
               "false_alarm_cost": "loss", "positive": "yes"}
     assert payoff_columns(triage) == ["loss"]
@@ -226,7 +226,7 @@ def test_payoff_script(tmp_path: Path, current: bool) -> None:
 ])
 def test_payoff_decision_clear(tmp_path: Path, decision: dict) -> None:
     """
-    解約が問い合わせの回数で決まる表で, 損得を列の名前で書いた問題の雛形が,
+    解約が問い合わせの回数で決まる表で, 損得を列の名前で書いた問題のテンプレートが,
     行ごとの損得で数えた損の差の表を書き, 緑と判定することを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 

@@ -197,7 +197,7 @@ def test_uplift_check() -> None:
 
 def test_uplift_handoff() -> None:
     """
-    効果の見積もりの受け渡しに, 列, 配る判断, 雛形が同じ形で入ることを
+    効果の見積もりの受け渡しに, 列, 配る判断, テンプレートが同じ形で入ることを
     確かめる関数
 
     Parameters
@@ -219,7 +219,7 @@ def test_uplift_handoff() -> None:
     assert (data["id"], data["treatment"], data["outcome_kind"],
             data["unlabeled"]) == ("customer_id", "coupon", "binary", "drop")
 
-    # モデルは頭ごとに 1 を出す T-learner の雛形, 学習は Qini を最大に
+    # モデルは頭ごとに 1 を出す T-learner のテンプレート, 学習は Qini を最大に
     assert stages["model"]["outputs"] == 1
     assert stages["model"]["example"] == "tabular_uplift"
     assert model_example(uplift_problem()) == "tabular_uplift"
@@ -249,7 +249,7 @@ def test_uplift_handoff() -> None:
         uplift_problem()
     )
 
-    # 方策と一から学習しない場合の雛形無し
+    # 方策と一から学習しない場合のテンプレート無し
     policy = answer(uplift_problem(), f"{PART}.autonomous", True)
     assert model_example(policy) is None
     tuned = answer(uplift_problem(), f"{PART}.method", "finetune")
@@ -257,7 +257,7 @@ def test_uplift_handoff() -> None:
     assert handoff(tuned)["model"]["example"] is None
     assert MODEL_EXAMPLES[("effect", None)] == "tabular_uplift"
 
-    # S-learner の雛形と効果の決め方 (データの分析の値は同じ)
+    # S-learner のテンプレートと効果の決め方 (データの分析の値は同じ)
     single = answer(uplift_problem(), f"{PART}.uplift.learner", "s_learner")
     stages = handoff(single)
     assert stages["uplift"]["learner"] == "s_learner"
@@ -272,7 +272,7 @@ def test_uplift_handoff() -> None:
 
 def test_uplift_recipe() -> None:
     """
-    効果の見積もりのレシピの雛形と反映を確かめる関数
+    効果の見積もりのレシピのテンプレートと反映を確かめる関数
 
     Parameters
     ----------
@@ -282,7 +282,7 @@ def test_uplift_recipe() -> None:
     ----------
     None
     """
-    # 雛形は介入の記録の表 (task: uplift) の処置で層を作る分割
+    # テンプレートは介入の記録の表 (task: uplift) の処置で層を作る分割
     start = recipe_from(uplift_problem())
     recipe = start["recipe"]
     assert recipe == {
@@ -315,7 +315,7 @@ def test_uplift_recipe() -> None:
 
 def test_uplift_recipe_matches_ml_eda(tmp_path: Path) -> None:
     """
-    レシピの雛形を ML-EDA が読み, 介入の記録の表を書き出せることを確かめる
+    レシピのテンプレートを ML-EDA が読み, 介入の記録の表を書き出せることを確かめる
     関数
 
     Parameters

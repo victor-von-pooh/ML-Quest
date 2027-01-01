@@ -1,5 +1,5 @@
 """
-ロボットの実演の記録 (LeRobot の形のフォルダ) を入れると, 動き方を決める課題の
+ロボットの実演の記録 (LeRobot の形のフォルダ) を入れると, 方策を決める課題の
 式の例が, 記録の状態と操作の列に合うことを確認するテスト
 """
 
@@ -290,7 +290,7 @@ def test_fitted_draft_is_trained(
     problem = answer(shaped(**FORMS[kind]), f"{PART}.role", COMPOSE)
     problem = attached(problem, tmp_path)
     for key, value in (
-        ("issue.pain", "動き方を決めたい。"), (f"{PART}.what", "動き方"),
+        ("issue.pain", "方策を決めたい。"), (f"{PART}.what", "方策"),
         (f"{PART}.baseline", "今の動かし方"),
         ("verification.success", "今の動かし方より良い")
     ):

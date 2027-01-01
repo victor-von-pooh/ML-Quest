@@ -232,11 +232,11 @@ def test_follower_of_ready_made_model(
     line: str, text: str, example: str, option: str
 ) -> None:
     """
-    既製のモデルを追うモデルには形を書けず, 調整の前のモデルは追えない
+    学習済みのモデルを追うモデルには形を書けず, 調整の前のモデルは追えない
     """
     reading = read_compose(
         "qa: 文 question に続けて answer\n"
-        f"policy: 既製のモデル Qwen/Qwen3-0.6B{option}\n{line}",
+        f"policy: 学習済みのモデル Qwen/Qwen3-0.6B{option}\n{line}",
         "近づける: kl(T(qa, qa_mask), policy(qa, qa_mask))", None,
         {"question": [1], "answer": [1]}
     )

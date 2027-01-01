@@ -22,7 +22,7 @@ from ml_quest.questions import (
 )
 
 # 画像, 文, 音声, 点群と, 文の列を持つ表の 2 クラスの合成のデータの, クラスの
-# 名前と当たりのクラス
+# 名前と陽性クラス
 CLASSES = {"image": ["circle", "square"], "text": ["good", "bad"],
            "audio": ["low", "high"], "pointcloud": ["ball", "box"],
            "text_table": ["good", "bad"]}
@@ -247,7 +247,7 @@ def content_problem(kind: str, root: Path) -> dict:
 
 def export(problem: dict, project: Path, kind: str) -> dict:
     """
-    レシピの雛形 (文は vocabulary, 音声は fix_length を足す) で, 雛形の
+    レシピのテンプレート (文は vocabulary, 音声は fix_length を足す) で, テンプレートの
     場所にデータセットを書き出す関数
 
     Parameters
@@ -330,7 +330,7 @@ def model_spec(kind: str, inputs: dict, vocabulary: int) -> dict:
     ----------
     spec: dict
         画像は畳み込み, 文は埋め込みの平均, 音声は 1 次元の畳み込みの小さな
-        モデルの定義. 点群は ML-ModelControl の雛形 point_cloud_classifier
+        モデルの定義. 点群は ML-ModelControl のテンプレート point_cloud_classifier
         の点の数とクラスの数を書き換えた定義
     """
     # 入力の形の 1 つ目 (件数) を 2 にした例
@@ -403,7 +403,7 @@ def model_spec(kind: str, inputs: dict, vocabulary: int) -> dict:
 @pytest.mark.parametrize("kind", ["image", "text", "audio", "pointcloud"])
 def test_content_project(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声, 点群の分類の問題の設定から, 中身で学ぶ案内の雛形を書き出せ,
+    画像, 文, 音声, 点群の分類の問題の設定から, 中身で学ぶ案内のテンプレートを書き出せ,
     案内どおりにデータセットを書き出せることを確かめる関数
 
     Parameters
@@ -449,7 +449,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     assert "dataset.features" not in script
     assert "tuple(x_train.shape[1:])" in script
     assert "入れたデータが 1 件の中身で学ぶ画像, 文, 音声か点群" in script
-    assert "答えて雛形を書き出し直すと" not in script
+    assert "答えてテンプレートを書き出し直すと" not in script
     assert "evaluation.current" in script and "save_reported" not in script
     hint = "8 の「今のやり方 (人の目視や今の仕組み) で、accuracy はいくつですか (分かれば)」"
     assert hint in readme and "BASELINE_REASON = (" in script
@@ -463,7 +463,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
     )
     assert config["trainer"]["monitor"] == "valid/accuracy"
 
-    # 雛形のレシピ (文は vocabulary, 音声は fix_length を足す) で書き出せ,
+    # テンプレートのレシピ (文は vocabulary, 音声は fix_length を足す) で書き出せ,
     # 入力の形が案内どおり
     inputs = export(problem, project, kind)
     assert inputs["outputs"] == 2
@@ -487,7 +487,7 @@ def test_content_project(tmp_path: Path, kind: str) -> None:
 def test_content_reported(tmp_path: Path, kind: str) -> None:
     """
     画像, 文, 音声, 点群と, 文の列だけを学習に使う表で, 今のやり方での指標
-    の値を問い, 答えれば雛形がテスト用の
+    の値を問い, 答えればテンプレートがテスト用の
     値と並べることを確かめる関数
 
     Parameters
@@ -650,7 +650,7 @@ def test_content_predict_log(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["image", "text", "audio", "pointcloud"])
 def test_content_training(tmp_path: Path, kind: str) -> None:
     """
-    画像, 文, 音声, 点群の分類の雛形で案内どおりに学習し, 推論パッケージの確認が
+    画像, 文, 音声, 点群の分類のテンプレートで案内どおりに学習し, 推論パッケージの確認が
     学習の記録と合うことを確かめる関数 (PyTorch と段階のライブラリが無け
     れば飛ばす)
 
@@ -679,7 +679,7 @@ def test_content_training(tmp_path: Path, kind: str) -> None:
     place = Path(record_project(problem, project)["project"]["model_spec"])
     spec = model_spec(kind, inputs, vocabulary)
     if kind == "pointcloud":
-        # 雛形はモデルの作成・選定の段階と同じく ML-ModelControl で保存する
+        # テンプレートはモデルの作成・選定の段階と同じく ML-ModelControl で保存する
         # (書ける最も低いバージョンにそろう)
         pytest.importorskip("ml_modelcontrol").dump_spec(spec, place)
     else:
@@ -880,7 +880,7 @@ def test_content_loaders() -> None:
 def test_text_table_kind(tmp_path: Path) -> None:
     """
     文の列を持つ表は, 学習に使ってよい列が文の列 1 つだけのときに文とし,
-    問い, 受け渡し, 雛形が同じ答えを見ることを確かめる関数
+    問い, 受け渡し, テンプレートが同じ答えを見ることを確かめる関数
 
     Parameters
     ----------
@@ -907,7 +907,7 @@ def test_text_table_kind(tmp_path: Path) -> None:
         assert {item["id"]: item["applies"]
                 for item in questions(other)}[key] is False
 
-    # 雛形は答えた値を判定の相手にし, 学ぶのは 1 件の文の中身と書く
+    # テンプレートは答えた値を判定の相手にし, 学ぶのは 1 件の文の中身と書く
     problem = answer(problem, key, 0.8)
     project = tmp_path / "project"
     make_project(problem, project)

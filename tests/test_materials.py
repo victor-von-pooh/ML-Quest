@@ -31,7 +31,7 @@ from test_contract import problem_of
 COUNT = 40
 TRAINING = ("torch", "ml_found", "ml_modelcontrol", "ml_inference")
 
-# 足す材料
+# 足す入力データ
 COLUMNS = {"name": "columns", "kind": "table", "columns": ["price"]}
 WORDS = [{"op": "vocabulary", "length": 6}]
 TEXT = {"name": "text", "kind": "text", "column": "description",
@@ -39,7 +39,7 @@ TEXT = {"name": "text", "kind": "text", "column": "description",
 PHOTO = {"name": "photo", "kind": "image", "column": "file_name",
          "item_steps": []}
 
-# 材料の組ごとの, 先頭の材料の種類と足す材料
+# 入力データの組ごとの, 先頭の入力データの種類と足す入力データ
 CASES = {
     "photo_columns": ("image", [COLUMNS]),
     "photo_text": ("image", [TEXT]),
@@ -132,7 +132,7 @@ def goods_problem(root: Path, kind: str, answers: dict) -> dict:
     root: Path
         データを置く場所
     kind: str
-        先頭の材料の種類 (image は写真のフォルダ, text と table は表の
+        先頭の入力データの種類 (image は写真のフォルダ, text と table は表の
         ファイル)
     answers: dict
         問いの識別子から答え
@@ -160,21 +160,21 @@ def goods_problem(root: Path, kind: str, answers: dict) -> dict:
 
 def with_materials(problem: dict, kind: str, materials: list) -> dict:
     """
-    雛形のレシピに材料を足して, 問題の設定に反映する関数
+    テンプレートのレシピに入力データを足して, 問題の設定に反映する関数
 
     Parameters
     ----------
     problem: dict
         問題の設定
     kind: str
-        先頭の材料の種類
+        先頭の入力データの種類
     materials: list
-        足す材料
+        足す入力データ
 
     Returns
     ----------
     problem: dict
-        材料を足したレシピを持つ問題の設定
+        入力データを足したレシピを持つ問題の設定
     """
     # 画像のフォルダの表の値は文字で読まれるので, 先に数にする
     recipe = recipe_from(problem)["recipe"]
@@ -265,7 +265,7 @@ def shelves_problem(table: Path, **options: Any) -> dict:
 
 def joined_spec(inputs: list, outputs: int) -> dict:
     """
-    材料ごとの枝をつないで答えるモデルの定義を作る関数
+    入力データごとの枝をつないで答えるモデルの定義を作る関数
 
     Parameters
     ----------
@@ -277,7 +277,7 @@ def joined_spec(inputs: list, outputs: int) -> dict:
     Returns
     ----------
     spec: dict
-        ML-ModelControl の定義 (入力はデータセットの材料と逆の順に書く.
+        ML-ModelControl の定義 (入力はデータセットの入力データと逆の順に書く.
         名前で渡すので, 順は問わないことを確かめるため)
     """
     nodes: dict[str, dict] = {}
@@ -321,16 +321,16 @@ def prepared_project(
     root: Path, kind: str, materials: list, answers: dict, outputs: int
 ) -> tuple[Path, dict, Path]:
     """
-    材料を足した問題のプロジェクトと, データセットとモデルの定義を置く関数
+    入力データを足した問題のプロジェクトと, データセットとモデルの定義を置く関数
 
     Parameters
     ----------
     root: Path
         一時ディレクトリ
     kind: str
-        先頭の材料の種類
+        先頭の入力データの種類
     materials: list
-        足す材料
+        足す入力データ
     answers: dict
         問いの識別子から答え
     outputs: int
@@ -419,7 +419,7 @@ def trained_run(project: Path) -> Path:
 @pytest.mark.parametrize("case", list(CASES))
 def test_materials_training(tmp_path: Path, case: str, task: str) -> None:
     """
-    種類の違う材料の組を学習し, 推論パッケージが元のデータから出す予測が,
+    種類の違う入力データの組を学習し, 推論パッケージが元のデータから出す予測が,
     学習したモデルにデータセットを渡した予測と 1 件ずつ一致することを確かめる
     関数
 
@@ -428,7 +428,7 @@ def test_materials_training(tmp_path: Path, case: str, task: str) -> None:
     tmp_path: Path
         一時ディレクトリ
     case: str
-        材料の組の名前
+        入力データの組の名前
     task: str
         タスク
 
@@ -456,7 +456,7 @@ def test_materials_training(tmp_path: Path, case: str, task: str) -> None:
     result = inference.predict(run / "inference", source)
     assert (result["status"] == "ok").all()
 
-    # 学習したモデルに, 材料を名前で渡した予測. 値段は 1 件ずつ違うので,
+    # 学習したモデルに, 入力データを名前で渡した予測. 値段は 1 件ずつ違うので,
     # 標準化した値段で件を合わせる
     model = modelcontrol.build_model(spec)
     model.load_state_dict(torch.load(run / "final_model.pt",
@@ -520,7 +520,7 @@ def test_materials_evaluations(tmp_path: Path, form: str) -> None:
 @pytest.mark.parametrize("method", ["partial", "finetune"])
 def test_materials_finetune(tmp_path: Path, method: str) -> None:
     """
-    写真に表の列を足し, 既製の重みを元に一部か全体を微調整する分類で, 頭だけ
+    写真に表の列を足し, 学習済みの重みを元に一部か全体を微調整する分類で, 頭だけ
     学習したモデルとの比べまで止まらずに終わることを確かめる関数
 
     Parameters
@@ -542,7 +542,7 @@ def test_materials_finetune(tmp_path: Path, method: str) -> None:
         {**TASKS["classification"], "ml.parts.0.method": method}, 2
     )
 
-    # 既製の重みの代わりに, 写真を受ける畳み込みの重みを保存して定義で読む
+    # 学習済みの重みの代わりに, 写真を受ける畳み込みの重みを保存して定義で読む
     params = {"in_channels": 3, "out_channels": 3, "kernel_size": 3,
               "padding": 1}
     torch.save(torch.nn.Conv2d(**params).state_dict(),
@@ -558,7 +558,7 @@ def test_materials_finetune(tmp_path: Path, method: str) -> None:
     )
     run = trained_run(project)
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "既製の重みを読むノード: conv" in log
+    assert "学習済みの重みを読むノード: conv" in log
     assert ("学習する所: nodes.conv\n" in log) == (method == "partial")
     assert "本体の出力は 1 度だけ求めて使い回しました" in log
 
@@ -596,7 +596,7 @@ def test_materials_table_photo(tmp_path: Path) -> None:
     names = {path.name for path in (run / "evaluations").glob("*.json")}
     assert {"decision_test.json", "baseline_test.json"} <= names
     log = (run / "train.log").read_text(encoding="utf-8")
-    assert "材料ごとの 1 件の形: x (1,), photo (3, 8, 8)" in log
+    assert "入力データごとの 1 件の形: x (1,), photo (3, 8, 8)" in log
 
 
 def sounds_project(root: Path, rates: dict) -> tuple[Path, Any]:
@@ -669,7 +669,7 @@ def sounds_project(root: Path, rates: dict) -> tuple[Path, Any]:
 
 def test_sound_rates_by_material(tmp_path: Path) -> None:
     """
-    音声の材料が 2 つあれば, 部品の受け取る周波数を, つながる材料の手順と
+    音声の入力データが 2 つあれば, 部品の受け取る周波数を, つながる入力データの手順と
     比べることを確かめる関数
 
     Parameters
@@ -690,7 +690,7 @@ def test_sound_rates_by_material(tmp_path: Path) -> None:
 
     def told(**wanted: int) -> tuple[Any, list]:
         """部品の周波数を書いた定義で比べ, 止める文と残す文を返す関数"""
-        # 定義の入力は, データセットの材料と逆の順に書く
+        # 定義の入力は, データセットの入力データと逆の順に書く
         nodes = {f"{name}_body": {
             "unit": "hf.PretrainedLayer", "inputs": {"input_values": name},
             "params": {"model_name": "someone/speech", "sampling_rate": rate},
@@ -705,7 +705,7 @@ def test_sound_rates_by_material(tmp_path: Path) -> None:
 
         return problem, list(script.METHOD_NOTES)
 
-    # 合っていれば何も言わない. 違えば, その材料の周波数で伝える
+    # 合っていれば何も言わない. 違えば, その入力データの周波数で伝える
     assert told(near=16000, far=8000) == (None, [])
     for wanted, name, rates in (
         ({"near": 16000, "far": 16000}, "far", (8000, 16000)),
@@ -715,7 +715,7 @@ def test_sound_rates_by_material(tmp_path: Path) -> None:
         assert f"データセットの音声は {rates[0]} Hz" in problem and not notes
         assert f"ノード {name}_body は {rates[1]} Hz" in problem
 
-    # そろえる手順の無い材料だけを, 確かめられないと伝える
+    # そろえる手順の無い入力データだけを, 確かめられないと伝える
     problem, notes = told(near=16000, raw=16000)
     assert problem is None and len(notes) == 1 and "raw_body" in notes[0]
 
@@ -865,15 +865,15 @@ def test_materials_photo_origin(tmp_path: Path) -> None:
 }])
 def test_materials_columns_used(tmp_path: Path, material: dict) -> None:
     """
-    使ってはいけない列と分からない列を材料に選ぶと, 手順で落としていても
-    食い違いとして伝え, 「削除する」で材料からも外すことを確かめる関数
+    使ってはいけない列と分からない列を入力データに選ぶと, 手順で落としていても
+    食い違いとして伝え, 「削除する」で入力データからも外すことを確かめる関数
 
     Parameters
     ----------
     tmp_path: Path
         一時ディレクトリ
     material: dict
-        足す材料
+        足す入力データ
 
     Returns
     ----------
@@ -890,9 +890,9 @@ def test_materials_columns_used(tmp_path: Path, material: dict) -> None:
     conflicts = [item for item in apply_recipe(banned, recipe)["conflicts"]
                  if item["id"] == "information.forbidden"]
     assert [item["level"] for item in conflicts] == ["error"]
-    assert f"{column} は足した材料にも選んでいる" in conflicts[0]["message"]
+    assert f"{column} は足した入力データにも選んでいる" in conflicts[0]["message"]
 
-    # 分からない列. 削除すると, 材料からも外れる
+    # 分からない列. 削除すると, 入力データからも外れる
     unknown = answer(problem, "information.unknown", [column])
     result = apply_recipe(unknown, recipe)
     assert column in [item["column"] for item in result["choices"]]
@@ -906,7 +906,7 @@ def test_materials_columns_used(tmp_path: Path, material: dict) -> None:
     again = apply_recipe(settled, left)
     assert column not in [item["column"] for item in again["choices"]]
 
-    # 分かる列に移せば, 材料のまま使う
+    # 分かる列に移せば, 入力データのまま使う
     kept = resolve_choice(result["problem"], column, "known")
     assert get_value(kept, "data.recipe")["materials"] == [material]
     assert column in kept["information"]["known"]
@@ -914,7 +914,7 @@ def test_materials_columns_used(tmp_path: Path, material: dict) -> None:
 
 def test_materials_features() -> None:
     """
-    既製の tokenizer をかけた材料を足したときも, 学習に要る機能に
+    学習済みの tokenizer をかけた入力データを足したときも, 学習に要る機能に
     huggingface が入ることを確かめる関数
 
     Parameters
@@ -938,7 +938,7 @@ def test_materials_features() -> None:
 ])
 def test_materials_script(tmp_path: Path, task: str, method: str) -> None:
     """
-    材料を足したときだけ, 材料の組を受け取る学習のコードになり, 配列が 1 つ
+    入力データを足したときだけ, 入力データの組を受け取る学習のコードになり, 配列が 1 つ
     のつもりの書き方が残らないことを確かめる関数
 
     Parameters
@@ -983,9 +983,9 @@ def test_outdated_code(tmp_path: Path, kind: str, sets: list) -> None:
     tmp_path: Path
         一時ディレクトリ
     kind: str
-        先頭の材料の種類
+        先頭の入力データの種類
     sets: list
-        足す材料の組
+        足す入力データの組
 
     Returns
     ----------
@@ -993,7 +993,7 @@ def test_outdated_code(tmp_path: Path, kind: str, sets: list) -> None:
     """
     plain = goods_problem(tmp_path, kind, TASKS["classification"])
     problems = [plain, *(with_materials(plain, kind, item) for item in sets)]
-    # 材料を足さずに反映したレシピ
+    # 入力データを足さずに反映したレシピ
     problems.append(apply_recipe(
         plain, recipe_from(plain)["recipe"]
     )["problem"])
@@ -1011,7 +1011,7 @@ def test_outdated_code(tmp_path: Path, kind: str, sets: list) -> None:
             assert outdated_code(before, problem) == reason
     assert outdated_code(written[0][0], problems[1]) == OUTDATED_MATERIALS
 
-    # 答えが変わっていれば, 材料よりも先に伝える
+    # 答えが変わっていれば, 入力データよりも先に伝える
     changed = answer(problems[1], "ml.parts.0.positive", "no")
     assert outdated_code(written[0][0], changed) == OUTDATED_ANSWERS
     assert outdated_code(written[1][0], changed) == OUTDATED_ANSWERS
@@ -1030,7 +1030,7 @@ def test_outdated_code_of_parts() -> None:
     ----------
     None
     """
-    # 同じ材料の違いでも, 式で組み立てない問題では古いと答える
+    # 同じ入力データの違いでも, 式で組み立てない問題では古いと答える
     added = {"data": {"recipe": {"materials": [COLUMNS]}}}
     problem = example_problem("総菜を作る量")
     assert outdated_code(problem, {**problem, **added}) == OUTDATED_MATERIALS
@@ -1045,8 +1045,8 @@ def test_outdated_code_of_parts() -> None:
 
 def test_materials_readme(tmp_path: Path) -> None:
     """
-    README が, 足した材料の列と, モデルの入力の名前を案内することを確かめる
-    関数. 材料が 1 つなら, 入力 1 つのモデルの案内のまま
+    README が, 足した入力データの列と, モデルの入力の名前を案内することを確かめる
+    関数. 入力データが 1 つなら, 入力 1 つのモデルの案内のまま
 
     Parameters
     ----------
@@ -1066,7 +1066,7 @@ def test_materials_readme(tmp_path: Path) -> None:
     make_project(with_materials(problem, "image", [COLUMNS, TEXT]),
                  tmp_path / "several", accept_errors=True)
     text = (tmp_path / "several" / "README.md").read_text(encoding="utf-8")
-    assert "材料ごとの入力と出力 1 つのモデル" in text
+    assert "入力データごとの入力と出力 1 つのモデル" in text
     assert "`columns` (表の列 `price`), `text` (文の列 `description`)" in text
     assert "`x` (画像), `columns` (表の列), `text` (文)" in text
     assert "`num_embeddings` は, `model_inputs` の `inputs` の" in text
@@ -1075,7 +1075,7 @@ def test_materials_readme(tmp_path: Path) -> None:
 
 def test_materials_readme_columns(tmp_path: Path) -> None:
     """
-    README の学習に使わない列に, 材料に選んだ列を書かず, 既製の重みを元にする
+    README の学習に使わない列に, 入力データに選んだ列を書かず, 学習済みの重みを元にする
     ときは同梱の例に入力を足すことを案内することを確かめる関数
 
     Parameters
@@ -1134,7 +1134,7 @@ def test_materials_uncompared(tmp_path: Path) -> None:
 
 def test_materials_stopped(tmp_path: Path) -> None:
     """
-    定義の入力の名前が材料の名前と違うときと, データセットの材料が 1 つの
+    定義の入力の名前が入力データの名前と違うときと, データセットの入力データが 1 つの
     ときは, 学習の前に直し方を示して止まることを確かめる関数
 
     Parameters
@@ -1161,7 +1161,7 @@ def test_materials_stopped(tmp_path: Path) -> None:
     assert done.returncode == 1 and "['price', 'x']" in done.stdout
     assert "['columns', 'x']" in done.stdout
 
-    # 材料を足さずに書き出し直したデータセット
+    # 入力データを足さずに書き出し直したデータセット
     recipe = yaml.safe_load((project / "problem.yaml")
                             .read_text(encoding="utf-8"))["data"]["recipe"]
     del recipe["materials"]
@@ -1169,13 +1169,13 @@ def test_materials_stopped(tmp_path: Path) -> None:
     eda.export_dataset(eda.load_data(source, loader="image_folder"), recipe,
                        project / "outputs" / "dataset", overwrite=True)
     done = run_train(project)
-    assert done.returncode == 1 and "材料が 1 つだけ" in done.stdout
+    assert done.returncode == 1 and "入力データが 1 つだけ" in done.stdout
     assert not list((project / "outputs").glob("*/*/*/run.json"))
 
 
 def test_materials_refused(tmp_path: Path) -> None:
     """
-    値やクラスを当てない問題 (部品を組む学習のコード) では, 材料を足した
+    値やクラスを当てない問題 (部品を組む学習のコード) では, 入力データを足した
     レシピのプロジェクトを書き出さないことを確かめる関数
 
     Parameters

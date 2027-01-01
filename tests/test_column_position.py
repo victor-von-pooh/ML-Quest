@@ -250,7 +250,7 @@ def test_column_position_trains(
     tmp_path: Path, metric: str, kind: str
 ) -> None:
     """
-    座標の列 x, y を当てる雛形を書き出して 1 エポック学習し, 位置の指標を
+    座標の列 x, y を当てるテンプレートを書き出して 1 エポック学習し, 位置の指標を
     記録して, 推論パッケージの出力の形が座標になることを確かめる関数
     (PyTorch と段階のライブラリが無ければ飛ばす)
 

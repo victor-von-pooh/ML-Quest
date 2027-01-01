@@ -15,7 +15,7 @@ WHISPER = {"op": "pretrained_feature_extractor",
 
 def test_audio_example_is_partial_classification() -> None:
     """
-    既製の重みを元に学ぶ音声の分類の見本が, 一部の微調整の 10 クラスの
+    学習済みの重みを元に学ぶ音声の分類の見本が, 一部の微調整の 10 クラスの
     分類で, 開いた直後から音声の問題になり, 確認に error を出さずに渡せる
     ことを確かめる関数
 
@@ -70,7 +70,7 @@ def test_audio_example_recommends_whisper(tmp_path: Path) -> None:
     assert [step["op"] for step in steps[:-1]] == ["resample",
                                                    "mix_channels"]
 
-    # 書き出した雛形は transformers を要る
+    # 書き出したテンプレートは transformers を要る
     project = tmp_path / "project"
     make_project(problem, project)
     config = yaml.safe_load((project / "configs/default/train.yaml")

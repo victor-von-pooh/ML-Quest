@@ -20,7 +20,7 @@ TABLE_HEAD = '''"""
 
 ML-EDA の表のデータセットで, 条件の無い拡散のモデル (数の列を標準化し,
 種類の列をワンホットにした行にノイズを加え, 加えたノイズを当てる) を学び,
-元の表に似た行を作る雛形なので, 目印 (TODO) の所を書き足す
+元の表に似た行を作るテンプレートなので, 目印 (TODO) の所を書き足す
 """
 import json
 import math
@@ -1072,7 +1072,7 @@ def origin_error() -> Optional[str]:
     message = None
     if ORIGIN_TYPE not in getattr(found_task, "ORIGIN_TYPES", ()):
         message = (
-            f"この雛形は正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
+            f"このテンプレートは正解の出どころ {ORIGIN_TYPE} がある ML-Found が"
             "必要です. ML-Found を git の main に上げてから学習し直して"
             "ください"
         )
@@ -1306,7 +1306,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-TABLE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+TABLE_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1455,7 +1455,7 @@ def table_readme(
     # 筋道の要約
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (ML-EDA の表のデータセットで, "
+             "ML-Found の学習のプロジェクトのテンプレート (ML-EDA の表のデータセットで, "
              "条件の無い拡散のモデルを学び, 元の表に似た行を作る).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
@@ -1469,7 +1469,7 @@ def table_readme(
         "示して止まる. ML-ModelControl と ML-Inference は定義を置くと使う)."
         + origin_note, "",
         "1. **データの分析** (ML-EDA): 表のファイルを ML-EDA で"
-        "読み, 目的変数の無いレシピ (`task: none`. `recipe_from` の雛形) で"
+        "読み, 目的変数の無いレシピ (`task: none`. `recipe_from` のテンプレート) で"
         "このフォルダの `" + dataset + "` に書き出す. 検証用の分割は"
         "必ず作る. 書き出した列を全て作るので, ID のような列 (行ごとに違う"
         "値) と作らない列は `drop_columns` で削除し, 欠損は `impute` (埋める)"

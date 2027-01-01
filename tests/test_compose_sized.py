@@ -260,7 +260,7 @@ def test_unknown_sizes_are_told_with_the_rest() -> None:
     公開の文のモデルのように, 大きさが行だけでは分からない値では, -1 の書き方を伝え
     る. そのとおりに書くと読める
     """
-    rows = ("f: 既製のモデル sentence-transformers/all-MiniLM-L6-v2\n"
+    rows = ("f: 学習済みのモデル sentence-transformers/all-MiniLM-L6-v2\n"
             "W: 求める 96\n形 = reshape(f(text), {}, 4, 96) @ W")
     faults, fixed = (read_written({
         "names": rows.format(count), "terms": "a: mean(形^2)",

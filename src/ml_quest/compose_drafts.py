@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる式の例. 言語モデルの調整の例
-# (compose_language_drafts), 動き方を決める課題の例 (compose_motion_drafts), 次の時
+# (compose_language_drafts), 方策を決める課題の例 (compose_motion_drafts), 次の時
 # 刻の場を予測する課題の例 (compose_field_drafts), 1 件に 2 種類以上の配列を使う課題
 # の例 (compose_set_drafts), 画像などと一緒に置いた表の列を求める課題の例
 # (compose_beside_drafts), 写真から 3D の形を作る課題の例 (compose_cloud_drafts), 点
@@ -40,7 +40,7 @@ def example_of(
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
         いるか (言語モデルの調整の例だけが使う)
     columns: Union[Columns, Pictures, None] = None
-        ロボットの実演の記録の列 (動き方を決める課題の例だけが使う)
+        ロボットの実演の記録の列 (方策を決める課題の例だけが使う)
     runs: Optional[Runs] = None
         計算ごとに並べた配列の名前 (次の時刻の場を予測する課題の例だけが使う)
     sets: Optional[Sets] = None

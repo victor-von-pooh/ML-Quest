@@ -138,7 +138,7 @@ PAIR_FINDINGS = {"paired_missing", "paired_extra", "paired_shapes",
 # 組の相手の形か周波数がそろっていない気付きと, その文のうち, 手順を足すように伝える
 # 所. 手順はレシピの下書きに入れるので, 替える
 UNEVEN_FINDINGS = {"paired_shapes", "paired_rates"}
-MATERIAL_ADVICE = re.compile(r"(?:材料 \S+ の )?1 件ごとの前処理に.*$")
+MATERIAL_ADVICE = re.compile(r"(?:入力データ \S+ の )?1 件ごとの前処理に.*$")
 DRAFT_TEXT = "そろえる手順は、データの分析の下書きに入ります。"
 
 # 何回目の記録かを数えて列に入れたという ML-EDA の文の, 分割の選び方の案内. 分け方は
@@ -810,7 +810,7 @@ def missing_depth_of(data: Any) -> Optional[int]:
     """
     入れた撮影のうち, 深度の画像が 1 枚も無いものを数える関数
 
-    写真からカメラの位置だけを求めた撮影も読めるので, 深度を入力に使う雛形で
+    写真からカメラの位置だけを求めた撮影も読めるので, 深度を入力に使うテンプレートで
     学べるかを, データを入れたときに見分ける
 
     Parameters
@@ -2368,7 +2368,7 @@ def needs_arrays(problem: dict) -> bool:
     Returns
     ----------
     arrays: bool
-        正解の種類か材料の答えが, 数値の配列なら True
+        正解の種類か入力データの答えが, 数値の配列なら True
     """
     # 1 件が 1 次元の配列も表でなく配列として読むので, 答えだけで決める
     materials = active_value(problem, f"{PART}.materials")
@@ -2560,7 +2560,7 @@ def array_loader(
     入力か正解が数値の配列の課題で, 数値の配列として読める読み込みを返す関数
 
     1 件が 1 次元の配列だと, 件を並べた配列は表と同じ 2 次元になり, ML-EDA
-    の推定は表の読み込みを先にする. 正解の種類か材料の答えで見分ける
+    の推定は表の読み込みを先にする. 正解の種類か入力データの答えで見分ける
 
     Parameters
     ----------
@@ -3213,7 +3213,7 @@ def suggestions_of(
                 f"{cause}は除く)"
             ))
 
-    # タスク (まだ答えていない場合だけ) と当たりのクラス
+    # タスク (まだ答えていない場合だけ) と陽性クラス
     if target and target in columns and not task:
         guess = (profiled.get("target") or {}).get("task")
         if guess == "regression" and data.kind == "timeseries":
@@ -3648,7 +3648,7 @@ def data_findings(
     if counted:
         found.append(finding("warning", f"{PART}.compose.names", counted))
 
-    # 目的の列と当たりのクラス (全ての値で, 数は数として比べる)
+    # 目的の列と陽性クラス (全ての値で, 数は数として比べる)
     target = active_value(problem, f"{PART}.target.column")
     positive = active_value(problem, f"{PART}.positive")
     if target and target not in columns:
@@ -3665,7 +3665,7 @@ def data_findings(
         if matched_value(positive, values) is None:
             found.append(finding(
                 "warning", f"{PART}.positive",
-                f"当たりのクラス {positive} が目的変数 {target} の値に"
+                f"陽性クラス {positive} が目的変数 {target} の値に"
                 f"ありません (値: {'、'.join(values[:10])})。このままでは、"
                 "学習を始めるときに止まります。値の中から選び直してください "
                 "(前処理の「条件で列を作る」で付ける名前なら、このままで"
@@ -3705,7 +3705,7 @@ def data_findings(
                 "なら使ってよい)"
             ))
 
-    # 材料を答える前に入れた 1 次元の配列は, 表として読まれている (正解も数値
+    # 入力データを答える前に入れた 1 次元の配列は, 表として読まれている (正解も数値
     # の配列の課題では, 書き出せない理由の文が入れ直し方を伝える)
     source = data_location(problem)
     if (
@@ -3716,7 +3716,7 @@ def data_findings(
         found.append(finding(
             "warning", "data.source",
             "入れたデータを表として読んでいます。1 件が 1 つの波形や計測の"
-            "配列なら、同じデータを入れ直してください。答えた材料に合わせて、"
+            "配列なら、同じデータを入れ直してください。答えた入力データに合わせて、"
             "数値の配列として読み直します"
         ))
 
@@ -4317,7 +4317,7 @@ def number_text(name: str) -> Optional[str]:
 
 def matched_value(answer: Any, values: list[str]) -> Optional[str]:
     """
-    当たりのクラスの答えと同じ値を, 目的の列の値から選ぶ関数
+    陽性クラスの答えと同じ値を, 目的の列の値から選ぶ関数
 
     学習のスクリプトの matched_name と同じ決まり (同じ文字が無ければ, 数と
     して同じもの (1 と 1.0, 全角の数字). 01 と 1 は, 値に 0 で始まる番号が
@@ -4326,7 +4326,7 @@ def matched_value(answer: Any, values: list[str]) -> Optional[str]:
     Parameters
     ----------
     answer: Any
-        当たりのクラスの答え
+        陽性クラスの答え
     values: list[str]
         目的の列の値 (class_values)
 
@@ -4621,7 +4621,7 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
     ):
         reason = f"今のやり方の列 {current.get('column')} がデータにありません。"
     elif kind == "triage" and positive is None:
-        reason = ("振り分けの当たりのクラスが決まっていないので、今のやり方の"
+        reason = ("振り分けの陽性クラスが決まっていないので、今のやり方の"
                   "損は求めません。")
     elif kind not in ("quantity", "triage"):
         reason = "今のやり方の損を求められる行がありません。"
@@ -4644,12 +4644,11 @@ def loss_parts(problem: dict, data: Any) -> Optional[dict]:
             parts["excess"] = np.maximum(placed - y, 0)[keep]
             return parts
 
-        # 振り分け: 回したかの列と, 当たりか (読めない値は除く). 当たりの
-        # クラスが値に無いと, 当たりが 0 行の損になるので求めない
+        # 振り分け: 回したかの列と, 当たりか (読めない値は除く). 陽性クラスが値に無いと, 当たりが 0 行の損になるので求めない
         flags = acted(frame[current["column"]])
         value = matched_value(positive, class_values(frame[target]))
         if value is None:
-            return {"reason": f"当たりのクラス {positive} が目的変数 {target} "
+            return {"reason": f"陽性クラス {positive} が目的変数 {target} "
                               "の値に無いので、今のやり方の損は求めません。"}
         hit = frame[target].map(label_text) == value
         keep = (flags.notna() & frame[target].notna()).astype(bool)

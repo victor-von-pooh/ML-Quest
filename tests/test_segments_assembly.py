@@ -3,7 +3,7 @@
 型 assembly で書き出して学習するテスト
 
 小さな Wav2Vec2Model と feature extractor を手元に保存し (ネットワークを
-使わない), 合成の音声と区間の表でデータセットを書き出して, 既製の本体の
+使わない), 合成の音声と区間の表でデータセットを書き出して, 学習済みの本体の
 後ろに刻みごとの正規化と頭を置いた定義を 2 エポック学習する. 判定の表,
 推論パッケージの出力の設定, 推論パッケージで予測した区間が学習の
 スクリプトの予測と同じになることまでを見る
@@ -169,7 +169,7 @@ def fake_dataset(root: Path, splits: dict) -> SimpleNamespace:
 
 def save_tiny_wav2vec2(root: Path, transformers: object) -> Path:
     """
-    小さな Wav2Vec2Model と feature extractor を保存する関数 (既製の重みの
+    小さな Wav2Vec2Model と feature extractor を保存する関数 (学習済みの重みの
     代わり)
 
     Parameters
@@ -233,7 +233,7 @@ def test_segments_target_is_public() -> None:
 
 def test_segments_problem_is_assembly(tmp_path: Path) -> None:
     """
-    音声の時間の区間を出す問題が型 assembly になり, 受け渡し, 雛形の約束,
+    音声の時間の区間を出す問題が型 assembly になり, 受け渡し, テンプレートの約束,
     レシピの下書き, 書き出したファイルが部品の組に合うことを確かめる関数
 
     Parameters
@@ -258,7 +258,7 @@ def test_segments_problem_is_assembly(tmp_path: Path) -> None:
     assert stages["training"]["monitor"] == "valid/loss"
     assert stages["data"]["target"] == "segments"
 
-    # 雛形の約束 (音声の入力 1 つと, 刻みごとのクラスの logits. 戻し方と
+    # テンプレートの約束 (音声の入力 1 つと, 刻みごとのクラスの logits. 戻し方と
     # 手順は無く, 入力にそろう)
     contract = model_contract(problem)
     assert contract is not None
@@ -272,7 +272,7 @@ def test_segments_problem_is_assembly(tmp_path: Path) -> None:
             "outputs": {"logits": "head"}}
     assert check_model_contract(problem, spec) == []
 
-    # レシピの下書き (区間を刻みにする手順と, 既製のモデルの特徴の抽出で
+    # レシピの下書き (区間を刻みにする手順と, 学習済みのモデルの特徴の抽出で
     # 長さをそろえる前処理)
     start = recipe_from(problem)
     recipe = start["recipe"]
@@ -568,8 +568,8 @@ def test_segments_before_rival_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    微調整の前の既製のモデルを相手にするかを, 区間のラベル (出力の部品の
-    state のクラス) と既製のモデルの id2label で決めることを確かめる関数
+    微調整の前の学習済みのモデルを相手にするかを, 区間のラベル (出力の部品の
+    state のクラス) と学習済みのモデルの id2label で決めることを確かめる関数
     (ライブラリが無ければ飛ばす)
 
     頭を作り直さない hf.AutoModelForAudioFrameClassification の重みで,
@@ -592,7 +592,7 @@ def test_segments_before_rival_labels(
     make_project(segments_problem(tmp_path), tmp_path / "project")
     script = load_script(tmp_path / "project", "segments_rival")
 
-    # 全てのパラメータが既製の重みを読むノードの中で, 作り直した層も無い
+    # 全てのパラメータが学習済みの重みを読むノードの中で, 作り直した層も無い
     # モデル. データセットのクラスは空 (区間のラベルは state にだけある)
     model = torch.nn.Module()
     model.nodes = torch.nn.ModuleDict({"backbone": torch.nn.Linear(2, 2)})
@@ -694,7 +694,7 @@ def test_segments_finetune_trains(
         "常に音声の全体を「low」の区間にするモデル",
     )
     head = next(row for row in rows if row["trivial_kind"] == "head")
-    assert head["trivial_name"].startswith("既製の特徴の上に頭だけ学習した"
+    assert head["trivial_name"].startswith("学習済みの特徴の上に頭だけ学習した"
                                            "モデル")
 
     # 判定の文は件ごとの誤った秒で比べる

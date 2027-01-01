@@ -28,7 +28,7 @@ MONITOR_NAMES = {
 
 # 方策のモデル (定義から組み立てた方策の頭と, 価値の関数)
 POLICY_MODEL = '''"""
-方策のモデル (ML-Quest が問題の設定から書き出した雛形)
+方策のモデル (ML-Quest が問題の設定から書き出したテンプレート)
 
 方策の頭 (観測から行動のスコアか平均) は ML-ModelControl の定義 (config の
 model.spec) から train.py が組み立てて渡す. このモデルは学習だけに使う価値の
@@ -158,9 +158,9 @@ class PolicyNet(nn.Module):
         return values
 '''
 
-# 自作の環境の雛形 (環境の登録名を答えていない場合)
+# 自作の環境のテンプレート (環境の登録名を答えていない場合)
 POLICY_ENV = Template('''"""
-自作の環境の雛形 (ML-Quest が問題の設定から書き出した雛形)
+自作の環境のテンプレート (ML-Quest が問題の設定から書き出したテンプレート)
 
 問題の設定で Gymnasium の環境の登録名を答えていないので, train.py はこの
 ProjectEnv で方策を学ぶ. 今の中身は見本 (台の上の点を 0 に寄せる) で, 課題とは
@@ -348,7 +348,7 @@ POLICY_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
 Gymnasium の形の環境で, 観測から行動を続けて選ぶ方策を学び, 問題の設定の
-安全上の制約と一緒に書き出して, 安全上の制約を当てたまま環境で確かめる雛形なので, 目印
+安全上の制約と一緒に書き出して, 安全上の制約を当てたまま環境で確かめるテンプレートなので, 目印
 (TODO) の所を書き足す
 """
 import ast
@@ -1847,7 +1847,7 @@ TRY_SAMPLE = '''
   try_sample: false'''
 
 # config の基準 (ML-Found のプロジェクトの形)
-POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+POLICY_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -2094,7 +2094,7 @@ def policy_copy_script() -> str:
 
 def policy_env(stages: dict) -> Optional[str]:
     """
-    自作の環境の雛形を作る関数
+    自作の環境のテンプレートを作る関数
 
     Parameters
     ----------
@@ -2407,7 +2407,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
     names = {item["value"]: item["label"] for item in FALLBACKS}
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (Gymnasium の形の環境で方策を"
+             "ML-Found の学習のプロジェクトのテンプレート (Gymnasium の形の環境で方策を"
              "学び, 安全上の制約と一緒に書き出す).", "", "## 課題から行動まで", ""]
     lines += [f"- {one_line(sentence)}" for sentence in describe(problem)]
 
@@ -2417,7 +2417,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "nfig の `env.id`). 学習用, 検証用, 安全上の制約を付けた評価用に別々に作る"
         if policy["env_id"] else
         "1. **環境 (先に書き換える)**: 問題に Gymnasium の環境の登録名が無い"
-        "ので, 自作の環境の雛形 `env.py` (`ProjectEnv`. 目印 TODO) を書き"
+        "ので, 自作の環境のテンプレート `env.py` (`ProjectEnv`. 目印 TODO) を書き"
         "出した. 今の中身は見本 (台の上の点を真ん中に寄せるだけの環境) で, "
         "この課題とは関係が無い. `step` に見本の速さの式が残っていると, "
         "`python train.py` は学習を始めずに止まる. 観測と行動の空間, 初めの"

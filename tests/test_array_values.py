@@ -33,14 +33,14 @@ from test_support import formed_problem  # noqa: E402
 # 学習に要るライブラリ
 TRAINING = ("torch", "ml_eda", "ml_found", "ml_inference", "ml_modelcontrol")
 
-# 数値の配列を材料にする答えと, 出せるものの形
+# 数値の配列を入力データにする答えと, 出せるものの形
 MATERIALS = ("field", "signal", "wave")
 SHAPES = ("class", "value", "score", "distribution")
 
 # 合成のデータの件数
 ITEMS = 120
 
-# 学習まで通す組. 名前ごとに, 材料, 1 件の配列の形, 出すものの形, 正解の列
+# 学習まで通す組. 名前ごとに, 入力データ, 1 件の配列の形, 出すものの形, 正解の列
 # (2 つ目からはまとめて予測する列), 最良を選ぶ指標, 勧める例
 TRAINED_CASES = {
     "field_value": ("field", (2, 16, 16), "value", ["force"], "mae",
@@ -176,13 +176,13 @@ def test_arrays_give_one_answer(
     material: str, shape: str, clue: str
 ) -> None:
     """
-    数値の配列から値, クラス, スコア, 分布を出す課題で, 使える雛形がある
+    数値の配列から値, クラス, スコア, 分布を出す課題で, 使えるテンプレートがある
     ことを確かめる関数
 
     Parameters
     ----------
     material: str
-        材料
+        入力データ
     shape: str
         出すものの形
     clue: str
@@ -202,15 +202,15 @@ def test_arrays_give_one_answer(
                                   "foundation"])
 def test_array_answers_can_be_used_later(material: str, keep: str) -> None:
     """
-    残したいものが, 出力を使って自分で用意するものでも, 数値の配列から値を
-    出す雛形を使えて, 自分ですることを伝えることを確かめる関数
+    成果物が, 出力を使って自分で用意するものでも, 数値の配列から値を
+    出すテンプレートを使えて, 自分ですることを伝えることを確かめる関数
 
     Parameters
     ----------
     material: str
-        材料
+        入力データ
     keep: str
-        手元に残したいもの
+        成果物
 
     Returns
     ----------
@@ -228,13 +228,13 @@ def test_array_answers_can_be_used_later(material: str, keep: str) -> None:
 @pytest.mark.parametrize("shape", ["located", "text", "segments"])
 def test_arrays_do_not_give_other_shapes(material: str, shape: str) -> None:
     """
-    数値の配列から位置や文を出す課題では, 使える雛形があると答えないことを
+    数値の配列から位置や文を出す課題では, 使えるテンプレートがあると答えないことを
     確かめる関数
 
     Parameters
     ----------
     material: str
-        材料
+        入力データ
     shape: str
         出すものの形
 
@@ -320,7 +320,7 @@ def test_line_data_follows_material(
     tmp_path: Path, material: Optional[str], loader: str
 ) -> None:
     """
-    1 件が 1 次元の配列のファイルは表と同じ 2 次元の配列なので, 材料を波形
+    1 件が 1 次元の配列のファイルは表と同じ 2 次元の配列なので, 入力データを波形
     や場と答えていれば配列として読み, 答えていなければ表として読むことを
     確かめる関数
 
@@ -329,7 +329,7 @@ def test_line_data_follows_material(
     tmp_path: Path
         一時ディレクトリ
     material: Optional[str]
-        材料 (None は答えない)
+        入力データ (None は答えない)
     loader: str
         期待する読み込み
 
@@ -352,7 +352,7 @@ def test_early_line_data_is_told(
     tmp_path: Path, material: str, told: bool
 ) -> None:
     """
-    材料を答える前に入れて表として読まれた波形は, 入れ直すと配列として読む
+    入力データを答える前に入れて表として読まれた波形は, 入れ直すと配列として読む
     ことを伝え, 入れ直したら伝えないことを確かめる関数
 
     Parameters
@@ -360,7 +360,7 @@ def test_early_line_data_is_told(
     tmp_path: Path
         一時ディレクトリ
     material: str
-        後から答える材料
+        後から答える入力データ
     told: bool
         伝えるか
 

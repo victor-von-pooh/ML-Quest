@@ -40,7 +40,7 @@ METRIC_KEYS = ("metric", "metric_name", "column", "value", "trivial_value",
 # -log p などを numpy と PyTorch で数えたときの, 最後の桁のずれの許容の幅
 CLOSE = 1e-12
 
-# float32 で数えた今の雛形の値と比べるときの許容の幅 (相対)
+# float32 で数えた今のテンプレートの値と比べるときの許容の幅 (相対)
 FLOAT32 = 1e-6
 
 # float32 の丸めの幅 (machine epsilon)
@@ -201,13 +201,13 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
-# 仮の作り方の部品: 既製の重みを元に学ぶ (微調整の前のモデルの予測を, 学習
+# 仮の作り方の部品: 学習済みの重みを元に学ぶ (微調整の前のモデルの予測を, 学習
 # の前に骨の SavedCaller に控え, 判定の表の相手に足す)
 BASED_CODE = '''
 
 def check_method(spec: Path, path: Path, cfg: Any) -> Optional[str]:
-    # 定義の名前で既製の重みを読むかを確かめる
-    problem = None if spec.name != "none.yaml" else "既製の重みがありません"
+    # 定義の名前で学習済みの重みを読むかを確かめる
+    problem = None if spec.name != "none.yaml" else "学習済みの重みがありません"
     return problem
 
 
@@ -464,7 +464,7 @@ def assert_same(found: Any, expected: Any, relative: float) -> None:
     found: Any
         部品の組の値
     expected: Any
-        今の雛形の値
+        今のテンプレートの値
     relative: float
         数の相対の許容の幅 (絶対の幅は CLOSE)
 
@@ -480,7 +480,7 @@ def assert_same(found: Any, expected: Any, relative: float) -> None:
 
 def near_ties(model: Any, dataset: Any, column: Any, split: str) -> int:
     """
-    回帰で, 今の雛形の float32 の比べと float64 の比べで, 相手より小さいか
+    回帰で, 今のテンプレートの float32 の比べと float64 の比べで, 相手より小さいか
     大きいかが変わりうる行の数を数える関数
 
     幅は float32 の eps × (|正解| + |相手の値| + |予測|) の 4 倍 (標準化を
@@ -493,7 +493,7 @@ def near_ties(model: Any, dataset: Any, column: Any, split: str) -> int:
     dataset: Any
         ML-EDA のデータセット
     column: Any
-        今の雛形の学習のスクリプトのモジュール
+        今のテンプレートの学習のスクリプトのモジュール
     split: str
         判定に使う分割
 
@@ -503,7 +503,7 @@ def near_ties(model: Any, dataset: Any, column: Any, split: str) -> int:
         学習用の平均値, 中央値, 最頻値の相手のどれかで, 絶対誤差 (正解の
         列が複数なら列の平均) の差が幅に入る行の数
     """
-    # 今の雛形と同じ float32 の予測
+    # 今のテンプレートと同じ float32 の予測
     import torch
 
     _, y_train = dataset.tensors("train")
@@ -537,7 +537,7 @@ def near_ties(model: Any, dataset: Any, column: Any, split: str) -> int:
 
 def trained_column(cache: dict, task: str, variant: str) -> tuple[Path, Path]:
     """
-    今の column の雛形を書き出して短く学習した学習のプロジェクトを, タスク
+    今の column のテンプレートを書き出して短く学習した学習のプロジェクトを, タスク
     と問題の形ごとに 1 度だけ作る関数
 
     Parameters
@@ -595,7 +595,7 @@ def copy_inputs(trained: Path, project: Path) -> None:
 
 def write_project(problem: dict, project: Path, outputs: Any) -> None:
     """
-    部品の組で書き出し, 今の雛形のテストと同じデータセットと全結合 1 層の
+    部品の組で書き出し, 今のテンプレートのテストと同じデータセットと全結合 1 層の
     定義を置く関数
 
     Parameters
@@ -743,7 +743,7 @@ def composed_module(
 @pytest.fixture(scope="module")
 def column_cache(tmp_path_factory: pytest.TempPathFactory) -> dict:
     """
-    タスクごとに学習した今の雛形のプロジェクトを持つ辞書を返す関数
+    タスクごとに学習した今のテンプレートのプロジェクトを持つ辞書を返す関数
 
     Parameters
     ----------
@@ -878,7 +878,7 @@ def test_port_names() -> None:
 @pytest.mark.parametrize("method", ["head", "partial", "finetune"])
 def test_head_rival_outputs(method: str) -> None:
     """
-    部品の組の学習のスクリプトが, 頭だけ学習したモデルを, 今の雛形と同じく
+    部品の組の学習のスクリプトが, 頭だけ学習したモデルを, 今のテンプレートと同じく
     分類 (出力の部品がクラス) で作り方が一部か全体の微調整のときに作り,
     回帰 (出力の部品が値) では作らないことを, コードを動かさずに確かめる
     関数 (時間の区間でも作ることは test_segments_assembly で確かめる)
@@ -960,7 +960,7 @@ def test_missing_part(tmp_path: Path) -> None:
                        match="枠 column の出力の部品「値」は指標 r2"):
         assembly_script(problem, stages)
 
-    # 作り方の部品が無い作り方 (どの部品も受け持たない値) と, 既製の重みを
+    # 作り方の部品が無い作り方 (どの部品も受け持たない値) と, 学習済みの重みを
     # 元に学ぶ作り方の部品
     unknown = copy.deepcopy(problem)
     unknown["ml"]["parts"][0]["method"] = "仮"
@@ -1002,7 +1002,7 @@ def test_same_as_column(
 ) -> None:
     """
     同じ問題, データセット, 重みで, 部品の組の学習のスクリプトが今の column
-    の雛形と同じ判定の表, 列ごとのずれの表, 見逃しと空振りの表を書くことを
+    のテンプレートと同じ判定の表, 列ごとのずれの表, 見逃しと空振りの表を書くことを
     確かめる関数
 
     Parameters
@@ -1010,7 +1010,7 @@ def test_same_as_column(
     tmp_path: Path
         pytest の一時ディレクトリ
     column_cache: dict
-        タスクと問題の形ごとに学習した今の雛形のプロジェクト
+        タスクと問題の形ごとに学習した今のテンプレートのプロジェクト
     task: str
         classification か regression
     metric: str
@@ -1022,7 +1022,7 @@ def test_same_as_column(
     ----------
     None
     """
-    # 今の雛形を 1 度だけ学び, 同じデータセットと定義で 2 つを書き出す
+    # 今のテンプレートを 1 度だけ学び, 同じデータセットと定義で 2 つを書き出す
     for name in TRAINING:
         pytest.importorskip(name)
     from ml_quest import make_project
@@ -1039,7 +1039,7 @@ def test_same_as_column(
     assembly = load_script(assembly_dir, f"assembly_{label}")
     model = trained_model(run)
 
-    # 今の雛形の判定の表 (今のやり方とは比べない)
+    # 今のテンプレートの判定の表 (今のやり方とは比べない)
     dataset = column.load_dataset(column_dir / "outputs" / "dataset")
     _, y_train = dataset.tensors("train")
     center: Any = 0.0
@@ -1072,7 +1072,7 @@ def test_same_as_column(
         for key in METRIC_KEYS:
             assert_same(found.get(key), expected.get(key), CLOSE)
 
-    # 指標の無い行 (回帰の better_rows と worse_rows は, 今の雛形が float32
+    # 指標の無い行 (回帰の better_rows と worse_rows は, 今のテンプレートが float32
     # で比べるので, 丸めの幅に入る行の数だけずれてよい)
     old_plain = [row for row in old_rows if row.get("metric") is None]
     new_plain = [row for row in new_rows if row.get("metric") is None]
@@ -1103,7 +1103,7 @@ def test_same_as_column(
     else:
         assert plain[-1]["better_rows"] == plain[-1]["worse_rows"] == 0
 
-    # 追加の評価の表 (列ごとのずれの表は, 今の雛形が float32 で平均する)
+    # 追加の評価の表 (列ごとのずれの表は, 今のテンプレートが float32 で平均する)
     if task == "regression":
         old_errors = read_table(old, f"target_errors_{split}")
         new_errors = read_table(new, f"target_errors_{split}")
@@ -1157,7 +1157,7 @@ def test_single_item_chunk(tmp_path: Path) -> None:
 
 def test_later_parts_fit(tmp_path: Path) -> None:
     """
-    後の部品 (文を 1 語ずつ出す, CTC の文, 時間の区間, 既製の重みを元に
+    後の部品 (文を 1 語ずつ出す, CTC の文, 時間の区間, 学習済みの重みを元に
     学ぶ) を, 骨に手を入れずに口に差せることを, 仮の部品で確かめる関数
 
     正解が 2 つ組, 予測が文字の並び, 予測でモデルを何度も呼ぶ, 指標が件
@@ -1173,7 +1173,7 @@ def test_later_parts_fit(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 仮の文の部品と既製の重みの作り方の部品を差したスクリプト
+    # 仮の文の部品と学習済みの重みの作り方の部品を差したスクリプト
     text = {"id": "text", "imports": {}, "code": lambda *args: TEXT_CODE}
     based = {"imports": {}, "code": lambda *args: BASED_CODE}
     module = composed_module(tmp_path, "later_parts", text, based)
@@ -1264,7 +1264,7 @@ def test_assembly_trains(tmp_path: Path, task: str) -> None:
     ----------
     None
     """
-    # 今の雛形のテストと同じデータセットと全結合 1 層の定義
+    # 今のテンプレートのテストと同じデータセットと全結合 1 層の定義
     for name in TRAINING:
         pytest.importorskip(name)
     pytest.importorskip("ml_eda")

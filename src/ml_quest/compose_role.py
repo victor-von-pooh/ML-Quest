@@ -176,7 +176,7 @@ def is_composed(problem: dict) -> bool:
     Returns
     ----------
     composed: bool
-        機械学習を使い, 雛形が「式で組み立てる」か
+        機械学習を使い, テンプレートが「式で組み立てる」か
     """
     composed = active_value(problem, f"{PART}.role") == COMPOSE
 
@@ -992,7 +992,7 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
 
 def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
     """
-    式で使うデータのうち, 画像や音声と組にした配列の, 材料の名前を返す関数
+    式で使うデータのうち, 画像や音声と組にした配列の, 入力データの名前を返す関数
 
     Parameters
     ----------
@@ -1004,7 +1004,7 @@ def paired_names(problem: dict, names: list[str]) -> dict[str, str]:
     Returns
     ----------
     paired: dict[str, str]
-        式の名前から, データセットの材料の名前 (無ければ空)
+        式の名前から, データセットの入力データの名前 (無ければ空)
     """
     traits = data_traits(problem)
     paired = {name: traits[name]["material"] for name in names
@@ -1071,7 +1071,7 @@ def letter_materials(
     problem: dict, reading: Reading, names: list[str]
 ) -> dict[str, dict]:
     """
-    文のモデルに渡す文字の列を, データセットに足す材料として返す関数
+    文のモデルに渡す文字の列を, データセットに足す入力データとして返す関数
 
     Parameters
     ----------
@@ -1086,14 +1086,14 @@ def letter_materials(
     ----------
     materials: dict[str, dict]
         渡す所に付けた名前から, ML-EDA のレシピの materials の 1 つ (無ければ空.
-        1 件が 1 つの文のデータでは, 文が先頭の材料になるので空)
+        1 件が 1 つの文のデータでは, 文が先頭の入力データになるので空)
     """
     traits = data_traits(problem)
     if content_kind_of(problem) == "text":
         return {}
 
-    # 材料の名前は, ほかの材料とも表の列とも重ねない (表のデータの学習のコードは,
-    # 列と材料を同じ名前の表から引く)
+    # 入力データの名前は, ほかの入力データとも表の列とも重ねない (表のデータの学習のコードは,
+    # 列と入力データを同じ名前の表から引く)
     taken = {name.lower() for name in (
         *paired_names(problem, list(traits)).values(), beside_name(problem),
         *data_columns(problem).values()
@@ -1116,10 +1116,10 @@ def letter_materials(
 
 def beside_name(problem: dict) -> str:
     """
-    画像や音声と一緒に置いた表の列をまとめる材料の, 名前を決める関数
+    画像や音声と一緒に置いた表の列をまとめる入力データの, 名前を決める関数
 
-    組にした配列の材料は, フォルダの名前で呼ぶ. その名前と重なるときだけ番号を付け
-    る (同じ名前の材料が 2 つあると, データの分析で書き出せない)
+    組にした配列の入力データは, フォルダの名前で呼ぶ. その名前と重なるときだけ番号を付け
+    る (同じ名前の入力データが 2 つあると, データの分析で書き出せない)
 
     Parameters
     ----------

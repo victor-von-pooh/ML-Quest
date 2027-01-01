@@ -89,12 +89,12 @@ WIDTHS = {"features": 5, "users": 3, "items": 4, "observations": 5}
 
 def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
     """
-    雛形の型に合う問題の設定を作る関数
+    テンプレートの型に合う問題の設定を作る関数
 
     Parameters
     ----------
     kind: str
-        雛形の型 (ANSWERS の鍵)
+        テンプレートの型 (ANSWERS の鍵)
     extra: Optional[dict] = None
         さらに書く答え
 
@@ -136,7 +136,7 @@ def ids_of(found: list[dict]) -> list[str]:
 
 def test_model_contract_every_type() -> None:
     """
-    雛形の型ごとの約束の入力と出力の名前を確かめる関数
+    テンプレートの型ごとの約束の入力と出力の名前を確かめる関数
 
     Parameters
     ----------
@@ -261,7 +261,7 @@ def test_check_model_contract_matches() -> None:
 
 def test_check_model_contract_named() -> None:
     """
-    名前を決めた雛形で, 名前と最後の大きさの食い違いを確かめる関数
+    名前を決めたテンプレートで, 名前と最後の大きさの食い違いを確かめる関数
 
     Parameters
     ----------
@@ -316,7 +316,7 @@ def test_check_model_contract_named() -> None:
 
 def test_check_model_contract_free() -> None:
     """
-    名前を問わない雛形で, 数と型と最後の大きさの食い違いを確かめる関数
+    名前を問わないテンプレートで, 数と型と最後の大きさの食い違いを確かめる関数
 
     Parameters
     ----------
@@ -362,7 +362,7 @@ def test_check_model_contract_free() -> None:
 
 def test_contract_examples() -> None:
     """
-    モデルの作成の雛形 (ML-ModelControl の同梱の例) が約束に合うことを
+    モデルの作成のテンプレート (ML-ModelControl の同梱の例) が約束に合うことを
     確かめる関数
 
     Parameters
@@ -373,7 +373,7 @@ def test_contract_examples() -> None:
     ----------
     None
     """
-    # 雛形の書き換える引数をそのまま最後の大きさに
+    # テンプレートの書き換える引数をそのまま最後の大きさに
     modelcontrol = pytest.importorskip("ml_modelcontrol")
     for kind in ("anomaly", "rank", "group", "uplift", "price", "demand",
                  "table"):
@@ -389,8 +389,8 @@ def test_contract_examples() -> None:
             found = check_model_contract(problem, spec, changed)
             assert len(found) == 1, kind
 
-    # S-learner の雛形の入力の幅は, 渡した学習に使う列の数 + 処置の列の
-    # 1 で, 学習に使う列の数だけの幅の食い違い. T-learner の雛形の出力の
+    # S-learner のテンプレートの入力の幅は, 渡した学習に使う列の数 + 処置の列の
+    # 1 で, 学習に使う列の数だけの幅の食い違い. T-learner のテンプレートの出力の
     # 食い違い
     single = problem_of("uplift", {f"{PART}.uplift.learner": "s_learner"})
     name = model_example(single)
@@ -407,12 +407,12 @@ def test_contract_examples() -> None:
 
 def test_model_example_methods() -> None:
     """
-    列の予測でない型の雛形を, 一から学習のときだけ勧めることを確かめる
+    列の予測でない型のテンプレートを, 一から学習のときだけ勧めることを確かめる
     関数
 
-    既製の重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は, 列の予測でない型
-    では雛形を書き出せず, 同梱の例も既製の重みを読む部品を持たない.
-    古い問題の設定に残った選べない作り方 (規則と既製のモデルをそのまま)
+    学習済みの重みを元に学ぶ作り方 (頭だけ, 一部, 全体) は, 列の予測でない型
+    ではテンプレートを書き出せず, 同梱の例も学習済みの重みを読む部品を持たない.
+    古い問題の設定に残った選べない作り方 (規則と学習済みのモデルをそのまま)
     にも勧めない
 
     Parameters
@@ -439,7 +439,7 @@ def test_model_example_methods() -> None:
 
 def test_column_model_example() -> None:
     """
-    列の予測の雛形が, 問題の設定の判定 (作り方を含む) と入力の種類で
+    列の予測のテンプレートが, 問題の設定の判定 (作り方を含む) と入力の種類で
     決まり, 名前が ML-ModelControl の同梱の例にあることを確かめる関数
 
     Parameters
@@ -465,7 +465,7 @@ def test_column_model_example() -> None:
     shapes = example_problem("図形の写真の仕分け (自前の学習)")
     assert column_model_example(shapes, "image") == "cnn_classifier"
     # 列の予測でない役割と, 古い問題の設定に残った選べない作り方 (規則と
-    # 既製のモデルをそのまま) は None
+    # 学習済みのモデルをそのまま) は None
     group = answer(example_problem("解約の引き止め"), f"{PART}.role",
                    "group")
     coupon = example_problem("クーポンを配る相手 (効果の見積もり)")
@@ -481,7 +481,7 @@ def test_column_model_example() -> None:
     # 当たるかだけを返す関数は, 入力の種類を問わず同じ判定
     assert column_model_applies(churn) is True
     assert column_model_applies(shapes) is True
-    # 既製の重みを元に学ぶ作り方は, 既製の重みを読む部品を持つ雛形の表で
+    # 学習済みの重みを元に学ぶ作り方は, 学習済みの重みを読む部品を持つテンプレートの表で
     # 引く (画像の分類と回帰, 文の分類だけ. 表は無し)
     for method in ("head", "partial", "finetune"):
         based = example_problem("図形の写真の仕分け (自前の学習)")
@@ -499,7 +499,7 @@ def test_column_model_example() -> None:
     based_forecast["ml"]["parts"][0]["method"] = "head"
     assert column_model_applies(based_forecast) is False
     assert column_model_example(based_forecast, "table") is None
-    # 時系列の予測は, 過去の値の列を並べた表なので全結合の雛形
+    # 時系列の予測は, 過去の値の列を並べた表なので全結合のテンプレート
     forecast = example_problem("総菜を作る量")
     assert column_model_applies(forecast) is True
     assert column_model_example(forecast, "table") == "mlp"
@@ -567,7 +567,7 @@ def test_methods_keep_project(tmp_path: Path) -> None:
     同じ問題で作り方を変えて書き出しても, 監視する指標, 比べる相手,
     推論パッケージの作り方が揃うことを確かめる関数
 
-    既製の重みを元に学ぶ作り方は, 一から学習の学習のスクリプトに作り方の
+    学習済みの重みを元に学ぶ作り方は, 一から学習の学習のスクリプトに作り方の
     行を足すだけで, 一から学習の行 (指標, 比べる相手, 推論パッケージ) は
     全て残る. config は学習率と学習するパラメータの名前だけが違う
 

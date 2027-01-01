@@ -913,12 +913,12 @@ def test_untested_chosen_on_decision() -> None:
 
     assert verdict.level == "good"
     assert verdict.title == (
-        "いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習したモデルを"
+        "いつも同じ行動をとる場合と、学習済みの特徴の上に頭だけ学習したモデルを"
         "上回りました"
     )
     assert verdict.text is not None
     assert (
-        "この判定は、いつも同じ行動をとる場合と、既製の特徴の上に頭だけ学習"
+        "この判定は、いつも同じ行動をとる場合と、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。" in verdict.text
     )
 
@@ -941,7 +941,7 @@ def test_untested_chosen_red_on_decision() -> None:
 
     assert verdict.level == "bad"
     assert verdict.title == (
-        "既製の特徴の上に頭だけ学習したモデルを明らかに下回りました"
+        "学習済みの特徴の上に頭だけ学習したモデルを明らかに下回りました"
     )
 
 

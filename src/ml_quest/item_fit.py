@@ -618,7 +618,7 @@ def partners_text(noun: str, fit: ItemFit, same: list[str]) -> str:
                          for step in steps if step["op"] in STEP_TEXTS)
         text += (
             f"組にした{noun} {name} は、{shown}そろえます。この手順は、データの分"
-            "析の「書き出す材料」の下書きに入れてあります。"
+            "析の「書き出す入力データ」の下書きに入れてあります。"
         )
 
     return text

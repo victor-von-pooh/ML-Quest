@@ -69,7 +69,7 @@ def result_of(
     better: str = "lower"
         主な項目の向き
     guards: Optional[list[dict]] = None
-        守る線
+        しきい値
     groups: Optional[list[str]] = None
         1 件ごとのまとまり
 
@@ -639,7 +639,7 @@ def test_without_line(rival: str, center: float, level: str) -> None:
 
 def test_guards() -> None:
     """
-    守る線をはっきり越えていれば, 主な項目が良くても使えないとすることを
+    しきい値をはっきり越えていれば, 主な項目が良くても使えないとすることを
     確かめる関数
 
     Parameters
@@ -668,14 +668,14 @@ def few_text(count: int, guard: str = "") -> str:
     count: int
         数えた件の数
     guard: str = ""
-        件が少ない守る線の名前 (主な項目なら空)
+        件が少ないしきい値の名前 (主な項目なら空)
 
     Returns
     ----------
     text: str
         限界の文
     """
-    place = f"守る線 ({guard}) を" if guard else ""
+    place = f"しきい値 ({guard}) を" if guard else ""
     text = (f"{place}数えた件が {count} 件と少ないので、90% 信頼区間は目安です。"
             "言い切るには 30 件以上必要です。")
 
@@ -841,21 +841,21 @@ def test_few_guard_items_are_conditional(
     name: str, counts: tuple[int, int], level: str, told: int, guarded: bool
 ) -> None:
     """
-    守る線を数えた件が少ないときも条件付きにとどめ, 最も少ない件の数を
-    1 つだけ書き, それが守る線なら項目の名前も書くことを確かめる関数
+    しきい値を数えた件が少ないときも条件付きにとどめ, 最も少ない件の数を
+    1 つだけ書き, それがしきい値なら項目の名前も書くことを確かめる関数
 
     Parameters
     ----------
     name: str
         主な項目の名前
     counts: tuple[int, int]
-        主な項目を測れた件の数と, 守る線を測れた件の数
+        主な項目を測れた件の数と, しきい値を測れた件の数
     level: str
         答え
     told: int
         限界に書く件の数 (0 なら書かない)
     guarded: bool
-        守る線の名前を書くか
+        しきい値の名前を書くか
 
     Returns
     ----------
@@ -917,7 +917,7 @@ def test_few_items_limit_choice() -> None:
 
 def test_few_guard_items_limit_choice() -> None:
     """
-    もう一方が守る線を守れていないので選んだときも, 選んだ候補の守る線を
+    もう一方がしきい値を守れていないので選んだときも, 選んだ候補のしきい値を
     数えた件が少なければ, 項目の名前の付いた限界の文を足すことを確かめる関数
     (選ばなかった候補の件の数は関わらない)
 
@@ -949,7 +949,7 @@ def test_few_guard_items_limit_choice() -> None:
     choice = judge_choice(results[3], results[4])
     assert (choice.answer, choice.limits) == ("first", [alone])
 
-    # 守る線を守れている 2 つから選んだときも同じ
+    # しきい値を守れている 2 つから選んだときも同じ
     third = results[2]
     for item in third["items"]:
         item["values"]["accuracy"] = [0.0, 1.0]
@@ -959,7 +959,7 @@ def test_few_guard_items_limit_choice() -> None:
 
 def test_guards_limit_choice() -> None:
     """
-    守る線を守れていない候補は, 主な項目が良くても選ばないことを確かめる
+    しきい値を守れていない候補は, 主な項目が良くても選ばないことを確かめる
     関数
 
     Parameters
@@ -1390,7 +1390,7 @@ def test_identical_results() -> None:
 
 def test_unmeasured_candidate() -> None:
     """
-    もう一方が守る線を守れていなくても, 主な項目を測れていない候補を選ばない
+    もう一方がしきい値を守れていなくても, 主な項目を測れていない候補を選ばない
     ことを確かめる関数
 
     Parameters

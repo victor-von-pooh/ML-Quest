@@ -20,10 +20,10 @@ EXAMPLE_TYPES = {
     "クーポンを配る相手 (効果の見積もり)": "uplift",
 }
 
-# 既製の重みを元に学ぶ見本の問題の名前と, 選ぶ型と, 型を選んだ後に直す
+# 学習済みの重みを元に学ぶ見本の問題の名前と, 選ぶ型と, 型を選んだ後に直す
 # 作り方
 BASED_EXAMPLE_TYPES = {
-    "話した数字の聞き分け (既製の重みを元に学ぶ)": ("classification",
+    "話した数字の聞き分け (学習済みの重みを元に学ぶ)": ("classification",
                                                   "partial"),
 }
 
@@ -52,7 +52,7 @@ def errors_of(problem: dict) -> list[str]:
 def test_examples_have_types() -> None:
     """
     機械学習を使う見本の問題が全て型で表せることを確認する関数. 一から
-    学習する見本は, 型が無い段として答えを見るとその型になる. 既製の重みを
+    学習する見本は, 型が無い段として答えを見るとその型になる. 学習済みの重みを
     元に学ぶ見本は, 型を選んでから作り方を直したものになる
 
     Parameters
@@ -68,7 +68,7 @@ def test_examples_have_types() -> None:
             if active_value(example_problem(name), "ml.use")]
     assert sorted(used) == sorted({**EXAMPLE_TYPES, **BASED_EXAMPLE_TYPES})
 
-    # 既製の重みを元に学ぶ見本は type を持たないので, 型は無い. 型を選んで
+    # 学習済みの重みを元に学ぶ見本は type を持たないので, 型は無い. 型を選んで
     # から作り方を直すと見本と同じ答えになり, 直した作り方だけが変えた答え
     for name, (value, method) in BASED_EXAMPLE_TYPES.items():
         problem = example_problem(name)

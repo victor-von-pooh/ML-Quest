@@ -24,7 +24,7 @@ ITEMS_LIBRARIES = ["eda", "modelcontrol", "inference"]
 ITEMS_HEAD = '''"""
 問題の設定 (problem.yaml) から ML-Quest が書き出した学習のスクリプト
 
-ML-EDA のファイルの組のデータセット (バージョン 2 かバージョン 3) で学習する雛形なので,
+ML-EDA のファイルの組のデータセット (バージョン 2 かバージョン 3) で学習するテンプレートなので,
 目印 (TODO) の所を書き足す
 """
 from pathlib import Path
@@ -1468,7 +1468,7 @@ EXPORTERS = {
 }
 
 # config の基準 (ML-Found のプロジェクトの形)
-ITEMS_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+ITEMS_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1733,7 +1733,7 @@ def items_readme(
     # 筋道の要約と, 正解の出どころ
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (ML-EDA のファイルの組のデータセット"
+             "ML-Found の学習のプロジェクトのテンプレート (ML-EDA のファイルの組のデータセット"
              "で学習する).", "", "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]
     lines += origin_lines(problem, info)

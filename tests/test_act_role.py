@@ -1,6 +1,6 @@
 """
 観測から動作を決める役割と, 位置を決めて動かす意思決定の型の選択肢と,
-雛形が無い役割で書き出すときに返す文を確認するテスト
+テンプレートが無い役割で書き出すときに返す文を確認するテスト
 """
 
 import re
@@ -77,7 +77,7 @@ def choice_values(problem: dict, key: str) -> list[str]:
 
 def test_act_choices() -> None:
     """
-    役割の並びの最後は, 観測から動作を決める, 式で組み立てる, 合う雛形は
+    役割の並びの最後は, 観測から動作を決める, 式で組み立てる, 合うテンプレートは
     無い, の順で, 出力の形と
     正解の種類の行動はその役割だけに合う
     """
@@ -121,16 +121,16 @@ def test_act_is_reported_with_detour() -> None:
     message = project_error(problem)
     assert message is not None
     assert message.startswith(
-        "役割が「観測から動作を決める」の雛形はまだありません。"
+        "役割が「観測から動作を決める」のテンプレートはまだありません。"
     ), message
     assert "ためです。" in message
-    assert "回帰の雛形を書き出せます" in message
+    assert "回帰のテンプレートを書き出せます" in message
     assert message.endswith("。")
 
 
 def act_problem() -> dict:
     """
-    役割, 正解の種類, 出力の形を全て雛形の無い値にした問題の設定を作る
+    役割, 正解の種類, 出力の形を全てテンプレートの無い値にした問題の設定を作る
     関数
 
     Parameters
@@ -186,8 +186,8 @@ def detour_answers(detour: str) -> dict[str, list[str]]:
 def test_act_imitation_detour(skipped: Optional[str]) -> None:
     """
     観測から動作を決める役割の, 人の実演があるときの回り道の文のとおりに
-    答えると, 雛形が「実演をまねる」に決まり, 続いて出る問いに答えると書き
-    出せる. 手元に残したいものは, 答えなくても同じ
+    答えると, テンプレートが「実演をまねる」に決まり, 続いて出る問いに答えると書き
+    出せる. 成果物は, 答えなくても同じ
     """
     from ml_quest import answer
     from ml_quest.form import IMITATION_NAME
@@ -228,8 +228,7 @@ def test_act_imitation_detour(skipped: Optional[str]) -> None:
 def test_act_policy_detour(skipped: Optional[str]) -> None:
     """
     観測から動作を決める役割の強化学習の回り道の文のとおりに答えると,
-    雛形が強化学習に決まり, 続いて出る問いに答えると書き出せる. 手元に残し
-    たいものは, 流れで聞かれないので, 答えなくても同じ
+    テンプレートが強化学習に決まり, 続いて出る問いに答えると書き出せる. 成果物は, 流れで聞かれないので, 答えなくても同じ
     """
     from ml_quest import answer
     from ml_quest.skeleton import UNWRITTEN
@@ -240,7 +239,7 @@ def test_act_policy_detour(skipped: Optional[str]) -> None:
     assert "画像や点群の観測は、まだ使えません" in detour
     asked.pop(skipped, None)
 
-    # 役割から答えた問題と, 雛形の無い答えを直に書いた問題
+    # 役割から答えた問題と, テンプレートの無い答えを直に書いた問題
     for problem in (answer(new_problem("歩く動き"), "ml.use", True),
                     act_problem()):
         set_value(problem, f"{PART}.role", "act")
@@ -267,7 +266,7 @@ def test_act_policy_detour(skipped: Optional[str]) -> None:
 
 def test_act_asks_form() -> None:
     """
-    観測から動作を決める役割を先に選んだ人にも, 雛形を決める部品の問いを
+    観測から動作を決める役割を先に選んだ人にも, テンプレートを決める部品の問いを
     流れで聞き, 選択肢には次にすることを添える
     """
     from ml_quest import answer
@@ -279,12 +278,12 @@ def test_act_asks_form() -> None:
         items = {item["id"]: item for item in questions(problem)}
         note = next(item["note"] for item in items[f"{PART}.role"]["choices"]
                     if item["value"] == "act")
-        assert note.startswith("この役割を選んだだけでは、書き出せる雛形は")
+        assert note.startswith("この役割を選んだだけでは、書き出せるテンプレートは")
         for axis in ("materials", "shapes", "clues"):
             assert items[f"{PART}.{axis}"]["ask"], axis
             assert FORM_NAMES[axis] in note
 
-    # 雛形のある役割では, これまでどおり流れで聞かない
+    # テンプレートのある役割では, これまでどおり流れで聞かない
     problem = answer(problem, f"{PART}.role", "predict")
     items = {item["id"]: item for item in questions(problem)}
     assert not items[f"{PART}.shapes"]["ask"]
@@ -387,7 +386,7 @@ def test_act_other_metric_names_loss() -> None:
 
 def test_act_success_rate() -> None:
     """
-    観測から動作を決める役割では, 最良を選ぶ指標に成功率が出て, 雛形が
+    観測から動作を決める役割では, 最良を選ぶ指標に成功率が出て, テンプレートが
     記録しない指標として代わりの loss で最良を選ぶことを確かめる関数
 
     Parameters
@@ -413,7 +412,7 @@ def test_act_success_rate() -> None:
     assert metric_better("success_rate") == "higher"
     assert metric_note("success_rate", problem).endswith("0 から 1。")
 
-    # 雛形が無いので記録せず, 代わりの loss で監視して名前と向きを残す
+    # テンプレートが無いので記録せず, 代わりの loss で監視して名前と向きを残す
     set_value(problem, f"{PART}.evaluation.metric", "success_rate")
     assert not metric_recorded(problem, "success_rate")
     assert stand_in_metric(problem) == "loss"

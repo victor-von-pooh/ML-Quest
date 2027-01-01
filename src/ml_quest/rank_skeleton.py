@@ -24,7 +24,7 @@ RANK_HEAD = '''"""
 
 ユーザーとアイテムの反応の表で, 2 タワーモデル (ユーザーとアイテムを別の塔で埋め込みに
 し, 内積を点数にする) を学び, ユーザーごとに上位 K のアイテムを並べて Recall@K
-と NDCG で確かめる雛形なので, 目印 (TODO) の所を書き足す. 表示だけのフラグの
+と NDCG で確かめるテンプレートなので, 目印 (TODO) の所を書き足す. 表示だけのフラグの
 列があれば, 表示だけのアイテムを負の例にし, 1 回の提示の中の順位も確かめる
 """
 import json
@@ -950,7 +950,7 @@ def presentation_auc(scores: dict, pairs: list) -> float:
     ----------
     auc: float
         提示ごとの割合 (同じ点数は半分) の平均 (提示が無ければ nan.
-        雛形は提示のある分割だけで呼ぶ)
+        テンプレートは提示のある分割だけで呼ぶ)
     """
     # 選んだアイテムと表示だけのアイテムの全ての組の比べ
     values = []
@@ -1351,7 +1351,7 @@ def make_inference(
         return
 
     # 推論パッケージはアイテムの埋め込みを索引にするので, 埋め込みの出力が必要.
-    # ML-Inference も作る前に確かめるが, 雛形は score だけの定義でも
+    # ML-Inference も作る前に確かめるが, テンプレートは score だけの定義でも
     # 学べるので, エラーの警告でなく通知の 1 行にするため先に見る
     loaded = yaml.safe_load(spec.read_text(encoding="utf-8")) or {}
     missing = [name for name in (USER_EMBEDDING, ITEM_EMBEDDING)
@@ -1569,7 +1569,7 @@ if __name__ == "__main__":
 '''
 
 # config の基準 (ML-Found のプロジェクトの形)
-RANK_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出した雛形)
+RANK_CONFIG = Template('''# ML-Found が使う設定 (ML-Quest が問題から書き出したテンプレート)
 $requires
 experiment:
   name: $experiment
@@ -1755,7 +1755,7 @@ def rank_readme(
     rank = stages["rank"]
     lines = [f"# {problem.get('name', '')}", "",
              "ML-Quest で問題 (`problem.yaml`) から書き出した, "
-             "ML-Found の学習のプロジェクトの雛形 (ユーザーとアイテムの反応の表で, "
+             "ML-Found の学習のプロジェクトのテンプレート (ユーザーとアイテムの反応の表で, "
              "2 タワーモデルを学び, ユーザーごとに上位 K のアイテムを並べる).", "",
              "## 課題から行動まで", ""]
     lines += [f"- {sentence}" for sentence in describe(problem)]

@@ -200,8 +200,8 @@ def part_types(problem: dict, part: int) -> list[dict]:
     """
     段で選べる型の並びを返す関数
 
-    課題の形 (手元に残したいもの, 出すものの形, 手がかりなど) に答えた段
-    では, それに近い雛形の型だけを返す
+    課題の形 (成果物, 出すものの形, 手がかりなど) に答えた段
+    では, それに近いテンプレートの型だけを返す
 
     Parameters
     ----------
@@ -267,11 +267,11 @@ def type_fits(problem: dict, index: int, item: dict) -> bool:
 
 def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
     """
-    手元に残したいものが, 型の雛形と合わなければ消した問題の設定を返す関数
+    成果物が, 型のテンプレートと合わなければ消した問題の設定を返す関数
 
     ほかの部品に答える前に型を選び直した人のため. 消すと, 型の役割から
     補う. 自分の言葉で書いた答えと, ほかの部品にも答えた後の答えは, 合わなく
-    ても消さない (確認が, 雛形が使わない値を伝える)
+    ても消さない (確認が, テンプレートが使わない値を伝える)
 
     Parameters
     ----------
@@ -295,7 +295,7 @@ def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
     if others or own_words("keeps", keeps):
         return problem
 
-    # 型の役割と正解の種類の雛形
+    # 型の役割と正解の種類のテンプレート
     rows = [row for row in (*TEMPLATES, *WIDER_TEMPLATES)
             if row["role"] == item["answers"].get("role")
             and row["kind"] == item["answers"].get("target.kind")]
@@ -337,7 +337,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
     段に型を入れて, 新しい問題の設定を返す関数
 
     型の答えを順に入れ, 段の中の type に型の値を書く. 型が答えを入れない
-    問いの答えは消さない (型の雛形と合わない, 手元に残したいものは除く).
+    問いの答えは消さない (型のテンプレートと合わない, 成果物は除く).
     None は型を外して 1 つずつ答える形にする
     (答えは変えない). 元は変えない
 
@@ -373,7 +373,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
         raise ValueError(
-            f"「{TYPES_BY_VALUE[value]['label']}」は、手元に残したいものや出すものの形などの"
+            f"「{TYPES_BY_VALUE[value]['label']}」は、成果物や出すものの形などの"
             "答えと合いません。答えを直すか、1 つずつ答えてください。"
         )
 
