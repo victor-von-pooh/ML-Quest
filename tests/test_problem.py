@@ -880,7 +880,7 @@ def test_guard_counted() -> None:
     item = {item["id"]: item for item in questions(problem)}
     counted = item["issue.guard.counted"]
     assert counted["applies"] and not counted["required"]
-    assert counted["section"] == 7 and "0.05" in counted["help"]
+    assert counted["section"] == 7
     assert [choice["value"] for choice in counted["choices"]] == [
         *GUARD_COUNTS["quantity"], "none"
     ]
