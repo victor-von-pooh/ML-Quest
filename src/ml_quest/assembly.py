@@ -1060,15 +1060,13 @@ def compose_script(
     output_name: str
         出力の部品の呼び方
     output: dict
-        出力の部品 (id, imports, code. 任意で, 自分で定める口 ports と,
-        pandas を読み込むか)
+        出力の部品 (id, imports, code と, 任意で ports)
     method_key: str
         作り方の部品のキー
     method: dict
         作り方の部品 (imports, code)
     dropped: bool = False
         損得と制約に直すところが残り, 意思決定の既定値を付けないか
-        (train.log にそう書く)
 
     Returns
     ----------
@@ -1367,9 +1365,10 @@ def write_assembly(
     accept_errors: bool = False
 ) -> list[str]:
     """
-    問題の設定から, 部品の組で学習のプロジェクトを書き出す関数 (今の型の
-    組も部品の組で書き出すので, 比べるテストからだけ呼ぶ. 型 assembly の
-    問題は make_project が書き出す)
+    問題の設定から, 部品の組で学習のプロジェクトを書き出す関数
+
+    今の型の組も部品の組で書き出すので, 比べるテストからだけ呼ぶ. 型 assembly の
+    問題は make_project が書き出す
 
     Parameters
     ----------

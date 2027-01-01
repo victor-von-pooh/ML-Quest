@@ -205,8 +205,7 @@ def conclusion_scope(problem: Any) -> Optional[dict]:
     推論の結論が, 最新の答えを言うか, まとめて振り分けた結果を言うかを
     問題の設定の答えから決める関数
 
-    時刻の順に先を予測する段 (時系列の予測と, 需要の予測と発注) があれば,
-    決める時点の最新の行 (系列があれば系列ごと) の答えで動くので latest.
+    時刻の順に先を予測する段があれば, 決める時点の最新の行の答えで動くので latest.
     無ければ推論した行の全てが対象なので batch
 
     Parameters
@@ -217,11 +216,9 @@ def conclusion_scope(problem: Any) -> Optional[dict]:
     Returns
     ----------
     scope: Optional[dict]
-        scope (latest か batch), name (結論の型の名前), time_column (最新の
-        行を決める時刻の列. batch と, 時刻の列を答えていない場合は None),
-        series_by (最新の行を系列ごとに取る列. 無ければ空), part (時刻の
-        列を決めた段の番号. batch は None). 機械学習を使わないか, 役割を
-        答えていなければ None
+        scope (latest か batch), name (結論の型の名前), time_column (最新の行を
+        決める時刻の列), series_by (最新の行を系列ごとに取る列), part (時刻の列を
+        決めた段の番号). 機械学習を使わないか, 役割を答えていなければ None
     """
     # 機械学習の役割がある問題だけ
     if not isinstance(problem, dict):

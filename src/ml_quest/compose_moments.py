@@ -376,9 +376,9 @@ def outside_facts(tree: ast.expr, book: Book, reading: Reading) -> bool:
     """
     確認の値が, モデルの外で決まるもの (データや決めた数) と比べるかを調べる関数
 
-    学習中のモデルが出した値だけを比べる式は, モデルの出す値が全て同じになった時
-    点でも良い値になるので, 時点を選ぶのには使えない. 0 と 1 は 1 - 近さ のよう
-    に向きや有無を表すことが多いので, 比べる相手に数えない
+    学習中のモデルが出した値だけを比べる式は, モデルの出す値が全て同じになった時点
+    でも良い値になるので, 時点を選ぶのには使えない. 0 と 1 は向きや有無を表すことが
+    多いので, 比べる相手に数えない
 
     Parameters
     ----------
@@ -392,8 +392,8 @@ def outside_facts(tree: ast.expr, book: Book, reading: Reading) -> bool:
     Returns
     ----------
     found: bool
-        データ, 範囲の点, 固定したモデルの出力, 並びを作る関数のどれかを使うか,
-        数や数の表との差か大小を見れば True
+        データ, 範囲の点, 固定したモデルの出力, 並びを作る関数のどれかを使うか, 数
+        や数の表との差か大小を見れば True
     """
     learned = {name for name, item in reading.models.items()
                if not item.get("frozen")} | {*reading.unknowns}
