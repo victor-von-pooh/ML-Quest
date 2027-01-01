@@ -853,8 +853,9 @@ def form_answers(problem: dict) -> dict:
     ----------
     answers: dict
         部品の名前 (form.py の AXES と traits) から答え. 無ければ None (成果物
-        は役割から決まるもの, 入力データはグラフを入れていればグラフ). GIVEN は
-        選んでいなくてもあると分かるもの, SHORT は入れたデータに足りないもの
+        は役割から決まるもの). 入力データは, グラフを入れていれば答えにかかわら
+        ずグラフ. GIVEN は選んでいなくてもあると分かるもの, SHORT は入れた
+        データに足りないもの
     """
     # 部品の名前は段の中の項目の名前と同じ
     answers = {axis: used_value(problem, f"{PART}.{axis}")
@@ -1474,8 +1475,9 @@ def numbered_task(problem: dict) -> dict[str, Any]:
     Returns
     ----------
     held: dict[str, Any]
-        task (式で使う名前) と tasks (番号の順の作業の文). 作業を区別しても
-        役に立たない記録では空
+        task (式で使う名前) と tasks (番号の順の作業の文). 作業が 1 種類か,
+        1 種類あたりの実演が 2 回より少ないか, 種類ごとの番号が付いていなけ
+        れば空
     """
     record = demonstrations_of(problem)
     if not 2 <= record.get("tasks", 0) <= record.get("episodes", 0) / 2:

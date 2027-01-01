@@ -25,7 +25,8 @@ from ml_quest.unmoved_values import (
     UNMOVED_TITLE, blocked_texts, quiet_texts, unmoved_of
 )
 
-# 実験が残す表の名前. 上の 2 つはいつもあり, 下は課題ごとにある
+# 実験が残す表の名前. どれも課題ごとにあり, 式ごとの値の表は学ぶものがある課題,
+# 測る値の表は測る値を書いた課題にある
 #
 # - 式ごとの値の表と, 測る値の表
 # - 試した回数: 勾配を使わずに探した課題
@@ -330,9 +331,10 @@ class Flat(NamedTuple):
 
 
 class Loose(NamedTuple):
-    # 渡したデータだけでは 1 つに決まらない値. names は値の名前, value と another
-    # は名前の順に並べた結果の値と別の答えの値, decided はデータから決まっている
-    # 式と値, usable は学習の後に使う値がどちらの答えでもほとんど同じか
+    # 渡したデータだけでは 1 つに決まらない値. names は値の名前 (例に使う値が先
+    # 頭), value と another は名前の順に並べた結果の値と別の答えの値, decided は
+    # データから決まっている式と値, usable は学習の後に使う値がどちらの答えでも
+    # ほとんど同じか
     names: list[str]
     value: list[str]
     another: list[str]

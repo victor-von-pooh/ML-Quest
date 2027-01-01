@@ -252,7 +252,8 @@ def assembly_contract(
     ----------
     contract: Optional[dict]
         contract_of の形に frame, form, per_item, procedure, decoding を足し,
-        出力の項目に shape と aligned を足した約束. 型 assembly でなければ None
+        出力の項目に shape と aligned を足した約束 (戻し方の無い部品の decoding
+        は None). 型 assembly でなければ None
 
     Raises
     ----------

@@ -108,7 +108,8 @@ MODEL_GUARD_KEYS = ("action_limits", "stop")
 # 一から学習する役割と正解の種類ごとの, モデルの作成のテンプレート
 # (ML-ModelControl の同梱の例の名前). 並べる, まとめる, 効果を見積もるは正解の
 # 種類を問わないので None. 価格の最適化は正解の種類の代わりに price, 効果の
-# 決め方が S-learner の効果の見積もりは s_learner で引く
+# 決め方が S-learner の効果の見積もりは s_learner で引く. 異常は度合いの決め方
+# が自己符号化器のときだけ, 効果を見積もるは今ある記録から学ぶときだけ当たる
 MODEL_EXAMPLES = {
     ("predict", "mask"): "unet_segmentation",
     ("predict", "anomaly"): "tabular_autoencoder",
@@ -517,7 +518,8 @@ def array_model_example(
 
         - example: ARRAY_MODEL_EXAMPLES, COMPLEX_MODEL_EXAMPLES,
           ARRAY_VALUE_EXAMPLES のどれかの名前. 合う例が無ければ None
-        - input_shape, target_shape: 1 件の形 (チャンネル, 空間...)
+        - input_shape, target_shape: 1 件の形 (チャンネル, 空間...).
+          target_shape は正解が 1 件に 1 つの値なら None
         - outputs: 正解が 1 件に 1 つの値なら, 出す数の個数
     """
     inputs = inputs or {}
@@ -840,7 +842,8 @@ def column_model_example(
     ----------
     example: Optional[str]
         同梱の例の名前 (一から学習なら COLUMN_MODEL_EXAMPLES, 学習済みの重みを
-        元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES). 合う例が無ければ None
+        元に学ぶなら BASED_COLUMN_MODEL_EXAMPLES). 列の予測でないか, 合う例が
+        無ければ None
     """
     example = None
     if column_model_applies(problem):
@@ -988,7 +991,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
         - uplift: 効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方
         - price: 価格の最適化の値段, 売れた数, 原価, 商品の id, 行の id の列
         - demand: 需要の予測と発注の列と, 先の期間の日数と学ぶ水準
-        - project: 書き出したプロジェクトの path
+        - project: 書き出したプロジェクトの path (記録が無ければ None)
         - chain: 段に分けた問題の段のつなぎ
 
     Raises
@@ -1183,11 +1186,13 @@ def stage_needs(
     ----------
     needs: dict
         data, model, train, infer ごとの {"needed": bool} と, 要らない理由の
-        reason. 役割ごとに次のものを持つ
+        reason. infer は次のものも持つ
 
-        - infer の training: 学習を要するか
-        - infer の written: 言語モデルを学習する問題で, 新しい文の続きを書くか
-        - infer の answers: 学習するモデルが無い問題で, 答えの表があるか
+        - training: 学習を要するか (いつも持つ)
+        - written: 言語モデルを学習する問題の真. 使う値を書かなくても推論の
+          段階が要る
+        - answers: 求める値があって学習するモデルが無い問題の, 答えの表がある
+          ことの真
 
         合うテンプレートが無い問題は学習のコードを自分で用意するので, どの段階
         も要らない. 書いた式から組み立てる問題は, 学習の段階と, データを使うなら
@@ -2338,10 +2343,10 @@ def training_of(problem: dict) -> dict:
     Returns
     ----------
     training: dict
-        metric (テンプレートが記録しない指標は代わりの指標), monitor
+        metric (その他と, テンプレートが記録しない指標は代わりの指標), monitor
         (valid/<指標>), mode (min か max), other (その他なら書いた名前 name と
-        向き better の辞書). 学習しない場合と, テンプレートを使わない場合は
-        other の他も全て None
+        向き better, テンプレートが記録しない指標なら指標の表の値と向きの辞書).
+        学習しない場合と, テンプレートを使わない場合は other の他も全て None
     """
     # 学習しない異常の検知の距離に基づく度合いと, テンプレートを使わない問題は指標
     # を問わない
