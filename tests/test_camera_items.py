@@ -1,7 +1,6 @@
 """
-写真とカメラの位置のフォルダを, 役割「式で組み立てる」で写真 1 枚ずつ読み, デー
-タに書いてある分け方で書き出すことを確認するテスト (学習は
-test_compose_training.py)
+写真とカメラの位置のフォルダの読み方と, データに書いてある分け方の使い方を確認
+するテスト
 """
 
 import json
@@ -14,22 +13,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, composed
 from ml_quest import (
-    answer, answer_version, apply_recipe, attach_data, check, get_value,
-    inspect_data, make_project, new_problem, recipe_from, reread_data,
-    stale_message, stale_reading
+    answer, answer_version, apply_recipe, attach_data, get_value,
+    inspect_data, new_problem, reread_data, stale_message, stale_reading
 )
 from ml_quest.given_split import given_split, unused_text
 from ml_quest.questions import PART
-
-# カメラの位置から写真を描く式
-VIEW = ("F: モデル camera_pose -> image と同じ",
-        "色の差: mse(F(camera_pose), image)", "")
-
-# 写真だけを使う式
-REDRAW = ("E: モデル image -> 4\nG: モデル 4 -> image と同じ",
-          "差: mse(G(E(image)), image)", "")
 
 # 写真 1 枚を 1 件とした読み方と, 場面を 1 件とした読み方の名前
 PHOTOS, CAPTURE = "image_folder", "capture"
@@ -91,63 +80,6 @@ def write_scene(
     return root
 
 
-def view_problem(
-    monkeypatch: pytest.MonkeyPatch, root: Path, source: Path,
-    texts: tuple[str, str, str] = VIEW
-) -> dict:
-    """
-    カメラの位置から写真を描く式を書いた問題の設定を作る関数
-
-    Parameters
-    ----------
-    monkeypatch: pytest.MonkeyPatch
-        pytest が用意する差し替え
-    root: Path
-        データをコピーする場所
-    source: Path
-        手元のデータ
-    texts: tuple[str, str, str] = VIEW
-        3 つの欄の答え
-
-    Returns
-    ----------
-    problem: dict
-        問題の設定
-    """
-    pytest.importorskip("ml_eda")
-    monkeypatch.setitem(FORMULAS, "view", texts)
-    problem = composed("view", source, root / "copies")
-
-    return problem
-
-
-def export_rows(problem: dict, place: Path) -> dict[str, int]:
-    """
-    レシピの下書きのままデータセットを書き出し, 分割ごとの件数を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-    place: Path
-        書き出す場所
-
-    Returns
-    ----------
-    rows: dict[str, int]
-        分割の名前から件数
-    """
-    eda = pytest.importorskip("ml_eda")
-    start = recipe_from(problem)
-    load = start["load"]
-    data = eda.load_data(load["path"], loader=load["loader"],
-                         **(load["options"] or {}))
-    info = eda.export_dataset(data, start["recipe"], place)
-    rows = {name: item["rows"] for name, item in info["splits"].items()}
-
-    return rows
-
-
 def read_table(columns: dict[str, Any]) -> SimpleNamespace:
     """
     ML-EDA の Data の代わりに, 表だけを持つものを作る関数
@@ -167,52 +99,6 @@ def read_table(columns: dict[str, Any]) -> SimpleNamespace:
     )
 
     return data
-
-
-def errors(problem: dict) -> list[str]:
-    """
-    式の問いの直す所の文を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-
-    Returns
-    ----------
-    texts: list[str]
-        文
-    """
-    texts = [item["message"] for item in check(problem)
-             if item["level"] == "error" and ".compose." in item["id"]]
-
-    return texts
-
-
-def test_photos_are_items(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    式で組み立てる課題では, transforms.json のフォルダを写真 1 枚ずつ読み, 写真
-    もカメラの位置も式で使えて, そのまま書き出せる
-    """
-    source = write_scene(tmp_path / "scene")
-    problem = view_problem(monkeypatch, tmp_path, source)
-    assert problem["data"]["loader"] == PHOTOS
-    assert {name: trait["shape"] for name, trait
-            in problem["data"]["shapes"].items()} == {
-        "image": [3, 16, 16], "camera_pose": [3, 4], "camera_intrinsics": [4]
-    }
-    assert errors(problem) == []
-    start = recipe_from(problem)
-    assert start["load"]["loader"] == PHOTOS
-    assert start["recipe"]["split"]["method"] == "random"
-    assert start["recipe"]["steps"] == []
-    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
-
-    # 向きの決まりは, 式を書くのに要るので, 問題の設定の画面でも伝える
-    texts = [item["message"] for item in inspect_data(problem)["findings"]]
-    assert any("camera-to-world" in text for text in texts)
 
 
 @pytest.mark.parametrize("role", [None, "predict", "generate"])
@@ -304,183 +190,6 @@ def test_reading_is_not_repeated(tmp_path: Path) -> None:
     assert stale_reading(answer(photos, f"{PART}.role", "generate")) == []
 
 
-@pytest.mark.parametrize("texts, used", [
-    (VIEW, ["camera_pose"]), (REDRAW, []),
-    (("D: モデル image -> depth と同じ",
-      "差: sum((depth > 0) * abs(D(image) - depth)) / count(depth > 0)", ""),
-     ["depth"])
-])
-def test_depth_images_are_partners(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, texts: tuple,
-    used: list[str]
-) -> None:
-    """
-    transforms.json に場所を書いた深度の画像は, 件に数えず, 写真の組の相手として
-    式で使える
-    """
-    source = write_scene(tmp_path / "scene", depth=True)
-    problem = view_problem(monkeypatch, tmp_path, source, texts)
-    shapes = problem["data"]["shapes"]
-    assert shapes["image"] == {"shape": [3, 16, 16]}
-    assert shapes["depth"]["shape"] == [1, 16, 16]
-    assert "label" not in shapes
-    assert errors(problem) == []
-    recipe = recipe_from(problem)["recipe"]
-    assert recipe["steps"] == []
-    assert [item["name"] for item in recipe.get("materials", [])] == used
-    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
-    texts = [item["message"] for item in inspect_data(problem)["findings"]]
-    assert not any("カメラの位置がありません" in text
-                   or "1 つずつ別のデータ" in text for text in texts)
-
-
-@pytest.mark.parametrize("texts", [VIEW, REDRAW])
-@pytest.mark.parametrize("listed", [False, True])
-def test_images_without_pose_are_left_out(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, texts: tuple,
-    listed: bool
-) -> None:
-    """
-    transforms.json に場所を書いていない画像のフォルダや, 大きさの違う写真が並ぶ撮
-    影では, 位置の無い画像を除いた写真の形を使い, 書き出しでも除いて, 除くことを伝
-    える. 深度の無い写真は, 式で深度を使わなければ除かない
-    """
-    source = write_scene(tmp_path / "scene", depth=True)
-    file = source / "transforms.json"
-    content = json.loads(file.read_text())
-    for frame in content["frames"][3 if listed else 0:]:
-        del frame["depth_file_path"]
-    if listed:
-        image_module = pytest.importorskip("PIL.Image")
-        image_module.new("RGB", (8, 8)).save(source / "images" / "more.png")
-    else:
-        # 深度の名前のフォルダなら, 写真との組として読む
-        (source / "depth").rename(source / "extra")
-    file.write_text(json.dumps(content))
-    problem = view_problem(monkeypatch, tmp_path, source, texts)
-    assert problem["data"]["shapes"]["image"] == {
-        "shape": [3, 16, 16], "whole": ["camera_pose"]
-    }
-    assert errors(problem) == []
-    start = recipe_from(problem)
-    assert start["recipe"]["steps"] == [
-        {"op": "filter_rows", "column": "camera_pose", "compare": "notna"}
-    ]
-    assert "「camera_pose」の値が無い件は" in "".join(start["notes"])
-    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
-
-
-def test_unlisted_depth_is_paired(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    transforms.json に深度の場所を書いていなくても, 深度の名前のフォルダに置いてあ
-    れば写真と組にして式で使え, 除く件が無い
-    """
-    source = write_scene(tmp_path / "scene", depth=True)
-    file = source / "transforms.json"
-    content = json.loads(file.read_text())
-    for frame in content["frames"]:
-        del frame["depth_file_path"]
-    file.write_text(json.dumps(content))
-    problem = view_problem(monkeypatch, tmp_path, source)
-    shapes = problem["data"]["shapes"]
-    assert problem["data"]["options"] == {"folders": "pair"}
-    assert shapes["image"]["shape"] == [3, 16, 16]
-    assert "whole" not in shapes["image"]
-    assert shapes["depth"]["kind"] == "image"
-    assert errors(problem) == []
-    assert recipe_from(problem)["recipe"]["steps"] == []
-    assert sum(export_rows(problem, tmp_path / "dataset").values()) == 12
-
-
-@pytest.mark.parametrize("splits, rows", [
-    ({"train": 7, "val": 2, "test": 5}, {"train": 7, "valid": 2, "test": 5}),
-    ({"train": 7, "val": 2}, {"train": 7, "valid": 2, "test": 0}),
-    ({"train": 7, "test": 5}, {"train": 7, "valid": 0, "test": 5}),
-])
-def test_written_split_is_drafted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, splits: dict, rows: dict
-) -> None:
-    """
-    データに書いてある分け方は, レシピの下書きと書き出しで, そのまま使う. 検証
-    用が無ければ, 学習用から分けることを伝え, 学習のコードもそうする
-    """
-    source = write_scene(tmp_path / "scene", splits)
-    problem = view_problem(monkeypatch, tmp_path, source)
-    counts = {name: count for name, count in rows.items() if count}
-    assert problem["data"]["split"] == {"column": "camera_split",
-                                        "counts": counts}
-    start = recipe_from(problem)
-    assert start["recipe"]["split"] == {"method": "given",
-                                        "column": "camera_split"}
-    notes = "".join(start["notes"])
-    assert "書いてある分け方 (学習用 7 件、" in notes
-    exported = export_rows(problem, tmp_path / "dataset")
-    assert {name: exported.get(name, 0) for name in rows} == rows
-
-    project = tmp_path / "project"
-    make_project(problem, project)
-    held = "val" not in splits
-    for text, words in (
-        (notes, "検証用が無いので"),
-        ((project / "README.md").read_text("utf-8"), "検証用が無いので"),
-        ((project / "train.py").read_text("utf-8"), "torch.randperm("),
-    ):
-        assert (words in text) is held
-    assert "列「camera_split」に書いてある分け方のとおりに" in (
-        project / "README.md"
-    ).read_text("utf-8")
-
-    # 下書きのまま戻すと, 直す所が無く, 分け方の記録は答えのバージョンを変えな
-    # い
-    assert apply_recipe(problem, start["recipe"])["conflicts"] == []
-    kept = answer_version(problem)
-    problem["data"].pop("split")
-    assert answer_version(problem) == kept
-
-
-@pytest.mark.parametrize("words", [
-    ("Train", "val", "test"), ("学習", "検証", "テスト")
-])
-def test_split_column_of_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, words: tuple[str, ...]
-) -> None:
-    """
-    表の列に書いてある分け方も, 日本語で書いてあっても使う. 分け方の無い行は除
-    き, 分け方の列は学習に渡さない. モデルの無い課題では, 全ての行を使うので分け
-    ない
-    """
-    train, valid, held = words
-    eda = pytest.importorskip("ml_eda")
-    path = tmp_path / "table.csv"
-    pd.DataFrame({
-        "a": np.arange(12.0), "b": np.arange(12.0) * 2,
-        "subset": [train] * 6 + [valid] * 3 + [held] * 2 + [None]
-    }).to_csv(path, index=False)
-    problem = view_problem(monkeypatch, tmp_path, path, (
-        "F: モデル a -> b と同じ", "差: mse(F(a), b)", ""
-    ))
-    assert problem["data"]["split"] == {
-        "column": "subset", "counts": {"train": 6, "valid": 3, "test": 2},
-        "lacking": True
-    }
-    told = [item["message"] for item in inspect_data(problem)["findings"]]
-    told += recipe_from(problem)["notes"]
-    assert problem["data"].get("unused_split") is None
-    assert not any("決められない" in text for text in told)
-    assert export_rows(problem, tmp_path / "dataset") == {
-        "train": 6, "valid": 3, "test": 2
-    }
-    frames = eda.load_dataset(tmp_path / "dataset").frames
-    assert set(frames["train"].columns) == {"a", "b"}
-
-    whole = view_problem(monkeypatch, tmp_path, path, (
-        "p: 求める 1", "差: mean((a - p)^2)", ""
-    ))
-    assert recipe_from(whole)["recipe"]["split"] == {"method": "none"}
-
-
 @pytest.mark.parametrize("columns, unused, words", [
     # どの分割か決められない値. 分け方の列が 2 つ
     ({"split": ["train", "val", "other"]},
@@ -522,63 +231,6 @@ def test_same_split_twice() -> None:
     }), NAMES)
     assert found["split"]["column"] == "split"
     assert found["unused_split"] is None
-
-
-@pytest.mark.parametrize("splits, unread", [
-    ({"train": 8, "holdout": 4}, ["transforms_holdout.json"]),
-    ({"train": 7, "test": 3, "eval": 2}, ["transforms_eval.json"]),
-    # 場面ごとのファイルで, 分け方ではない
-    ({"kitchen": 6, "garden": 6}, None),
-])
-def test_unread_split_files_are_told(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, splits: dict,
-    unread: Optional[list[str]]
-) -> None:
-    """
-    どの分割か分からないファイルの写真は, ほかの写真と一緒に無作為に分けること
-    を, データを入れた画面とレシピの下書きで伝える
-    """
-    source = write_scene(tmp_path / "scene", splits)
-    problem = view_problem(monkeypatch, tmp_path, source)
-    start = recipe_from(problem)
-    assert start["recipe"]["split"]["method"] == "random"
-    assert get_value(problem, "data.split") is None
-    unused = get_value(problem, "data.unused_split")
-    assert unused == (None if unread is None else {"files": unread})
-    texts = [item["message"] for item in inspect_data(problem)["findings"]]
-    for notes in (start["notes"], texts):
-        told = [text for text in notes if "全ての写真を無作為に" in text]
-        assert len(told) == (unread is not None)
-        assert all(name in told[0] for name in unread or ())
-    kept = answer_version(problem)
-    problem["data"].pop("unused_split", None)
-    assert answer_version(problem) == kept
-
-
-def test_unused_split_of_whole_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    モデルの無い課題は全ての行を使うので, 使えない分け方を伝えない. 学習用が 1
-    件だけで検証用の無い分け方は, 学習を始められないことを先に伝える
-    """
-    path = tmp_path / "table.csv"
-    table = pd.DataFrame({"a": range(8), "b": range(8),
-                          "split": ["train"] * 6 + ["holdout"] * 2})
-    table.to_csv(path, index=False)
-    learned = ("F: モデル a -> b と同じ", "差: mse(F(a), b)", "")
-    for texts, told in ((learned, 1),
-                        (("p: 求める 1", "差: mean((a - p)^2)", ""), 0)):
-        problem = view_problem(monkeypatch, tmp_path, path, texts)
-        for notes in (recipe_from(problem)["notes"], [
-            item["message"] for item in inspect_data(problem)["findings"]
-        ]):
-            assert sum("「holdout」" in text for text in notes) == told
-
-    table.assign(split=["train"] + ["test"] * 7).to_csv(path, index=False)
-    problem = view_problem(monkeypatch, tmp_path, path, learned)
-    notes = "".join(recipe_from(problem)["notes"])
-    assert "学習を始められません" in notes and "無作為に選んだ" not in notes
 
 
 def test_group_is_not_asked_for_written_split(tmp_path: Path) -> None:

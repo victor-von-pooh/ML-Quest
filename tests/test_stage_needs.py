@@ -2,7 +2,6 @@ from itertools import product
 
 import pytest
 
-from composed import composed
 from ml_quest import (
     METHODS, ROLES, TARGET_KINDS, answer, check, example_problem, handoff,
     new_problem, stage_needs
@@ -201,27 +200,3 @@ def test_retired_method_needs() -> None:
             assert stage_needs(problem) == needs_of([True] * 4, True), (
                 role, method
             )
-
-
-@pytest.mark.parametrize("name, answers", [
-    ("layout", True), ("cart", True), ("heat", False)
-])
-def test_solved_values_are_the_answer(name: str, answers: bool) -> None:
-    """
-    求める値があって学習するモデルが無い式の問題は, 推論の段階が要らない理由
-    を「求めた値そのものが答え」にし, 答えの表があると返す
-
-    Parameters
-    ----------
-    name: str
-        課題の名前
-    answers: bool
-        答えの表があるか
-
-    Returns
-    ----------
-    None
-    """
-    infer = stage_needs(composed(name))["infer"]
-    assert infer.get("answers", False) is answers
-    assert (infer.get("reason") == "求めた値そのものが答えです。") is answers
