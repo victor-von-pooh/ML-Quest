@@ -8,13 +8,14 @@ from typing import Optional
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project, next_steps
 from ml_quest.compose import read_compose
 from ml_quest.compose_length import (
     EPOCH_LIMITS, MAKING_UPDATES, STEPS, UPDATES, epoch_count
 )
 from ml_quest.compose_making import makes_new
+from ml_quest.questions import PART
 from test_compose_latents import flowing, latent_problem
 
 # 8 つの山に散らばる点を, 式で作ったデータ

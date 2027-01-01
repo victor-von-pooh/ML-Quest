@@ -8,7 +8,7 @@ from typing import Optional
 
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, check, project_error
 from ml_quest.compose import read_compose
 from ml_quest.compose_draws import draws_directly
@@ -16,7 +16,7 @@ from ml_quest.compose_language_drafts import DRAFTS
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_role import compose_notes
 from ml_quest.formula_syntax import parse_formula
-from ml_quest.questions import BY_ID
+from ml_quest.questions import BY_ID, PART
 from test_compose_examples import SHAPES
 from test_compose_language import COLUMNS
 from test_compose_uses import TASKS

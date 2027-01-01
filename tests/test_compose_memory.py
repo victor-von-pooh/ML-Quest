@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project
 from ml_quest.compose import read_compose
 from ml_quest.compose_skeleton import forgets_fast
+from ml_quest.questions import PART
 from speaking import tuned, write_talks
 from test_compose_making import MAKING
 

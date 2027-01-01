@@ -19,7 +19,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_joined import joins_rows
 from ml_quest.compose_role import read_composed, takes_all_rows
 from ml_quest.questions import PART
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 # 表の列. どれも 1 行に 1 つの値
 TABLE = {name: [1] for name in ("x", "y", "組")}

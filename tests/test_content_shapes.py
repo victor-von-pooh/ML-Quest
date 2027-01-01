@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     answer, answer_version, apply_recipe, attach_data, check, inspect_data,
     make_project, new_problem, next_steps, project_error, questions,
@@ -26,6 +26,7 @@ from ml_quest.compose_role import (
     unfit_sentence
 )
 from ml_quest.content_shapes import content_shapes
+from ml_quest.questions import PART
 
 # 式で使うものの問い
 NAMES = f"{PART}.compose.names"

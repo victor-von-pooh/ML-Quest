@@ -14,12 +14,13 @@ import pandas as pd
 import pytest
 
 import ml_quest
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import (
     add_part, answer, check, get_value, load_problem, merge_part,
     part_problem, save_problem, stage_needs
 )
 from ml_quest.compose_role import compose_faults
+from ml_quest.questions import PART
 
 # 式を書く問い
 KEYS = [f"{PART}.compose.{name}"

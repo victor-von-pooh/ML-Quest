@@ -9,12 +9,13 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import (
     add_part, answer, default_name, example_problem, handoff, make_project,
     new_problem, next_steps, record_project, stage_needs
 )
 from ml_quest.examples import EXAMPLES
+from ml_quest.questions import PART
 
 
 # 手元の表を使う課題の, 表の列

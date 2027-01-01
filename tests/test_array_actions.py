@@ -15,10 +15,10 @@ from ml_quest.array_sets import sets_record
 from ml_quest.array_tables import PACKS
 from ml_quest.problem import get_value
 from ml_quest.questions import SETS, SOUGHT, SOUGHT_TITLE
+from shared import TRAINING
 from test_array_tables import (
     NAMES, ROLE, STEPS, labels, started, told, trained, usable, write_log
 )
-from test_compose_training import TRAINING
 
 np = pytest.importorskip("numpy")
 

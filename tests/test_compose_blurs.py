@@ -15,7 +15,7 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_shapes import OUTSIDE, Shapes
 from ml_quest.folder_pairs import FOLDERS_OPTION, PAIR_WAY
 from ml_quest.formula_syntax import parse_formula
-from test_compose_training import export_dataset
+from shared import export_dataset
 from test_folder_pairs import TRAINING, started, written
 
 DATA = {"image": [3, 32, 32], "before": [3, 32, 32], "slice": [32, 32],

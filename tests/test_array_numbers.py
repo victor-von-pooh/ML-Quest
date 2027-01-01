@@ -16,11 +16,11 @@ from ml_quest.problem import get_value
 from ml_quest.questions import (
     INTEGERS, INTEGERS_TITLE, SOUGHT, SOUGHT_TITLE
 )
+from shared import TRAINING
 from test_array_actions import WAYS, drafted, made_before, origins, placed
 from test_array_tables import (
     NAMES, ROLE, STEPS, labels, started, told, trained, usable
 )
-from test_compose_training import TRAINING
 
 np = pytest.importorskip("numpy")
 pd = pytest.importorskip("pandas")

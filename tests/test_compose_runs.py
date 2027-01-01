@@ -9,19 +9,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART
 from ml_quest import (
     answer, attach_data, get_value, inspect_data, new_problem, recipe_from
 )
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import TOGETHER
+from ml_quest.questions import PART, TOGETHER
+from shared import TRAINING, exported_frames
 from test_array_values import value_problem
 from test_compose_camera_rows import near_problem
 from test_compose_motion import finished
 from test_compose_rows import train
-from test_compose_together import exported
-from test_compose_training import TRAINING
 
 # 次の時刻の立体の場を使う式. 1 つの時刻ごとに値が 1 ずつ上がる
 FIELDS = {
@@ -111,7 +109,7 @@ def test_each_run_stays_together(tmp_path: Path) -> None:
                         "同じ"), ("terms", "元: mse(D(E(array)), array)")):
         problem = answer(problem, f"{PART}.compose.{name}", text)
     assert recipe_from(problem)["recipe"]["split"]["column"] == "file"
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     runs = [set(frame["file"]) for frame in frames.values()]
     assert set(frames) == {"train", "valid", "test"}
     assert sum(map(len, runs)) == len(set.union(*runs)) == 8
@@ -176,7 +174,7 @@ def test_one_run_is_split_by_time(tmp_path: Path) -> None:
     made = recipe_from(problem)
     assert made["recipe"]["split"]["method"] == "time"
     assert any("境目の時刻" in note for note in made["notes"])
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     held = [sorted(frame["frame"]) for frame in frames.values()]
     assert [*held[0], *held[1], *held[2]] == list(range(20))
 

@@ -21,7 +21,7 @@ from ml_quest.questions import (
     BY_ID, JOINED_COLUMNS, PART, SOUGHT_COLUMN, TOGETHER
 )
 from ml_quest.reread import reread_data, stale_reading
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 # 写真の数
 ITEMS = 24

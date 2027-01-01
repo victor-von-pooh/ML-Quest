@@ -11,10 +11,10 @@ import pytest
 from ml_quest import apply_recipe, column_kinds, recipe_from
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_role import compose_faults, compose_notes
+from shared import TRAINING
 from test_compose_camera_rows import near_problem, write_runs
 from test_compose_motion import finished
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 1 枚ごとに明るさが 3 ずつ上がる写真で, 次の行が次の時刻の写真かを確認する式
 CLOCKED = {

@@ -7,12 +7,13 @@ from typing import Any, Optional
 import pandas as pd
 import pytest
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, check, make_project, questions
 from ml_quest.compose import read_compose
+from ml_quest.questions import PART
 from ml_quest.verdict import Evaluation, NOT_RECORDED, verdict_of
 from ml_quest.verdict_files import read_verdict
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 # 道の表から, 近い町を順に広げて最短経路を出す計算
 ROADS = {"出発": [0, 1, 0, 2, 1, 2, 1, 3, 2, 3, 3, 4],

@@ -21,8 +21,8 @@ from ml_quest.place_kinds import (
 )
 from ml_quest.problem import get_value
 from ml_quest.questions import INTEGERS, SOUGHT
+from shared import TRAINING, export_dataset
 from test_array_sets import PART, answered, asked, started
-from test_compose_training import TRAINING, export_dataset
 
 # 作る件の数と, 正解の縦と横
 ITEMS, SIZE = 12, 24

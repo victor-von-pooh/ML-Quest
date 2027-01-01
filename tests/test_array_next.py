@@ -14,11 +14,11 @@ from ml_quest.array_actions import follows_action, is_behind, state_pairs
 from ml_quest.array_sets import sets_record
 from ml_quest.problem import get_value
 from ml_quest.questions import SOUGHT, SOUGHT_TITLE
+from shared import TRAINING
 from test_array_actions import WAYS, drafted, made_before, origins, placed
 from test_array_tables import (
     NAMES, labels, started, told, trained, trained_all
 )
-from test_compose_training import TRAINING
 
 np = pytest.importorskip("numpy")
 

@@ -12,14 +12,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import make_project
 from ml_quest.compose_axis_marks import spelled_marks
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_role import compose_faults, read_composed
 from ml_quest.compose_sure import read_written
+from ml_quest.questions import PART
+from shared import export_dataset
 from test_compose_bundles import TRAINING, train
-from test_compose_training import export_dataset
 
 # 数の並びを, 山の形の和で表す課題. 山の中心ごとに計算するために, 表の列を 1 次元
 # の配列として軸を足し, 件ごとに 1 つの数と, 表の列の差を取る

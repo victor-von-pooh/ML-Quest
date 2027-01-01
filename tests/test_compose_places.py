@@ -13,13 +13,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project, project_error
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS, Reading
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 from test_compose_draws import SCENE
 from test_compose_examples import SHAPES
-from test_compose_training import TRAINING, export_dataset
 from test_compose_uses import TASKS
 
 # 設計ごとの表 (両端の温度, 発熱の強さ, 3 つの寸法, 写真)

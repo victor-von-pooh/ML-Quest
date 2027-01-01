@@ -9,17 +9,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART
 from ml_quest import (
     answer, apply_recipe, attach_data, column_kinds, recipe_from
 )
 from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.questions import PART
 from ml_quest.reread import reread_data, stale_reading
+from shared import TRAINING
 from test_compose_camera_rows import near_problem, write_runs
 from test_compose_classes import class_text, started
 from test_compose_motion import finished
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 前のコマと次のコマの平均の明るさを使う式. 1 コマごとに明るさが 1 ずつ上がる
 CLIPS = {

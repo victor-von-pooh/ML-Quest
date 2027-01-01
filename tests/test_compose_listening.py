@@ -20,7 +20,7 @@ from ml_quest.compose_lines import LEAST_RATE, MOST_RATE, sound_note
 from ml_quest.compose_sounds import (
     LEAST_SAMPLES, MOST_CHANNELS, RATES_PART
 )
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 from test_folder_pairs import (
     PART, RESTORE, UNMIX, started, write_pictures, write_sounds, written
 )

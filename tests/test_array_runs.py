@@ -12,9 +12,9 @@ from ml_quest import (
 from ml_quest.array_actions import is_run
 from ml_quest.problem import PART, get_value
 from ml_quest.questions import TOGETHER
+from shared import exported_frames
 from test_array_actions import placed
 from test_array_tables import STEPS, started
-from test_compose_together import exported
 from test_problem import example_problem
 
 np = pytest.importorskip("numpy")
@@ -119,7 +119,7 @@ def test_runs_are_kept_together(
     assert stale_reading(problem) == [] and reread_data(problem) == problem
     [item] = told(problem, "回ごとにまとめて分けます")
     assert item["level"] == "info" and "episode_index" in item["message"]
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     held = [{*frame["episode_index"]} for frame in frames.values()]
     assert {*frames} == {"train", "valid", "test"}
     assert sum(map(len, held)) == len(set.union(*held)) == 8
@@ -152,7 +152,7 @@ def test_few_runs_are_kept_together(tmp_path: Path, count: int) -> None:
     assert get_value(problem, TOGETHER) == "episode"
     [item] = told(problem, f"{count} 種類だけなので")
     assert item["id"] == TOGETHER
-    frames = exported(problem, tmp_path / "out")
+    frames = exported_frames(problem, tmp_path / "out")
     held = [{*frame["episode"]} for frame in frames.values()]
     assert {*frames} == {"train", "valid"}
     assert sum(map(len, held)) == count

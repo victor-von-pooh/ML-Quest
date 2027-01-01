@@ -17,9 +17,9 @@ from ml_quest import (
 )
 from ml_quest.compose_joints import gathered_column
 from ml_quest.compose_role import read_composed, written_columns
+from shared import export_dataset
 from speaking import PART, save_speaker, tuned, write_talks
 from test_assembly import load_script
-from test_compose_training import export_dataset
 from test_compose_tuning import TRAINING, bundle_of, results_of, train
 
 

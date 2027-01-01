@@ -15,15 +15,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, make_project, next_steps, stage_needs
 from ml_quest.compose_role import bundled_uses, read_composed
 from ml_quest.compose_samples import (
     PLAY_MEASURE_SAMPLES, PLAY_NAME_SAMPLES, PLAY_TERM_SAMPLES,
     PLAY_USE_SAMPLES, WAVE_NAME_SAMPLES, WAVE_TERM_SAMPLES, WAVE_USE_SAMPLES
 )
+from ml_quest.questions import PART
+from shared import export_dataset
 from test_compose_calculated import calculated
-from test_compose_training import export_dataset
 
 # 学習して推論パッケージを作るまで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol", "ml_inference")

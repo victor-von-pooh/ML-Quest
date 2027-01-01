@@ -14,7 +14,7 @@ from ml_quest.compose import Reading, compose_config, read_compose
 from ml_quest.compose_lines import form_words
 from ml_quest.compose_shapes import OUTSIDE, Shapes
 from ml_quest.formula_syntax import parse_formula
-from test_compose_training import export_dataset
+from shared import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_eda", "ml_found.compose.voxels",

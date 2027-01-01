@@ -9,12 +9,13 @@ from typing import Optional
 import pytest
 import yaml
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, make_project, questions
 from ml_quest.compose import compose_config, read_compose
 from ml_quest.compose_lines import Reading
 from ml_quest.compose_samples import USE_SAMPLES
 from ml_quest.compose_uses import use_samples
+from ml_quest.questions import PART
 
 USES = f"{PART}.compose.uses"
 

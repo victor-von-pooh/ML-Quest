@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART, composed
+from composed import composed
 from looking import save_reader, write_captions
 from ml_quest import (
     answer, apply_recipe, check, make_project, next_steps, recipe_from,
@@ -23,7 +23,8 @@ from ml_quest.compose_guide import known_names
 from ml_quest.compose_letters import token_step
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import network_rows
-from test_compose_training import export_dataset
+from ml_quest.questions import PART
+from shared import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "transformers", "PIL.Image", "ml_eda",

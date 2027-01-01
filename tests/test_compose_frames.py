@@ -11,7 +11,6 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, attach_data, check, get_value, questions, reread_data,
     stale_reading
@@ -20,13 +19,13 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import HELD, Pictures, picture_draft
 from ml_quest.compose_role import compose_faults, compose_notes
-from ml_quest.questions import AHEAD, FRAMES, FRAMES_TITLE
+from ml_quest.questions import AHEAD, FRAMES, FRAMES_TITLE, PART
 from ml_quest.support import form_support
+from shared import FORMS, TRAINING
 from test_compose_camera import pictured
-from test_compose_motion import FORMS, finished, shaped, written_of
+from test_compose_motion import finished, shaped, written_of
 from test_compose_robot import attached
 from test_compose_rows import train
-from test_compose_training import TRAINING
 from test_demonstrations import LENGTH
 
 

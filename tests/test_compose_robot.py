@@ -13,7 +13,6 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import COMPOSE, answer, attach_data, get_value, recipe_from
 from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
@@ -25,10 +24,11 @@ from ml_quest.demonstrations import (
     rating_of, spread_of, unstopped_columns
 )
 from ml_quest.problem import set_value
+from ml_quest.questions import PART
 from ml_quest.support import form_support
-from test_compose_motion import FORMS, shaped, written_of
+from shared import FORMS, TRAINING
+from test_compose_motion import shaped, written_of
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 記録の列に合わせる例の名前
 KINDS = ("rewards", "model", "world", "imitation")

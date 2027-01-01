@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from composed import PART, composed
+from composed import composed
 from ml_quest import answer, check, load_problem, save_problem
 from ml_quest.compose_role import compose_faults
+from ml_quest.questions import PART
 from test_compose_sure import written_reading
 from test_compose_same_calls import read_value
 from test_compose_sized import cases, sized_reading

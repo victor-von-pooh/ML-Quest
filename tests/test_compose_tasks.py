@@ -9,7 +9,6 @@ import pandas as pd
 import pytest
 
 import test_demonstrations
-from composed import PART
 from ml_quest import (
     COMPOSE, answer, attach_data, recipe_from, reread_data, stale_reading
 )
@@ -17,11 +16,12 @@ from ml_quest.compose import read_compose
 from ml_quest.compose_lines import FIELDS
 from ml_quest.compose_motion_drafts import Columns, fitted_drafts
 from ml_quest.compose_role import compose_faults, compose_notes
+from ml_quest.questions import PART
 from ml_quest.support import form_support, placed_sentences
-from test_compose_motion import FORMS, finished, shaped, written_of
+from shared import FORMS, TRAINING
+from test_compose_motion import finished, shaped, written_of
 from test_compose_robot import attached
 from test_compose_rows import train
-from test_compose_training import TRAINING
 
 # 作業も渡す例の, 課題の種類とカメラ
 KINDS = [("imitation", ()), ("rewards", ()), ("imitation", ("top",)),

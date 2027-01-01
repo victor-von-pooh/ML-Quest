@@ -11,14 +11,15 @@ from typing import Optional
 import pytest
 import yaml
 
-from composed import PART
 from looking import PULL, SIDE, WIDTH, linked, save_eyes
 from ml_quest import answer, make_project, next_steps
 from ml_quest.compose import read_compose
 from ml_quest.compose_language_skeleton import ready_spec, rename_ready
 from ml_quest.compose_role import read_composed
 from ml_quest.compose_skeleton import network_rows
-from test_compose_images import DINO, IMAGES, TRAINING, picture_problem, train
+from ml_quest.questions import PART
+from shared import TUNING
+from test_compose_images import DINO, IMAGES, picture_problem, train
 
 
 @pytest.mark.parametrize(("option", "layer"), [
@@ -111,7 +112,7 @@ def test_no_layer_keeps_the_last(tmp_path: Path) -> None:
     番号を書かないモデルの値と重みの名前は, 番号を書けるようになる前と同じ. 最後の
     番号でも同じ値になり, 途中の番号では違う値になる
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     torch = pytest.importorskip("torch")
     build_model = pytest.importorskip("ml_modelcontrol").build_model
@@ -153,7 +154,7 @@ def test_train_uses_the_layer(tmp_path: Path) -> None:
     う番号になったときは, 学習を始める前に止まる. 無い番号では, 特徴を受け取るモデ
     ルがあってもなくても, 書ける範囲と直す行を伝える
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     eyes = str(save_eyes(tmp_path / "eyes", 2))
     problem = picture_problem(tmp_path, linked(eyes, ", 層 1"), count=8)

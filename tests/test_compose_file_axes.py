@@ -12,7 +12,7 @@ from composed import FORMULAS, composed, read_dxf, read_stl
 from ml_quest import make_project
 from ml_quest.compose import Reading, compose_config, read_compose
 from ml_quest.compose_file_axes import file_order
-from test_compose_training import export_dataset
+from shared import export_dataset
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_eda", "ml_found.compose.solids",

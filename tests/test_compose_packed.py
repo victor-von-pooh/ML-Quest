@@ -13,7 +13,7 @@ from ml_quest import attach_data, make_project, recipe_from
 from ml_quest.compose_guide import known_names
 from ml_quest.compose_names import BESIDE_NAME, names_text
 from ml_quest.content_shapes import ARRAY_COLUMNS
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 from test_folder_pairs import exported, started, written
 
 # 件の数

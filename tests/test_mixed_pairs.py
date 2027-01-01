@@ -24,8 +24,7 @@ from ml_quest.compose_guide import known_names
 from ml_quest.content_shapes import sound_marks
 from ml_quest.long_sounds import WHOLE_SAMPLES
 from ml_quest.mixed_pairs import even_seconds
-from test_compose_images import TRAINING
-from test_compose_training import export_dataset
+from shared import TUNING, export_dataset
 from test_folder_pairs import (
     NAMES, PART, exported, messages, started, written
 )
@@ -631,7 +630,7 @@ def test_train_on_mixed_pairs(tmp_path: Path, texts: tuple) -> None:
     と, 写真から音を作る課題の学習が, 書き換えずに終わりまで通る. 作った音は, 相手の
     音声の周波数で聞ける
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     problem = attached(write_pairs(tmp_path / "data", sounds=(
         {"count": 500}, {"count": 512}
@@ -667,7 +666,7 @@ def test_public_sound_model_takes_partners(tmp_path: Path) -> None:
     公開の音のモデルに, 写真の相手の音声を渡す学習が, 終わりまで通る. 周波数は, 材料
     だけにかけた手順から読む
     """
-    for module in TRAINING:
+    for module in TUNING:
         pytest.importorskip(module)
     ears = save_ears(tmp_path / "ears")
     problem = attached(write_pairs(tmp_path / "data", sounds=(

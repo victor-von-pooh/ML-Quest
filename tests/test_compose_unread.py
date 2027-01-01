@@ -7,10 +7,11 @@ from typing import Optional
 
 import pytest
 
-from composed import FORMULAS, PART, composed
+from composed import FORMULAS, composed
 from ml_quest import answer, check, questions
 from ml_quest.compose_lines import FIELDS, Reading
 from ml_quest.compose_sure import read_written
+from ml_quest.questions import PART
 
 # 入れたデータの名前から, 1 件の形. 1 件の値が 1 つの並びの配列には, チャンネルの軸
 # が付く

@@ -7,9 +7,7 @@ import numpy as np
 import pandas as pd
 
 from ml_quest import answer, attach_data, new_problem, questions
-
-# 役割の場所
-PART = "ml.parts.0"
+from ml_quest.questions import PART
 
 # 課題の名前から, 式で使うもの, 小さくするものと守る条件, 結果の確認に使う値,
 # 学習の後に使う値 (書かない課題もある)

@@ -10,23 +10,21 @@ import random
 import re
 import subprocess
 import sys
-from typing import Optional
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed, read_stl, shop_problem
-from ml_quest import answer, make_project, recipe_from, record_project
+from composed import FORMULAS, composed, read_stl, shop_problem
+from ml_quest import answer, make_project, record_project
 from ml_quest.compose_guide import own_samples
 from ml_quest.compose_samples import (
     SCAN_NAME_SAMPLES, SCAN_TERM_SAMPLES, SCAN_USE_SAMPLES
 )
+from ml_quest.questions import PART
 from ml_quest.verdict_files import read_verdict
-
-# 学習まで通すのに要るもの (CI の train のジョブで入れる)
-TRAINING = ("torch", "ml_found.compose", "ml_modelcontrol")
+from shared import TRAINING, export_dataset
 
 # 課題の名前から, 確かめる値の名前と, 学習の後に入る範囲と, config の差分
 # (書き出したままの長さだと時間のかかる課題だけ, 短くする)
@@ -251,35 +249,6 @@ def write_scene(root: Path, count: int = 60) -> Path:
         np.save(path / "poses" / f"{index:04}.npy", pose)
 
     return path
-
-
-def export_dataset(
-    problem: dict, project: Path, changes: Optional[dict] = None
-) -> None:
-    """
-    レシピの下書きから, データセットを書き出す関数
-
-    Parameters
-    ----------
-    problem: dict
-        データを入れた問題の設定
-    project: Path
-        書き出したプロジェクトのディレクトリ
-    changes: Optional[dict] = None
-        レシピの下書きから変える項目 (無ければ下書きのまま)
-
-    Returns
-    ----------
-    None
-    """
-    eda = pytest.importorskip("ml_eda")
-    start = recipe_from(problem)
-    load = start["load"]
-    data = eda.load_data(load["path"], loader=load["loader"],
-                         **(load["options"] or {}))
-    place = record_project(problem, project)["project"]["dataset"]
-    eda.export_dataset(data, {**start["recipe"], **(changes or {})},
-                       Path(place))
 
 
 @pytest.mark.parametrize("name", list(RESULTS))

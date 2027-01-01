@@ -26,7 +26,7 @@ from ml_quest.form import COMPOSE
 from ml_quest.problem import get_value
 from ml_quest.questions import SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
 from ml_quest.reread import OPTION_VALUES
-from test_compose_training import TRAINING, export_dataset
+from shared import TRAINING, export_dataset
 
 PART = "ml.parts.0"
 ROLE, NAMES = f"{PART}.role", f"{PART}.compose.names"

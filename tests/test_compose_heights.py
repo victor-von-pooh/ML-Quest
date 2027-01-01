@@ -11,12 +11,13 @@ import sys
 import numpy as np
 import pytest
 
-from composed import FORMULAS, PART, composed, read_stl
+from composed import FORMULAS, composed, read_stl
 from ml_quest import answer, make_project
 from ml_quest.compose import read_compose
 from ml_quest.compose_guide import own_samples
 from ml_quest.compose_lines import Fault, Reading
 from ml_quest.compose_uses import use_samples
+from ml_quest.questions import PART
 
 # 学習まで通すのに要るもの (CI の train のジョブで入れる)
 TRAINING = ("torch", "ml_found.compose.voxels", "ml_modelcontrol")

@@ -22,8 +22,8 @@ from ml_quest.problem import get_value
 from ml_quest.questions import (
     INTEGERS, JOINED_COLUMNS, SOUGHT, SOUGHT_COLUMN, TOGETHER
 )
+from shared import TRAINING, export_dataset
 from test_array_sets import packed_kinds, started
-from test_compose_training import TRAINING, export_dataset
 
 ITEMS, SIZE = 40, 8
 

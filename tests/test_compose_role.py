@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from composed import FORMULAS, PART, composed, shop_problem
+from composed import FORMULAS, composed, shop_problem
 from ml_quest import (
     COMPOSE, OWN, answer, apply_recipe, attach_data, check, data_changes,
     describe, example_problem, form_support, get_value, handoff,
@@ -31,6 +31,7 @@ from ml_quest.compose_role import compose_faults, compose_notes, read_composed
 from ml_quest.compose_skeleton import (
     START_RIVAL, TRIAL_RIVAL, compose_readme, file_name
 )
+from ml_quest.questions import PART
 
 # 式を書く問い
 KEYS = [f"{PART}.compose.{name}" for name in FIELDS]

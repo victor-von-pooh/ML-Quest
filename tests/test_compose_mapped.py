@@ -10,8 +10,9 @@ import pytest
 
 from composed import composed
 from ml_quest import make_project
+from shared import export_dataset
 from test_assembly import load_script
-from test_compose_training import export_dataset, write_images, write_scene
+from test_compose_training import write_images, write_scene
 
 
 @pytest.mark.parametrize(("name", "names"), [

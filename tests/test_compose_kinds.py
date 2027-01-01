@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from composed import PART
 from ml_quest import (
     answer, apply_recipe, attach_data, check, inspect_data, make_project,
     next_steps, recipe_from, reread_data, stale_reading
@@ -18,7 +17,8 @@ from ml_quest import (
 from ml_quest.column_kinds import kind_traits
 from ml_quest.compose import read_compose
 from ml_quest.compose_names import MAX_NAMES, kinds_text
-from test_compose_training import TRAINING, export_dataset
+from ml_quest.questions import PART
+from shared import TRAINING, export_dataset
 from test_folder_pairs import exported, started, write_pictures, written
 
 # 材質ごとの, 押した力に対する伸び. 並びは, 文字の順に付く番号の順

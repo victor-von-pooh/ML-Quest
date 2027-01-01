@@ -10,7 +10,8 @@ import pytest
 from ml_quest import attach_data
 from ml_quest.compose_length import BATCH_SIZE
 from ml_quest.compose_photos import AMOUNTS, KEPT_ITEMS, QUICK, VOLUME_SIDE
-from test_compose_photos import exported, refitted
+from shared import exported_config
+from test_compose_photos import refitted
 from test_folder_pairs import started, write_arrays, written
 
 # 同じ大きさの立体を出す課題と, 立体から数だけを出す課題
@@ -61,7 +62,9 @@ def test_count_follows_volume_size(
     count = max(
         limits[3, texts is MAPS] // math.prod(size), KEPT_ITEMS
     ) if few else BATCH_SIZE
-    config, told = exported(volume_problem(tmp_path, texts, size), tmp_path)
+    config, told = exported_config(
+        volume_problem(tmp_path, texts, size), tmp_path
+    )
     assert config["data"]["batch_size"] == count
 
     # 大きい立体では, 学習の始めに, 書き出した大きさから件数を決め直す
@@ -88,7 +91,7 @@ def test_models_of_both_kinds_use_the_smaller_count(tmp_path: Path) -> None:
         NUMBERS[0], NUMBERS[1].replace("差:", "平均の差:")
     )))
     problem = volume_problem(tmp_path, both, (32, 32, 32))
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == QUICK[3, True] // 32 ** 3
 
 
@@ -102,7 +105,7 @@ def test_changed_volumes_keep_the_time(
     データの分析で立体の大きさを変えたら, 学習の始めに, 書き出すときと同じ決め方で件
     数を決め直す
     """
-    config, _ = exported(
+    config, _ = exported_config(
         volume_problem(tmp_path, MAPS, (24, 24, 24)), tmp_path
     )
     assert config["data"]["batch_size"] == 9
@@ -125,7 +128,7 @@ def test_written_sizes_hold_the_count(
         "G: モデル z -> 3 x 32 x 32 x 32\nE: モデル array -> 2",
         "大きさ: mean(G(z)^2)\n差: mean((E(array) - mean(array))^2)"
     ), (64, 64, 64))
-    config, _ = exported(problem, tmp_path)
+    config, _ = exported_config(problem, tmp_path)
     assert config["data"]["batch_size"] == 4
     assert refitted(tmp_path, config, {"array": (3, *[size] * 3)}) == count
 
@@ -148,7 +151,7 @@ def test_each_volume_has_its_own_room(
     problem = attach_data(started(), str(tmp_path / "data"))
     for name, side in (("array", 64), ("target", 32)):
         problem["data"]["shapes"][name]["shape"] = [3, *[side] * 3]
-    config, _ = exported(written(problem, texts), tmp_path)
+    config, _ = exported_config(written(problem, texts), tmp_path)
     assert config["data"]["batch_size"] == 4
     assert refitted(tmp_path, config, {
         name: (3, *[side] * 3)
