@@ -4,7 +4,7 @@
 
 課題の形の問いに答えるところから始め, 文を出すテンプレートが合うと答えること, 正解の
 用意のしかたと学習の結果では分からないことを伝えること, 学習のコードを書き
-出せることを確かめる. 題材は, 寸法の文から CAD のプログラムを書く課題と,
+出せることを確かめる. 題材は寸法の文から CAD のプログラムを書く課題と,
 図形の画像から SVG を書く課題
 """
 
@@ -195,7 +195,7 @@ def test_written_shape_is_ready(shape: str, material: str) -> None:
     forms, checks = WRITTEN_FORMS[shape]
     assert (f"は、{forms}、決まった書き方の文として学びます。正解の列には、"
             "その文を入れておいてください。") in support["text"]
-    assert f"{checks}は、出てきた文で別に確認してください。" in support["text"]
+    assert f"{checks}は出てきた文で別に確認してください。" in support["text"]
     assert "正解の文が要ります" not in support["text"]
 
 
@@ -207,7 +207,7 @@ def test_checks_name_what_is_checked() -> None:
     problem = answer(shaped_problem("work", "text", None, "labels"),
                      f"{PART}.shapes", ["drawing", "program"])
     assert ("図面として開けるか、寸法が合うか、プログラムが動くか、式の答えが"
-            "合うかは、出てきた文で") in form_support(problem)["text"]
+            "合うかは出てきた文で") in form_support(problem)["text"]
 
 
 def test_sentences_explain_drawing() -> None:
@@ -221,8 +221,8 @@ def test_sentences_explain_drawing() -> None:
         "「予測する」のテンプレート (文の予測) が、答えの全てに合います。「図面や CAD "
         "の操作列」は、SVG や CAD のプログラムのような、決まった書き方の文と"
         "して学びます。正解の列には、その文を入れておいてください。学習の結果"
-        "に出るのは、正解の文との文字や単語の違いです。図面として開けるか、"
-        "寸法が合うかは、出てきた文で別に確認してください。"
+        "に出るのは正解の文との文字や単語の違いです。図面として開けるか、"
+        "寸法が合うかは出てきた文で別に確認してください。"
     )
     scene = form_support(shaped_problem("scene", "image", "drawing",
                                         "labels"))
@@ -259,7 +259,7 @@ def test_checker_alone_is_not_ready() -> None:
             "して学びます。") in support["text"]
 
     # 文を読む課題には, 言語モデルの調整の式の例が入る. 教師のモデルが無い人に
-    # は, 合否から組を作る道と, 正解の文から学ぶ道を伝える
+    # は合否から組を作る道と, 正解の文から学ぶ道を伝える
     problem = shaped_problem("work", "text", "program", "teacher")
     assert get_value(problem, f"{PART}.role") == "compose"
     support = form_support(problem)
@@ -283,7 +283,7 @@ def test_policy_plan_keeps_its_template() -> None:
 def test_cad_program_project(tmp_path: Path) -> None:
     """
     寸法の文から CAD のプログラムを書く課題が, 問いに答えるだけで書き出せる.
-    レシピの下書きは, 改行を保つ学習済みのモデルを元の文と正解の文の両方に書き,
+    レシピの下書きは改行を保つ学習済みのモデルを元の文と正解の文の両方に書き,
     元の文が日本語のときのモデルと, 改行が消えるモデルがあることも伝える
     """
     problem = written_problem(tmp_path, write_parts(tmp_path), PROGRAM,
@@ -304,7 +304,7 @@ def test_cad_program_project(tmp_path: Path) -> None:
                 if note.startswith(f"{WRITER} は英語で学んだモデル"))
     assert f"モデルを {MULTILINGUAL} に替えてください" in note
     assert "並びの長さを超えた文は後ろが切れるので、長さも増やして" in note
-    assert "日本語の T5 は、改行や字下げを空白に変える" in note
+    assert "日本語の T5 は改行や字下げを空白に変える" in note
 
     # README も, 勧める例の翻訳のモデルのまま使わせない
     project = tmp_path / "project"
@@ -312,7 +312,7 @@ def test_cad_program_project(tmp_path: Path) -> None:
     readme = (project / "README.md").read_text(encoding="utf-8")
     assert f"の `model` を `{WRITER}` にする" in readme
     assert f"元の文が日本語なら `{MULTILINGUAL}` にし" in readme
-    assert "例の `model_name` は, 正解の文の手順の `model` と同じ" in readme
+    assert "例の `model_name` は正解の文の手順の `model` と同じ" in readme
     compile((project / "train.py").read_text(encoding="utf-8"), "train.py",
             "exec")
 
@@ -337,7 +337,7 @@ def test_plain_text_keeps_example_model(tmp_path: Path) -> None:
 def test_svg_project_uses_same_code(tmp_path: Path) -> None:
     """
     図形の画像から SVG を書く課題が, 問いに答えるだけで書き出せる. 学習の
-    コードは, 画像から文章を出す課題と同じになる
+    コードは画像から文章を出す課題と同じになる
     """
     folder = write_pictures(tmp_path)
     codes = []

@@ -41,7 +41,7 @@ MADE = {
 COUNTED_NAMES = {"rand": "uniform", "uniform_noise": "uniform",
                  "randn": "normal", "noise": "normal"}
 
-# 件数のつもりとしか読めない書き方. ほかの名前は, 決まった数を並べるつもりのこと
+# 件数のつもりとしか読めない書き方. ほかの名前は決まった数を並べるつもりのこと
 # もある
 COUNTS = re.compile(
     r"件数|枚数|バッチ\w*|[Bb]atch\w*|BATCH\w*|[Bb]s|B|-1"
@@ -101,7 +101,7 @@ def counted_message(checker: "Checker", text: str, used: bool = False) -> str:
     written = COUNT if used else str(EXAMPLE_COUNT)
     fixed = (f"{COUNTED_NAMES.get(name, name)}("
              f"{', '.join([*texts[:place], written, *sizes])})")
-    refused = f"{spliced(source, node)} の {count} は、式では使えません。"
+    refused = f"{spliced(source, node)} の {count} は式では使えません。"
     if used:
         return f"{refused}「{fixed}」と書くと、使うときに作る数を決められます。"
     each = "" if broken else lent_text(checker, name, texts)
@@ -145,7 +145,7 @@ def later_names(reading: "Reading") -> set[str]:
     学習した後に使う値だけのために計算する, 途中の量の名前を返す関数
 
     学習の間は計算しないので, 使う値の式と同じように, 作る数を「件数」で書ける. 繰
-    り返しは, 進み方の図を学習の終わりに残すために, 学習の間の件数でも計算する
+    り返しは進み方の図を学習の終わりに残すために, 学習の間の件数でも計算する
 
     Parameters
     ----------
@@ -226,7 +226,7 @@ def alike_message(checker: "Checker", text: str) -> str:
         return ""
     value, name = spliced(source, item), call.func.id
     message = (f"{spliced(source, call)} の {value} は値なので、大きさには使えませ"
-               "ん。大きさは、軸ごとの数で書きます。")
+               "ん。大きさは軸ごとの数で書きます。")
     fixed = alike_text(checker, source, call, item)
     if fixed:
         alike = "件数" if len(call.args) > MADE[name][0] + 1 else "大きさ"
@@ -469,7 +469,7 @@ def like_text(checker: "Checker", sizes: list[str]) -> str:
         text = picked(name, len(shape), len(sizes))
     whole = text == name and len(sizes) == len(shape) and shape != [1]
 
-    # 複素数の値から作る乱数は, 複素数になる
+    # 複素数の値から作る乱数は複素数になる
     if checker.traits.get(name, {}).get("complex"):
         text = f"abs({text})"
     if not whole and set(sizes) - {"1"}:
@@ -519,7 +519,7 @@ def lender(checker: "Checker") -> tuple[str, list[int]]:
     """
     reading = checker.reading
     if reading.graph:
-        # グラフのデータは, 頂点や辺ごとの値で件数が違う
+        # グラフのデータは頂点や辺ごとの値で件数が違う
         return "", []
     if not checker.data:
         return next((
@@ -556,7 +556,7 @@ def fed_names(checker: "Checker") -> set[str]:
     Returns
     ----------
     names: set[str]
-        名前 (途中の量は, その式に出てくる名前まで)
+        名前 (途中の量はその式に出てくる名前まで)
     """
     reading, names = checker.reading, set()
     waiting = [name for item in reading.models.values()
@@ -574,7 +574,7 @@ def fed_names(checker: "Checker") -> set[str]:
                 reading.values.get(name, "0"), checker.models, mixed=True
             ))
         except FormulaError:
-            # 直す所のある行. その行は, 別に伝える
+            # 直す所のある行. その行は別に伝える
             continue
 
     return names

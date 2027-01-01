@@ -431,7 +431,7 @@ def test_demand_training(tmp_path: Path) -> None:
         # 評価のタブで列の名前が英字のまま出ないように, 全ての列に名前がある
         assert set(row) <= set(EVALUATION_COLUMN_NAMES["demand"])
 
-    # 損の差の表は, 前の期間と同じ数を発注する場合と, 常に学習用の需要の
+    # 損の差の表は前の期間と同じ数を発注する場合と, 常に学習用の需要の
     # τ の分位点を答える場合の 2 つの相手. 損は差の表と同じ数
     for split in ("valid", "test"):
         row = read_evaluation(run, f"demand_{split}")["rows"][0]
@@ -453,7 +453,7 @@ def test_demand_training(tmp_path: Path) -> None:
                 (item["value"] - item["trivial_value"]) / item["rows"]
             )
 
-    # 学習・評価の段階の判定は, テスト用の損の差の表で決める
+    # 学習・評価の段階の判定はテスト用の損の差の表で決める
     verdict = read_verdict(run)
     assert verdict.measure == "decision"
     assert verdict.level in ("good", "unclear", "bad"), verdict.text
@@ -596,7 +596,7 @@ def test_demand_bundle(tmp_path: Path) -> None:
 
 def test_demand_spec_errors(tmp_path: Path) -> None:
     """
-    水準の数に合わない定義は, 出力先を作る前に止まることを確かめる関数
+    水準の数に合わない定義は出力先を作る前に止まることを確かめる関数
 
     Parameters
     ----------

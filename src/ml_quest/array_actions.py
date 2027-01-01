@@ -1,5 +1,5 @@
 # 1 件に 2 種類以上の配列がそろうロボットや乗り物の記録で, 動作の配列を名前から見つけ,
-# 仮に求めたい配列にする決まり. ML-EDA は, 名前で決まらない 2 種類の配列では後の方を
+# 仮に求めたい配列にする決まり. ML-EDA は名前で決まらない 2 種類の配列では後の方を
 # 正解にする. フォルダの中は名前の順なので, action と obs では向きが逆になる
 import re
 from typing import Iterable, Optional
@@ -14,7 +14,7 @@ OTHER_WORDS = ("prev", "previous", "last", "past", "old", "next")
 NEXT_WORD = "next"
 
 # 1 語だけが違う 2 つの名前で, 前の側と後の側と分かる語の組. 語で分けられない名前
-# は, 文字のまま入れ替えて比べる
+# は文字のまま入れ替えて比べる
 TURN_WORDS = (
     ("start", "end"), ("begin", "end"), ("initial", "final"),
     ("before", "after"), ("input", "output")
@@ -91,7 +91,7 @@ def is_behind(name: str, names: Iterable[str]) -> bool:
     並べた配列のうち, 後の時刻の側と名前で分かるものかを返す関数
 
     HDF5 のように名前の順に並ぶファイルでは, next_obs が obs より, temperature_end が
-    temperature_start より前に来る. 新しい ML-EDA は, こうした名前を並びの順だけで
+    temperature_start より前に来る. 新しい ML-EDA はこうした名前を並びの順だけで
     入力に選ばない (filepairs.is_behind の写し. 同じことをテストで確かめる)
 
     Parameters
@@ -107,7 +107,7 @@ def is_behind(name: str, names: Iterable[str]) -> bool:
         next の語か「次の」があるか, start と end のような 1 語だけが違う, 前の側の
         名前が names にあれば True
     """
-    # 数字と英字でない文字は, 同じでなければ組とみなさない
+    # 数字と英字でない文字は同じでなければ組とみなさない
     words, rest = words_of(name), re.findall(r"[^\W_A-Za-z]+", name)
     behind = NEXT_WORD in words or NEXT_LETTERS in name
     for other in names:
@@ -183,7 +183,7 @@ def is_counter(name: str) -> bool:
     ----------
     counter: bool
         is_run の名前か, index, frame_index などなら True. 課題の番号 (task_index)
-        と時刻 (timestamp, step) は, 求めたいものを決めるのに使えるので False
+        と時刻 (timestamp, step) は求めたいものを決めるのに使えるので False
     """
     words = words_of(name)
     counter = is_run(name) or len(words) == 1 and words[0] in ROW_NAMES or (
@@ -206,7 +206,7 @@ def lead_of(names: Iterable[str]) -> Optional[str]:
     Returns
     ----------
     lead: Optional[str]
-        1 つ目の名前. 記録の番号は, ほかに入力があれば飛ばす (無ければ None)
+        1 つ目の名前. 記録の番号はほかに入力があれば飛ばす (無ければ None)
     """
     names = [*names]
     lead = next((name for name in names if not is_counter(name)), None) or (

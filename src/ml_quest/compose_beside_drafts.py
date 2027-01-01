@@ -92,7 +92,7 @@ def named_column(text: Optional[str], columns: Iterable[str]) -> Optional[str]:
     ----------
     column: Optional[str]
         列の名前 (1 つに決まらなければ None. price が prices に当たらないように,
-        英字と数字の名前は, 前後に英字と数字が続かない所だけを見る)
+        英字と数字の名前は前後に英字と数字が続かない所だけを見る)
     """
     found = [column for column in columns if re.search(
         rf"(?<![A-Za-z0-9_]){re.escape(column)}(?![A-Za-z0-9_])"
@@ -135,7 +135,7 @@ def beside_draft(beside: Beside) -> dict[str, str]:
     )
     called = f"{model}({', '.join(given)})"
     lines = [
-        f"# 入れたデータに合わせてあります。{model} は、{told} から {target} を求"
+        f"# 入れたデータに合わせてあります。{model} は {told} から {target} を求"
         "めるモデルです", *made,
         f"{model}: モデル {', '.join(ports)} -> "
         f"{kinds if kinds else f'{target} と同じ'}", f"{value} = {called}"

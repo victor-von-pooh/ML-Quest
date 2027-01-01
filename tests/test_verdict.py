@@ -368,7 +368,7 @@ def test_verdict_hardest_rival() -> None:
     ]
     verdict = verdict_of([table("trivial_test", "test", rows)])
     assert verdict.level == "unclear"
-    # 同じ行で数えた相手は, 名前があっても同じ行の数だと添える
+    # 同じ行で数えた相手は名前があっても同じ行の数だと添える
     assert "同じ 100 行で、今のやり方 (前の日と同じ) は 88.0% です。" in (
         verdict.text or ""
     )
@@ -433,7 +433,7 @@ def test_verdict_reported_rival() -> None:
         "テスト用の 45 行で、accuracy は 64.4% (29/45) でした。今のやり方でも 97.0% "
         "当たります。今のやり方の値は別のデータで数えたので、目安です。"
         "比べた相手のうち、最も手強かったのは今のやり方です。"
-        "この判定は、常に同じ値を返すモデルと、今のやり方とだけ比べて"
+        "この判定は常に同じ値を返すモデルと、今のやり方とだけ比べて"
         "います。"
     )
 

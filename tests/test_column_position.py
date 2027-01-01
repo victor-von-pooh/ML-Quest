@@ -52,7 +52,7 @@ def write_placements(root: Path) -> Path:
     ----------
     path: Path
         CSV のファイル (pick_id, object_x, object_y, direction, x, y. 置く
-        位置 x, y は, 物の位置から指示の向き (左は -1, 右は 1) に 0.1
+        位置 x, y は物の位置から指示の向き (左は -1, 右は 1) に 0.1
         ずらした位置)
     """
     # 物の位置と指示の向きから置く位置が決まる表

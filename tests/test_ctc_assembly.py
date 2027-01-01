@@ -328,7 +328,7 @@ def test_ctc_script_parts(tmp_path: Path) -> None:
         script.ctc_state({"blank": 0}, None)
     script.INPUT_NAMES[:] = []
 
-    # 空白の番号の無いレシピは, 詰め物の番号で埋めずに止める
+    # 空白の番号の無いレシピは詰め物の番号で埋めずに止める
     with pytest.raises(ValueError, match="書き出し直してください"):
         script.ctc_state({"pad": 0}, None)
 

@@ -1,6 +1,6 @@
 # 役割「式で組み立てる」の, W.expand(件数, 4, 3), full((件数, 2), 0.5), zeros(x.shape)
 # のように, 値を並べて大きさをそろえる呼び出しを, 同じ値になる書き方に直す部分. 式の
-# 計算は, 長さ 1 の軸を相手に合わせて並べるので, 並べたい大きさの 0 を足す式にする
+# 計算は長さ 1 の軸を相手に合わせて並べるので, 並べたい大きさの 0 を足す式にする
 import ast
 import functools
 import math
@@ -65,7 +65,7 @@ def rewritten_all(
     """
     直せる呼び出し, 値を並べる所, 件数の順に, 直す所を返す関数
 
-    x.reshape(件数, 2, 3).transpose(1, 2).reshape(件数, 6) のように続けた式は, 片
+    x.reshape(件数, 2, 3).transpose(1, 2).reshape(件数, 6) のように続けた式は片
     方を直すともう片方の大きさが分かるので, 交互に直せるように 1 つにまとめる
 
     Parameters
@@ -230,7 +230,7 @@ def is_repeated(checker: "Checker", given: list[ast.expr]) -> bool:
     """
     x.repeat(…) が, 軸ごとに並べる回数を渡す PyTorch の書き方かを返す関数
 
-    NumPy の x.repeat(3, 1) は, 軸 1 の値を 1 つずつ 3 回並べる
+    NumPy の x.repeat(3, 1) は軸 1 の値を 1 つずつ 3 回並べる
 
     Parameters
     ----------
@@ -355,7 +355,7 @@ def widened_text(
         return ""
     parts = [led]
 
-    # 0 を件数だけ並べる zeros(件数, 5) は, 件数を前に書く. ほかの軸に並べるなら,
+    # 0 を件数だけ並べる zeros(件数, 5) は件数を前に書く. ほかの軸に並べるなら,
     # 軸を足した後に置く
     place = next((place for place, number in enumerate(numbers) if place and (
         sizes[place] != "1" and number == CountedShapes.rows
@@ -375,7 +375,7 @@ def led_text(shown: str, whole: list[Optional[int]], axes: int) -> str:
     """
     前に長さ 1 の軸を足して, 軸の数をそろえた式を返す関数
 
-    軸の数の違う値は, 式ではそのまま足せない
+    軸の数の違う値は式ではそのまま足せない
 
     Parameters
     ----------
@@ -449,7 +449,7 @@ def rewritten_numbers(
     """
     数しか書けない所に, 決まった整数の名前を書いた所と, その数を返す関数
 
-    ほかに直す所の無い式だけに使う. 名前のまま読める所は, 書いたまま残す. 整数を丸
+    ほかに直す所の無い式だけに使う. 名前のまま読める所は書いたまま残す. 整数を丸
     括弧で並べた行も, 角括弧で並べた行に直す
 
     Parameters
@@ -471,7 +471,7 @@ def rewritten_numbers(
     if isinstance(tree, ast.Tuple) and all(
         numbered(item) is not None for item in tree.elts
     ):
-        # window = (2, 4) の行は, 数を並べた行として読む
+        # window = (2, 4) の行は数を並べた行として読む
         yield tree, f"[{', '.join(str(numbered(item)) for item in tree.elts)}]"
     known = KnownNumbers(checker.reading, rounded=True)
     called_names = {node.func for node in ast.walk(tree)
@@ -525,7 +525,7 @@ def number_places(checker: "Checker", node: ast.AST) -> list[ast.expr]:
             node.value, (ast.Attribute, ast.Call)
         ) and not isinstance(item, ast.Slice)]
 
-    # (w, 4) のように囲んで渡した大きさは, 1 つずつ調べる
+    # (w, 4) のように囲んで渡した大きさは 1 つずつ調べる
     while any(isinstance(item, (ast.List, ast.Tuple)) for item in places):
         places = [part for item in places for part in (
             item.elts if isinstance(item, (ast.List, ast.Tuple)) else [item]

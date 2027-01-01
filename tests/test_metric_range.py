@@ -115,7 +115,7 @@ def test_rate_notes_match_range() -> None:
 
 def test_figure_names_match_evaluation_titles() -> None:
     """
-    テンプレートが評価に書く図は, 評価の種類の名前と同じ名前であることを確かめる
+    テンプレートが評価に書く図は評価の種類の名前と同じ名前であることを確かめる
     関数
 
     Returns

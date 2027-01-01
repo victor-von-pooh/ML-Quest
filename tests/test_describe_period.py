@@ -140,7 +140,7 @@ def test_describe_lists_without_period() -> None:
     assert ("解けたと言える指標: 仕分けの間違いの件数 (件 / 月、今 50、"
             "目指す 10、小さいほど良い)。") in summary
 
-    # 意思決定しない問題は, 使い道から何が起きるかを書く (全ての使い道)
+    # 意思決定しない問題は使い道から何が起きるかを書く (全ての使い道)
     assert "意思決定: なし (人が予測を見て決める)。" in summary
     for consumer, reason in (("human", "人が予測を見て決める"),
                              ("rule", "決まりで決める損得が未入力"),

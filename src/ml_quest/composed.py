@@ -165,7 +165,7 @@ KEPT_SHARE = 0.001
 # モデルを学習する課題で, 守れているとみなす破った量 (2 乗の平均) の, 学習の前に
 # 全ての条件を破っていた量に対する割合 (1 / MET_PART). モデルの出力は方程式や端
 # の条件をちょうどには満たさないので, 減ったかで分ける. 条件ごとの学習の前の値と
-# 比べないのは, 右辺が 0 の方程式は, 学習の前のほぼ平らな出力でも満たしているた
+# 比べないのは右辺が 0 の方程式は, 学習の前のほぼ平らな出力でも満たしているた
 # め
 MET_PART = 100
 
@@ -177,7 +177,7 @@ ZERO = re.compile(r"\s*0(\.0*)?\s*")
 # 文に並べる名前と, 守れていない条件の数の上限
 MAX_SHOWN = 3
 
-# 値の比べた結果. 向きを書いていない値は, 既知の値があれば届いたか (MATCHED) 違
+# 値の比べた結果. 向きを書いていない値は既知の値があれば届いたか (MATCHED) 違
 # うか (APART) だけを見て, 無ければ比べずに数だけを出す (PLAIN)
 LOST, WORSE, OVER, REACHED, BETTER, SAME, ALONE, MATCHED, APART, PLAIN = (
     "lost", "worse", "over", "reached", "better", "same", "alone", "matched",
@@ -211,11 +211,11 @@ USABLE_NEXT = (
 STILL_NEXT = "学習率か式を確認してください。"
 OVER_NEXT = "書き忘れた条件が無いかを確認してください。"
 UNFAIR_NEXT = "値と結果の中身を見て決めてください。"
-TRADE_NEXT = "どの式を優先するかは、式の重みで変えられます。"
+TRADE_NEXT = "どの式を優先するかは式の重みで変えられます。"
 
 # モデルを学習する課題で, 既知の値に届いていないときに勧めること (前に, 学習を
 # 長くする方法が付く). 学習を長くするだけで届くことがある. 長くしても近づかない
-# のは, 式かデータの間違いのことがある
+# のは式かデータの間違いのことがある
 LONGER_NEXT = (
     "増やして学習し直し、既知の値に近づくかを見てください。近づかなければ、式"
     "とデータを確認してください。"
@@ -332,8 +332,8 @@ class Flat(NamedTuple):
 
 class Loose(NamedTuple):
     # 渡したデータだけでは 1 つに決まらない値. names は値の名前 (例に使う値が先
-    # 頭), value と another は, 名前の順に並べた結果の値と別の答えの値, decided
-    # は, データから決まっている比などの式と値 (無ければ None), usable は, 学習
+    # 頭), value と another は名前の順に並べた結果の値と別の答えの値, decided
+    # はデータから決まっている比などの式と値 (無ければ None), usable は学習
     # の後に使う値がどちらの答えでもほとんど同じか
     names: list[str]
     value: list[str]
@@ -444,7 +444,7 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
         found.checked.broken or flats or copied
     )
 
-    # 始めの値の表があるのは, 値を直接求める課題. 途中で終わったかは ML-Found が
+    # 始めの値の表があるのは値を直接求める課題. 途中で終わったかは ML-Found が
     # 調べるので, 途中でなければ, 学習を長くしても変わらない. モデルを学習する
     # 課題では, 途中でも結果が悪いわけではないので, 見出しを変えない. 範囲の無
     # い求める値が動いていれば, どの課題でも, 範囲を書くことを先に勧める
@@ -456,7 +456,7 @@ def composed_reading(evaluations: dict[str, Any]) -> Optional[Reading]:
     )
     growing = unfinished and trained and moved_values(table) is not None
 
-    # 写しが多いモデルは, 長くすると写しが増えるので勧めない. 学習に使った件でも
+    # 写しが多いモデルは長くすると写しが増えるので勧めない. 学習に使った件でも
     # 平均と変わらない式があれば, 平均の文でエポック数の確認を勧めるので, 重ねて
     # 書かない. 今の数か待つ回数を書けるときだけ, 長くする方法を後に続ける
     stuck = any(map(is_stuck, flats[:MAX_SHOWN]))
@@ -569,7 +569,7 @@ def calculated_reading(calculated: Any, measures: Any) -> Optional[Reading]:
               *numbers_of(lines, Rival("", "", False, False))]
     used = [row["name"] for row in calculated.rows if row["kind"] == USED_KIND]
     if used:
-        texts.append(f"{listed(used)}は、「見本」で見られます。")
+        texts.append(f"{listed(used)}は「見本」で見られます。")
     title = LOST_TITLE if lost else (
         "既知の値とは違う値があります" if APART in names
         else "既知の値に届きました" if {OVER, REACHED, MATCHED} & set(names)
@@ -730,7 +730,7 @@ def law_reading(laws: Any, numbers: list[str]) -> Reading:
     """
     式を形から探した実験の結果を伝える文を作る関数
 
-    元の式が見つかったかは, 測ったときの誤差を知らないと決められないので, ずれの
+    元の式が見つかったかは測ったときの誤差を知らないと決められないので, ずれの
     大きさと, 比べ方を伝える
 
     Parameters
@@ -761,7 +761,7 @@ def law_reading(laws: Any, numbers: list[str]) -> Reading:
             f"一番良かった式「{chosen['formula']}」でも、いつも平均を答えるのと"
             "ほとんど変わりません。",
             "式が受け取る値が足りているかと、使う関数が足りているかを確認して"
-            "ください。長い式は、見つからないことがあります。"
+            "ください。長い式は見つからないことがあります。"
         ]
     elif chosen["exact"] is True and error < SHORT_SHARE:
         title, texts = "全ての行に合う式が見つかりました", [
@@ -770,12 +770,12 @@ def law_reading(laws: Any, numbers: list[str]) -> Reading:
     else:
         title = f"見つけた式のずれは {share_text(error)}です"
         texts = [
-            start, "ずれは、測った値の標準偏差に対する割合です。",
+            start, "ずれは測った値の標準偏差に対する割合です。",
             *short_texts(laws.rows, chosen, error),
-            "長さごとの式は、評価の「laws」の表で見比べられます。",
+            "長さごとの式は評価の「laws」の表で見比べられます。",
             "ずれが、測ったときの誤差と同じくらいなら、測った値に十分に合って"
             "います。それより大きければ、元の式はまだ見つかっていません。長い"
-            "式は、見つからないことがあります。"
+            "式は見つからないことがあります。"
         ]
     reading = Reading(
         caution=lost or flat, title=title, text="".join([*texts, *numbers]),
@@ -1146,7 +1146,7 @@ def found_of(
             ) if unfair else ()
     names = {kind: names[kind] for kind in names if kind not in muted}
 
-    # 小さくする式どうしは, 片方を下げると片方が上がることがある
+    # 小さくする式どうしは片方を下げると片方が上がることがある
     traded = alone and WORSE in names and BETTER in names
     aimed = set(names) - set(UNAIMED_KINDS)
     still = rival.learned and aimed == {SAME} and all(
@@ -1157,7 +1157,7 @@ def found_of(
         PLACED.search(str(row["formula"])) for row in rows
     )
 
-    # ML-Found は, 等しくする条件が 2 つ以上あれば重みを自動で決められる
+    # ML-Found は等しくする条件が 2 つ以上あれば重みを自動で決められる
     limits = [str(row["formula"]) for row in rows
               if row["kind"] == CONDITION_KIND]
     balanced = placed and sum(
@@ -1239,8 +1239,8 @@ def breach_of(row: dict[str, Any], rival: Rival) -> Optional[Breach]:
     if value is None or worst is None:
         return None
 
-    # 順番や個数を探す課題は, 1,000 個のうち 1 個の違いも破ったことになるので,
-    # 割合も計算の丸めの分だけにする. 連続の値を探す課題の = の条件は, ぴったり同
+    # 順番や個数を探す課題は 1,000 個のうち 1 個の違いも破ったことになるので,
+    # 割合も計算の丸めの分だけにする. 連続の値を探す課題の = の条件はぴったり同
     # じになる値を試せない. ML-Found が 1 万分の 1 ほどのずれまで守れたとみなして
     # 探すので, 守れた答えかはその数え方に合わせる
     share = finite_of(row, SHARE_COLUMN)
@@ -1376,10 +1376,10 @@ def condition_groups(breaches: list[Breach]) -> list[list[Breach]]:
     """
     破った量の合計が減ったかを見る, 条件の組を返す関数
 
-    始めや端の値を決める条件は, 方程式と分けても見る. 何度も上下するモデルで
-    は, 学習の前の方程式の残差が何千にもなり, 全ての条件の合計だけでは, 始めの
+    始めや端の値を決める条件は方程式と分けても見る. 何度も上下するモデルで
+    は学習の前の方程式の残差が何千にもなり, 全ての条件の合計だけでは, 始めの
     値がほとんど合っていなくても守れたことになるため. 途中の量の行に書いた微分
-    は, 式の表からは分からないので, 値の条件とみなす
+    は式の表からは分からないので, 値の条件とみなす
 
     Parameters
     ----------
@@ -1600,7 +1600,7 @@ def longer_way(stopped: Any, until: Optional[float] = None) -> str:
         return f"「学習を起動」の画面で「エポック数」を{now}"
     epoch, patience = (stopped.rows[0][key] for key in ("epoch", "patience"))
     now = "" if patience is None else f"今の {amount(patience)} より"
-    way = (f"学習は、Early Stopping によって {amount(epoch)} エポックで終わり"
+    way = (f"学習は Early Stopping によって {amount(epoch)} エポックで終わり"
            "ました。「学習を起動」の画面の「学習の設定の中身」で、"
            f"early_stopping の patience (良くならないときに待つ回数) を{now}")
 
@@ -1632,7 +1632,7 @@ def growing_texts(table: Any, stopped: Any, later: bool) -> list[str]:
     since, until, before, after = moved_values(table)
     name, tenths = table.rows[0]["name"], tenths_of(since, until)
     texts = [
-        f"「{name}」は、学習の終わりの {tenths} 割でも、検証の値が "
+        f"「{name}」は学習の終わりの {tenths} 割でも、検証の値が "
         f"{amount(before)} から {amount(after)} に良くなり続けています。"
     ]
     if not later:
@@ -1684,7 +1684,7 @@ def moving_texts(table: Any, stopped: Any) -> list[str]:
     if values is None:
         names = [item["name"] for item in table.rows]
         texts = [
-            f"求める値{listed(names)}は、動いている途中で学習が終わりました。",
+            f"求める値{listed(names)}は動いている途中で学習が終わりました。",
             "答えの入りそうな範囲を、求める値の行に「"
             f"{names[0]}: 求める 0..100」のように書いて、学習し直してください。"
         ]
@@ -1695,7 +1695,7 @@ def moving_texts(table: Any, stopped: Any) -> list[str]:
         longer_way(stopped)
     )
     texts = [
-        f"「{name}」は、学習の終わりの {tenths} 割でも {amount(before)} から "
+        f"「{name}」は学習の終わりの {tenths} 割でも {amount(before)} から "
         f"{amount(after)} に変わっています。",
         f"{way}増やして学習し直し、値が変わらなくなるかを確認してください。"
     ]
@@ -1838,7 +1838,7 @@ def flat_texts(flats: list[Flat], clue: str) -> list[str]:
             "より悪い値です"
         )
         texts.append(
-            f"「{name}」は、学習に使っていない件での値が {amount(value)} で、受"
+            f"「{name}」は学習に使っていない件での値が {amount(value)} で、受"
             "け取った値を見ずにいつも平均を答えたときの "
             f"{amount(flat)} {end}。"
         )
@@ -1951,11 +1951,11 @@ def loose_texts(loose: Loose) -> list[str]:
                    f"{loose.another[0]} の答えも{rest}、データに同じくらい合い"
                    "ます。")
     texts = [
-        f"求める値{listed(loose.names)}は、渡したデータだけでは 1 つに決まりま"
+        f"求める値{listed(loose.names)}は渡したデータだけでは 1 つに決まりま"
         "せん。", example
     ]
     if loose.decided is not None:
-        texts.append(f"データから決まっているのは、{loose.decided} だけです。")
+        texts.append(f"データから決まっているのは {loose.decided} だけです。")
     texts.append(deciding_text(count))
 
     return texts
@@ -1979,7 +1979,7 @@ def usable_texts(loose: Loose) -> list[str]:
         文
     """
     texts = [
-        "学習の後に使う値は、そのまま使えます。",
+        "学習の後に使う値はそのまま使えます。",
         f"求める値{listed(loose.names)}は 1 つに決まりませんが、渡したデータで"
         "は、どの答えでも使う値はほとんど変わりません。",
         "求めた値そのものを読み取りたいときや、渡したデータに無い組み合わせに使"
@@ -2107,7 +2107,7 @@ def copy_text(copy: Copy, lengthened: bool) -> str:
         text = (f"「{name}」には、学習した{called}とほとんど同じ{called}が多く"
                 f"混じっています。{gap}。新しい{called}を作りたいなら、{again}")
     elif copy.share > APART_TIMES:
-        text = (f"「{name}」は、どの学習の{called}とも離れているので、写しかど"
+        text = (f"「{name}」はどの学習の{called}とも離れているので、写しかど"
                 f"うかは分かりません。{gap}。崩れていないかを「見本」で見て、"
                 f"値の範囲が学習の{called}と同じかを確認してください。")
     else:
@@ -2298,7 +2298,7 @@ def start_texts(
         f"始めの値を {count:,} 通り試した中で、最も良い答えです。"
     ) + (
         f"ほかに {rest:,} 通りが、ほぼ同じ良さの答えに着きました。" if rest
-        else "同じ良さの答えに着いたものは、ほかにありません。"
+        else "同じ良さの答えに着いたものはほかにありません。"
     )]
     # 比べる相手より悪ければ, 同じ答えに何度着いていても, もっと良い答えがある.
     # 計算できたものが 1 通りだけなら, 答えが割れるかは分からない
@@ -2385,7 +2385,7 @@ def end_text(row: dict[str, Any]) -> str:
         text = (f"{start}の {count:,} 個のうち、{number:,} 個が書いた範囲の"
                 f"{place}、{ends[1][1]:,} 個が{ends[1][0]} にあります。")
     elif count == 1:
-        text = f"{start}は、書いた範囲の{place} にあります。"
+        text = f"{start}は書いた範囲の{place} にあります。"
     elif number == count:
         text = (f"{start}の {count:,} 個は全て、書いた範囲の{place} にありま"
                 "す。")

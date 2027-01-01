@@ -30,15 +30,15 @@ NOTED = ('"""', "'''")
 AGAIN_LINE = re.compile(rf"({NAME})\s*=(?!=)\s*({NAME}\s*=(?!=)\s*\S.*)$")
 
 # 中の行に書けるものを伝える文
-INSIDE = ("def の中で読めるのは、「名前 = 式」の行と、終わりの「return 式」だけで"
+INSIDE = ("def の中で読めるのは「名前 = 式」の行と、終わりの「return 式」だけで"
           "す。")
 INSTEAD = (
     (re.compile(r"(?:if|elif|else)\b"), "条件で値を変えるなら where(条件, 成り立"
      "つ値, 成り立たない値) と書きます。"),
     (re.compile(r"(?:for|while)\b"), "同じ計算を繰り返すなら、def の外に「r: 40"
      " 回, 始め 0, 次 r + 1」のように書きます。"),
-    (re.compile(r"with\b.*no_grad"), "勾配を流さない値は、stop(式) と書きます。"),
-    (re.compile(r"(?:assert\b|print\s*\()"), "計算に使わない行は、消してくださ"
+    (re.compile(r"with\b.*no_grad"), "勾配を流さない値は stop(式) と書きます。"),
+    (re.compile(r"(?:assert\b|print\s*\()"), "計算に使わない行は消してくださ"
      "い。")
 )
 
@@ -52,8 +52,8 @@ class Made:
 
 @dataclass
 class Rule:
-    # 値を受け取る形で書いた 1 つの決まり. taken は, 受け取る値の名前から, 渡さな
-    # いときの値 (無ければ空). made は, def の中で順に名前を付けた式. rest は, def
+    # 値を受け取る形で書いた 1 つの決まり. taken は受け取る値の名前から, 渡さな
+    # いときの値 (無ければ空). made は def の中で順に名前を付けた式. rest は def
     # の後に続く行の番号
     name: str
     line: int
@@ -118,7 +118,7 @@ def written_rules(text: Optional[str]) -> tuple[list[Rule], list[Fault]]:
     faults: dict[int, Fault] = {}
     inside, noted = False, ""
     for number, shown, plain in numbered_lines(text):
-        # return までを def の中の行とみなす. 字下げは, 手で書いた設定のファイルでは
+        # return までを def の中の行とみなす. 字下げは手で書いた設定のファイルでは
         # 無いことがある
         inside = inside and not rules[-1].body
         found = None if inside else DEF_START.match(plain)
@@ -242,7 +242,7 @@ def added_message(rule: Rule, plain: str) -> str:
     parted = parted_values(names, body)
     if parted is None:
         return (f"「{plain}」は読めません。名前を {len(names)} つ並べて受け取れるの"
-                "は、「a, b = u, 2 * u」のように、名前と同じ数の式を並べた行だけです。")
+                "は「a, b = u, 2 * u」のように、名前と同じ数の式を並べた行だけです。")
     rule.made.append(parted)
 
     return ""

@@ -28,7 +28,7 @@ def spelled_masks(checker: "Checker", text: str) -> str:
     """
     [ ] の中に書いた条件の名前と, 条件どうしの ^ と | を, 読める書き方に直す関数
 
-    直した後は, 条件を直に書いた式と同じように, 条件を掛ける書き方に直すか, 直す所と
+    直した後は条件を直に書いた式と同じように, 条件を掛ける書き方に直すか, 直す所と
     して伝える. ^ は累乗の記号でもあるので, 両側が条件のときだけ, 片方だけが成り立つ
     ことと読む
 
@@ -88,7 +88,7 @@ def rewritten_masks(
             yield node, f"({fixed})"
         part = masked_part(checker, node)
 
-        # 直に書いた条件と, & などでつないだ条件は, そのまま読める
+        # 直に書いた条件と, & などでつないだ条件はそのまま読める
         if part is not None and condition_of(
             parsed(ast.get_source_segment(source, node) or "")[1]
         ) is None:
@@ -126,7 +126,7 @@ def is_masked(checker: "Checker", value: ast.expr) -> bool:
     """
     条件で選んだ所を含む値かを返す関数
 
-    成り立つ所の数は, 計算するまで決まらない
+    成り立つ所の数は計算するまで決まらない
 
     Parameters
     ----------

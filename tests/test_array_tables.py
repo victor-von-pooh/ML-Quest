@@ -30,7 +30,7 @@ ROLE, NAMES = f"{PART}.role", f"{PART}.compose.names"
 STEPS, JOINTS = 40, 7
 
 # 1 列の並びでない配列や値だけの配列も含む, 記録の中身. 名前ごとに 1 件の形 (件数が
-# 違うものは, 件数も含めた形を "whole" と組にする)
+# 違うものは件数も含めた形を "whole" と組にする)
 ARM = {"qpos": (JOINTS,), "qvel": (JOINTS,), "action": (JOINTS,)}
 PAIR = {"obs": (10,), "action": (4,)}
 
@@ -375,14 +375,14 @@ def test_unreadable_array_is_told(tmp_path: Path) -> None:
     problem = attach_data(started(), str(source))
     assert problem["data"]["loader"] == TABLE_LOADER
     assert told(problem, "使って") == [("warning", (
-        "obs だけを表として読みました。tasks は使っていません。使えるのは、数の配列"
+        "obs だけを表として読みました。tasks は使っていません。使えるのは数の配列"
         "と、1 件に 1 つの値の配列です。"
     ))]
 
 
 def test_changed_names_are_told(tmp_path: Path) -> None:
     """
-    / のある名前や, 式の名前と重なる名前は, 式での書き方を全て伝える
+    / のある名前や, 式の名前と重なる名前は式での書き方を全て伝える
     """
     source = write_log(tmp_path / "log.npz", {
         "observations/qpos": (JOINTS,), "observations/qvel": (JOINTS,),
@@ -447,7 +447,7 @@ def test_role_decides_reading(tmp_path: Path) -> None:
 @pytest.mark.parametrize("changed", [False, True])
 def test_earlier_problem_is_kept(tmp_path: Path, changed: bool) -> None:
     """
-    前に表として読んだ問題は, 開いても, 読み直しても, 同じファイルを入れ直しても
+    前に表として読んだ問題は開いても, 読み直しても, 同じファイルを入れ直しても
     (中身が新しくなっていても) 表のままで, 列を使う式が動く. 使っていない配列と, 使
     えるようにする手順は伝える
     """
@@ -570,7 +570,7 @@ def test_input_can_be_sought(
     assert names["array"]["origin"] == lead
     assert names["target"]["origin"] == first
     assert get_value(turned, NAMES).splitlines()[0].endswith(
-        f"F は、{'、'.join(rest)} から {first} を求めるモデルです"
+        f"F は {'、'.join(rest)} から {first} を求めるモデルです"
     )
     again = reread_data(answer(turned, SOUGHT, lead))
     assert again["data"]["shapes"]["array"]["origin"] == first

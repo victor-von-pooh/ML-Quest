@@ -485,7 +485,7 @@ def test_skipped_names_and_order(tmp_path: Path) -> None:
     write_evaluation(run_dir, "trivial_valid", [BAD_ROW], "valid")
     folder = run_dir / "evaluations"
 
-    # 一時ファイルは, 中身が正しくても読まない
+    # 一時ファイルは中身が正しくても読まない
     temp = write_evaluation(run_dir, "trivial_test", [BAD_ROW])
     temp.rename(folder / ".trivial_test.json")
     assert read_verdict(run_dir).split == "valid"
@@ -778,17 +778,17 @@ def test_metric_rows_verdict(tmp_path: Path, case: str) -> None:
 
 
 @pytest.mark.parametrize(("name", "question", "note"), [
-    ("3 日後も前の日と同じ", "この段の予測は、データの上の何と比べますか",
-     "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+    ("3 日後も前の日と同じ", "この段の予測はデータの上の何と比べますか",
+     "この判定は学習用のデータから作った、常に同じ値を返すモデルとだけ"
      "比べています。問題の設定で答えた比べる相手「3 日後も前の日と同じ」とは"
-     "比べていません。その相手とも比べるには、「この段の予測は、データの上の"
+     "比べていません。その相手とも比べるには、「この段の予測はデータの上の"
      "何と比べますか」に答えて学習し直してください。"),
     ("", "今のやり方をデータでどう書きますか",
-     "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+     "この判定は学習用のデータから作った、常に同じ値を返すモデルとだけ"
      "比べています。データの上の決まりで書いた相手とも比べるには、「今の"
      "やり方をデータでどう書きますか」に答えて学習し直してください。"),
     ("前の週の同じ曜日", "",
-     "この判定は、学習用のデータから作った、常に同じ値を返すモデルとだけ"
+     "この判定は学習用のデータから作った、常に同じ値を返すモデルとだけ"
      "比べています。問題の設定で答えた比べる相手「前の週の同じ曜日」とは"
      "比べていません。"),
 ])
@@ -886,7 +886,7 @@ def test_untested_title(
        "trivial_kind": "head"}],
      "常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習したモデルを"
      "上回りました",
-     "この判定は、常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習した"
+     "この判定は常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習した"
      "モデルとだけ比べています。"),
     # 3 つの種類で見出しが長すぎれば「<短い呼び方>など」
     ([{"rows": 120, "correct": 102, "trivial_correct": 90,
@@ -897,7 +897,7 @@ def test_untested_title(
       {"rows": 120, "correct": 102, "trivial_correct": 60,
        "trivial_answer": None, "trivial_name": "頭", "trivial_kind": "head"}],
      "微調整の前のモデルなどを上回りました",
-     "この判定は、常に同じ値を返すモデルと、微調整の前のモデルと、学習済みの"
+     "この判定は常に同じ値を返すモデルと、微調整の前のモデルと、学習済みの"
      "特徴の上に頭だけ学習したモデルとだけ比べています。"),
     # 種類の無い古い行: 名前が「常に」で始まらない相手は名前のまま
     ([{"rows": 120, "correct": 102, "trivial_correct": 90,
@@ -906,7 +906,7 @@ def test_untested_title(
        "trivial_answer": None, "trivial_name": "手作りの規則",
        "trivial_kind": None}],
      "常に同じ値を返すモデルと、手作りの規則を上回りました",
-     "この判定は、常に同じ値を返すモデルと、手作りの規則とだけ比べて"
+     "この判定は常に同じ値を返すモデルと、手作りの規則とだけ比べて"
      "います。"),
 ])
 def test_untested_chosen_rivals(
@@ -996,7 +996,7 @@ def test_untested_chosen_title_by_level(
     assert verdict.title == title
     assert verdict.text is not None
     assert verdict.text.endswith(
-        "この判定は、常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習"
+        "この判定は常に同じ値を返すモデルと、学習済みの特徴の上に頭だけ学習"
         "したモデルとだけ比べています。"
     )
 
@@ -1037,7 +1037,7 @@ def test_untested_chosen_title_by_metric(tmp_path: Path) -> None:
 def test_untested_chosen_needs_deciding_row(tmp_path: Path) -> None:
     """
     accuracy の判定で, 指標のある行にだけある相手 (色を決めなかった相手)
-    は, 見出しと文に並べないことを確認する関数
+    は見出しと文に並べないことを確認する関数
 
     Parameters
     ----------
@@ -1228,7 +1228,7 @@ def test_silent_current(
     assert (plain.level, verdict.level) == (before, after)
     assert "今のやり方" not in plain.text
 
-    # 文は, 答えた相手の名前, 比べ方, (黄に変えたときの) 訳の順
+    # 文は答えた相手の名前, 比べ方, (黄に変えたときの) 訳の順
     assert verdict.text.startswith(plain.text)
     note = f"問題の設定で答えた比べる相手「計画の値」とは比べていません。{SILENT_ADVICE}"
     assert note in verdict.text

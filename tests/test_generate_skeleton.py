@@ -398,7 +398,7 @@ def test_generate_errors(tmp_path: Path) -> None:
     text = answer(generate_problem(), f"{PART}.target.kind", "text")
     text = answer(text, f"{PART}.output", "text")
     text = answer(text, f"{PART}.evaluation.metric", "loss")
-    cases.append((text, "出力の形が文のテンプレートを書き出せるのは、役割が"))
+    cases.append((text, "出力の形が文のテンプレートを書き出せるのは役割が"))
     for problem, words in cases:
         message = project_error(problem)
         assert message is not None and words in message, message
@@ -843,7 +843,7 @@ def test_generate_conditional_training(tmp_path: Path) -> None:
         assert "diffusion.condition_drop は 0 以上 1 未満" in done.stdout
     assert not list((project / "outputs").glob("*/*/*/train.log"))
 
-    # 条件の無い定義は, 出力先を作る前に止まる
+    # 条件の無い定義は出力先を作る前に止まる
     place = Path(record_project(problem, project)["project"]["model_spec"])
     place.write_text(yaml.safe_dump(denoiser_spec(), allow_unicode=True),
                      encoding="utf-8")

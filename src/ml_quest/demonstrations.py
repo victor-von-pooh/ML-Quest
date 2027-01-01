@@ -2,7 +2,7 @@
 ロボットの実演の記録 (LeRobot の形のフォルダ) を入れた課題で, 記録から決まる
 答えとレシピの下書きを作る部分
 
-列の名前と下書きの元は, データを入れたときに ML-EDA が返した値 (問題の設定の
+列の名前と下書きの元はデータを入れたときに ML-EDA が返した値 (問題の設定の
 data.demonstrations) だけを使い, 列の名前からは推測しない
 """
 import copy
@@ -283,7 +283,7 @@ def spread_of(values: pd.Series) -> Optional[list[float]]:
     width = float(values.std(ddof=0)) if values.nunique() > 1 else 1.0
     digits = 1 - math.floor(math.log10(width))
 
-    # 0 を足すのは, 丸めた後の -0 を 0 にするため
+    # 0 を足すのは丸めた後の -0 を 0 にするため
     spread = [round(center, digits) + 0.0, round(width, digits)]
 
     return spread
@@ -312,7 +312,7 @@ def drafted_recipe(problem: dict) -> Optional[dict]:
         first not in record["recipe"]["targets"]
     ):
         return None
-    # 正解は, 行動の順に並べ直す (答えた順のままだと, 推論で歩ごとの行動に
+    # 正解は行動の順に並べ直す (答えた順のままだと, 推論で歩ごとの行動に
     # 戻せない. 先頭は目的変数にする ML-EDA の決まり)
     extra = active_value(problem, f"{PART}.target.extra") or []
     order = record["recipe"]["targets"]
@@ -347,7 +347,7 @@ def without_columns(recipe: dict, names: list[str], imaged: bool) -> dict:
     names: list[str]
         使わない列
     imaged: bool
-        読み込んだデータが画像か. 画像のほかに学習に使うのは, 足した入力データの列
+        読み込んだデータが画像か. 画像のほかに学習に使うのは足した入力データの列
         だけなので, 入力データから外せば足りる. 表では, 残した列の全てを学習に使う
         ので, 落とす手順に入れる
 
@@ -416,7 +416,7 @@ def idle_columns(problem: dict, recipe: dict) -> set[str]:
     """
     カメラのある実演の, 学習に使わない列を返す関数
 
-    画像のデータでは, 表の列は, 足した入力データに選んだものだけを学習に使う
+    画像のデータでは, 表の列は足した入力データに選んだものだけを学習に使う
 
     Parameters
     ----------
@@ -454,9 +454,9 @@ def score_lines(problem: dict) -> list[str]:
         行 (実演をまねる課題でなければ空)
     """
     lines = [
-        "    - 評価の値は, 実演の行動との差. 差が小さくても, 動かしたときに"
+        "    - 評価の値は実演の行動との差. 差が小さくても, 動かしたときに"
         "課題が成功するとは限らない (自分の動きで実演に無い状況に入ると, "
-        "ずれが重なる). 成功した割合は, 実機かシミュレータで動かして数える"
+        "ずれが重なる). 成功した割合は実機かシミュレータで動かして数える"
     ] if follows_demonstrations(problem) else []
 
     return lines

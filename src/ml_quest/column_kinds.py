@@ -10,7 +10,7 @@ import pandas as pd
 
 from ml_quest.compose_names import MAX_NAMES, column_names
 
-# 1 つの種類の文字の数の上限. 長い文は, 同じ文が何度も出てきても種類とはみなさな
+# 1 つの種類の文字の数の上限. 長い文は同じ文が何度も出てきても種類とはみなさな
 # い
 LONGEST_NAME = 100
 
@@ -19,7 +19,7 @@ LONGEST_NAME = 100
 SHARED = 0.5
 
 # 数の列の平均を残す, 平均の大きさの下限と上限. 求める値は 0 から学び始めるの
-# で, 0 に近い平均には始めの値が要らない. 上限を超える数は, 1 の位まで表せない
+# で, 0 に近い平均には始めの値が要らない. 上限を超える数は 1 の位まで表せない
 LOW_LEVEL, HIGH_LEVEL = 2, 10 ** 15
 
 
@@ -219,7 +219,7 @@ def beside_kinds(
     ----------
     traits: dict[str, dict]
         同じ名前から, 文字の列に kind_traits の記録を足したもの. 番号を付ける列で
-        は, text の代わりに shape, kinds, names を入れる
+        は text の代わりに shape, kinds, names を入れる
     """
     traits = {}
     for name, trait in shapes.items():

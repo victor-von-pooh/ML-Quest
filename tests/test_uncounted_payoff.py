@@ -292,7 +292,7 @@ def test_uncounted_row_is_not_current() -> None:
 def test_other_forms_are_not_told() -> None:
     """
     損得を聞かない課題 (部品を組み合わせて書き出す課題など) と, 自分のテンプレートで
-    数える課題は, 前に答えた損得が残っていても何も足さないことを確かめる関数
+    数える課題は前に答えた損得が残っていても何も足さないことを確かめる関数
 
     Parameters
     ----------

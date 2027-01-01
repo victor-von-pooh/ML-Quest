@@ -444,7 +444,7 @@ def test_anomaly_project(tmp_path: Path) -> None:
                   "anomaly_scorer.json", "anomaly_scores.csv",
                   "evaluations/anomaly_<分割>.json", "5 件"):
         assert words in readme, words
-    # 件数の上限は, 説明, ログ, config の注, README で表の名前と同じに呼ぶ
+    # 件数の上限は説明, ログ, config の注, README で表の名前と同じに呼ぶ
     name = DECISION_FIELD_NAMES["capacity"]
     config_text = (project / "configs" / "default" / "train.yaml").read_text(
         encoding="utf-8"
@@ -553,7 +553,7 @@ def test_anomaly_training(tmp_path: Path) -> None:
             row["precision_at_k"] - row["precision_at_k_baseline"]
         )
 
-    # 学習・評価の段階の判定は, テスト用の差の表で灰にならない
+    # 学習・評価の段階の判定はテスト用の差の表で灰にならない
     row = read_evaluation(run, "anomaly_test")["rows"][0]
     diff = row["precision_at_k_diff"]
     expected = ("unclear" if abs(diff) <= 1e-12
@@ -719,7 +719,7 @@ def check_distance_run(run: Path, project: Path, scorer: dict) -> None:
         part = scores[scores["split"] == split]
         assert np.allclose(part["score"].to_numpy(), expected, rtol=1e-9)
 
-        # 評価の値は, 行ごとの度合いの表の度合いと正解から数えた値
+        # 評価の値は行ごとの度合いの表の度合いと正解から数えた値
         row = read_evaluation(run, f"anomaly_{split}")["rows"][0]
         values = part["score"].to_numpy(copy=True)
         labels = part["anomaly"].to_numpy(copy=True)

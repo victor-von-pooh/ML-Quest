@@ -143,7 +143,7 @@ def test_position_metric_note() -> None:
     assert space["TRIVIAL_METRIC"] == "position_error"
     assert space["TRIVIAL_METRIC_NAME"] == "平均位置誤差"
     assert space["METRIC_NOTE"].startswith(
-        "指標のある行は、問題の設定で選んだ平均位置誤差で、座標の列を"
+        "指標のある行は問題の設定で選んだ平均位置誤差で、座標の列を"
         "まとめて、モデルと相手を比べた結果です。差はモデル − 相手で、"
         "行ごとのユークリッド距離 (正解の座標との距離) の差の平均と標準"
         "偏差です。"

@@ -158,7 +158,7 @@ def blank_lines(
     (name, cleared), marks = names, f"{target} != {blank}"
     marks = marks if kept is None else f"{kept} * ({marks})"
     lines = [
-        f"# {blank} は、数えない所 (境目や、何か分からない所) とみなしました。誤差と"
+        f"# {blank} は数えない所 (境目や、何か分からない所) とみなしました。誤差と"
         f"確認の値に入れないように、{blank} の所を 0、ほかを 1 にします。{again}",
         f"{name} = {marks}", f"{cleared} = where({name}, {target}, 0)"
     ]

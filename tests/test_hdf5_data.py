@@ -86,7 +86,7 @@ def placed(folder: Path, way: str, count: int = COUNT) -> tuple[Path, Path]:
         np.savez(second / "log.npz", **arrays)
         return first / "log.h5", second / "log.npz"
 
-    # .npz のフォルダは, HDF5 を広げた物と同じ名前にする
+    # .npz のフォルダは HDF5 を広げた物と同じ名前にする
     packed = second / "log"
     packed.mkdir()
     if way == "demos":
@@ -160,7 +160,7 @@ def test_same_as_npz(tmp_path: Path, way: str) -> None:
     assert names[0] == names[1]
     assert {Path(name).suffix for name in names[0]} == {".npz"}
 
-    # どう読んだかの文は, 読み直しと, 今のコピーの入れ直しでも残る
+    # どう読んだかの文は読み直しと, 今のコピーの入れ直しでも残る
     notes = get_value(problem, "data.opened")
     word = {"demos": f"グループ {COUNT} 個", "episodes": f"ファイル {COUNT} 個",
             "whole": "全ての配列を 1 つのファイルに"}[way]
@@ -213,7 +213,7 @@ def test_public_shapes(
     problem = attach_data(started(), str(path),
                           copy_to=str(tmp_path / "copies"))
     text = get_value(problem, NAMES)
-    assert f"F は、{given} から actions を求めるモデルです" in text
+    assert f"F は {given} から actions を求めるモデルです" in text
     assert f"{later} は、actions の後で分かる値なので" in text
 
 

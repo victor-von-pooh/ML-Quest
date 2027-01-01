@@ -105,7 +105,7 @@ def test_named_numbers_have_example(
         tmp_path / "data", way, names, NUMBERS
     ))
     assert example(problem).splitlines() == [
-        "# 入れた配列に合わせてあります。F は、"
+        "# 入れた配列に合わせてあります。F は "
         f"{first} から {second} を求めるモデルです",
         f"F: モデル array -> {second} と同じ", "予測 = F(array)"
     ]
@@ -120,7 +120,7 @@ def test_named_numbers_have_example(
 @pytest.mark.parametrize("way", WAYS)
 def test_named_kinds_have_example(tmp_path: Path, way: str) -> None:
     """
-    正解と分かる名前の整数は, 名前で種類の番号か大きさのある数かを見分けて例を入れ,
+    正解と分かる名前の整数は名前で種類の番号か大きさのある数かを見分けて例を入れ,
     問いで選び直せる
     """
     problem = attach_data(started(), written(
@@ -204,7 +204,7 @@ def test_named_field_has_example(
         tmp_path / "data", "stacked", (field, single), NUMBERS
     ))
     assert example(problem).splitlines() == [
-        "# 入れた配列に合わせてあります。F は、"
+        "# 入れた配列に合わせてあります。F は "
         f"{single} から {field} (array) を求めるモデルです",
         f"F: モデル {single} -> array と同じ", f"予測 = F({single})"
     ]
@@ -266,7 +266,7 @@ def replaced(root: Path, way: str, values: np.ndarray) -> str:
 
 def test_written_columns_and_classes_stay(tmp_path: Path) -> None:
     """
-    表に書いた正解の列と, クラスのフォルダの名前は, 今までと同じ名前で 1 回だけ並ぶ
+    表に書いた正解の列と, クラスのフォルダの名前は今までと同じ名前で 1 回だけ並ぶ
     """
     source = Path(written(tmp_path / "data", "each", ("X", "y"), NUMBERS))
     with (source / "X/metadata.csv").open("w", newline="") as file:

@@ -3,12 +3,12 @@
 分ける
 
 「破った量: max(max(abs(到着[終点] - 到着[始点]) - 分, 0))」のように, 条件をどれ
-だけ破ったかを測る値は, 条件を守れば必ず 0 になる. 小さくなっても, 答えが良くな
+だけ破ったかを測る値は条件を守れば必ず 0 になる. 小さくなっても, 答えが良くな
 ったとは言えない. 条件を守れたかは別に伝えるので, 結論では良くなった値に数えない.
 ここでは見分けるだけにする. 伝える文は ml_quest.composed が持つ
 
 式を読むだけで, 値は計算しない. 書き方が違うだけの同じ式を全て見分けることはでき
-ないので, 見分けられなかった値は, 今までどおり比べる値として伝わる
+ないので, 見分けられなかった値は今までどおり比べる値として伝わる
 """
 
 import ast
@@ -23,7 +23,7 @@ from ml_quest.formula_syntax import (
 FOLDS = ("max", "mean", "sum", "norm", "sqrt")
 
 # 途中の量の名前を, その式に置き換える大きさの上限 (構文木の節の数) と, 1 つの式
-# から分ける形の数の上限. 超えたものは, 置き換えたり分けたりせずに名前のまま比べる
+# から分ける形の数の上限. 超えたものは置き換えたり分けたりせずに名前のまま比べる
 MAX_FILLED = 200
 MAX_FORMS = 16
 
@@ -144,7 +144,7 @@ def limit_forms(trees: Iterable[ast.expr]) -> set[tuple]:
     """
     守る条件を, 「0 以下」の形にそろえる関数
 
-    等しくする条件は, 両側からの 2 つの条件とみなす
+    等しくする条件は両側からの 2 つの条件とみなす
 
     Parameters
     ----------
@@ -264,7 +264,7 @@ def called_name(tree: ast.expr) -> str:
 
 def forms_of(tree: ast.expr, scale: float) -> list[Form]:
     """
-    式を, 項ごとの倍率に分ける関数. abs と max は, 中の式の場合分けにする
+    式を, 項ごとの倍率に分ける関数. abs と max は中の式の場合分けにする
 
     Parameters
     ----------
@@ -276,7 +276,7 @@ def forms_of(tree: ast.expr, scale: float) -> list[Form]:
     Returns
     ----------
     forms: list[Form]
-        分けた形. 式の値は, この中で最も大きいもの
+        分けた形. 式の値はこの中で最も大きいもの
     """
     called, number = called_name(tree), constant_number(tree)
     if number is not None:

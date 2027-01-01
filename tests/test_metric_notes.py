@@ -136,7 +136,7 @@ def test_metric_aliases():
 ])
 def test_loss_note_follows_problem(answers, note):
     """
-    loss の意味の文は, 問題の設定に合う行から引く
+    loss の意味の文は問題の設定に合う行から引く
     """
     assert metric_note("loss", problem_of(**answers)) == note
 
@@ -157,7 +157,7 @@ def test_metric_note_without_problem():
 
 def test_single_row_note_ignores_problem():
     """
-    行が 1 つの値は, 問題の設定に合わなくてもその行の文を返す (学習の
+    行が 1 つの値は問題の設定に合わなくてもその行の文を返す (学習の
     記録には問題の設定で選んでいない指標も並ぶため)
     """
     iou = next(item["note"] for item in METRICS if item["value"] == "iou")
@@ -240,7 +240,7 @@ def test_metric_better(metric: str, better: Any) -> None:
 
 def test_order_cost_is_not_a_choice() -> None:
     """
-    order_cost は, 名前, 向き, 意味の文を持つが, 問題の設定で選ぶ指標の
+    order_cost は名前, 向き, 意味の文を持つが, 問題の設定で選ぶ指標の
     選択肢には無いことを確認する関数
 
     Returns

@@ -236,7 +236,7 @@ def test_robot_answers_are_ready(materials: list[str]) -> None:
 def test_other_robots_are_not_ready() -> None:
     """
     実演でなく報酬から学ぶ課題, 手がかりが正解だけの課題, 点群と関節の角度を
-    一緒に使う課題は, 実演をまねるテンプレートに決めない
+    一緒に使う課題は実演をまねるテンプレートに決めない
 
     Parameters
     ----------

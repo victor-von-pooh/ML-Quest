@@ -372,7 +372,7 @@ def integers_text(integers: Mapping[str, Any], unit: str) -> str:
         return f"{unit}ごとに 1 が 1 つだけで、残りは 0"
     blank, most = integers.get("blank"), integers["count"] - 1
 
-    # -1 は, 種類の番号とみなすときだけ数えない所なので, 値の範囲だけを伝える
+    # -1 は種類の番号とみなすときだけ数えない所なので, 値の範囲だけを伝える
     text = f"-1 から {most} の整数" if blank == -1 else (
         f"{integers.get('first', 0)} から {most} の整数" + (
             "" if blank is None else f"と、数えない所の {blank}"
@@ -555,7 +555,7 @@ def graph_text(shapes: Mapping[str, Mapping]) -> str:
         "ださい。"
     )
 
-    # 頂点, 辺, グラフごとの値 (番号とつながりは, 使い方と一緒に後で並べる)
+    # 頂点, 辺, グラフごとの値 (番号とつながりは使い方と一緒に後で並べる)
     renamed = renamed_data(shapes)
     for per, word in PER_NAMES.items():
         names = [name for name, trait in shapes.items()
@@ -583,9 +583,9 @@ def graph_text(shapes: Mapping[str, Mapping]) -> str:
         reached = f"sum_at({held}[{first}], {last}, {held})"
         returned = f"sum_at({held}[{last}], {first}, {held})"
         text += (
-            f"「{held}[{first}]」は、辺ごとの、{first} の頂点の {held} です。"
-            f"「{reached}」は、{held}[{first}] を、{last} の頂点ごとに合計した"
-            f"値です (最小は min_at、最大は max_at)。辺の表の 1 行は、{first} か"
+            f"「{held}[{first}]」は辺ごとの、{first} の頂点の {held} です。"
+            f"「{reached}」は {held}[{first}] を、{last} の頂点ごとに合計した"
+            f"値です (最小は min_at、最大は max_at)。辺の表の 1 行は {first} か"
             f"ら {last} への一方向です。どちらの向きにもつながる道や線なら、「"
             f"{reached} + {returned}」のように、両端を入れ替えた式も足します。グ"
             f"ラフごとの合計は「sum_at({held}, {OWNER}, {NODE_COUNT})」です。"
@@ -724,7 +724,7 @@ def graph_names(shapes: Mapping[str, Mapping]) -> dict[str, str]:
     Returns
     ----------
     texts: dict[str, str]
-        式で使う名前から, 画面の一覧に出す文. 辺の両端は, データの列の名前があ
+        式で使う名前から, 画面の一覧に出す文. 辺の両端はデータの列の名前があ
         ればその名前だけ
     """
     first, last = end_names(shapes)

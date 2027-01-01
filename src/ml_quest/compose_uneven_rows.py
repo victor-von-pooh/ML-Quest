@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 件の数が違う値どうしの計算を見つける部分. P[1:] * P の
-# ように片方だけから件を選んだ式は, 1 度に計算する件の数がいくつでも計算できないが,
+# ように片方だけから件を選んだ式は 1 度に計算する件の数がいくつでも計算できないが,
 # 件数の軸の大きさは決まらないので, ほかの食い違いと同じ見方では見つからない
 import ast
 import itertools
@@ -37,7 +37,7 @@ class DividedShapes(CountedShapes):
     rows = 720_720
 
 
-# 件の数の決め方. 終わりの 1 件は, 大きさが件の数で変わるかを見るのに使う
+# 件の数の決め方. 終わりの 1 件は大きさが件の数で変わるかを見るのに使う
 WAYS = (CountedShapes, DividedShapes, SingleShapes)
 
 
@@ -79,7 +79,7 @@ def uneven_rows(shapes: Shapes, single: bool = True) -> list[Fault]:
     found: dict[tuple[str, str], Fault] = {}
     ways: dict[Optional[str], list[CountedShapes]] = {}
     for place, name, tree, sizes, _ in written_trees(shapes):
-        # 同じ場所の式は, 名前ごとの大きさを 1 度だけ求める
+        # 同じ場所の式は名前ごとの大きさを 1 度だけ求める
         if sizes.place not in ways:
             ways[sizes.place] = [recounted(sizes, way) for way in WAYS]
         message = uneven_message(ways[sizes.place], tree, single)
@@ -124,7 +124,7 @@ def uneven_message(
                     + count_text(size) for part, size in zip(parts, sizes)
                 )
                 wide = stretched_hint(counted, parts) if strict else ""
-                return (f"{shown} は、件の数が違うので計算できません。どちらも同"
+                return (f"{shown} は件の数が違うので計算できません。どちらも同"
                         f"じ数の件を選んでください。{wide}")
         message = crossed_message(counted, node)
         if message:
@@ -165,7 +165,7 @@ def crossed_message(counted: list[CountedShapes], node: ast.AST) -> str:
                        for sizes in ways):
         return ""
 
-    # 1 つの数は, どの大きさの値とも比べられる
+    # 1 つの数はどの大きさの値とも比べられる
     unlike = strict and all(sizes[0] for sizes in ways) and (
         len(ways[0][0]) != len(ways[1][0])
     )
@@ -184,7 +184,7 @@ def crossed_message(counted: list[CountedShapes], node: ast.AST) -> str:
     hint = kept_hint(counted[0], pair, [sizes[0] for sizes in ways], strict)
     if strict and not hint:
         hint = stretched_hint(counted, pair)
-    message = f"{shown} は、{cause}{hint or ALIGN_HINT}"
+    message = f"{shown} は{cause}{hint or ALIGN_HINT}"
 
     return message
 
@@ -195,7 +195,7 @@ def stretched_hint(
     """
     広げずに同じ大きさで渡す計算で, 片方を広げて渡す書き方の文を返す関数
 
-    mse(P[1:], P[:1]) は, 1 件を全ての件と比べるつもりのことがある. PyTorch は警告を
+    mse(P[1:], P[:1]) は 1 件を全ての件と比べるつもりのことがある. PyTorch は警告を
     出して広げるが, 学習で使う mse は止まる
 
     Parameters
@@ -241,7 +241,7 @@ def recounted(shapes: Shapes, sizing: type[CountedShapes]) -> CountedShapes:
     Returns
     ----------
     counted: CountedShapes
-        名前ごとの大きさ. 繰り返しの状態は, 元と同じ大きさから始める
+        名前ごとの大きさ. 繰り返しの状態は元と同じ大きさから始める
     """
     counted = sizing(shapes.reading, shapes.data, shapes.place)
     states = [name for loop in shapes.book.loops.values()
@@ -298,7 +298,7 @@ def facings(shapes: Shapes, node: ast.AST) -> Iterator[Facing]:
                     if name != "cat" or joined not in (None, -index,
                                                        few - index)]
 
-        # 同じ大きさで渡す関数の, 軸の数の違いは, 後で別に見る
+        # 同じ大きさで渡す関数の, 軸の数の違いは後で別に見る
         strict = name in EQUAL
         if few and not (strict and len(sizes[0]) != len(sizes[1])):
             yield from (Facing(pair, item, strict) for item in axes)
@@ -361,7 +361,7 @@ def is_uneven(
     """
     2 つの軸の大きさが, 件の数がいくつでもそろわないかを返す関数
 
-    数の決まった軸は, 件の数がその数のときにそろうので除く. 長さ 1 の軸を広げない
+    数の決まった軸は件の数がその数のときにそろうので除く. 長さ 1 の軸を広げない
     計算では, 件が多いときにそろわないので除かない
 
     Parameters
@@ -396,7 +396,7 @@ def fits_single(
     入れたデータが 1 件だけの課題なら計算できる組かを返す関数
 
     1 枚の写真と特徴が近くなる画像を求める式は, 求める画像も 1 枚なので計算できる. デ
-    ータから 1 件を選んだ値は, ほかの件と比べるつもりなので除く
+    ータから 1 件を選んだ値はほかの件と比べるつもりなので除く
 
     Parameters
     ----------

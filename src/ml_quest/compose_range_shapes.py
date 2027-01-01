@@ -34,8 +34,8 @@ def item_form(
     データと範囲の座標の両方を使う式を, 1 件ごとの立体か輪郭として受け取るかを返す
     関数
 
-    印を書いていない式は, 範囲だけから決まる式と同じ決まりで形にする. 測った値を渡
-    す行と, 1 つの点の値が 1 つでない式は, 図のままにする
+    印を書いていない式は範囲だけから決まる式と同じ決まりで形にする. 測った値を渡
+    す行と, 1 つの点の値が 1 つでない式は図のままにする
 
     Parameters
     ----------
@@ -79,7 +79,7 @@ def place_count(reading: Reading, places: list[str]) -> int:
     Returns
     ----------
     count: int
-        数 (「点: 3 列, -1..1」のような座標は, 列の数だけ数える)
+        数 (「点: 3 列, -1..1」のような座標は列の数だけ数える)
     """
     found = [reading.places[name] for name in places]
     count = sum(item["size"] if isinstance(item, dict) else 1
@@ -159,7 +159,7 @@ def item_form_message(
         message = wide_message(form, width)
     elif item_cells(item, form) > most:
         message = (
-            f"データと座標の両方を使う{form.mark}は、範囲の全ての点を 1 件ごとに計"
+            f"データと座標の両方を使う{form.mark}は範囲の全ての点を 1 件ごとに計"
             f"算するので、細かさは {most} までです (書かなければ "
             f"{CELLS[form.key][0]})。"
         )

@@ -212,7 +212,7 @@ def test_channel_last_planes_and_one_run(tmp_path: Path) -> None:
 def test_pairs_follow_times_of_both_sides(tmp_path: Path) -> None:
     """
     入力と正解の組では, 先頭の長さがそろっているときだけ聞く. 画像から枚数の違う地
-    図を出す組は, 1 件ずつのまま読む
+    図を出す組は 1 件ずつのまま読む
     """
     plain = flow_problem(tmp_path, [(3, 16, 16)] * 4,
                          targets=[(10, 16, 16)] * 4)

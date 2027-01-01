@@ -64,7 +64,7 @@ TYPE_CASES: list[tuple[str, Callable[[], dict], str]] = [
 ]
 
 # 書き出せるテンプレートが無い組 (役割と正解の種類) と, その理由. 指標の表で
-# この組に合う行は, 確かめる組 (TYPE_CASES) に無くてよい. テンプレートの無い組
+# この組に合う行は確かめる組 (TYPE_CASES) に無くてよい. テンプレートの無い組
 # に合う行がここに無ければ, テストが落ちる
 NO_SKELETON = {
     ("predict", "point_labels"): "点ごとのクラスを予測するテンプレートが無い",
@@ -427,7 +427,7 @@ def test_metric_types_covered() -> None:
     None
     """
     # 型は全て学習する. 問題の組から全て見つかり, 型の一覧に一致する (式で
-    # 組み立てる型は, 指標の代わりに書いた式の値を残す)
+    # 組み立てる型は指標の代わりに書いた式の値を残す)
     found = {skeleton_type(make()) for _, make, _ in TYPE_CASES}
     assert found == set(RECORDED) == set(SKELETON_TYPES) - {"compose"}
 
@@ -454,7 +454,7 @@ def test_reported_metrics_fixed() -> None:
     None
     """
     # 今のやり方の結果を並べるのは 6 つの指標 (画像の領域の iou と miou は
-    # 同じ値). 対象は, 入力の種類が決まる列の予測と, 画像の領域, 点群. 正解
+    # 同じ値). 対象は入力の種類が決まる列の予測と, 画像の領域, 点群. 正解
     # が数値の配列の課題は同じ名前の指標 (rmse と mae) を使うが, 書き出す
     # スクリプトがこの値を使わないので問わない
     reported = ["accuracy", "mae", "rmse", "iou", "miou", "chamfer"]
@@ -475,7 +475,7 @@ def test_reported_metrics_fixed() -> None:
     assert all(METRIC_TITLES[metric] == METRIC_NAMES[metric]
                for metric in reported)
 
-    # 6 つの指標は, 今のやり方と比べる型 (列の予測のテンプレートと, 画像の領域
+    # 6 つの指標は今のやり方と比べる型 (列の予測のテンプレートと, 画像の領域
     # と点群のテンプレート) で選べる
     selectable = {metric for label, make, _ in TYPE_CASES
                   if skeleton_type(make()) in ("column", "items")
@@ -580,7 +580,7 @@ def test_unrecorded_metric_stands_in(metric: str, role: str,
     assert metric in fitting_metrics(problem)
     assert not metric_recorded(problem, metric)
 
-    # 代わりの指標は, 今の答えに合いテンプレートが記録する先頭の指標. 受け渡し
+    # 代わりの指標は今の答えに合いテンプレートが記録する先頭の指標. 受け渡し
     # の other に表の値と向きを残す
     stand_in = stand_in_metric(problem)
     assert stand_in == "loss"
@@ -595,7 +595,7 @@ def test_unrecorded_metric_stands_in(metric: str, role: str,
     # 確認は指標の問いに warning を 1 つ. 表の名前と記録されないこと
     found = [item for item in check(problem)
              if item["id"] == f"{PART}.evaluation.metric"]
-    # 名前の前後の空白は, 英字で始まるか終わる名前の側だけ
+    # 名前の前後の空白は英字で始まるか終わる名前の側だけ
     assert [item["level"] for item in found] == ["warning"]
     name = METRIC_NAMES[metric]
     head = name + (" " if name[-1].isascii() else "")

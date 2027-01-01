@@ -241,7 +241,7 @@ def test_kinds_follow_the_answers(
     tmp_path: Path, name: str, shape: list[str], guess: str, kinds: int
 ) -> None:
     """
-    整数だけの値を, 種類の番号として学ぶか, 大きさのある値として学ぶかは, 出すものの
+    整数だけの値を, 種類の番号として学ぶか, 大きさのある値として学ぶかは出すものの
     形の答えで決まる. どちらとみなしたかと, 選び直し方を, 例にいつも書く
     """
     source = write_values(tmp_path / "data", name)
@@ -470,7 +470,7 @@ def test_goals_are_asked(tmp_path: Path) -> None:
     assert compose_of(kept)["names"] == "F: モデル points -> pressure と同じ"
 
     # 選べない値を選ぶと, 直す所を伝える
-    assert "heat は、入れたデータの点ごとの値ではありません。" in "\n".join(
+    assert "heat は入れたデータの点ごとの値ではありません。" in "\n".join(
         faults_of(answer(own, POINT_GOALS, ["heat"]))
     )
 
@@ -678,7 +678,7 @@ def test_other_answers_get_no_draft(tmp_path: Path) -> None:
 def test_support_leads_to_the_draft(tmp_path: Path) -> None:
     """
     役割を選ぶ前は式の例の選び方を, 選んだ後はデータの置き方を, データを入れた後は例を
-    入れたことを伝える. 例に手を入れた後は, 例の話をしない
+    入れたことを伝える. 例に手を入れた後は例の話をしない
     """
     before = form_support(asked(role=None))["next"]
     assert before[0].endswith("点ごとの値を求める式の例が入ります。")
@@ -734,11 +734,11 @@ def told_of(source: Path, table: str, column: str, **answers: str) -> str:
 @pytest.mark.parametrize(("table", "column", "answers", "words"), [
     ("metadata.csv", "file_name",
      {"names": "k: 求める 1", "terms": "差: mean(k * value ** 2)"},
-     ("点群と組にして読み込めるのは、.npy の配列です。",
+     ("点群と組にして読み込めるのは .npy の配列です。",
       "1 件ずつ、.npy の配列に変えて同じフォルダに置き、")),
     ("list.csv", "mesh", {},
      ("列 mesh の名前を file_name に変えて、点群と一緒に",
-      "列 value の配列は、1 件ずつ、.npy の配列に変えて置き、"))
+      "列 value の配列は 1 件ずつ、.npy の配列に変えて置き、"))
 ])
 def test_other_arrays_are_turned(
     tmp_path: Path, table: str, column: str, answers: dict, words: tuple

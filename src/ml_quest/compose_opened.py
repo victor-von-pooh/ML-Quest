@@ -37,7 +37,7 @@ LOOPED_BODY = re.compile(
     r"(\s*,\s*(?:次|つぎ)(?:は|の値は)?\s*)(.+)"
 )
 
-# 計算するたびに値の変わる関数. 展開するのは, torch.randn_like(x) などを noise(x) に
+# 計算するたびに値の変わる関数. 展開するのは torch.randn_like(x) などを noise(x) に
 # 直す前なので, PyTorch と NumPy の名前も見る
 DRAWN = {
     *DRAWS, "rand", "randn", "rand_like", "randn_like", "randint_like",
@@ -61,7 +61,7 @@ class Token(NamedTuple):
 
 @dataclass
 class Opened:
-    # 展開した文と, 呼び方の合わない所. added は, 式の後に足した行の番号から, 呼ん
+    # 展開した文と, 呼び方の合わない所. added は式の後に足した行の番号から, 呼ん
     # だ行の欄の名前と番号
     texts: dict[str, Optional[str]]
     faults: list[Fault] = field(default_factory=list)
@@ -96,7 +96,7 @@ def opened_texts(
     """
     rules, faults = made_rules(texts, reading, data)
     if rules or any("inplace" in str(text) for text in texts.values()):
-        # F.relu(h, inplace=True) は, def の外でも, 渡した値を変える
+        # F.relu(h, inplace=True) は def の外でも, 渡した値を変える
         faults = faults or shared_faults(texts, rules)
     if faults or not rules:
         return Opened(dict(texts), faults)
@@ -151,7 +151,7 @@ def made_rules(
             reading.lines.get(("names", name), (number,))[0]
         )
         message = (
-            f"{name} は、入れたデータの名前です。別の名前にしてください。"
+            f"{name} は入れたデータの名前です。別の名前にしてください。"
             if name in data else
             f"{name} は {before} 行目でも書いています。どちらかの名前を替えてくだ"
             "さい。" if before != number else
@@ -281,7 +281,7 @@ class Opener:
         self.texts, self.rules, self.reading = texts, rules, reading
         self.known = known
 
-        # 繰り返しの行の番号から, 回ごとに計算する次の値の式. 始めの値は, 1 度だけ
+        # 繰り返しの行の番号から, 回ごとに計算する次の値の式. 始めの値は 1 度だけ
         # 計算する
         self.nexts = {
             reading.lines[("names", name)][0]: state["next"]
@@ -289,7 +289,7 @@ class Opener:
             if ("names", name) in reading.lines
         }
 
-        # 式の後に足す行と, 呼んだ行. 足す行は, 名前から式
+        # 式の後に足す行と, 呼んだ行. 足す行は名前から式
         self.extra: dict[str, str] = {}
         self.spots: list[tuple[str, int]] = []
         self.spot, self.looped = ("names", 0), False
@@ -368,7 +368,7 @@ class Opener:
                    if name in used and name not in self.known]
         if unknown:
             raise CallError(
-                f"{rule.name} は、{'、'.join(rule.taken)} を渡して使う式です。"
+                f"{rule.name} は {'、'.join(rule.taken)} を渡して使う式です。"
                 f"{rule.name} とだけ書いた所を、{rule.name}(渡す値) のように書いて"
                 "ください。"
             )
@@ -517,7 +517,7 @@ class Opener:
         """
         held = dict(given)
         for made in rule.made:
-            # a, b = b, a のように, 同じ行の値は, 行の前の値から計算する
+            # a, b = b, a のように, 同じ行の値は行の前の値から計算する
             texts = [self.spelled(replaced(text, held), within)
                      for text in made.texts]
             if max(map(len, texts)) > MAX_LENGTH:
@@ -563,7 +563,7 @@ class Opener:
                  for name, value in rule.taken.items()}
         if late or len(plain) > len(taken) or "" in whole.values():
             raise CallError(
-                f"{rule.name} は、{rule.line} 行目で、{'、'.join(taken)} の "
+                f"{rule.name} は {rule.line} 行目で、{'、'.join(taken)} の "
                 f"{len(taken)} つの値を受け取る式にしています。「{call}」の渡し方"
                 "が合いません。"
             )

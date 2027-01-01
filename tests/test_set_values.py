@@ -28,7 +28,7 @@ from test_array_sets import (
 )
 
 # 1 件ずつのファイルの場所と, 全ての件をまとめた 2 つの置き方
-# (1 件ずつのファイルの値は, それを表の列として読む ML-EDA があるときだけ確かめる.
+# (1 件ずつのファイルの値はそれを表の列として読む ML-EDA があるときだけ確かめる.
 # 無くても確かめられるように, 読んだ後の記録を渡すテストを別に置く)
 PLACES = {"folder": "{kind}/{run:03}", "runs": "run_{run:03}/{kind}"} if (
     find_spec("ml_eda") and find_spec("ml_eda.arrayvalues")
@@ -50,7 +50,7 @@ def written(root: Path, way: str, **values: Any) -> str:
     way: str
         置き方 (WAYS)
     **values: Any
-        値の名前から, 件ごとの値 (None の件は, 1 件ずつのファイルを置かない. 場の名
+        値の名前から, 件ごとの値 (None の件は 1 件ずつのファイルを置かない. 場の名
         前なら, その場を替える)
 
     Returns
@@ -203,7 +203,7 @@ def test_values_are_in_example(tmp_path: Path, way: str) -> None:
 @pytest.mark.parametrize("way", WAYS)
 def test_values_left_out_of_example(tmp_path: Path, way: str) -> None:
     """
-    件の番号に見える整数と, 種類の名前は, 式で使えるが, 例には入れない. 番号でない整
+    件の番号に見える整数と, 種類の名前は式で使えるが, 例には入れない. 番号でない整
     数は例に入れる
     """
     problem = drafted(written(
@@ -265,7 +265,7 @@ def test_part_names_differ_from_data(
     tmp_path: Path, beside: tuple, names: tuple
 ) -> None:
     """
-    複素数の場を求める例で, 実部と虚部に付ける名前は, データの名前と重ならない. レイノ
+    複素数の場を求める例で, 実部と虚部に付ける名前はデータの名前と重ならない. レイノ
     ルズ数を re と書いたデータでも, 直す所の無い例が入る
     """
     wave = np.full((ITEMS, 8, 8), 1 + 2j, dtype="complex64")

@@ -196,7 +196,7 @@ WAYS: dict[str, tuple[Callable, str]] = {
     "図形": (shapes_of, CLASSES),
     "動作の区間": (segments, CLASSES),
     "0 と 1 の図形": (lambda numbers: shapes_of(numbers, 2), CLASSES),
-    # 0 か 1 の個数は, 値だけでは種類の番号と区別できない
+    # 0 か 1 の個数は値だけでは種類の番号と区別できない
     "0 と 1 だけの個数": (
         lambda numbers: numbers.integers(0, 2, (SIZE, SIZE)), CLASSES
     ),
@@ -225,7 +225,7 @@ WAYS: dict[str, tuple[Callable, str]] = {
     "一部の分からない個数": (lambda numbers: holed(
         numbers.poisson(1.5, (SIZE, SIZE)), numbers
     ), AMOUNTS),
-    # 次の 2 つは, 値だけでは逆のものと区別できない (名前か問いで決める)
+    # 次の 2 つは値だけでは逆のものと区別できない (名前か問いで決める)
     "番号の順に重なる層": (lambda numbers: np.repeat(np.digitize(
         np.arange(SIZE), np.sort(numbers.integers(4, 20, 2))
     )[:, None], SIZE, 1), AMOUNTS),
@@ -407,7 +407,7 @@ def test_ordered_steps_are_named(
     origin: str, guess: str, blank: Optional[int]
 ) -> None:
     """
-    順に進む段階の番号は, 値だけでは高さなどと区別できないので, 動作の名前なら種類と
+    順に進む段階の番号は値だけでは高さなどと区別できないので, 動作の名前なら種類と
     みなす. 名前の付いていない時刻の番号によって, 見分け方を変えない
     """
     items = [np.repeat(np.arange(5), 3 + place) for place in range(ITEMS)]
@@ -460,7 +460,7 @@ def test_unseen_kind_is_not_needed() -> None:
 
 def test_fraction_inside_is_found() -> None:
     """
-    最小と最大だけが整数の, 小数の混ざった正解は, 種類の番号とみなさない
+    最小と最大だけが整数の, 小数の混ざった正解は種類の番号とみなさない
     """
     items = [shapes_of(np.random.default_rng(0)).astype("float64")
              for _ in range(ITEMS)]

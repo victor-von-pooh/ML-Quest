@@ -108,7 +108,7 @@ def test_terms_handoff() -> None:
 
 def test_terms_chained() -> None:
     """
-    段に分けた問題の言葉は, 問題に 1 つで最終の答えを決める段の
+    段に分けた問題の言葉は問題に 1 つで最終の答えを決める段の
     受け渡しに渡すことを確かめる関数
 
     Parameters
@@ -156,7 +156,7 @@ def terms_findings(problem: dict) -> list[dict]:
 
 def test_loss_unit_applies() -> None:
     """
-    損の単位は, 損得の値がある意思決定の型を答えたときだけ問うことを
+    損の単位は損得の値がある意思決定の型を答えたときだけ問うことを
     確かめる関数
 
     Parameters
@@ -217,7 +217,7 @@ def test_terms_warnings() -> None:
     problem = answer(problem, "action.terms.loss_unit", "分")
     assert terms_findings(problem) == []
 
-    # 量を決める型は, 空でも確認 (warning) を出さない (結論が件数の文で
+    # 量を決める型は空でも確認 (warning) を出さない (結論が件数の文で
     # ないため)
     assert terms_findings(example_problem(DISHES)) == []
 
@@ -250,7 +250,7 @@ def test_terms_particle() -> None:
         problem = answer(problem, "action.terms.action", text)
         assert terms_findings(problem) == []
 
-    # 量を決める型は, 助詞の無い言い方でも空でも出さない
+    # 量を決める型は助詞の無い言い方でも空でも出さない
     for text in ("発注する", "読む", ""):
         problem = answer(example_problem(DISHES), "action.terms.action",
                          text)

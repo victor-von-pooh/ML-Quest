@@ -166,7 +166,7 @@ POLICY_ENV = Template('''"""
 ProjectEnv で方策を学ぶ. 今の中身は見本 (台の上の点を 0 に寄せる) で, 課題とは
 関係が無い. 目印 (TODO) の所を, この課題の環境 (自作のシミュレータ, 実機との
 つなぎ) に書き換える. step に見本の速さの式が残っていると, train.py は学習を
-始めない. 観測と行動の空間の大きさは, config の guards に書いた範囲の要素の
+始めない. 観測と行動の空間の大きさは config の guards に書いた範囲の要素の
 数に合わせた. 連続の行動の空間には, 答えた行動の範囲を書いた (学習ではこの
 範囲の中の行動だけを試す). 実機につなぐ場合は, 外れたときの損に気を付ける
 (学習は環境で行動を試す)
@@ -621,10 +621,10 @@ def is_sample(env: Any) -> bool:
     ----------
     sample: bool
         step に見本の速さの式が残っているか (見本を継承して super().step を
-        呼ぶ step なら, 見本の step も見る. コードを読めない step は, 見本で
+        呼ぶ step なら, 見本の step も見る. コードを読めない step は見本で
         はないとみなす)
     """
-    # 包んだ環境は中の環境. 親クラスの step は, 呼んでいるときだけ
+    # 包んだ環境は中の環境. 親クラスの step は呼んでいるときだけ
     sample = False
     for kind in type(getattr(env, "unwrapped", env)).__mro__:
         if "step" not in vars(kind):
@@ -767,7 +767,7 @@ def model_ranges(
     ranges: Optional[list[tuple[float, float]]]
         行動の要素ごとの下限と上限 (広げる部品が無い定義なら None)
     """
-    # 自分で足した部品は, 幅だけを持つことがある
+    # 自分で足した部品は幅だけを持つことがある
     if model.action_scale is None or model.action_center is None:
         return None
     widths = model.action_scale.expand(size).tolist()
@@ -823,7 +823,7 @@ def ranges_text(
         全ての要素が同じ範囲なら「0〜100」, 違えば「要素 0, 1 は -50〜50、要素 2
         は 0〜0.08」の形の文 (「は」は particle)
     """
-    # 0 を足すのは, -0 と書かないため
+    # 0 を足すのは-0 と書かないため
     groups = {}
     for index, (low, high) in ranges.items():
         words = f"{low + 0.0:.6g}〜{high + 0.0:.6g}"
@@ -919,7 +919,7 @@ def range_notices(
         now = (f"今の {space} と config の guards から読んだ範囲 ("
                f"{ranges_text(old, size, 'は')})")
         notices.append(
-            f"行動を広げる範囲は、{spec} に書いてあるものを使います。{now} とは"
+            f"行動を広げる範囲は{spec} に書いてあるものを使います。{now} とは"
             f"違います。今の範囲に広げるなら、{redo}、学習し直してください。"
             if ranges else
             f"{spec} に、行動を範囲に広げる部品 (op.ToRange) がありません。{now}"
@@ -1000,7 +1000,7 @@ def read_environment(cfg: Any) -> None:
     ----------
     None
     """
-    # 環境のエラーは, 学習に使う環境を作るときか学習で同じものが出る
+    # 環境のエラーは学習に使う環境を作るときか学習で同じものが出る
     try:
         with READ:
             env = make_environment(cfg)
@@ -1151,7 +1151,7 @@ def default_definition(
         "outputs": {"action": "head"},
     }
 
-    # 連続の行動は, 最後に -1 から 1 ほどの値を元の単位の範囲に広げる. 範囲が
+    # 連続の行動は最後に -1 から 1 ほどの値を元の単位の範囲に広げる. 範囲が
     # 違うままでは, 試す行動が範囲の端か一部だけになり, 報酬が良くならない.
     # 端の無い要素と, 上と下の端が同じ要素は広げない
     ends = [
@@ -1775,7 +1775,7 @@ def main() -> None:
     # origin も残る)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
-    # 結果の表示. 書き出す重みは, 最良のモデルに戻した場合だけ最良の
+    # 結果の表示. 書き出す重みは最良のモデルに戻した場合だけ最良の
     # エポック (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch
@@ -1842,7 +1842,7 @@ MAX_ENDS = 60
 TRY_SAMPLE = '''
   # env.py の step に見本の速さの式が残っていると, 学習は始まらない. 学習の
   # コードが動くかだけを試すなら true にする (結果は trial_outputs に残し,
-  # 方策パッケージは作らない). env.py を書き換えた後は, true でも false でも
+  # 方策パッケージは作らない). env.py を書き換えた後は true でも false でも
   # 動きは同じ
   try_sample: false'''
 
@@ -2190,7 +2190,7 @@ def action_space_of(numbers: dict[str, list]) -> dict[str, str]:
             "            dtype=np.float32\n        )"
         ),
         "action_note": (f" {size} 要素の連続の値 (範囲は問題の\n        # 設定の"
-                        "答え. 見本の動きは, 平均を -1 から 1 に切って, 負なら"
+                        "答え. 見本の動きは平均を -1 から 1 に切って, 負なら"
                         "左, 正な\n        # ら右に押す)"),
     }
 
@@ -2425,7 +2425,7 @@ def policy_readme(problem: dict, stages: dict) -> str:
         "つなぎ) に合わせて書き換える. `succeeded` には, 成功とみなす条件"
         "を書く. 書くと, 前の方策と今の方策を成功の回数で比べられる (書か"
         "なければ報酬の和の平均で比べる). "
-        "観測と行動の空間の大きさは, 問題の設定の安全上の制約の要素の数 "
+        "観測と行動の空間の大きさは問題の設定の安全上の制約の要素の数 "
         "(config の `guards`) に合わせてある. 連続の行動の空間には, 答えた行動"
         "の範囲を書いてある. 実機につなぐなら, 学習は行動を"
         "試すので外れたときの損に気を付ける. Gymnasium に登録した環境なら, "

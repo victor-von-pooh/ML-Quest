@@ -39,7 +39,7 @@ LAYER_EXAMPLES = {
 LAYER_NODE = "backbone"
 
 # レシピの下書きでそろえる値. 音声の周波数は記録に無いときの既定, 秒数,
-# 画像の 1 辺, 文の番号の並びの長さは, どれも同梱の例の入力の形と同じ
+# 画像の 1 辺, 文の番号の並びの長さはどれも同梱の例の入力の形と同じ
 BASE_RATE, BASE_SECONDS, BASE_SIDE, BASE_LENGTH = 16000, 5, 224, 128
 
 # 反映したレシピの直す所を伝える文で, 手順と引数を呼ぶ画面の名前. 持ち主は
@@ -246,7 +246,7 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
     データの分析の段階から反映したレシピが, 元にする公開のモデルに合わない
     とき, 直す所を伝える文を返す関数
 
-    反映したレシピは, モデルを後から選んでも選び直しても替わらない. 合わない
+    反映したレシピはモデルを後から選んでも選び直しても替わらない. 合わない
     まま学習へ進むと, 書き出したデータセットを作り直すことになる
 
     Parameters
@@ -276,7 +276,7 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
                      f"「{BASE_STEP_NAMES[instead]}」に替え")
 
     # 音声の周波数か, 文を番号にするモデル (それぞれ最後の手順の値. 変更の
-    # 番号は, 書いていなければ main)
+    # 番号は書いていなければ main)
     wanted = {step["op"]: step for step in base_item_steps(base)}
     unknown = not fixes
     for op, names in (("resample", ("rate",)),
@@ -297,7 +297,7 @@ def recipe_fault(problem: dict, recipe: Any) -> Optional[str]:
                          + f"{values} にし")
     if not fixes:
         return None
-    text = (f"反映したレシピは、元にする公開のモデル ({base_text(base)}) に"
+    text = (f"反映したレシピは元にする公開のモデル ({base_text(base)}) に"
             + ("合うかを確かめられません。" if unknown else "合っていません。")
             + f"データの分析の段階で、{'、'.join(fixes)}、"
             "データセットを書き出し直してください")
@@ -316,7 +316,7 @@ def based_method(
     Parameters
     ----------
     problem: dict
-        型の答えを入れた後の問題の設定 (バージョン 3. 段に分けた問題は, 段を
+        型の答えを入れた後の問題の設定 (バージョン 3. 段に分けた問題は段を
         取り出した問題). 入れる前の設定では, まだ聞いていない答えを見落とす
     task: Any
         型が入れるタスク. 入れない型なら None
@@ -386,7 +386,7 @@ def base_faults(problem: dict) -> list[tuple[str, str, str]]:
         return faults
 
     # 使わない理由. 段に分けた問題では, どの段の理由かが決まらない
-    text = f"元にする公開のモデル ({base_text(base)}) は、"
+    text = f"元にする公開のモデル ({base_text(base)}) は"
     kind, method = content_kind_of(parts[0]), active_value(
         parts[0], f"{PART}.method"
     )
@@ -433,7 +433,7 @@ def is_table(problem: dict, base: dict) -> bool:
     入れたデータが, 選んだモデルに渡す中身の無い表かを返す関数
 
     表の列に書いた音声や画像の場所は, 足した入力データになり, 記録を使うのは先頭の
-    入力データだけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは, 全
+    入力データだけ. 数だけを並べた配列のように, 1 件の中身で学ばない読み込みは全
     て表とみなす
 
     Parameters

@@ -287,7 +287,7 @@ def test_lost_partners_wait_for_the_name(tmp_path: Path) -> None:
 
 def test_columns_of_a_table_are_pairs(tmp_path: Path) -> None:
     """
-    表の列に場所を書いた音声は, 何枚もの写真で同じ音声を使っていても, 書いたとおり
+    表の列に場所を書いた音声は何枚もの写真で同じ音声を使っていても, 書いたとおり
     の組になる. 列を種類ごとの番号として使う式があれば, 文字の列のまま読む
     """
     source = tmp_path / "data"
@@ -353,7 +353,7 @@ def test_unread_sounds_are_told(tmp_path: Path) -> None:
         assert {*named["data"]["shapes"]} == {"image", "depth", "sound"}
         assert "読んでいません" not in messages(named)
     else:
-        assert "画像どうしの組 (image、depth) と音声は、まだ一緒に" in text
+        assert "画像どうしの組 (image、depth) と音声はまだ一緒に" in text
     plain = attach_data(started(), str(write_pairs(tmp_path / "plain")))
     assert "読んでいません" not in messages(plain)
 
@@ -377,7 +377,7 @@ def test_unread_pictures_are_told(tmp_path: Path) -> None:
         assert (
             "音声どうしの組と画像を一緒に使うなら、cam という名前を"
             if hasattr(pytest.importorskip("ml_eda"), "guess_every")
-            else f"音声どうしの組{shown}と画像は、まだ一緒に使えません。"
+            else f"音声どうしの組{shown}と画像はまだ一緒に使えません。"
         ) in text
 
 
@@ -412,7 +412,7 @@ def test_uneven_sounds_are_evened(
     source = write_pairs(tmp_path / "data", sounds=sounds)
     told = messages(attach_data(started(), str(source)))
     assert len(sounds) == 1 or (
-        "そろえる手順は、データの分析の下書きに入ります。" in told
+        "そろえる手順はデータの分析の下書きに入ります。" in told
     )
     problem = attached(source, (
         f"G: モデル image -> 16\nH: モデル {model} -> 16", LINKED[1]
@@ -420,7 +420,7 @@ def test_uneven_sounds_are_evened(
     [item] = materials_of(problem)
     assert item["item_steps"] == steps
     note = next(note for note in recipe_from(problem)["notes"]
-                if "組にした音声 sound は、" in note)
+                if "組にした音声 sound は" in note)
     assert "「長さの統一」で" in note
     assert "「書き出す入力データ」の下書きに入れてあります。" in note
     arrays = exported(problem, tmp_path / "dataset")
@@ -432,7 +432,7 @@ def test_uneven_sounds_are_evened(
 
 def test_lonely_sounds_follow_the_record(tmp_path: Path) -> None:
     """
-    長さのそろわない音声の相手は, ML-EDA の記録に決めた形があれば, その形にそろえ, 真
+    長さのそろわない音声の相手は ML-EDA の記録に決めた形があれば, その形にそろえ, 真
     ん中の長さに合わせたことを伝える. 記録に無ければ, 今までと同じ形にする
     """
     source = write_pairs(tmp_path / "data", sounds=[
@@ -570,7 +570,7 @@ def test_long_sounds_are_shortened(tmp_path: Path) -> None:
 def test_partners_fit_public_models(tmp_path: Path, more: int) -> None:
     """
     公開の画像と音のモデルに渡す写真と音声は, どちらが件でも, それぞれのモデルに合う
-    形になる. 相手にかける手順は, 使う人に足すように頼まない
+    形になる. 相手にかける手順は使う人に足すように頼まない
     """
     source = write_pairs(tmp_path / "data", more=more, sounds=(
         {"count": 8000, "channels": 2},
@@ -587,7 +587,7 @@ def test_partners_fit_public_models(tmp_path: Path, more: int) -> None:
     other, model = ("画像 photo", "画像のモデル E") if more else (
         "音声 sound", "音のモデル A"
     )
-    assert f"組にした{other} は、" in text
+    assert f"組にした{other} は" in text
     assert f"公開の{model} に渡せる形です。" in text
     assert "配列にしておいてください" not in text
     arrays = exported(problem, tmp_path / "dataset")
@@ -610,7 +610,7 @@ def test_unknown_models_follow_what_is_given(given: str, kind: str) -> None:
 
 def test_seconds_give_the_same_count() -> None:
     """
-    長さの統一に書く短い秒数は, ML-EDA が四捨五入すると, 元のサンプルの数に戻る
+    長さの統一に書く短い秒数は ML-EDA が四捨五入すると, 元のサンプルの数に戻る
     """
     for count, rate in ((40000, 44100), (512, 8000), (1, 48000),
                         (22051, 22050)):
@@ -627,7 +627,7 @@ def test_seconds_give_the_same_count() -> None:
 def test_train_on_mixed_pairs(tmp_path: Path, texts: tuple) -> None:
     """
     写真と音声の共通の潜在空間を学ぶ課題 (波形のままと, 周波数の表に軸を足したもの)
-    と, 写真から音を作る課題の学習が, 書き換えずに終わりまで通る. 作った音は, 相手の
+    と, 写真から音を作る課題の学習が, 書き換えずに終わりまで通る. 作った音は相手の
     音声の周波数で聞ける
     """
     for module in TUNING:
@@ -663,7 +663,7 @@ def test_train_on_mixed_pairs(tmp_path: Path, texts: tuple) -> None:
 
 def test_public_sound_model_takes_partners(tmp_path: Path) -> None:
     """
-    公開の音のモデルに, 写真の相手の音声を渡す学習が, 終わりまで通る. 周波数は, 入力データ
+    公開の音のモデルに, 写真の相手の音声を渡す学習が, 終わりまで通る. 周波数は入力データ
     だけにかけた手順から読む
     """
     for module in TUNING:

@@ -169,7 +169,7 @@ def test_project_follows_base(tmp_path: Path, kind: str) -> None:
     assert f"`layer: {BASES[kind]['layer']}`" in readme
     assert "openai/whisper-tiny}]" not in readme
 
-    # 部品に渡す形は, その種類のものだけ
+    # 部品に渡す形はその種類のものだけ
     line = next(line for line in readme.splitlines()
                 if "元にする公開のモデルと層を選んである" in line)
     given = {"audio": "`sampling_rate` に, チャンネルを 1 つに",
@@ -291,7 +291,7 @@ def test_used_base_has_no_finding(tmp_path: Path) -> None:
     assert [(item["level"], item["id"]) for item in found] == [
         ("info", "ml.parts.0.method")
     ]
-    assert ("6 番目の層の後 (層 6)) は、作り方で「学習済みの特徴の上に頭だけ学習」"
+    assert ("6 番目の層の後 (層 6)) は作り方で「学習済みの特徴の上に頭だけ学習」"
             in found[0]["message"])
 
     # タスクもまだ答えていなければ, 同じことを伝える
@@ -307,7 +307,7 @@ def test_used_base_has_no_finding(tmp_path: Path) -> None:
     assert not [item for item in check(waiting) if item not in check(before)
                 and "選ぶと使います" in item["message"]]
 
-    # 何を当てるかが決まる前は, 作り方の問いも無いので伝えない
+    # 何を当てるかが決まる前は作り方の問いも無いので伝えない
     for item in (waiting, before):
         item["ml"]["parts"][0]["target"]["kind"] = "column"
         item["ml"]["parts"][0].pop("role")
@@ -422,7 +422,7 @@ def test_defaults_without_optional_values(tmp_path: Path) -> None:
 def test_versions_follow_base(tmp_path: Path) -> None:
     """
     モデルか層を選び直すと答えのバージョンが替わり, 層だけを選び直したとき
-    は, 書き出したデータセットが古くならないことを確かめる関数
+    は書き出したデータセットが古くならないことを確かめる関数
 
     Parameters
     ----------
@@ -679,7 +679,7 @@ def test_table_does_not_use_base(tmp_path: Path) -> None:
     # 文の列だけを使う表は文として読むので, 使う
     assert told_unused(plain, "text") == []
 
-    # 使ってよい列を答える前は, 文のモデルを使うかが決まらない
+    # 使ってよい列を答える前は文のモデルを使うかが決まらない
     waiting = copy.deepcopy(plain)
     del waiting["information"]["known"]
     assert not [text for text in told_unused(waiting, "text")
@@ -766,7 +766,7 @@ def test_type_keeps_base(tmp_path: Path, kind: str) -> None:
     assert not [item for item in check(typed) if "使いません" in
                 item["message"] or "使います" in item["message"]]
 
-    # ほかの答えは, 記録の無い問題と同じ
+    # ほかの答えは記録の無い問題と同じ
     assert answer(with_base(typed, None), f"{PART}.method", "scratch") == plain
 
     # 型を書いていなくても, 答えが同じなら同じ型

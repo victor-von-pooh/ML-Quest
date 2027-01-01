@@ -270,7 +270,7 @@ def test_text_role_and_input_stop(tmp_path: Path) -> None:
     assert skeleton_type(generate) == "column"
     message = project_error(generate)
     assert message is not None
-    assert message.startswith("出力の形が文のテンプレートを書き出せるのは、")
+    assert message.startswith("出力の形が文のテンプレートを書き出せるのは")
 
 
 def test_text_finetune_trains(
@@ -362,7 +362,7 @@ def test_text_finetune_trains(
     assert before["trivial_name"].startswith("微調整の前の学習済みのモデル")
     assert (run / "evaluations/text_examples_test.json").is_file()
 
-    # 判定の文は件と誤った文字の数で数える. 微調整の前のモデルは, 差の
+    # 判定の文は件と誤った文字の数で数える. 微調整の前のモデルは差の
     # ある件があって判定できたときだけ, 比べた相手に並べる
     verdict = read_verdict(run)
     assert verdict.text is not None, verdict.reason
@@ -371,7 +371,7 @@ def test_text_finetune_trains(
     plain = next(row for row in rows if row.get("metric") is None
                  and row["trivial_kind"] == "before")
     listed = verdict.text.endswith(
-        "この判定は、常に同じ値を返すモデルと、微調整の前のモデルとだけ"
+        "この判定は常に同じ値を返すモデルと、微調整の前のモデルとだけ"
         "比べています。"
     )
     assert listed == (plain["better_rows"] + plain["worse_rows"] > 0)
@@ -470,7 +470,7 @@ def test_spaced_texts_from_train_targets() -> None:
     assert not spaced(["今日は Tokyo に行く", "明日は家にいます",
                        "雨が降りました"])
 
-    # 参考の指標の口は, 区切られているときだけ WER を返す
+    # 参考の指標の口は区切られているときだけ WER を返す
     code = ASSEMBLY_OUTPUTS["文"]["code"]({}, {})
     tree = ast.parse(code)
     source = "\n".join(
@@ -501,7 +501,7 @@ def test_assembly_takes_only_its_pair() -> None:
     文の部品の組 (予測する, 文, 文, 音声か文か画像), 時間の区間の部品の組
     (予測する, 時間の区間, 時間の区間, 音声), 雑音の除去の部品の組 (予測
     する, 音声, 音声, 音声) と数値の配列の部品の組 (予測する, 数値の配列,
-    数値の配列, 数値の配列) は, 部品を足す前は型 column で書き出せない組
+    数値の配列, 数値の配列) は部品を足す前は型 column で書き出せない組
     だった. 他の組で assembly が出なければ, 今の型の判定は変わらない
 
     Parameters
@@ -591,7 +591,7 @@ def test_text_recipe_without_skeleton() -> None:
     found = apply_recipe(problem, dropped)["conflicts"]
     assert [item["id"] for item in found] == [f"{PART}.target.column"]
 
-    # 書き方の崩れは, 問いの id でなく問いの題で伝える
+    # 書き方の崩れは問いの id でなく問いの題で伝える
     broken = copy.deepcopy(problem)
     broken["information"]["known"] = "plan"
     notes = recipe_from(broken)["notes"]

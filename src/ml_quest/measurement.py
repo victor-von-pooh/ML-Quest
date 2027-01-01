@@ -7,7 +7,7 @@
 
 幅は 90% 信頼区間にする. 片側 5% の検定と同じ境になり, 学習の結果の
 判定 (verdict の SIGNIFICANCE) とそろうため. 件が少ないときは, 言い過ぎる
-より広めに出す式を選ぶ. 平均の幅は, 値が偏っていれば外れる側の端を遠くする
+より広めに出す式を選ぶ. 平均の幅は値が偏っていれば外れる側の端を遠くする
 ので, 左右の長さは同じとは限らない
 """
 
@@ -222,7 +222,7 @@ def rate_ends(rate: float, count: float) -> tuple[float, float]:
     """
     割合の幅を, 二項分布から求める関数 (Clopper-Pearson の区間)
 
-    件が少なくても, 外す確率が片側 5% を超えない. 件の数は, まとまりの
+    件が少なくても, 外す確率が片側 5% を超えない. 件の数はまとまりの
     ために減らした実質の数 (整数でない) でもよい
 
     Parameters
@@ -288,7 +288,7 @@ def pairs_of(
     ----------
     pairs: dict[str, tuple]
         識別子から (分子, 分母, まとまり). まとまりが無ければ None.
-        測れなかった件は入れない. 数えるものの無い件は, 1 つの結果の幅を
+        測れなかった件は入れない. 数えるものの無い件は 1 つの結果の幅を
         求めるときは入れない. 入れると, 何も測っていない件で幅が狭くなる
         ため
     """
@@ -399,7 +399,7 @@ def shifts_of(
     指標の値と, 1 件ごとの値への効き方を求める関数
 
     「分子の和 ÷ 分母の和」を 1 次の式で近似し, 1 件が値をどれだけ動かすか
-    に分ける. 平方根にする指標は, 平方根の傾きも掛ける
+    に分ける. 平方根にする指標は平方根の傾きも掛ける
 
     Parameters
     ----------
@@ -540,11 +540,11 @@ def leaned_point(point: float, lean: float) -> float:
     """
     t 分布の点を, 平均の偏りに合わせて動かす関数 (Hall の変換の逆)
 
-    平均を標準誤差で割った値は, 元の値が偏っていると左右対称にならない.
+    平均を標準誤差で割った値は元の値が偏っていると左右対称にならない.
     偏りを消す 3 次式で t 分布に合わせ, その式を逆に解く. 点の向きと偏りを
     両方とも逆にすると, 符号だけが逆の値になる.
 
-    解いた式の 3 乗根は, 偏りが大きいと 0 に近づき, 偏りが少し変わるだけで
+    解いた式の 3 乗根は偏りが大きいと 0 に近づき, 偏りが少し変わるだけで
     点が急に遠くなる. 3 乗根が半分になる偏りまでで止めて, 点を元の 1.8 倍
     までにする. それより遠くしても, 外れる割合はほとんど減らない
 
@@ -731,8 +731,8 @@ def interval_of(pairs: dict[str, tuple], form: str) -> Interval:
     if error == 0.0:
         return Interval(value, None, None, count, groups, NO_SPREAD)
 
-    # 平方根は, 外れた件が上に偏るので比で幅を取る (差で取ると, 件が
-    # 少ないときに上の端が低すぎる). 上の端は, 平方根にする前の平均の端の
+    # 平方根は外れた件が上に偏るので比で幅を取る (差で取ると, 件が
+    # 少ないときに上の端が低すぎる). 上の端は平方根にする前の平均の端の
     # 平方根より低くしない
     half = t_point(groups - 1) * error
     down, up = mean_reaches(sums, error)
@@ -1029,7 +1029,7 @@ def uneven_gap_ends(
     求める関数
 
     両方で数えた件, 1 つ目だけで数えた件, 2 つ目だけで数えた件に分けると,
-    差は, 重ならない件の割合に重みを掛けた和になる. それぞれの割合の幅を
+    差は重ならない件の割合に重みを掛けた和になる. それぞれの割合の幅を
     組み合わせる (MOVER 法). 2 つの割合の幅を相関で打ち消すと, 割合が 1 に
     近いときに狭くなりすぎるため, 分けてから組み合わせる
 
@@ -1233,7 +1233,7 @@ def joined_half(parts: list[tuple[float, dict[Any, float]]]) -> float:
     部分ごとの幅を, 和の幅に組み合わせる関数
 
     同じまとまりの件が 2 つの部分に分かれて同じ向きに動くときは, その分
-    だけ広げる. 逆の向きに動いて打ち消す分は, まとまりが少ないと当てに
+    だけ広げる. 逆の向きに動いて打ち消す分はまとまりが少ないと当てに
     ならないので, 幅を狭めるのには使わない
 
     Parameters
@@ -1271,7 +1271,7 @@ def stretches_of(
     数える件が結果ごとに違う割合の差で, 差のばらつきから出した幅を何倍に
     広げるかを求める関数
 
-    割合が 0 か 1 に近いと, 割合の幅は, ばらつきから出した幅より広い. その
+    割合が 0 か 1 に近いと, 割合の幅はばらつきから出した幅より広い. その
     広がり方の大きいほうを, 差の幅にも使う
 
     Parameters
@@ -1372,7 +1372,7 @@ def rate_gap_ends(
     sums = group_sums(gaps, places)
     groups = len(sums)
 
-    # ばらばらの件は, 食い違った件の数から
+    # ばらばらの件は食い違った件の数から
     if groups == len(left):
         more = sum(value > 0 for value in gaps.values())
         less = sum(value < 0 for value in gaps.values())
@@ -1423,14 +1423,14 @@ def clean_values(given: Any, entries: list[dict], name: str) -> dict:
                 or not all(is_finite(part) for part in pair)
                 or pair[1] < 0):
             raise ValueError(
-                f"識別子 {name} の {metric} は、有限の数の分子と 0 以上の"
+                f"識別子 {name} の {metric} は有限の数の分子と 0 以上の"
                 "分母の組にしてください。"
             )
         top, under = float(pair[0]), float(pair[1])
-        # 和の比は, 正解が空の件の誤り (無い区間を答えたなど) も数える
+        # 和の比は正解が空の件の誤り (無い区間を答えたなど) も数える
         if entry["form"] != "ratio" and under == 0 and top != 0:
             raise ValueError(
-                f"識別子 {name} の {metric} は、分母が 0 なら分子も 0 に"
+                f"識別子 {name} の {metric} は分母が 0 なら分子も 0 に"
                 "してください。"
             )
         if entry["form"] == "rate":
@@ -1459,7 +1459,7 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
           評価のデータの中の位置か, データが持つ識別子から決める. 測れた
           件だけに番号を振ると, 別の件どうしを比べてしまう
         - groups: まとまりの種類の名前から値 (人, 期間など. 無くてよい).
-          全ての件で同じ 1 種類だけ数えられる. 値が None の件は, どの
+          全ての件で同じ 1 種類だけ数えられる. 値が None の件はどの
           まとまりにも入らない 1 件として数える
         - at: 件の時刻 (ISO 8601 の文字. 無くてよい)
         - values: 指標の名前から [分子, 分母]. 測れなかった指標は None
@@ -1501,13 +1501,13 @@ def clean_items(items: Any, entries: list[dict]) -> list[dict]:
         kinds.update(map(str, groups if isinstance(groups, dict) else ()))
         if not isinstance(groups, dict) or len(kinds) > 1:
             raise ValueError(
-                f"識別子 {name} の件のまとまりは、ほかの件と同じ 1 種類だけ"
+                f"識別子 {name} の件のまとまりはほかの件と同じ 1 種類だけ"
                 "にしてください。"
             )
         at = item.get("at")
         if at is not None and not isinstance(at, str):
             raise ValueError(
-                f"識別子 {name} の件の時刻 (at) は、文字にしてください。"
+                f"識別子 {name} の件の時刻 (at) は文字にしてください。"
             )
         cleaned.append({
             "id": name,
@@ -1544,7 +1544,7 @@ def clean_left_out(left_out: Optional[dict]) -> dict[str, int]:
         if (key not in LEFT_OUT_NAMES or not isinstance(count, int)
                 or isinstance(count, bool) or count < 0):
             raise ValueError(
-                f"数えなかった件 {key} は、決まった理由と 0 以上の整数にして"
+                f"数えなかった件 {key} は決まった理由と 0 以上の整数にして"
                 "ください。"
             )
     cleaned = {key: given.get(key, 0) for key in LEFT_OUT_NAMES}

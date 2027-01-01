@@ -1176,7 +1176,7 @@ def spec_errors(spec: Optional[Path]) -> list[str]:
     ----------
     errors: list[str]
         エラーメッセージ (定義が無いかエラーが無ければ空. 外部の重みのファイルが
-        読めるかは, 組み立てるときに分かる)
+        読めるかは組み立てるときに分かる)
     """
     # 定義の無いうちは ML-ModelControl を読まない. 読めない定義もエラーと
     # して返る (例外にならない)
@@ -1404,7 +1404,7 @@ def main() -> None:
     run_dir = Path(experiment.run_dir)
     shutil.copy(PROJECT_DIR / "problem.yaml", run_dir / "problem.yaml")
 
-    # 結果の表示と, 指標が何との一致か. 学習した後の重みは, 最良のモデル
+    # 結果の表示と, 指標が何との一致か. 学習した後の重みは最良のモデル
     # に戻した場合だけ最良のエポック (select_best: false などは最後)
     best = trainer.final_weights == "best"
     epoch = trainer.checkpoint.best_epoch if best else trainer.epoch

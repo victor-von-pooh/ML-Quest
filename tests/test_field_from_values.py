@@ -272,7 +272,7 @@ def test_field_is_sought(
     given = ", ".join(names)
     called = "1 件ごとの配列" if way == TABLE else "heat"
     assert get_value(problem, NAMES).startswith(
-        f"# 入れた配列に合わせてあります。F は、{'、'.join(names)} から {called} "
+        f"# 入れた配列に合わせてあります。F は {'、'.join(names)} から {called} "
         "(array) を求めるモデルです\n"
     )
     assert lines(problem) == [f"F: モデル {given} -> array と同じ",
@@ -294,14 +294,14 @@ def test_field_is_sought(
 @pytest.mark.parametrize("way", FILES)
 def test_words_left_out_are_told(tmp_path: Path, way: str) -> None:
     """
-    計算の名前と, まとめて分ける列に選んだ文字は, 渡していないことを伝える. 場から値
+    計算の名前と, まとめて分ける列に選んだ文字は渡していないことを伝える. 場から値
     を求めるときの文字も同じで, 伝えた渡し方で直すと, 直す所の無い式になる
     """
     held = {**conditions("speed", "material"),
             "run_name": np.repeat([f"run{index}" for index in range(8)], 5)}
     place = written(tmp_path / "data", way, held, fields(held))
-    told = ("は、文字なので、F に渡していません。渡すなら、モデルの行と F(…) の両方"
-            "に、同じ順で名前を足します")
+    told = ("は、文字なので、F に渡していません。渡すなら、モデルの行と F(…) の"
+            "両方に、同じ順で名前を足します")
     problem = chosen(place, way)
     assert get_value(problem, NAMES).splitlines()[1] == f"# run_name {told}"
     assert sorted(lines(problem)[-1][7:-1].split(", ")) == [
@@ -389,7 +389,7 @@ def test_blank_places_are_not_counted(tmp_path: Path, way: str) -> None:
 @pytest.mark.parametrize("way", ["npz", "each", TABLE])
 def test_complex_field_is_split(tmp_path: Path, way: str) -> None:
     """
-    複素数の場は, 実部と虚部に分けて求める
+    複素数の場は実部と虚部に分けて求める
     """
     held = conditions("speed")
     heat = fields(held)
@@ -405,7 +405,7 @@ def test_complex_field_is_split(tmp_path: Path, way: str) -> None:
 @pytest.mark.parametrize("way", ["each", "runs", TABLE])
 def test_uneven_curves_leave_padding(tmp_path: Path, way: str) -> None:
     """
-    件ごとに長さの違う曲線は, 埋めた所を誤差に数えない
+    件ごとに長さの違う曲線は埋めた所を誤差に数えない
     """
     held = conditions("speed")
     curves = np.empty(ITEMS, dtype=object)
@@ -439,7 +439,7 @@ def test_field_needs_conditions(tmp_path: Path, way: str) -> None:
 
 def test_columns_are_chosen(tmp_path: Path) -> None:
     """
-    表の列は, 渡すものだけを選べる. 同じ条件の件をまとめて分ける列は, 番号なら渡さず,
+    表の列は渡すものだけを選べる. 同じ条件の件をまとめて分ける列は番号なら渡さず,
     条件の値なら渡す. array という名前の列があれば, 配列そのものは選べない
     """
     held = conditions("speed", "width")

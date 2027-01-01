@@ -1,6 +1,6 @@
 # 役割「式で組み立てる」の, 学習の途中のどの時点の結果を残すかの確かめ. 「最良の
-# 時点を選ぶ」を使えない課題は, 書き出す前に伝える. ML-Found が学習の前に測って決
-# める所は, 止めずに確認を求める
+# 時点を選ぶ」を使えない課題は書き出す前に伝える. ML-Found が学習の前に測って決
+# める所は止めずに確認を求める
 import ast
 from typing import Iterable, Mapping, Optional
 
@@ -102,7 +102,7 @@ def growing_limits(
     ----------
     growing: list[str]
         小さくする式と一緒に書いた, 重みの無い条件. 1 件ごとにデータと等しくす
-        る条件は, 測った値に合わせる式として扱われるので除く
+        る条件は測った値に合わせる式として扱われるので除く
     """
     reading, data = shapes.reading, {*shapes.data}
     limits = limits_of(reading)
@@ -180,7 +180,7 @@ def moment_faults(
         number, _ = reading.lines["measures", first]
         faults = [(name, (
             "「最良の時点を選ぶ」を書けるのは 1 行だけです。学習の途中のどの時"
-            f"点の結果を残すかは、1 つの値で決めるためです。{number} 行目の「"
+            f"点の結果を残すかは 1 つの値で決めるためです。{number} 行目の「"
             f"{first}」にも書いてあるので、どの値で選ぶかを 1 つに決めて、ほか"
             f"の行からは「最良の時点を選ぶ」を消してください。{KEPT}"
         ), unmarked(reading, name)) for name in others]
@@ -207,7 +207,7 @@ def moment_note(growing: list[str]) -> str:
     message = (
         f"守る条件「{growing[0]}」の強さを学習しながら上げるときは、「最良の時"
         "点を選ぶ」を使わず、最後の時点の結果を使います。学習の途中には、条件を"
-        "破ったまま値が良くなる時点があるためです。強さを上げるかは、学習の前に"
+        "破ったまま値が良くなる時点があるためです。強さを上げるかは学習の前に"
         "測って決めます。上げないときは、この値が最も良い時点の結果を使います。"
     ) if growing else ""
 
@@ -377,7 +377,7 @@ def outside_facts(tree: ast.expr, book: Book, reading: Reading) -> bool:
     確認の値が, モデルの外で決まるもの (データや決めた数) と比べるかを調べる関数
 
     学習中のモデルが出した値だけを比べる式は, モデルの出す値が全て同じになった時
-    点でも良い値になるので, 時点を選ぶのには使えない. 0 と 1 は, 1 - 近さ のよう
+    点でも良い値になるので, 時点を選ぶのには使えない. 0 と 1 は 1 - 近さ のよう
     に向きや有無を表すことが多いので, 比べる相手に数えない
 
     Parameters
@@ -435,7 +435,7 @@ def valued_parts(
 
     sum(Q(今) * (行動 == 番号), dim=1) や 表[番号] のデータは, モデルが出した値
     のどれを使うかを決めるだけで, 良さを比べる相手ではない. 選ぶ前に確率に直した
-    値は, 正解の確率なので除かない
+    値は正解の確率なので除かない
 
     Parameters
     ----------
@@ -573,7 +573,7 @@ def is_mark(tree: ast.expr, reading: Reading) -> bool:
     found: bool
         0 と 1 のほかの数か, 数の表か, 名前の付いた定数なら True
     """
-    # [ ] で並べた数の表は, stack の呼び出しとして読まれている
+    # [ ] で並べた数の表は stack の呼び出しとして読まれている
     inner = tree.operand if isinstance(tree, ast.UnaryOp) else tree
     found = names_in([inner]) == {"stack"} or (
         isinstance(inner, ast.Constant) and inner.value not in (0, 1)
@@ -665,7 +665,7 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
             len(told) > 1
         ) else f"成功の割合 (大きいほど良い、{CHOOSES}): mean(…)"
         note = Fault("measures", number, shown, (
-            f"「{term}」は、{source}から計算するので、{value}は、小さいほど良い"
+            f"「{term}」は{source}から計算するので、{value}は小さいほど良い"
             f"モデルとは限りません。そこで、「{told[0]}」が最も良い時点の結果を"
             f"使います。別の値で選ぶなら、その行に「{CHOOSES}」と書いてくださ"
             f"い。例: 「{other}」"
@@ -674,7 +674,7 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
         return note
 
     reason = (
-        f"「{term}」は、{source}から計算するので、小さいほど良いモデルとは限りませ"
+        f"「{term}」は{source}から計算するので、小さいほど良いモデルとは限りませ"
         f"ん。今のままだと、{value}が最も小さい時点の結果を使うので、良くなる前のモ"
         "デルが残ることがあります。"
     )
@@ -693,7 +693,7 @@ def choice_note(shapes: Shapes) -> Optional[Fault]:
     elif early:
         number, shown = reading.lines["terms", term]
         note = Fault("terms", number, shown, (
-            f"{reason}「{early[0]}」は、モデルが出した値だけで決まり、どの件に"
+            f"{reason}「{early[0]}」はモデルが出した値だけで決まり、どの件に"
             "も同じ値を出すモデルでも良い値になることがあるので、選ぶのには使え"
             "ません。「結果の確認に使う値」に、データか決めた数と比べる値を「正"
             f"解との差 (小さいほど良い、{CHOOSES}): mse(…, …)」のように書いて"

@@ -287,7 +287,7 @@ def lone_text(shapes: Shapes, node: ast.Call) -> str:
     """
     1 件に 1 つの点だけの値を, 件ごとの点の集まりと比べる式の, 確認の文を返す関数
 
-    軸が 2 つの値は, 全ての件で同じ 1 つの形とみなされる. 1 つの形を求める課題で
+    軸が 2 つの値は全ての件で同じ 1 つの形とみなされる. 1 つの形を求める課題で
     は正しいので, 先頭の軸に件が並ぶ値だけを伝える
 
     Parameters
@@ -315,7 +315,7 @@ def lone_text(shapes: Shapes, node: ast.Call) -> str:
     name = ast.unparse(few).replace("**", "^")
     width = count[1] if isinstance(count[1], int) else "座標の数"
     text = (
-        f"{value_text(few, count)} は、1 件に 1 つの点だけの値です。このままだ"
+        f"{value_text(few, count)} は 1 件に 1 つの点だけの値です。このままだ"
         f"と、全ての件の点を集めた 1 つの形として、{node.func.id} で比べます。"
         f"件ごとに比べるなら、{name} を reshape({name}, -1, 1, {width}) と書き"
         "ます。"
@@ -352,7 +352,7 @@ def heavy_text(shapes: Shapes, node: ast.Call) -> str:
     if size < HEAVY_BYTES:
         return ""
     text = (
-        f"dist は、件ごとに、点どうしの距離を全て並べた表を作ります。1 回の更新"
+        f"dist は件ごとに、点どうしの距離を全て並べた表を作ります。1 回の更新"
         f"に {ITEMS} 件を使うと、この表だけで約 {size / 10 ** 9:.1f} GB のメモ"
         "リが要ります。足りなければ、データの分析の「点の数の統一」で点を減らす"
         "か、学習の設定の data.batch_size を小さくしてください。一番近い点だけを"

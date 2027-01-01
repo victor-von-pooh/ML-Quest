@@ -2,7 +2,7 @@
 学習の後に使う値が, 正解と比べた式と同じモデルを使うかを見分ける
 
 いつも平均を答えるのと変わらない式があるとき, その式で学んだモデルで作った値の良
-し悪しは, 平均のことだけを伝えれば足りる. 作った値が学習のデータの写しかどうかを
+し悪しは平均のことだけを伝えれば足りる. 作った値が学習のデータの写しかどうかを
 重ねて伝えないように, ここではどの値がどの式とつながっているかを見分けるだけにす
 る. 伝える文は ml_quest.composed が持つ
 """
@@ -37,7 +37,7 @@ def shared_rows(config: Any) -> list[dict[str, str]]:
     parts = compose if isinstance(compose, dict) else {}
     models, direct = named(parts.get("models")), direct_names(parts)
 
-    # 後から追いかけるモデルと, 調整の前のモデルは, 元のモデルとみなす
+    # 後から追いかけるモデルと, 調整の前のモデルは元のモデルとみなす
     for name, item in models.items():
         leader = (item or {}).get("follows") or (item or {}).get("of")
         direct[name] = {*named({leader: None})} if leader else set()

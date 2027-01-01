@@ -36,7 +36,7 @@ TYPE_DEFINITIONS = [
                  "target.kind": "column", "task": "classification"}},
     {"value": "uplift", "label": "アップリフトモデリング",
      "description": "無作為に割り付けたデータから、処置の効果を行ごとに"
-     "見積もる。効果は、処置を受けたときと受けないときの結果の差。",
+     "見積もる。効果は処置を受けたときと受けないときの結果の差。",
      "answers": {"role": "effect", "unit": "row", "output": "effect",
                  "target.source": "intervention", "method": "scratch",
                  "autonomous": False, "collect": "log"}},
@@ -143,7 +143,7 @@ def fitted_type(problem: dict, index: int, item: dict) -> dict:
     fitted: dict
         answers と shown を合わせた型の定義. 記録を使わなければ, 同じ中身
     """
-    # 記録が無いか, 役割を課題の形から選べない型は, そのまま
+    # 記録が無いか, 役割を課題の形から選べない型はそのまま
     fitted = copy.deepcopy(item)
     before = part_problem(problem, index)
     if base_of(before) is None or not form_allows(
@@ -151,7 +151,7 @@ def fitted_type(problem: dict, index: int, item: dict) -> dict:
     ):
         return fitted
 
-    # 使えるデータかは, 型の答えを入れた後に聞く問いの答えでも変わる
+    # 使えるデータかは型の答えを入れた後に聞く問いの答えでも変わる
     after = part_problem(with_type_answers(problem, index, item), index)
     method = based_method(after, item["answers"].get("task"),
                           get_value(before, f"{PART}.method"),
@@ -270,7 +270,7 @@ def without_unfit_keeps(problem: dict, index: int, item: dict) -> dict:
     成果物が, 型のテンプレートと合わなければ消した問題の設定を返す関数
 
     ほかの部品に答える前に型を選び直した人のため. 消すと, 型の役割から
-    補う. 自分の言葉で書いた答えと, ほかの部品にも答えた後の答えは, 合わなく
+    補う. 自分の言葉で書いた答えと, ほかの部品にも答えた後の答えは合わなく
     ても消さない (確認が, テンプレートが使わない値を伝える)
 
     Parameters
@@ -373,7 +373,7 @@ def apply_type(problem: dict, part: int, value: Optional[str]) -> dict:
     allowed = [item["value"] for item in part_types(problem, index)]
     if value not in allowed:
         raise ValueError(
-            f"「{TYPES_BY_VALUE[value]['label']}」は、成果物や出すものの形などの"
+            f"「{TYPES_BY_VALUE[value]['label']}」は成果物や出すものの形などの"
             "答えと合いません。答えを直すか、1 つずつ答えてください。"
         )
 

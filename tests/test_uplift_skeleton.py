@@ -316,7 +316,7 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
         assert row["qini_baseline"] == 0
         assert row["qini_diff"] == pytest.approx(row["qini"])
 
-    # 学習・評価の段階の判定は, テスト用の差の表で緑
+    # 学習・評価の段階の判定はテスト用の差の表で緑
     verdict = read_verdict(run)
     assert verdict.level == "good", verdict.text
     assert verdict.split == "test"

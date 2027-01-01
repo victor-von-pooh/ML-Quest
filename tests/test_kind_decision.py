@@ -113,7 +113,7 @@ def test_column_decision_is_not_asked(name: str, kind: str) -> None:
                     if item["level"] == "error"]
         assert not any("意思決定" in line for line in describe(current))
 
-    # 受け渡しは, 損得を消した問題とも, 意思決定しないと答えた問題とも同じ
+    # 受け渡しは損得を消した問題とも, 意思決定しないと答えた問題とも同じ
     none = answer(problem, "action.decision", {"type": "none"})
     assert handoff(problem) == handoff(empty) == handoff(none)
     assert handoff(problem)["inference"]["decision"] is None
@@ -179,7 +179,7 @@ def test_old_payoff_does_not_change_questions(kind: str) -> None:
     ----------
     None
     """
-    # 問いの並びは, 損得の答えの欄の他は同じ
+    # 問いの並びは損得の答えの欄の他は同じ
     for name in (QUANTITY, SELECT):
         problem = answer(example_problem(name), "issue.kind", kind)
         empty = answer(problem, "action.decision", None)
@@ -227,7 +227,7 @@ def test_effect_needs_no_budget(tmp_path: Path, kind: str) -> None:
     assert active_value(problem, "action.decision") is None
     assert handoff(problem)["inference"]["decision"] is None
 
-    # README は, 直すところが残っているとは書かない
+    # README は直すところが残っているとは書かない
     project = tmp_path / "project"
     make_project(problem, project)
     readme = (project / "README.md").read_text("utf-8")
@@ -325,7 +325,7 @@ def test_anomaly_count_is_asked(kind: str) -> None:
 @pytest.mark.parametrize("kind", KINDS_WITHOUT_DECISION)
 def test_coordinates_without_payoff(tmp_path: Path, kind: str) -> None:
     """
-    座標を当てる課題は, 損得を答えずに位置の指標を選べ, 許容範囲に入った
+    座標を当てる課題は損得を答えずに位置の指標を選べ, 許容範囲に入った
     割合を選んだときだけずれの上限を聞くことを確かめる関数
 
     Parameters
@@ -345,7 +345,7 @@ def test_coordinates_without_payoff(tmp_path: Path, kind: str) -> None:
     assert f"{PART}.target.frame" in items and TOLERANCE not in items
     assert project_error(problem) is None
 
-    # 割合は, 上限に答えるまで画面に出ている問いを指して止める
+    # 割合は上限に答えるまで画面に出ている問いを指して止める
     share = answer(problem, f"{PART}.evaluation.metric", "within_tolerance")
     assert shown(share)[TOLERANCE]["required"] is True
     assert levels(share, TOLERANCE) == ["error"]
@@ -481,7 +481,7 @@ def test_chained_decision_is_not_asked(kind: str) -> None:
     problem = answer(base, "issue.kind", kind)
     items = shown(problem)
     assert not PAYOFFS & set(items)
-    assert items["action.part"]["title"] == "最終の答えは、どの段の出力ですか"
+    assert items["action.part"]["title"] == "最終の答えはどの段の出力ですか"
     assert "kind_texts" not in items["action.part"]
     assert levels(problem, "issue.kind") == ["info"]
     assert not [item for item in check(problem) if item["level"] == "error"]

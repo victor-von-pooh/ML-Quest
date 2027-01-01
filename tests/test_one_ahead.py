@@ -87,7 +87,7 @@ def exported(problem: dict, project: Path, lead: Optional[dict] = None) -> Any:
     places = record_project(problem, project)["project"]
     eda.export_dataset(data, recipe, Path(places["dataset"]))
 
-    # 出力の大きさは, データセットの目的変数の数
+    # 出力の大きさはデータセットの目的変数の数
     inputs = eda.model_inputs(Path(places["dataset"]))
     shape = [2, *inputs["inputs"][0]["shape"][1:]]
     spec = {

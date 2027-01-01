@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 学習の後に使う値の表に並べる行の名前. グラフのデータで
-# は, 値だけの表だと, どの交差点や変電所の値かが分からない. データの分析が書き出し
+# は値だけの表だと, どの交差点や変電所の値かが分からない. データの分析が書き出し
 # たデータセットに残っている元の名前を, 学習のコードから渡す
 import ast
 from typing import Iterable, Mapping, Optional
@@ -253,7 +253,7 @@ def listed_text(reading: Reading) -> str:
     """
     README に書く, 使う値の表に何件が並ぶかの文を返す関数
 
-    ML-Found は, 長さの違う列の値と, 乱数から作る値だけを 200 件で切る
+    ML-Found は長さの違う列の値と, 乱数から作る値だけを 200 件で切る
 
     Parameters
     ----------
@@ -272,6 +272,6 @@ def listed_text(reading: Reading) -> str:
     drawn = any(f"{name}(" in text for name in DRAWS for text in texts)
     text = "表には, 100 万マスまで全ての件が並ぶ" + (
         " (乱数だけから作る値は 200 件まで)" if drawn else ""
-    ) + (". どの頂点や辺の値かは, 名前の列で分かる" if is_named(reading) else "")
+    ) + (". どの頂点や辺の値かは名前の列で分かる" if is_named(reading) else "")
 
     return text

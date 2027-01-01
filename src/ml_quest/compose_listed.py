@@ -96,9 +96,9 @@ def listed_faults(checker: "Checker") -> Iterator[Fault]:
                       if reader.is_joined(value)), None)
         if shown:
             yield Fault(*spot, (
-                f"「{shown}」は、Python では並べた値の一覧ですが、式では掛け算や"
+                f"「{shown}」は Python では並べた値の一覧ですが、式では掛け算や"
                 "足し算になります。[a, a, a] のように、並べる値を 1 つずつ書いて"
-                "ください。モデルの出力と乱数は、先に名前を付けてから並べます。"
+                "ください。モデルの出力と乱数は先に名前を付けてから並べます。"
             ))
 
 
@@ -153,7 +153,7 @@ def summed_faults(
             continue
         shown, each = ast.get_source_segment(source, node), " + ".join(items)
         yield Fault(*spot, (
-            f"「{shown}」は、Python では値ごとに足した {each} ですが、式では全て"
+            f"「{shown}」は Python では値ごとに足した {each} ですが、式では全て"
             f"の値の合計になります。値ごとに足すなら {each}、全ての合計なら "
             f"{' + '.join(f'sum({text})' for text in items)} と書いてください。"
         ).replace("**", "^"))
@@ -305,7 +305,7 @@ class ListReader:
         ):
             args = node.args
             if name in JOINING:
-                # cat(x, 2 * [1, 0]) の一覧は, 式の書き方で並べた数の計算
+                # cat(x, 2 * [1, 0]) の一覧は式の書き方で並べた数の計算
                 given = args[:1] if len(args) == 1 or len(args) == 2 and (
                     numbered(args[1]) is not None
                 ) else []
@@ -330,7 +330,7 @@ class ListReader:
         Returns
         ----------
         joined: bool
-            並べる書き方なら True. [0, 1] + k は, k が並びなら NumPy で値ごとの計算
+            並べる書き方なら True. [0, 1] + k は k が並びなら NumPy で値ごとの計算
             になるので, 両側が一覧の + だけを見る
         """
         tree = self.row(node.id) if isinstance(node, ast.Name) else None
@@ -362,7 +362,7 @@ class ListReader:
         ----------
         listed: bool
             一覧なら True. 数だけを並べた行 (番号 = [0, 1]) の名前も含む. 番号 * 2
-            は, Python の一覧のつもりか, 値を 2 倍するつもりかが決まらないので,
+            は Python の一覧のつもりか, 値を 2 倍するつもりかが決まらないので,
             items では None になり, 止めて伝える
         """
         named = node.id if isinstance(node, ast.Name) else ""

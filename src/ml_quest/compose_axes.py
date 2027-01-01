@@ -98,7 +98,7 @@ def axes_message(
     立体か輪郭の式に, 決めていない座標の名前があるときの, 直し方を伝える文を返す
     関数
 
-    求めた表のような配列は, マスの並びのまま形になるので, 座標の名前が要らない.
+    求めた表のような配列はマスの並びのまま形になるので, 座標の名前が要らない.
     「y: 3, 5, 8」のような行を足しても, 形にはならない
 
     Parameters
@@ -161,7 +161,7 @@ def axes_message(
     if part is not None:
         rows, meaning = axis_rows(sizes, lost, form)
         message = (
-            f"{told}{text} ({size_text(sizes)}) の{form.mark}は、マスの並びのまま"
+            f"{told}{text} ({size_text(sizes)}) の{form.mark}はマスの並びのまま"
             f"描きます。{'、'.join(lost)} に{meaning}を使うなら、「式で使うもの」"
             f"に{rows}の行を足してください。{'、'.join(lost)} を使わないなら、"
         )
@@ -249,7 +249,7 @@ def mixed_message(checker: Checker, name: str, item: dict) -> tuple[str, str]:
     """
     範囲を決めた座標を配列に混ぜた, 立体か輪郭の式を伝える文を返す関数
 
-    座標の式では, 1 つの点に 1 つの値が要る. 配列に座標を掛けた値は, 点の数だけ配
+    座標の式では, 1 つの点に 1 つの値が要る. 配列に座標を掛けた値は点の数だけ配
     列が並ぶか, 大きさが合わずに止まる
 
     Parameters
@@ -286,7 +286,7 @@ def mixed_message(checker: Checker, name: str, item: dict) -> tuple[str, str]:
         return message, ""
     message = (
         f"{text} ({size_text(sizes)}) はマスの並ぶ配列なので、点ごとに決まる座標"
-        f"とは計算できません。配列の{form.mark}は、座標を使わずに、マスの並びのま"
+        f"とは計算できません。配列の{form.mark}は座標を使わずに、マスの並びのま"
         "ま描きます。"
     )
 
@@ -318,7 +318,7 @@ def array_part(
     """
     座標の名前を使わずに, 決めた数の軸を持つ配列になる部分を返す関数
 
-    合計や番号で選んだ値のように, 座標を使わない部分は, その中を調べない
+    合計や番号で選んだ値のように, 座標を使わない部分はその中を調べない
 
     Parameters
     ----------
@@ -372,7 +372,7 @@ def free_parts(tree: ast.AST, lost: list[str]) -> list[ast.expr]:
     Returns
     ----------
     parts: list[ast.expr]
-        式の部分 (左から並ぶ. 比べる式は, 両側に分ける)
+        式の部分 (左から並ぶ. 比べる式は両側に分ける)
     """
     if isinstance(tree, ast.expr) and not isinstance(tree, ast.Compare) and (
         not {*formula_names(tree)} & {*lost}

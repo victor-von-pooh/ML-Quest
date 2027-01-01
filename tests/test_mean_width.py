@@ -239,7 +239,7 @@ def test_even_mean_width(values: list[float]) -> None:
     assert found.value - found.low == pytest.approx(half)
     assert found.high - found.value == pytest.approx(half)
 
-    # 平方根の指標は, 左右を同じ比で取る
+    # 平方根の指標は左右を同じ比で取る
     root = summarize(items_of(values, "rmse"), "rmse", "root")
     ratio = math.exp(half / (2 * found.value))
     assert root.low == pytest.approx(root.value / ratio)

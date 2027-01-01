@@ -78,7 +78,7 @@ def is_moved(
     moved: bool
         変わるなら True
     """
-    # 守る条件の全体は, 左右の差が変わるかを見る
+    # 守る条件の全体は左右の差が変わるかを見る
     waiting: list[ast.AST] = [tree.left, *tree.comparators] if isinstance(
         tree, ast.Compare
     ) else [tree]

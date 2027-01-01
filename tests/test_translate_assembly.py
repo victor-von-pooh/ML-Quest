@@ -378,7 +378,7 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
     ----------
     None
     """
-    # 答える前は, 目的変数と入力の文の列の両方を問い, 答えるよう案内する.
+    # 答える前は目的変数と入力の文の列の両方を問い, 答えるよう案内する.
     # 短い文なので ML-EDA は文の列と見なさない (それでも問う)
     problem = translate_problem(tmp_path, table=True)
     assert problem["data"].get("text_columns") is None
@@ -390,7 +390,7 @@ def test_table_asks_text_column(tmp_path: Path) -> None:
     assert reason is not None and reason[0] == TEXT_COLUMN
     assert "表の 1 行を 1 件の文として読みます。" in reason[1]
 
-    # データを入れる前は, 表のファイルも使えることを添える
+    # データを入れる前は表のファイルも使えることを添える
     empty = answer(waiting, "data.source", None)
     before = assembly_reason(empty)
     assert before is not None
@@ -670,7 +670,7 @@ def test_translate_finetune_trains(
     place = Path(record_project(problem, project)["project"]["dataset"])
     eda.export_dataset(data, recipe, place)
 
-    # 始まりの番号は, 番号を付けない tokenizer に代わってモデルの設定から
+    # 始まりの番号は番号を付けない tokenizer に代わってモデルの設定から
     written = yaml.safe_load((place / "recipe.yaml").read_text(
         encoding="utf-8"
     ))

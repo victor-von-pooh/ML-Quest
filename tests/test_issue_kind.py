@@ -58,7 +58,7 @@ def test_front_questions_by_kind() -> None:
     ----------
     None
     """
-    # 種類を答えていない問題は, 使って何かを決める課題と同じ問い
+    # 種類を答えていない問題は使って何かを決める課題と同じ問い
     problem = new_problem("試し")
     front = {key for key, item in shown(problem).items()
              if item["section"] <= 4}
@@ -201,7 +201,7 @@ def test_old_answers_are_not_used(kind: str) -> None:
 
 def test_make_project_without_front_answers(tmp_path: Path) -> None:
     """
-    作る課題は, 前半の 1 問だけで学習のプロジェクトを書き出せることを
+    作る課題は前半の 1 問だけで学習のプロジェクトを書き出せることを
     確かめる関数
 
     Parameters

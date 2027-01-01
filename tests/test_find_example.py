@@ -16,7 +16,7 @@ def test_find_example_by_answers() -> None:
     ----------
     None
     """
-    # 選んだ見本の答えは, 指定したものと同じ
+    # 選んだ見本の答えは指定したものと同じ
     cases = [
         ("scratch", "predict", "classification"),
         ("scratch", "predict", "forecasting"),

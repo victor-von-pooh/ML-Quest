@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, NumPy と PyTorch の関数の呼び出しを, 同じ値になる式の書
-# き方に直す部分. asin(x), huber(x, y, delta=5), transpose(x, 1, 2) は, どれも意
+# き方に直す部分. asin(x), huber(x, y, delta=5), transpose(x, 1, 2) はどれも意
 # 味が 1 つに決まるので, 書き直してもらわずに読む
 import ast
 import functools
@@ -32,7 +32,7 @@ PACKAGES = (*ARRAYS, *TENSORS, "math", "scipy")
 MOST_CALLS = 40
 
 # 関数の名前から, 引数の名前 (省ける引数は = の後に既定の値) と, 同じ値になる書き
-# 方. * の後の引数は, 名前を付けて渡したときだけ読む. {x} には, 書いた引数が, 要る
+# 方. * の後の引数は名前を付けて渡したときだけ読む. {x} には, 書いた引数が, 要る
 # ときだけ括弧で囲まれて入る
 WAYS = {name: (given, way) for names, given, way in (
     # 1 つの値の計算
@@ -73,7 +73,7 @@ WAYS = {name: (given, way) for names, given, way in (
      "where({x} > 0, {x}, {negative_slope} * {x})"),
     ("elu", "x, alpha=1", "(relu({x}) + {alpha} * (exp(min({x}, 0)) - 1))"),
 
-    # 2 つの値の計算. mod と remainder は, 答えの符号が割る数と同じで, fmod は割ら
+    # 2 つの値の計算. mod と remainder は答えの符号が割る数と同じで, fmod は割ら
     # れる数と同じ
     ("pow power", "x, y", "({x}^{y})"), ("add", "x, y", "({x} + {y})"),
     ("subtract sub", "x, y", "({x} - {y})"),
@@ -109,7 +109,7 @@ WAYS = {name: (given, way) for names, given, way in (
 
     # 曲がり目を決める loss. PyTorch の huber_loss は, 差が delta までなら差の 2 乗
     # の半分, それより大きければ delta * (差の大きさ - delta / 2) で, smooth_l1_loss
-    # は, その beta 分の 1
+    # はその beta 分の 1
     ("huber", "x, y, delta", "({delta}^2 * huber({x} / {delta}, "
                              "{y} / {delta}))"),
     ("huber_loss", "x, y, reduction='mean', delta=1",
@@ -123,7 +123,7 @@ PLAIN_WAYS = {"huber_loss": "huber({x}, {y})",
               "smooth_l1_loss": "huber({x}, {y})"}
 
 # 名前だけが違い, 後ろの引数 (dim と keepdim) の書き方は同じ関数. any と all と
-# count_nonzero は, 条件を渡したときだけ同じ値になる
+# count_nonzero は条件を渡したときだけ同じ値になる
 FOLDS = {"amax": "max", "amin": "min", "any": "max", "all": "min",
          "count_nonzero": "count"}
 ASKING = ("any", "all", "count_nonzero")
@@ -460,7 +460,7 @@ def picked_ways(
     """
     max, min, sort の結果に [0] か [1] を付けた所の, 2 通りの読み方を返す関数
 
-    x.max(1)[0] は, PyTorch では値の全て, NumPy では 1 件目の値になる
+    x.max(1)[0] は PyTorch では値の全て, NumPy では 1 件目の値になる
 
     Parameters
     ----------
@@ -503,7 +503,7 @@ def picked_ways(
         node, ast.Attribute
     ) or any(item.arg == "dim" for item in call.keywords)
 
-    # 組に名前を付けた行は, 値だけの行に直して読む
+    # 組に名前を付けた行は値だけの行に直して読む
     ways = (node.value.id if isinstance(node.value, ast.Name) and pick == 0
             else folded(written, (name, PAIRED_FOLDS[name])[pick], values),
             f"{folded(written, name, values)}[{pick}]")
@@ -572,7 +572,7 @@ def paired_message(checker: "Checker", text: str) -> str:
         (node, fixed) for node, fixed in rewritten_picks(checker, source, tree)
         if isinstance(node.value, ast.Name)
     ), (None, ""))
-    message = (f"「{ast.get_source_segment(source, node)}」は、「{fixed}」と書い"
+    message = (f"「{ast.get_source_segment(source, node)}」は「{fixed}」と書い"
                "てください。") if node is not None else ""
 
     return message
@@ -616,7 +616,7 @@ def bound(
     Parameters
     ----------
     names: str
-        引数の名前. 例: x, y, *, delta=1 (* の後は, 順に渡した値を受け取らない)
+        引数の名前. 例: x, y, *, delta=1 (* の後は順に渡した値を受け取らない)
     given: list[ast.expr]
         順に渡した値
     options: Mapping[str, ast.expr]
@@ -784,8 +784,8 @@ def repeated_message(checker: "Checker", text: str) -> str:
         shown = ast.get_source_segment(source, value) or ""
         whole = ast.get_source_segment(source, node) or ""
         message = (
-            f"{name} は、渡した値を 2 度使う式に直して読みます。モデルの出力と乱"
-            "数は、計算するたびに値が変わることがあるので、先に名前を付けてくださ"
+            f"{name} は渡した値を 2 度使う式に直して読みます。モデルの出力と乱"
+            "数は計算するたびに値が変わることがあるので、先に名前を付けてくださ"
             f"い。「式で使うもの」に「{held} = {shown}」の行を足し、ここには "
             f"{whole.replace(shown, held, 1)} と書きます。"
         ).replace("**", "^")
@@ -853,8 +853,8 @@ def fold_text(
     ):
         return ""
 
-    # 値を 2 つ渡した torch.max(x, y) は, 位置ごとの大きい方. 軸を渡した x.max(1)
-    # は, 道具によって返すものが違う
+    # 値を 2 つ渡した torch.max(x, y) は位置ごとの大きい方. 軸を渡した x.max(1)
+    # は道具によって返すものが違う
     axis, whole = values["dim"], ("max", "min", *CHAINED_FOLDS)
     if name not in FOLDS and (
         package not in (*ARRAYS, *TENSORS) and (
@@ -918,8 +918,8 @@ def wave_text(
     """
     大きさを保つフーリエ変換の, norm を外した書き方を返す関数
 
-    式の fft2 は, NumPy と PyTorch の norm="ortho" と同じ割り方. norm を書かない
-    np.fft.fft2(x) と, ほかの norm は, 値の大きさが違うので読まない
+    式の fft2 は NumPy と PyTorch の norm="ortho" と同じ割り方. norm を書かない
+    np.fft.fft2(x) と, ほかの norm は値の大きさが違うので読まない
 
     Parameters
     ----------
@@ -977,13 +977,13 @@ def axis_text(
     name, _, given = called(checker, node)
     texts = [ast.get_source_segment(source, item) or "" for item in given]
 
-    # 表の列は, 1 次元の配列なら軸を並べ替えても変わらず, 件数 x 1 の表なら変わる
+    # 表の列は 1 次元の配列なら軸を並べ替えても変わらず, 件数 x 1 の表なら変わる
     if name not in ("outer", "dot") and any(
         text_view(checker, text) == LINE for text in texts[:1]
     ):
         return ""
 
-    # 繰り返しの状態は, 中では 1 回分, 外では全ての回の値. 途中の量はどちらでも使
+    # 繰り返しの状態は中では 1 回分, 外では全ての回の値. 途中の量はどちらでも使
     # えるので, 書き方が 1 つに決まるときだけ直す
     found = {sized_text(checker, source, node, [
         known_sizes(checker, text, place) for text in texts
@@ -1047,7 +1047,7 @@ def sized_text(
         return flattened_text(shown, sizes[0], axes)
     if name in ("transpose", "swapaxes", "swapdims", "permute"):
         # PyTorch の transpose(x, 0, 1) は 2 つの軸を入れ替え, NumPy の
-        # transpose(x, (0, 2, 1)) は並べ替えた後の順. x.transpose(0, 1) は, NumPy
+        # transpose(x, (0, 2, 1)) は並べ替えた後の順. x.transpose(0, 1) は NumPy
         # では何も変えない式になるので, PyTorch の書き方と読む. 軸を書かない NumPy
         # の transpose(x) は, 全ての軸を逆の順に並べる
         listed = any(isinstance(part, (ast.List, ast.Tuple))

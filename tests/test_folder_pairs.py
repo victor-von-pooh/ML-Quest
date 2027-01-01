@@ -237,7 +237,7 @@ def messages(problem: dict) -> str:
 
 def test_pictures_are_read_as_pairs(tmp_path: Path) -> None:
     """
-    フォルダに分けた画像の組は, 設定を選ばなくても組として読み, 相手をフォルダの
+    フォルダに分けた画像の組は設定を選ばなくても組として読み, 相手をフォルダの
     名前で式に書けて, 同じ番号の組のまま書き出せる
     """
     source = write_pictures(tmp_path / "data", ("blur", "sharp"))
@@ -300,7 +300,7 @@ def test_sounds_given_as_arrays_are_told(
     problem = attach_data(started(), str(tmp_path / "data"))
     assert problem["data"]["shapes"]["tone"]["shape"] == [*shape]
     text = messages(problem)
-    assert (f"「tone」の 1 件は、{told}です。これが音なら、.npy でなく WAV" in
+    assert (f"「tone」の 1 件は {told}です。これが音なら、.npy でなく WAV" in
             text) == bool(told)
     assert ("音声のファイルにして" in text) == bool(told)
     assert "音声のファイルにして" not in messages(
@@ -329,7 +329,7 @@ def test_named_columns_are_pairs(tmp_path: Path) -> None:
 def test_role_decides_pairs(tmp_path: Path) -> None:
     """
     式で組み立てない課題では今までどおりクラスとして読み, 役割を変えると, 読み直
-    しを求め, 読み直した結果は, 答えてから入れたのと同じになる
+    しを求め, 読み直した結果は答えてから入れたのと同じになる
     """
     source = str(write_pictures(tmp_path / "data", ("blur", "sharp")))
     classes = attach_data(started(role="predict"), source)
@@ -351,8 +351,8 @@ def test_role_decides_pairs(tmp_path: Path) -> None:
 
 def test_unlike_folders_wait_for_the_name(tmp_path: Path) -> None:
     """
-    中身の似ていないフォルダは, クラスに同じ番号を付けただけかもしれないので 1 つ
-    ずつ読み, そのことを伝える. フォルダの名前は, 種類ごとの番号で使える. 相手の名
+    中身の似ていないフォルダはクラスに同じ番号を付けただけかもしれないので 1 つ
+    ずつ読み, そのことを伝える. フォルダの名前は種類ごとの番号で使える. 相手の名
     前を式に書くと, 読み直しを求める
     """
     source = write_pictures(tmp_path / "data", ("line", "target"), alike=False)
@@ -392,7 +392,7 @@ def test_chosen_way_is_kept(tmp_path: Path) -> None:
 def test_plain_folders_are_not_pairs(tmp_path: Path) -> None:
     """
     1 つのフォルダと, 名前のそろわないクラスのフォルダでは, 組にした画像を足さな
-    い. クラスのフォルダの名前は, 種類ごとの番号で使える
+    い. クラスのフォルダの名前は種類ごとの番号で使える
     """
     source = write_pictures(tmp_path / "data", ("river", "tower"))
     for index, path in enumerate(sorted((source / "tower").iterdir())):
@@ -437,7 +437,7 @@ def test_zeros_of_measured_pictures_are_told(tmp_path: Path) -> None:
     way = re.search("「(差: sum.+?)」と書けます。", told)
     assert way is not None
 
-    # 伝えた式は, そのまま使える
+    # 伝えた式はそのまま使える
     problem = written(problem, (plain[0], way.group(1)))
     assert not [item for item in check(problem) if item["level"] == "error"
                 and ".compose." in item["id"]]
@@ -526,7 +526,7 @@ def test_next_step_says_what_to_add(
     tmp_path: Path, folders: tuple, names: str, terms: str, expected: str
 ) -> None:
     """
-    次にすることの文は, 足す入力データが画像か配列かを言い分ける
+    次にすることの文は足す入力データが画像か配列かを言い分ける
     """
     write_pictures(tmp_path / "data", ("blur", "sharp"))
     source = write_arrays(tmp_path / "data", "poses", (3, 4))
@@ -538,7 +538,7 @@ def test_next_step_says_what_to_add(
 
 def test_next_step_names_sounds(tmp_path: Path) -> None:
     """
-    次にすることの文は, 相手が音声なら, 音声を足すことを伝える
+    次にすることの文は相手が音声なら, 音声を足すことを伝える
     """
     source = write_sounds(tmp_path / "data")
     problem = written(attach_data(started(), str(source)), UNMIX)
@@ -564,7 +564,7 @@ def test_next_step_asks_shape_of_arrays_only(
         f"差: mse(G(image), E({partner}))"
     ))
     text = next_steps(problem)[0]["text"]
-    assert (f"{partner} は、3 x 224 x 224 の形で、値が 0 から 1 の配列にして"
+    assert (f"{partner} は 3 x 224 x 224 の形で、値が 0 から 1 の配列にして"
             "おいてください。" in text) is asked
 
 

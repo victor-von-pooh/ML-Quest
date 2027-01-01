@@ -231,7 +231,7 @@ def sounded(
 @pytest.mark.parametrize(("sizes", "colors", "size", "steps", "words"), [
     (SIDES, ("RGB",), "", [{"op": "rgb"}, resize(24, 24)],
      ["画像の大きさが件ごとに違うので", "一番多い形に合わせてあります。",
-      "大きさの違う 4 件を伸び縮みさせます。", "4 件は、形がゆがみます。"]),
+      "大きさの違う 4 件を伸び縮みさせます。", "4 件は形がゆがみます。"]),
     (((24, 24), (24, 24), (32, 32)), ("RGB",), "3 x 16 x 16",
      [{"op": "rgb"}, resize(16, 16)],
      ["モデルの行に書いた大きさに合わせてあります。",
@@ -273,9 +273,9 @@ def test_uneven_pictures_are_evened(
 
 @pytest.mark.parametrize(("sounds", "size", "steps", "words"), [
     (SOUNDS, "", sounded(0.064),
-     ["音声の長さが件ごとに違うので", "長い 4 件は、終わりを切ります。"]),
+     ["音声の長さが件ごとに違うので", "長い 4 件は終わりを切ります。"]),
     (({}, {}, {"count": 400}), "", sounded(0.064),
-     ["短い 4 件は、足りない所を無音にします。"]),
+     ["短い 4 件は足りない所を無音にします。"]),
     (SOUNDS, "1 x 400", sounded(0.05),
      ["モデルの行に書いた大きさに合わせてあります。"]),
     (({}, {}, {"count": 1024, "rate": 16000}), "", sounded(0.064),
@@ -286,8 +286,8 @@ def test_uneven_pictures_are_evened(
      sounded(0.064), ["「チャンネル数の統一」で 1 チャンネルに"]),
     (LONELY, "", sounded(0.062),
      ["長さがほとんどそろっていないので、真ん中の長さに合わせてあります。",
-      "長い 5 件は、終わりを切ります。",
-      "短い 6 件は、足りない所を無音にします。"]),
+      "長い 5 件は終わりを切ります。",
+      "短い 6 件は足りない所を無音にします。"]),
     (({"channels": 2, "count": 400}, *LONELY[1:]), "", sounded(0.062),
      ["真ん中の長さに合わせてあります。"]),
     # たまたま同じ長さの 2 件には合わせず, 4 分の 1 の件がそろえば合わせる
@@ -303,7 +303,7 @@ def test_uneven_sounds_are_evened(
     tmp_path: Path, sounds: tuple, size: str, steps: list, words: list
 ) -> None:
     """
-    長さ, 周波数, チャンネルの数のそろわない音声は, そろえる手順が下書きに入り, その
+    長さ, 周波数, チャンネルの数のそろわない音声はそろえる手順が下書きに入り, その
     まま書き出せる
     """
     problem = attached(write_sounds(tmp_path / "data", sounds),
@@ -327,7 +327,7 @@ def test_common_length_or_middle(
 ) -> None:
     """
     一番多い長さが全体の 4 分の 1 以上ならその長さ, 満たないか 1 件だけなら真ん中の長
-    さにする. チャンネルは, 真ん中の長さにするときと, 同じ形の件が無いときは, 一番多い
+    さにする. チャンネルは真ん中の長さにするときと, 同じ形の件が無いときは, 一番多い
     数にする. ML-EDA のテストと同じ境目
     """
     forms = Counter((1, item) for item in lengths)
@@ -362,7 +362,7 @@ def test_uneven_clouds_are_evened(
     tmp_path: Path, texts: tuple, size: str, count: int
 ) -> None:
     """
-    点の数のそろわない点群は, 点の数をそろえる手順が下書きに入る. 点どうしの近さで比
+    点の数のそろわない点群は点の数をそろえる手順が下書きに入る. 点どうしの近さで比
     べるなら, 出す点の数と違ってよい. 1 点ずつ比べるなら, 書いた数に合わせる
     """
     problem = attached(write_clouds(tmp_path / "data", (60, 60, 40)), texts,
@@ -383,7 +383,7 @@ def test_pairs_of_pictures_stay_together(
     tmp_path: Path, other: str, colors: tuple, output: str
 ) -> None:
     """
-    組にした写真と深度は, 件の側と同じ大きさになる. 件の側の手順を相手にもかける印は,
+    組にした写真と深度は件の側と同じ大きさになる. 件の側の手順を相手にもかける印は,
     大きさのそろった組と同じなので, 深度の縮め方は変わらない
     """
     materials = []
@@ -400,7 +400,7 @@ def test_pairs_of_pictures_stay_together(
     side = 16 if output[0] == "1" else 24
     assert steps == [{"op": "rgb"}, resize(side, side)]
     assert f"組にした画像 {other} も、同じ大きさになります。" in text
-    assert "そろえる手順は、データの分析の下書きに入ります。" in messages(problem)
+    assert "そろえる手順はデータの分析の下書きに入ります。" in messages(problem)
     arrays = exported(problem, tmp_path / "dataset")
     assert arrays["x"].shape[1:] == (3, side, side)
     channels = 1 if other == "depth" else 3
@@ -422,7 +422,7 @@ def test_finer_pictures_keep_their_size(tmp_path: Path, sizes: tuple) -> None:
     if len(sizes) > 1:
         steps, text = drafted(problem)
         assert steps == [{"op": "rgb"}, resize(24, 24)]
-        assert "組にした画像 high は、「画像のリサイズ」で 48 x 48 に" in text
+        assert "組にした画像 high は「画像のリサイズ」で 48 x 48 に" in text
         [item] = recipe_from(problem)["recipe"]["materials"]
         assert "align" not in item and item["item_steps"] == [resize(48, 48)]
     else:
@@ -440,7 +440,7 @@ def test_pairs_of_sounds_stay_together(
     tmp_path: Path, change: dict, shape: tuple
 ) -> None:
     """
-    組にした音声は, 件の側と同じ時刻までになる. 周波数を上げる組や, チャンネルを増や
+    組にした音声は件の側と同じ時刻までになる. 周波数を上げる組や, チャンネルを増や
     す組では, 相手の周波数とチャンネルの数を残す
     """
     write_sounds(tmp_path / "data/mix", SOUNDS)
@@ -526,7 +526,7 @@ def test_settings_kept_before_do_not_change(
     tmp_path: Path, kind: str
 ) -> None:
     """
-    前に入れたデータの設定は, 開いただけでは下書きが変わらず, 入れ直すと手順が入ること
+    前に入れたデータの設定は開いただけでは下書きが変わらず, 入れ直すと手順が入ること
     を伝える. そろっているデータの記録と下書きには, 何も足さない
     """
     if kind == "image":

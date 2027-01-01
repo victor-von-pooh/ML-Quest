@@ -203,7 +203,7 @@ def judged(
     experiment = fake_experiment(run)
     if log is not None:
         experiment.logger = SimpleNamespace(info=log.append)
-    # 回帰は, 学習のスクリプトと同じように目的の値の中心を足して値にする
+    # 回帰は学習のスクリプトと同じように目的の値の中心を足して値にする
     _, y_train = dataset.tensors("train")
     center = 0.0 if dataset.info["classes"] else y_train.double().mean().item()
     model = constant_model(module, dataset, value - center)
@@ -227,7 +227,7 @@ def test_imports_for_rows(tmp_path: Path, name: str, reads: bool) -> None:
     """
     元のデータの行と比べる課題の学習のスクリプトだけが, 手順をかけ直す関数を
     読み込み, どの課題でも使わない名前を読み込まないことを確かめる関数
-    (データのある問題は, ML-EDA が無ければ飛ばす)
+    (データのある問題は ML-EDA が無ければ飛ばす)
 
     Parameters
     ----------
@@ -287,7 +287,7 @@ def test_repeated_rows(tmp_path: Path, task: str) -> None:
     problem = order_problem(tmp_path, task)
     module, dataset = exported(problem, tmp_path / "project")
 
-    # 正しい行は, 行の番号の列を残して書き出した同じ分割から
+    # 正しい行は行の番号の列を残して書き出した同じ分割から
     _, marked = exported(problem, tmp_path / "marked", kept=("member_id",))
     verdict, tables = judged(module, dataset, tmp_path / "run", 20.0)
     found, left_out = module.current_rows(
@@ -303,7 +303,7 @@ def test_repeated_rows(tmp_path: Path, task: str) -> None:
         )
         assert found[split].tolist() == wanted.tolist()
 
-    # 評価の表の値は, 元の表から数えた値. 全ての行で比べたので断りは無い
+    # 評価の表の値は元の表から数えた値. 全ての行で比べたので断りは無い
     current = tables["trivial_test"][-1]
     assert current["trivial_kind"] == "current" and current["rows"] == 120
     assert current["trivial_value"] == pytest.approx(
@@ -644,11 +644,11 @@ def test_partly_compared(tmp_path: Path, task: str) -> None:
     unit = tables["decision_test"][0]["unit"]
     assert f"比べられた {known} {unit}" in verdict.text
     assert verdict.text.endswith(
-        f"今のやり方と比べていない {120 - known} {unit}は、{left}です。"
+        f"今のやり方と比べていない {120 - known} {unit}は{left}です。"
     )
     assert "今のやり方とは、テスト用の" not in verdict.text
     assert (f"今のやり方とは、テスト用の 120 行のうち、{known} 行で比べまし"
-            f"た。今のやり方と比べていない {120 - known} 行は、{left}です。"
+            f"た。今のやり方と比べていない {120 - known} 行は{left}です。"
             ) in verdict.metric_verdict.text
 
 
@@ -723,8 +723,8 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     counts = [row["rows"] for row in tables["decision_test"]]
     assert len(set(counts)) == 1 and counts[0] < 120
     left = "損得の列 (save_value) の値が無いか、使えない値の行"
-    counted = (f"損得は、テスト用の 120 人のうち、{counts[0]} 人で数えました。"
-               f"数えていない {120 - counts[0]} 人は、{left}です。")
+    counted = (f"損得はテスト用の 120 人のうち、{counts[0]} 人で数えました。"
+               f"数えていない {120 - counts[0]} 人は{left}です。")
     assert verdict.text.endswith(counted)
 
     # 今のやり方の値も無い行があれば, 今のやり方と比べた人の数も言う
@@ -734,7 +734,7 @@ def test_partly_known_payoff(tmp_path: Path) -> None:
     fewer = tables["decision_test"][-1]["rows"]
     assert fewer < counts[0]
     assert (f"{counted}今のやり方とは、テスト用の 120 人のうち、{fewer} 人で"
-            f"比べました。今のやり方と比べていない {120 - fewer} 人は、{left}"
+            f"比べました。今のやり方と比べていない {120 - fewer} 人は{left}"
             "と、「called」の列が") in verdict.text
 
 

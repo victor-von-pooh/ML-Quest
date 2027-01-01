@@ -50,8 +50,8 @@ def check_evens(checker: Checker) -> None:
     測った値を渡す全ての行で, 一緒に渡す値の件の数が同じかを確かめ, 直す所を足す関
     数
 
-    渡す値は, 学習の後に 1 件ずつ組にして読むので, 件の数が違うと組にできない. 1 件
-    だけ作る値は, 学習のコードが, ほかの値の件の数に合わせて広げる
+    渡す値は学習の後に 1 件ずつ組にして読むので, 件の数が違うと組にできない. 1 件
+    だけ作る値は学習のコードが, ほかの値の件の数に合わせて広げる
 
     Parameters
     ----------
@@ -115,7 +115,7 @@ def uneven_message(
         f"{key} は " + ("1 回の学習で使う件数" if is_rows(count) else
                        f"{count} 件") for key, count in counts.items()
     )
-    head = (f"一緒に渡す値は、件数をそろえてください。{told}なので、推論の段階で "
+    head = (f"一緒に渡す値は件数をそろえてください。{told}なので、推論の段階で "
             "1 件ずつ組にして渡せません。")
     kept = [key for key in item["takes"] if key not in others]
     rows = fixed_values(checker, name, item, kept)
@@ -224,7 +224,7 @@ def check_counts(
                 told.add((fault.field, fault.line))
                 found.append(fault)
 
-    # 乱数を一緒に渡す案内は, 確認を求める所にも出ているので, 1 度だけ伝える
+    # 乱数を一緒に渡す案内は確認を求める所にも出ているので, 1 度だけ伝える
     reading.notes[:] = [note for note in reading.notes
                         if note not in reading.faults]
 
@@ -267,7 +267,7 @@ def count_faults(
         return [Fault("uses", *reading.lines[("uses", name)],
                       *shared_message(name, item, shared))]
     head = (
-        f"「{name}」で渡す {'、'.join(passed.sizes)} の件数は、学習のときの "
+        f"「{name}」で渡す {'、'.join(passed.sizes)} の件数は学習のときの "
         f"{count} 件と同じとは限りません。" if count > 1 else
         f"学習はできますが、このままでは「{name}」を推論の段階で使えません。"
     ) + f"この行は {count} 件のときしか計算できないので、"
@@ -320,7 +320,7 @@ def passed_part(
     ):
         return None
 
-    # 長さ 1 の軸は, ほかの値の件の数に合わせて広がる
+    # 長さ 1 の軸はほかの値の件の数に合わせて広がる
     counts = {size[0] for size in sizes.values()} - {1} or {1}
     passed = Passed(
         reading, data, [item["formula"], *item.get("beside", [])], sizes,
@@ -334,7 +334,7 @@ def drawn_reading(reading: Reading) -> Reading:
     """
     整数の乱数を, 書いた数だけ並ぶ値に替えた行を返す関数
 
-    整数の乱数は, データの件を選ぶためにも引くので, 1 つ目の軸が, ふつうは入れた
+    整数の乱数はデータの件を選ぶためにも引くので, 1 つ目の軸が, ふつうは入れた
     データの件数とみなされる
 
     Parameters
@@ -423,7 +423,7 @@ def narrowed(
     ----------
     reading: Reading
         渡す名前を, 渡す件の数だけ並べた値に替え, 渡した後の計算に要る行だけを残
-        したもの (使う値は, 式の番号で引く)
+        したもの (使う値は式の番号で引く)
     """
     whole, sizes = passed.reading, passed.sizes
     shapes = Shapes(whole, passed.data, OUTSIDE)
@@ -960,7 +960,7 @@ def made_once(
     """
     初めに 1 度だけ作る, 件の数だけ同じ値を並べた表を, 1 件分の表に替える関数
 
-    長さ 1 の軸は, ほかの値の件の数に合わせて広がるので, 計算の答えは変わらない
+    長さ 1 の軸はほかの値の件の数に合わせて広がるので, 計算の答えは変わらない
 
     Parameters
     ----------

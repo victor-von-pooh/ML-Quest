@@ -16,7 +16,7 @@ from ml_quest.compose_shapes import (
 from ml_quest.formula_book import STEP, Loop
 from ml_quest.formula_syntax import Lister, formula_names, parse_formula
 
-# 座標や向きの成分に多い数. この数までの並びは, 同時に進めても確認を求めない
+# 座標や向きの成分に多い数. この数までの並びは同時に進めても確認を求めない
 FEW = 4
 
 # 全ての件をまとめる関数の, 画面での呼び名 (ほかは「まとめた値」)
@@ -92,7 +92,7 @@ def check_steps(shapes: Shapes, loop: Loop) -> None:
     first = Shapes(reading, shapes.data, loop.name)
     first.found.update(starts)
 
-    # 一緒に進む値は今の回の値だけなので, その値の大きさで広がるのは, 同時に進め
+    # 一緒に進む値は今の回の値だけなので, その値の大きさで広がるのは同時に進め
     # るつもりの式. 全て長さ 1 とみなして, ほかの並びで広がる所だけを探す
     alone = Shapes(reading, shapes.data, loop.name)
     alone.found.update({name: sizes and [1] * len(sizes)
@@ -109,13 +109,13 @@ def check_steps(shapes: Shapes, loop: Loop) -> None:
 
         # 数が回数と同じで, step をどこにも使っていなければ, 1 回分のつもり.
         # ほかは, 初めから同時に進めるつもりのこともある. 回数の違う繰り返し
-        # の状態は, 一緒に進めるつもりの書き間違い
+        # の状態は一緒に進めるつもりの書き間違い
         wide = wide_name(seen, tree, place, size)
         other = None if wide is None else book.owners.get(wide[0])
         wrong = size in counts and not looped or other is not None
 
         # 1 つの数でない始めの値は, 学習のコードが広げない. 同時に進めるつもりの
-        # 式は, 始めの値の直し方と一緒に, 大きさの食い違いとして伝える
+        # 式は始めの値の直し方と一緒に, 大きさの食い違いとして伝える
         if other is loop or not wrong and {*starts[name]} - {1}:
             continue
         number, shown = reading.lines[("names", name)]
@@ -154,7 +154,7 @@ def widened(
     """
     if before is None or after is None:
         return 0, 0
-    # 件数の軸は, 件ごとのデータを足すときに広がる
+    # 件数の軸は件ごとのデータを足すときに広がる
     wide = [
         (place, after[-place]) for place in range(len(after), 0, -1)
         if isinstance(after[-place], int) and after[-place] > 1
@@ -373,7 +373,7 @@ def pooled_message(
         return message
     fixed = f"{written(pooled)[:-1]}, dim={axes[0]})"
     if not any(item is pooled for item in ast.walk(node)):
-        message += f"{unit}ごとの{word}は、{fixed} と書きます。"
+        message += f"{unit}ごとの{word}は {fixed} と書きます。"
 
         return message
     changes = [(pooled, read_part(fixed))]
@@ -450,7 +450,7 @@ def is_usual(
             formula_names(other)
         )
         return usual
-    # 引き算は, 合計をそのまま引くときだけを見る
+    # 引き算は合計をそのまま引くときだけを見る
     source = named_row(shapes.book.rows, side)
     usual = not whole or source is not pooled
 
@@ -614,8 +614,8 @@ def lasting_message(
         (moved, last_value(moved))
     ]).visit(tree))
     message = (
-        f"{written(moved)} は、始めの値と {loop.steps} 回分の値の並びです。こ"
-        f"の式は、全ての時刻で {written(goal)} にする条件になります。"
+        f"{written(moved)} は始めの値と {loop.steps} 回分の値の並びです。こ"
+        f"の式は全ての時刻で {written(goal)} にする条件になります。"
     )
 
     # 始めの値が違う数だと, どう動かしても守れない

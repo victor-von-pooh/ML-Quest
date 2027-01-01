@@ -52,7 +52,7 @@ def cloud_draft(clouds: Clouds) -> dict[str, str]:
     model, value = [free_name(names, clouds.names)
                     for names in (MODEL_NAMES, VALUE_NAMES)]
     lines = [
-        f"# 入れたデータに合わせてあります。{model} は、画像"
+        f"# 入れたデータに合わせてあります。{model} は画像"
         + (f" {told} " if clouds.others else "")
         + f"から、{cloud} と同じ数の点の位置 (x, y, z) を出すモデルです",
         f"{model}: モデル {given} -> {cloud} と同じ",

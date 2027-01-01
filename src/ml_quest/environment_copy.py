@@ -22,8 +22,8 @@ ML-Quest が方策を学ぶプロジェクトに書き出し, train.py が呼ぶ
 - copied_late: 学習が終わった後にコピーしたか
 - project_dir: コピー元のプロジェクトのディレクトリ
 - files, left_out: コピーしたファイルと, しなかったファイル (file_record).
-  left_out_count は, コピーしなかったファイルの全ての数 (環境が使うか分から
-  ないファイルは, 多ければ一覧に全ては残さない)
+  left_out_count はコピーしなかったファイルの全ての数 (環境が使うか分から
+  ないファイルは多ければ一覧に全ては残さない)
 - packages: 環境が使うライブラリのバージョン
 """
 from functools import partial
@@ -91,7 +91,7 @@ MODEL_SUFFIXES = {".xml", ".urdf", ".sdf", ".mjcf"}
 MODEL_TAGS = ("mujoco", "mujocoinclude", "robot", "sdf")
 
 # コピーしなかった理由ごとの通知. 環境が読んだと分かっているものと, 使うかも
-# しれないもの (外のファイルは, 読んだものだけを知らせる)
+# しれないもの (外のファイルは読んだものだけを知らせる)
 READ_REASONS = {
     "large": "環境が読む {names} は大きいので、実験にコピーしていません。",
     "secret": "環境が読む {names} は鍵や認証の情報が入っているかもしれない"
@@ -102,11 +102,11 @@ READ_REASONS = {
               "いません。",
 }
 OTHER_REASONS = {
-    "large": "環境が使うかもしれない {names} は、コピーの合計が大きくなり"
+    "large": "環境が使うかもしれない {names} はコピーの合計が大きくなり"
              "すぎるので、実験にコピーしていません。",
     "failed": "環境が使うかもしれない {names} を読めなかったので、実験に"
               "コピーしていません。",
-    "unknown": "{names} は、環境が使うか分からないので、実験にコピーして"
+    "unknown": "{names} は環境が使うか分からないので、実験にコピーして"
                "いません。",
 }
 KEEP_THEM = (

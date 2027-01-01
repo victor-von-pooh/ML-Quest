@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の 4 つの欄に入れる, 方策を決める課題の式の例. 課題の
 # 形の答え (入力データと手がかり) に合う例を選び, 使う人は列の名前と数だけを書き替え
-# る. 列の決まっていないデータの例は, 回 (続けて動かした 1 回の番号), 位置, 速
-# さ, 力, 報酬の列がある表から始める. 写真を見て動く例は, 写真のフォルダに, 写真
+# る. 列の決まっていないデータの例は回 (続けて動かした 1 回の番号), 位置, 速
+# さ, 力, 報酬の列がある表から始める. 写真を見て動く例は写真のフォルダに, 写真
 # ごとの角度と操作の表を置いたデータから始める. ロボットの実演の記録では, 例を記
 # 録の列に合わせる. 問いの答えから決めるので, 問題の設定のモジュールを読まない
 from typing import Mapping, NamedTuple, Optional, Sequence, Union
@@ -288,7 +288,7 @@ P: モデル image, 今 -> 2""",
         "uses": "動かす操作 (操作 と並べる): P(image, 今)"
     },
     # 学習済みの動きのモデル. 重みを変えずに, その中で目標に着く操作の並びを求め
-    # る (model predictive control の 1 回分). 中心と幅は, 記録の値を割ってから学
+    # る (model predictive control の 1 回分). 中心と幅は記録の値を割ってから学
     # んだモデル (fitted_drafts の例) にも, 同じ割り方で渡すため
     "plan": {
         "names": """# 重みの場所、始めの状態、目標、操作の数と範囲を、自分のものに書き替えてください
@@ -394,7 +394,7 @@ def picture_draft(pictures: Pictures) -> dict[str, str]:
     lines += [f"先の操作 = ({chunk} - 操作の中心) / 操作の幅",
               f"P: モデル {', '.join(given)} -> {size}"]
 
-    # 使う値は元の大きさに戻す. 続けて動かすときに使うのは, 初めの 1 歩から
+    # 使う値は元の大きさに戻す. 続けて動かすときに使うのは初めの 1 歩から
     made, back = f"P({', '.join(given)})", "操作の幅 + 操作の中心"
     uses = f"動かす操作 ({action} と並べる): {made} * {back}"
     if steps > 1:
@@ -581,7 +581,7 @@ def recalled_draft(columns: Columns) -> dict[str, str]:
     """
     前の状態も見て, 実演の操作をまねる式の例を作る関数
 
-    動きのモデルは, 今の状態だけから次の状態を当てる. その中で続けて動かしても, 当
+    動きのモデルは今の状態だけから次の状態を当てる. その中で続けて動かしても, 当
     たった瞬間の力のような値は再現できないので, 動きのモデルは使わない
 
     Parameters
@@ -708,7 +708,7 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
     """
     入れた記録の列に合わせた, 式の例を作る関数
 
-    状態と操作は, 記録の値の中心を引き, 幅で割ってからモデルに渡す. 角度の度や
+    状態と操作は記録の値の中心を引き, 幅で割ってからモデルに渡す. 角度の度や
     画像の画素のように値の大きい列があると, 学習が進まないため
 
     Parameters
@@ -728,7 +728,7 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
                    for head in ("次の", "着いた"))
     ahead = [f"先の{name}" for name in actions]
 
-    # どの例にも要る行. 値の中心と幅は, 記録から決まった数を書く
+    # どの例にも要る行. 値の中心と幅は記録から決まった数を書く
     start = "\n".join((
         FITTED, moved_line(after, states, "次の行", run),
         *spread_lines("状態の", states, columns.sizes),
@@ -751,7 +751,7 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
         columns, goals_line(columns) if goals_apart(columns) else goal
     )
 
-    # 何行も先まで続けて動かす例に要る行. まねる例では, 実演が終わった後は, 終わり
+    # 何行も先まで続けて動かす例に要る行. まねる例では, 実演が終わった後は終わり
     # の場所にいるとみなす
     longer = {kind: "\n".join((
         start, moved_line(ends, states, f" {AHEAD} 行先", run) + edge,

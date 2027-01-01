@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, フーリエ変換で書いた畳み込みと相関の大きさの確かめ. 式の
-# fft と ifft は, 大きさを保つために長さの平方根で割るので, fft した値どうしを掛け
+# fft と ifft は大きさを保つために長さの平方根で割るので, fft した値どうしを掛け
 # て ifft に渡すと, 普通の畳み込みより小さくなる. 学習は止まらずに進み, 求めた値の大
 # きさだけが違うので, 書き出す前に, 長さの平方根を掛けた書き方を伝える
 import ast
@@ -16,7 +16,7 @@ from ml_quest.formula_syntax import constant_number, parse_formula
 FORWARD, BACKWARD = ("fft", "fft2"), ("ifft", "ifft2")
 
 # 渡した値を何倍かすると, 結果も同じ倍になる関数. 前の並びは軸も変えない. 後ろの並
-# びは, 軸の大きさが同じときだけ, 同じ軸とみなす
+# びは軸の大きさが同じときだけ, 同じ軸とみなす
 ALIKE = ("conj", "real", "imag", "abs", "roll", "stop")
 PASSED = ("reshape", "cat", "stack", "sum", "mean", "max", "min", "sort")
 
@@ -127,7 +127,7 @@ class Waves:
                         for place in (None, OUTSIDE))
         self.shapes, self.book = inner, inner.book
 
-        # 全ての式を保存. 繰り返しの中の式は, 1 回分の状態の大きさで見る
+        # 全ての式を保存. 繰り返しの中の式は 1 回分の状態の大きさで見る
         self.rows = [Row(tree, ("names", name), inner, name)
                      for name, tree in self.book.rows.items()]
         for loop in self.book.loops.values():
@@ -261,7 +261,7 @@ class Waves:
         Returns
         ----------
         counts: Counts
-            軸から個数. 繰り返しの状態は, 始めの値も次の値も fft していない値のとき
+            軸から個数. 繰り返しの状態は始めの値も次の値も fft していない値のとき
             だけ空の辞書で, ほかは None
         """
         if name in self.found:
@@ -528,7 +528,7 @@ class Waves:
         if number is not None and aim.size is not None:
             return math.isclose(number, aim.size, rel_tol=CLOSE)
 
-        # ones は, 長さを数えるほかに, 軸に沿って変わる値を作る式にも使う
+        # ones は長さを数えるほかに, 軸に沿って変わる値を作る式にも使う
         called = {node.func.id for node in nodes if isinstance(node, ast.Call)}
         sizes = self.shapes.tree(tree)
         steady = sizes is not None and all(
@@ -722,10 +722,10 @@ class Waves:
                  for node in ast.walk(part) if isinstance(node, ast.Name)}
         unknown = "、".join(name for name in self.reading.unknowns
                            if name in names)
-        large = f"求める値の {unknown} は、その分だけ大きく出ます。" if (
+        large = f"求める値の {unknown} はその分だけ大きく出ます。" if (
             unknown
         ) else ""
-        counted = "count(…) は、データから数えた長さです。" if (
+        counted = "count(…) はデータから数えた長さです。" if (
             "count(" in factor.text
         ) else ""
         line = scaled_line(shown, factors, [
@@ -733,7 +733,7 @@ class Waves:
             for call in backward_calls(row.tree)
         ])
         message = (
-            "式の fft と ifft は、値の大きさを保つために、長さの平方根で割りま"
+            "式の fft と ifft は値の大きさを保つために、長さの平方根で割りま"
             "す。fft した値どうしを掛けて ifft で戻すと、普通の畳み込みや相関"
             f"{small}。{large}{counted}普通の大きさにするなら、"
         ) + ("" if line else f"ifft の値に {factor.text} を掛けてください。")

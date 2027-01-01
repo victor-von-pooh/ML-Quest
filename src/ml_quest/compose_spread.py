@@ -89,7 +89,7 @@ def spread_row(shapes: Shapes, name: str, log: ast.Call) -> Fault:
     )
     number, shown = reading.lines["terms", name]
     message = (
-        f"「{name}」は、続けて選んだ番号の結果から、選び方を学びます。選ぶ確"
+        f"「{name}」は続けて選んだ番号の結果から、選び方を学びます。選ぶ確"
         "率を散らす式が無いと、早いうちに同じ番号ばかりを選ぶようになり、ほか"
         "の番号の良さを学べないことがあります。始めに強く散らし、学習が進むほ"
         f"ど弱める式を足すと、防げることがあります。{STRENGTH} は報酬が 1 くら"

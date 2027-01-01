@@ -309,7 +309,7 @@ def text_faults(
                 "文", "1 件の文"
             )
             faults.append((name, (
-                f"「{row}」の行で使えるのは、表の列です。1 行に {unit}を入れた"
+                f"「{row}」の行で使えるのは表の列です。1 行に {unit}を入れた"
                 "表 (CSV や JSONL) のデータにしてください。"
             )))
         elif len(kinds) > 1:
@@ -350,7 +350,7 @@ def text_faults(
         for text in (name + ending for ending in TEXT_ENDINGS):
             if text in known:
                 faults.append((name, (
-                    f"{text} は、文 {name} から決まる名前です。同じ名前を付け"
+                    f"{text} は文 {name} から決まる名前です。同じ名前を付け"
                     "た行の名前を替えてください。"
                 )))
 
@@ -445,7 +445,7 @@ def settle_untuned(reading: Reading) -> list[tuple[str, str]]:
             )
         elif "pretrained" not in reading.networks[owner]:
             message = (
-                f"「調整の前」と書けるのは、学習済みのモデルだけです。{owner} は"
+                f"「調整の前」と書けるのは学習済みのモデルだけです。{owner} は"
                 "学習済みのモデルではありません。"
             )
         elif leader.get("frozen"):
@@ -523,7 +523,7 @@ def language_message(
                 return message
             if len(given) not in (1, 2):
                 message = (
-                    f"学習済みのモデル {name} に渡すのは、文と、文のある位置の印の "
+                    f"学習済みのモデル {name} に渡すのは文と、文のある位置の印の "
                     f"2 つです。{example} のように書いてください。"
                 )
                 return message
@@ -532,7 +532,7 @@ def language_message(
         ):
             wrong = given[1].id
             message = (
-                f"{name} の 2 つ目は、{wrong} でなく {wrong}_labels にしてくださ"
+                f"{name} の 2 つ目は {wrong} でなく {wrong}_labels にしてくださ"
                 f"い。{wrong} はモデルが読む番号で、{wrong}_labels はその次に来"
                 "る正解の番号です。"
             )

@@ -134,9 +134,9 @@ LAW_RIVAL = "いつも平均を答える式"
 CALCULATED_STEP = "学ぶものが無いので、書いた計算を 1 回だけ行って終わります。"
 
 # 公開のモデルの計算がメモリを多く使うので, 1 回に渡す件数を少なくしたわけの, 画面
-# の文と config の注釈. change は, それでも足りないときに変える所
+# の文と config の注釈. change はそれでも足りないときに変える所
 BATCH_STEP = Template(
-    "公開のモデル $model の計算はメモリを多く使うので、1 回に渡す件数は、1 件の大"
+    "公開のモデル $model の計算はメモリを多く使うので、1 回に渡す件数は 1 件の大"
     "きさに合わせて $count 件にしてあります。それでもメモリが足りなければ、"
     "$change。"
 )
@@ -149,7 +149,7 @@ FEWER_CHANGE = "学習を起動する画面の「調整する」でバッチサ�
 # 学習するモデルが丸ごと計算する 1 件が大きいので, 1 回に渡す件数を少なくしたわけの,
 # 画面の文と config の注釈
 WHOLE_STEP = Template(
-    "モデル $model が丸ごと計算する 1 件が大きいので、1 回に渡す件数は、$count 件"
+    "モデル $model が丸ごと計算する 1 件が大きいので、1 回に渡す件数は$count 件"
     "にしてあります。それでもメモリが足りなければ、$change。"
 )
 WHOLE_BATCH = Template(
@@ -165,9 +165,9 @@ FEW_NOTE = ("ほかの件と比べる式 (対照学習など) では, 1 件だ�
 FEW_LINES = Template(f"  # {FEW_NOTE}.\n  # $waysと, 件数を増やせる\n")
 
 # 乱数から新しいものを作る課題で, 学習が長いわけと, 短くするときに変える所の, 画面
-# の文と config の注釈. most は, 件数が少ないときのエポック数の上限の話
+# の文と config の注釈. most は件数が少ないときのエポック数の上限の話
 MAKING_STEP = Template(
-    "乱数から新しいものを作る課題は、学習が短いと、形になる前に終わることがあり"
+    "乱数から新しいものを作る課題は学習が短いと、形になる前に終わることがあり"
     "ます。更新の回数が約 1 万回になるように、エポック数を多めに決めてあります"
     "$most。早く結果を見たいときは、学習を起動する画面の「調整する」でエポック数"
     "を減らしてください。"
@@ -180,13 +180,13 @@ MAKING_LINES = (
 MOST_LINE = f"  # (データが少なければ {EPOCH_LIMITS[1]:,} エポックまで)\n"
 MOST_EPOCHS = f" (データが少なければ {EPOCH_LIMITS[1]:,} エポックまで)"
 # 学習を起動する画面が, エポック数の欄の下に出す説明 (画面は, 値の書き場所と同じ
-# 名前で hints を読む). 行の終わりの \ は, 空白を入れずに次の行へ続ける印
+# 名前で hints を読む). 行の終わりの \ は空白を入れずに次の行へ続ける印
 MAKING_HINTS = Template(r'''
 # 学習を起動する画面で, 値の欄の下に出す説明. 学習には使わない
 hints:
   trainer:
-    epochs: "乱数から新しいものを作る課題は、学習が短いと、形になる前に終わるこ\
-      とがあります。初めの値は、更新の回数が約 1 万回になるようにしてあり\
+    epochs: "乱数から新しいものを作る課題は学習が短いと、形になる前に終わるこ\
+      とがあります。初めの値は更新の回数が約 1 万回になるようにしてあり\
       ます$most。早く結果を見たいときは減らしてください。$last"
 ''')
 LAST_HINTS = Template(r'''
@@ -479,7 +479,7 @@ def part_marks(dataset: Any, row: Any) -> dict:
     """
     学習用, 検証用, テスト用の頂点か辺に, 1 の付いた印を作る関数
 
-    どの答えを学習に使い, どの答えで確かめるかは, 式がこの印を掛けて決める
+    どの答えを学習に使い, どの答えで確かめるかは式がこの印を掛けて決める
 
     Parameters
     ----------
@@ -497,7 +497,7 @@ def part_marks(dataset: Any, row: Any) -> dict:
     """
     values = dataset.whole()
     if "column" in row:
-        # 文字の列は, ML-EDA が番号に直してある
+        # 文字の列は ML-EDA が番号に直してある
         kinds = next(item["kinds"] for item in dataset.info["arrays"]
                      if item["name"] == row.column)
         places = {
@@ -570,7 +570,7 @@ def split_values(dataset: Any, split: str, names: dict) -> dict:
     """
     分割 1 つの, 頂点と辺とグラフの値を取り出す関数
 
-    1 枚ごとに大きさが違うので, 値は, グラフの番号で選ぶと, 選んだ分だけをつな
+    1 枚ごとに大きさが違うので, 値はグラフの番号で選ぶと, 選んだ分だけをつな
     げて返す入れ物にする
 
     Parameters
@@ -696,9 +696,9 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
 # 番号の並びにして書き出した文の列も, 一緒に取り出すように替える所
 LETTER_LINES = (
     ('        式の名前から, 列の名前\n',
-     '        式の名前から, 列の名前 (文の列は, 番号の並びにした入力データの名前)\n'),
+     '        式の名前から, 列の名前 (文の列は番号の並びにした入力データの名前)\n'),
     ('        式の名前から, (件数, 列の数) の値\n',
-     '        式の名前から, (件数, 列の数) の値 (文の列は, 件ごとに番号とマスク)\n'),
+     '        式の名前から, (件数, 列の数) の値 (文の列は件ごとに番号とマスク)\n'),
     ('    for name, written in names.items():\n',
      '    parts = dataset.materials(split)\n'
      '    parts.pop("x")\n'
@@ -808,7 +808,7 @@ TRUTH_LINES = (
     ('        式の名前から, 入力データの名前 (1 件の中身は x)\n',
      '        式の名前から, 入力データの名前 (1 件の中身は x, 正解は y か target)\n'),
     ('    parts = dataset.materials(split)\n',
-     '    # 正解の配列は, 入力データとは別に書き出される. y という名前の入力データもあれば,\n'
+     '    # 正解の配列は入力データとは別に書き出される. y という名前の入力データもあれば,\n'
      '    # target で引く\n'
      '    parts, target = dataset.materials(split), dataset.arrays(split)[1]\n'
      '    if target is not None:\n'
@@ -839,13 +839,13 @@ def split_values(dataset: Dataset, split: str, names: dict) -> dict:
     values: dict
         式の名前から, (件数, 1 件の形) の値 (表の列は (件数, 列の数))
     """
-    # 正解の配列は, 入力データとは別に書き出される
+    # 正解の配列は入力データとは別に書き出される
     parts, target = dataset.materials(split), dataset.arrays(split)[1]
     if target is not None:
         parts["target"] = target
         parts.setdefault("y", target)
 
-    # 表の列は, 1 つの配列に並んでいる
+    # 表の列は 1 つの配列に並んでいる
     table = parts.pop("$place", None)
     places = {} if table is None else {
         f"$place.{column}": index
@@ -969,7 +969,7 @@ FILL_LINES = '''    for part in ("inputs", "outputs"):
 '''
 
 # モデルの大きさを決めた形が, 変わっていないかを調べる関数 (大きさを今のデータ
-# の形から決めた課題だけ). 形が変わっても計算できる式は, 番号で選ぶ所がずれて,
+# の形から決めた課題だけ). 形が変わっても計算できる式は番号で選ぶ所がずれて,
 # 書いたつもりと違う課題を学ぶことがあるので, 止めずに伝える
 SHAPES_PART = '''
 
@@ -1000,7 +1000,7 @@ def changed_shapes(cfg: Any, tensors: dict, stopped: bool) -> list[str]:
         if before != now:
             lines.append(
                 f"{name} の 1 件の形が、書き出したときの {before} から {now} に"
-                "変わっています。モデルの大きさは、前の形から決めたままです。"
+                "変わっています。モデルの大きさは前の形から決めたままです。"
             )
     if lines and not stopped:
         lines.append(
@@ -1160,7 +1160,7 @@ LAW_REASON = '''\
 結果に使う式は 1 つだけ. 誤差が同じくらいの短い式に気付けるように, 端末と記
     録の両方に並べる'''
 SPREAD_REASON = '''\
-乱数を使う計算の値は, 乱数を変えると変わる. 1 回の値だけを見て決めないよう
+乱数を使う計算の値は乱数を変えると変わる. 1 回の値だけを見て決めないよう
     に, 端末と記録の両方に出す'''
 SPREAD_LINES = '''\
     lines = [
@@ -1176,7 +1176,7 @@ LIMIT_LINES = '''\
         for row in tables["terms"] if row["kind"] == "満たす"
     ]'''
 LAW_LINES = '''\
-    lines = ["長さごとに一番良かった式 (誤差は、0 なら全ての行に合い、1 ならいつ"
+    lines = ["長さごとに一番良かった式 (誤差は 0 なら全ての行に合い、1 ならいつ"
              "も平均を答えるのと同じ):"]
     lines += [
         f"{'*' if row['chosen'] else ' '} 長さ {row['size']}: {row['formula']} "
@@ -1259,13 +1259,13 @@ UNBUNDLED_LINES = '''    experiment.logger.info(UNBUNDLED)
 # README の「結果のどこを見るか」に書く, 推論パッケージの行
 BUNDLES_RESULT = (
     "- `inference/`: 学習の後に使う値ごとの推論パッケージ. 推論の段階で, 同じ式"
-    "を新しいデータ, 座標, 乱数から計算できる. 作れなかった値の理由は, 中の `for"
+    "を新しいデータ, 座標, 乱数から計算できる. 作れなかった値の理由は中の `for"
     "mulas.json` と, 終わりに端末に出る文にある"
 )
 
 # README に書く, どの値も推論パッケージにならない課題の行
 UNBUNDLED_RESULT = (
-    "- `inference/`: 作られない. 理由は, 学習の終わりに端末に出る文にある"
+    "- `inference/`: 作られない. 理由は学習の終わりに端末に出る文にある"
 )
 
 # 学習の流れ
@@ -1336,12 +1336,12 @@ SMALL_LINE = (
 # config に書く, 式の重みの説明. 順に, = の条件どうしの重みを学習の前に決める課
 # 題, 条件の強さを学習しながら決める課題, ほかの課題
 BALANCED_WEIGHING = (
-    "# = の条件には weight を書いていないので, 条件どうしの重みは, 学習の前に"
+    "# = の条件には weight を書いていないので, 条件どうしの重みは学習の前に"
     "自動で\n# 決まる. 自分で決めるときは, その条件に weight: 10 のように書く"
     "\n"
 )
 HELD_WEIGHING = (
-    "# 守る条件の強さは, weight を書かなければ, 学習しながら, 守れていない分だ"
+    "# 守る条件の強さは weight を書かなければ, 学習しながら, 守れていない分だ"
     "け自動で\n# 上がる. 自分で決めるときは, その条件に weight: 10 のように書"
     "く\n"
 )
@@ -1352,10 +1352,10 @@ PLAIN_WEIGHING = (
 
 # モデルと求める値を一緒に学習する課題の config に足す説明
 OWN_RATE = (
-    "# unknown_lr は, 求める値だけの学習率. モデルは optimizer の学習率で動く\n"
+    "# unknown_lr は求める値だけの学習率. モデルは optimizer の学習率で動く\n"
 )
 EACH_RATE = (
-    "# 1 件ごとに求める値は, 件を小分けに渡すとき, 分けた数に合わせた学習率に自"
+    "# 1 件ごとに求める値は件を小分けに渡すとき, 分けた数に合わせた学習率に自"
     "動で上がる\n"
 )
 
@@ -1367,7 +1367,7 @@ SPREAD_NOTE = (
 )
 
 # 始めの値を何通りも試せる課題の config に足す, 試す数の説明の始め
-STARTS_LINE = "# starts は, 始めの値を試す数. "
+STARTS_LINE = "# starts は始めの値を試す数. "
 
 # 学習率の決め方 (試しながら探す課題では使わない)
 OPTIMIZER = Template('''optimizer:
@@ -1384,7 +1384,7 @@ $guide''')
 
 # Adam が勾配の大きさを覚える長さ (forgets_fast の課題だけ)
 BETAS_LINES = '''\
-    # 2 つ目は, 勾配の大きさを覚える長さ (0.99 は約 100 回分). Adam の初めの値の
+    # 2 つ目は勾配の大きさを覚える長さ (0.99 は約 100 回分). Adam の初めの値の
     # 0.999 (約 1,000 回分) だと, 大きな勾配が 1 度来た後に, 歩幅が長い間小さく
     # なる. 値がいつまでも揺れるなら, 0.999 に戻す
     betas: [0.9, 0.99]
@@ -1394,7 +1394,7 @@ BETAS_LINES = '''\
 # の 1〜3 割で答えが変わらなくなる
 STOP_LINES = '''\
   # 30 エポック続けて良くならなければ, 途中で終わる. 終わったエポックと, 答えに
-  # 使った最も良いエポックは, 学習の終わりに端末の「Early Stopping」の行に出る
+  # 使った最も良いエポックは学習の終わりに端末の「Early Stopping」の行に出る
   early_stopping:
     use: true
     patience: 30
@@ -1409,11 +1409,11 @@ SIZES = {
 # 学習するモデルが点ごとに丸ごと計算する 1 件が大きいときの, 点の数の注釈と画面の文
 FEWER_POINTS = Template(
     "  # モデル $model が丸ごと計算する 1 件が大きいので, 範囲から 1 回に引く点の数"
-    "を少\n  # なくしてある. check_points は, 検証とテストで使う点の数\n"
+    "を少\n  # なくしてある. check_points は検証とテストで使う点の数\n"
     "  points: $count\n  check_points: $checks\n"
 )
 POINTS_STEP = Template(
-    "モデル $model が丸ごと計算する 1 件が大きいので、範囲から 1 回に引く点の数は、"
+    "モデル $model が丸ごと計算する 1 件が大きいので、範囲から 1 回に引く点の数は"
     "学習では $count 点、検証とテストでは $checks 点にしてあります。それでもメモリが足"
     "りなければ、学習を起動する画面の「調整する」で compose の points と check_point"
     "s を減らしてください。"
@@ -1426,10 +1426,10 @@ DRAWN_POINTS = (
 )
 
 # 試しながら探す課題の, 進み具合を記録する回数と, 試す回数の変え方. 試す回数
-# は, 書かなければ ML-Found が求める値の数から決める. search: true を書いた課題で
-# は, search を 2 度書かないように, その行を消してもらう
+# は書かなければ ML-Found が求める値の数から決める. search: true を書いた課題で
+# は search を 2 度書かないように, その行を消してもらう
 SEARCH_EPOCHS = 50
-SEARCH_SIZE = Template('''  # 試す回数は, 求める値の数から自動で決まる.
+SEARCH_SIZE = Template('''  # 試す回数は求める値の数から自動で決まる.
   # 増やすなら, $change次の 2 行の # を外す
   # search:
   #   budget: 1000000
@@ -1484,7 +1484,7 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
         shape, kind, low, high, cycles, complex, data), width, depth,
         weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
-        コードが, 形を実際のデータの 1 件と同じにする. formula は, 公開のモデ
+        コードが, 形を実際のデータの 1 件と同じにする. formula は公開のモデ
         ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 学習済みのモ
         デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
         の特徴を取り出すモデルでは side, 層の番号を書いたモデルでは layer, 画
@@ -1681,7 +1681,7 @@ def compose_script(problem: dict, literal: Callable) -> str:
     marked = single and bool(part_settings(data_traits(problem), names))
     lettered = bool(letter_materials(problem, reading, names))
 
-    # 写真などの前後の行の値は, 元の値を読んでから学習のコードが引く
+    # 写真などの前後の行の値は元の値を読んでから学習のコードが引く
     near = {} if table else used_rows(reading, names)
     read = source_names(near, names)
     paired = bool(paired_names(problem, read)) or lettered
@@ -2018,7 +2018,7 @@ def main_text(
         not is_one_network(reading.graph)
     ):
         read.append(GRAPH_COUNT_LINES)
-    # 分割しないデータは, 全ての行を学習用とみなしてモデルの形を決める
+    # 分割しないデータは全ての行を学習用とみなしてモデルの形を決める
     sized = "tensors" if split else "{\"train\": tensors}"
     if rows:
         read.append(f"    networks = make_networks("
@@ -2077,7 +2077,7 @@ def main_text(
     noted = [word for word, used in (("データ", names), ("モデル", rows))
              if used]
 
-    # 分割しない課題のデータは, 分割ごとの件でなく, 毎回渡す全ての行
+    # 分割しない課題のデータは分割ごとの件でなく, 毎回渡す全ての行
     given = ", ".join([
         *(["networks"] if rows else []),
         *([] if not names else ["given=tensors"] if not split
@@ -2247,7 +2247,7 @@ def dividing_text(problem: dict) -> str:
     """
     given = written_split(problem)
     text = "検証用の分割を必ず作ってください。" if not given else (
-        f"分割は、列「{given['column']}」に書いてある分け方のとおりにしてくだ"
+        f"分割は列「{given['column']}」に書いてある分け方のとおりにしてくだ"
         "さい。"
     )
     if lacks_valid(problem):
@@ -2374,7 +2374,7 @@ def compose_text(
     batched = bool(names) and not takes_all_rows(problem, reading)
     kind = content_kind_of(problem)
 
-    # 点と更新の回数は, 使うものだけ
+    # 点と更新の回数は使うものだけ
     law = reading.law is not None
     searched = is_searched(reading) or law
     fewer = point_counts(problem, reading)
@@ -2405,7 +2405,7 @@ def compose_text(
         "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
         "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
         "直してから\n# 定義を消す\n" + (
-            "# 学習済みのモデルは, pretrained に書いた名前の重みを読む\n"
+            "# 学習済みのモデルは pretrained に書いた名前の重みを読む\n"
             if ready else ""
         ) + (PUBLIC_NOTE if public else "") + (FED_NOTE if any(
             "formula" in port for row in rows.values()
@@ -2420,7 +2420,7 @@ def compose_text(
     read = source_names(near, names)
     lined = bool(reading.graph) and bool(bundled_uses(problem, reading))
     data = "" if not names else (
-        "\n# データの分析の段階が書き出したデータセット. names は, 式で使う名前か"
+        "\n# データの分析の段階が書き出したデータセット. names は式で使う名前か"
         "ら, データの\n# 中の名前" + (
             " (列)" if kind not in CONTENT_NAMES
             else " (頂点と辺とグラフの値)" if kind == "graph"
@@ -2431,9 +2431,9 @@ def compose_text(
             else " (x は 1 件の中身, y は正解)"
         ) + ("" if not near else (
             ".\n# of と rows のある名前は, 同じ回の前後の行の値 (of は元の値, "
-            "rows は並べる行が\n# どの件かの列). place は, 行がどの件かの列"
+            "rows は並べる行が\n# どの件かの列). place は行がどの件かの列"
         )) + (
-            ".\n# tables は, 名前が何の表の 1 行ごとの値か (番号は, 指す表の名"
+            ".\n# tables は名前が何の表の 1 行ごとの値か (番号は, 指す表の名"
             "前も points_to に)" if lined else ""
         ) + "\n"
         + compose_yaml("data", {
@@ -2568,7 +2568,7 @@ def data_names(problem: dict, names: list[str]) -> dict[str, Any]:
     """
     letters = letter_materials(problem, read_composed(problem), names)
     if content_kind_of(problem) == "graph":
-        # 学習用などの印は, 学習のコードが data.parts から作る
+        # 学習用などの印は学習のコードが data.parts から作る
         traits = data_traits(problem)
         places = {name: traits.get(name, {}).get("array", name)
                   for name in names if "part" not in traits.get(name, {})}
@@ -2713,7 +2713,7 @@ def compose_steps(problem: dict) -> list[dict]:
         sizes = "、".join(f"`{name}` は {size_text(shape)}"
                          for name, shape in moved.items())
         sized = (
-            f"モデルの大きさは、入れたデータの 1 件の形 ({sizes}) から決めてあり"
+            f"モデルの大きさは入れたデータの 1 件の形 ({sizes}) から決めてあり"
             f"ます。{RESIZE_HINT}"
         ) if sizes else ""
         divided = dividing_text(problem) if divides else (
@@ -2723,18 +2723,18 @@ def compose_steps(problem: dict) -> list[dict]:
         split = divided + language_split(
             reading, bool(written_split(problem))
         ) if reading.sequences else (
-            f"{divided}見つける式は、ここで書き出した値の式になります。元の単位"
+            f"{divided}見つける式はここで書き出した値の式になります。元の単位"
             "のまま使うなら、「標準化」の手順は足さないでください。"
             if reading.law and divides else
             "ほかの行の値も使う式なので、分割も並べ替えもしないでください。見つ"
-            "ける式は、ここで書き出した値の式になります。元の単位のまま使うなら"
+            "ける式はここで書き出した値の式になります。元の単位のまま使うなら"
             "、「標準化」の手順は足さないでください。" if reading.law else
-            f"{divided}式は、ここで書き出した値で計算します。モデルの出力の目標"
+            f"{divided}式はここで書き出した値で計算します。モデルの出力の目標"
             "にする値が 0 から大きく離れているなら、「標準化」の手順を足してくだ"
             "さい。" if rows else
             "全ての行を元の順のまま使うので、分割も並べ替えもしないでください。"
-            "式は、ここで書き出した値で計算します。" if reading.calculated else
-            "全ての行を使って答えを決めるので、分割しないでください。式は、ここ"
+            "式はここで書き出した値で計算します。" if reading.calculated else
+            "全ての行を使って答えを決めるので、分割しないでください。式はここ"
             "で書き出した値で計算します。"
         )
         steps.append({
@@ -2786,13 +2786,13 @@ def compose_steps(problem: dict) -> list[dict]:
             "text": f"{'計算' if reading.calculated else '学習'}が終わると、"
                     f"学習の後に使う値 ({'、'.join(usable)}) ごとに、推論パッ"
                     "ケージができます。推論の段階で開くと、同じ式で計算し直せます。渡"
-                    "すもの (新しいデータ、測った値、座標、作る件数) は、推論パ"
+                    "すもの (新しいデータ、測った値、座標、作る件数) は推論パ"
                     "ッケージの画面で確認してください。" + (
                         "グラフの値を使うものには、新しいグラフの頂点の表と辺の表"
                         "を、学習に使った表と同じ列の名前で渡します。"
                         if reading.graph else ""
                     ) + (
-                        "求めた値そのものは、推論の段階の「答え」の表で受け取れ"
+                        "求めた値そのものは推論の段階の「答え」の表で受け取れ"
                         "ます。" if solved else ""
                     )
         })
@@ -2830,7 +2830,7 @@ def numbers_text(problem: dict, reading: Reading, names: list[str]) -> str:
     """
     traits = data_traits(problem)
     text = "".join(
-        f"文字の列 `{traits[name]['column']}` は、「ラベルエンコード」の手順で、"
+        f"文字の列 `{traits[name]['column']}` は「ラベルエンコード」の手順で、"
         f"種類ごとの番号 ({kinds_text(reading.kinds[name])}) に直してください。"
         for name in source_names(reading.rows, names) if name in reading.kinds
     )
@@ -2866,7 +2866,7 @@ def graph_step(problem: dict, divides: bool) -> str:
     text = (
         f"入れたデータを、書き出したプロジェクトの `{COMPOSE_DATASET}` に書き出し"
         f"てください。{unit}、式で使う列だけを書き出します。"
-        f"{split}式は、ここで書き出した値で計算します。グラフのデータでは、「標"
+        f"{split}式はここで書き出した値で計算します。グラフのデータでは、「標"
         "準化」などの手順をまだ使えません。値が 0 から大きく離れているなら、式の"
         "中で「x / 1000」のように割ってください。"
     )
@@ -2880,7 +2880,7 @@ def model_step(rows: dict[str, dict]) -> str:
 
     書き出した時点で定義があるモデルと, 初めて学習するときに書くモデルを分け
     て伝える. 定義の無いモデルも, 学習の前に新しく作って保存できる. 問題を選
-    ぶと開くのは, 問題の設定に記録した, 初めに書いたモデルの定義だけ
+    ぶと開くのは問題の設定に記録した, 初めに書いたモデルの定義だけ
 
     Parameters
     ----------
@@ -2906,11 +2906,11 @@ def model_step(rows: dict[str, dict]) -> str:
     names = "、".join(f"`{Path(row['spec']).stem}`" for row in others)
     waits = waits_training(first)
     text = "".join([
-        f"学習済みのモデル ({loaded}) は、学習済みの重みを読んで学習します。"
+        f"学習済みのモデル ({loaded}) は学習済みの重みを読んで学習します。"
         if loaded else "",
         f"何もしなければ、標準の定義 ({ready}) で学習します。定義のファイルが無"
         "ければ、初めて学習するときに自動で書きます。" if ready else "",
-        f"標準の定義 ({later}) は、初めて学習するときに自動で書きます。"
+        f"標準の定義 ({later}) は初めて学習するときに自動で書きます。"
         if later else "",
         "層の数や幅を変えるなら、モデルの作成・選定の段階でこの問題を選んでく"
         "ださい。", "学習した後なら、" if waits else "",
@@ -3029,7 +3029,7 @@ def result_lines(
              "段階の画面で見られる. どの値にも, 比べる相手 "
              f"({rival}) の値を並べる.", "",
              "- `terms`: 式ごとの値" + (
-                 ". 守る条件は, 破った量の 2 乗の平均と, 最も大きく破った量 ("
+                 ". 守る条件は破った量の 2 乗の平均と, 最も大きく破った量 ("
                  "`worst`). 0 に近いほど守れている. 条件を破ったままの答えは使"
                  "えないので, 学習の終わりに端末に出る「最も大きく破った量」を"
                  "先に確かめる" if split_terms(reading)[1] and (
@@ -3039,17 +3039,17 @@ def result_lines(
     if reading.law:
         lines += law_results(reading.law)
     if reading.measures:
-        lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は, "
+        lines.append("- `measures`: 結果の確認に使う値. 既知の値を書いた行は"
                      "その値 (`_known`) も並ぶ. " + (
                          "" if reading.law else
-                         "課題が解けたかは, まずここを見る. "
-                     ) + "比べる相手との良し悪しが分かるのは, 「小さいほど"
+                         "課題が解けたかはまずここを見る. "
+                     ) + "比べる相手との良し悪しが分かるのは「小さいほど"
                      "良い」か「大きいほど良い」と書いた値だけ")
     if any(PROGRESS in formula_names(parse_formula(
         text, reading.models, mixed=True
     )) for text in formula_texts(reading)):
-        lines.append(f"- `{PROGRESS}` を使う式: 残る値は, `{PROGRESS}` を 1 と"
-                     "して計算したもの. 学習の途中に端末に出る学習用の値は, そ"
+        lines.append(f"- `{PROGRESS}` を使う式: 残る値は `{PROGRESS}` を 1 と"
+                     "して計算したもの. 学習の途中に端末に出る学習用の値はそ"
                      f"の時点の `{PROGRESS}` で計算するので, 比べられない")
     if reading.uses:
         shown = ", ".join(f"`{name}`" for name in reading.uses)
@@ -3059,18 +3059,18 @@ def result_lines(
         lines.append(f"- 学習の後に使う値 ({shown}): 「見本」の `use_1` から順"
                      f"に, {rows}で計算した画像, 線の図, 表が並ぶ. 図は始め"
                      f"の 4 件まで, {listed_text(reading)}" + (
-                         ". 立体は, 斜め上から見た図と, CAD や 3D プリンターの"
+                         ". 立体は斜め上から見た図と, CAD や 3D プリンターの"
                          "ソフトで開ける STL のファイル (名前の最後が `_stl`)"
                          if any("surface" in item
                                 for item in reading.uses.values()) else ""
                      ) + (
-                         ". 平面の形は, 輪郭の図と, CAD で開ける DXF (図面) のフ"
+                         ". 平面の形は輪郭の図と, CAD で開ける DXF (図面) のフ"
                          "ァイル (名前の最後が `_dxf`). 図面は座標の 1 を 1 mm "
                          "とみなしている"
                          if any("outline" in item
                                 for item in reading.uses.values()) else ""
                      ) + (
-                         ". 道は, 縦横の比をそろえた道の形の図でも残る (名前に "
+                         ". 道は縦横の比をそろえた道の形の図でも残る (名前に "
                          "`_path` が付く). 丸が始めの点, 四角が終わりの点"
                          if any("path" in item
                                 for item in reading.uses.values()) else ""
@@ -3083,8 +3083,8 @@ def result_lines(
         numbered = any(searched_kind(item) in ("order", "choice")
                        for item in reading.unknowns.values())
         lines.append("- `solution`: 求めた値 (全ての値は `solution.json`)" + (
-            ". 順番と選択の値は, 0 から数えた番号" + (
-                ". 名前を付けたものは, 横に名前が並ぶ" if any(
+            ". 順番と選択の値は 0 から数えた番号" + (
+                ". 名前を付けたものは横に名前が並ぶ" if any(
                     "names" in item for item in reading.unknowns.values()
                 ) else ""
             ) if numbered else ""
@@ -3110,30 +3110,30 @@ def result_lines(
     if held:
         shown = ", ".join(f"`{mark}`" for mark in held)
         lines.append(f"- 確認に使う値のうち {shown} を使うもの: 学習に使ってい"
-                     "ない答えで測った良さ. ほかの値は, 学習に使った答えにも合"
+                     "ない答えで測った良さ. ほかの値は学習に使った答えにも合"
                      "わせて計算するので, 良く見えることがある")
     elif single:
         lines.append("- 1 枚のグラフの全ての頂点と辺を使って求めた値なので, ほ"
-                     "かのグラフにも合うかは, この結果からは分からない")
+                     "かのグラフにも合うかはこの結果からは分からない")
     elif whole:
         lines.append("- データの全ての行を使って求めた値なので, 使っていない行"
-                     "にも合うかは, この結果からは分からない")
+                     "にも合うかはこの結果からは分からない")
     if reading.places and reading.models:
         lines.append("- `field_<モデルの名前>_<列の番号>`: 座標だけを受け取るモ"
                      "デルが学んだ値の図")
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
 
-    # 図のファイルの名前は, 小文字にそろえても重ならない英数字だけなので, ほ
+    # 図のファイルの名前は小文字にそろえても重ならない英数字だけなので, ほ
     # かの名前は番号に替わる
     numbered = [names for names in (
         reading.states, reading.models if reading.places else (),
         reading.unknowns if labeled else ()
     ) if len({name.lower() for name in names if name.isascii()}) < len(names)]
     if numbered:
-        lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は, "
+        lines.append("- 日本語の名前と, 大文字と小文字だけが違う名前の図は "
                      "`path_2` や `field_1_0` のように名前を番号に替えて保存"
-                     "する. 元の名前は, 図の説明と列の名前に残る")
+                     "する. 元の名前は図の説明と列の名前に残る")
     lines += public_results(reading)
     if reading.sequences:
         lines += language_results(reading)
@@ -3174,7 +3174,7 @@ def calculated_results(
              "無い.", ""]
     if reading.measures:
         lines += [
-            "- `measures`: 結果の確認に使う値. 既知の値を書いた行は, その値 (`"
+            "- `measures`: 結果の確認に使う値. 既知の値を書いた行はその値 (`"
             "_known`) も並ぶ",
             "- `calculated`: 書いた式と値. 乱数を使う計算では, 乱数を変えて 5 回"
             "計算した値の, 最も小さい値 (`lowest`), 最も大きい値 (`highest`), "
@@ -3190,7 +3190,7 @@ def calculated_results(
     if reading.loops:
         lines.append("- `path_<名前>`: 繰り返しで進めた量の, 回数ごとの値の曲線")
     if whole:
-        lines.append("- 入れたデータは, 分割せずに, 全ての行を元の順のまま渡す")
+        lines.append("- 入れたデータは分割せずに, 全ての行を元の順のまま渡す")
 
     return lines
 
@@ -3282,10 +3282,10 @@ def direct_lines(reading: Reading) -> list[str]:
     restart = can_restart(reading)
     more = "始めの値を試す数を増やす (増やし方は下)"
     lines = [
-        "- 重み: `terms` の `weight`. 条件を守らせる強さは, 式と値の大きさを学"
+        "- 重み: `terms` の `weight`. 条件を守らせる強さは式と値の大きさを学"
         "習の前に測って自動で決める. 条件に `weight` は書かない. 大きな重みを"
         "書くと, 残りの式が十分に小さくならないことがある",
-        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかは, その式ど"
+        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかはその式ど"
            "うしの重みの比で決める"] if len(goals) > 1 else []),
         "  - 「最も大きく破った量」が, 許せる大きさを超えている: まず "
         "`trainer.epochs` を 3 倍にする. " + (
@@ -3315,7 +3315,7 @@ def held_lines(reading: Reading, names: list[str]) -> list[str]:
     Returns
     ----------
     lines: list[str]
-        箇条書きの行. 自動で上がらない条件は, その課題にありえるものだけを書く
+        箇条書きの行. 自動で上がらない条件はその課題にありえるものだけを書く
     """
     goals, _ = split_terms(reading)
     plain = [
@@ -3325,13 +3325,13 @@ def held_lines(reading: Reading, names: list[str]) -> list[str]:
           if any("moves" in item for item in reading.terms.values()) else [])
     ]
     lines = [
-        "- 重み: 条件を守らせる強さは, `weight` を書かなければ, 学習しなが"
+        "- 重み: 条件を守らせる強さは `weight` を書かなければ, 学習しなが"
         "ら, 守れていない分だけ自動で上がる. どの条件の強さを自動で決めたかは,"
         " 学習のログと, 式ごとの結果 (`terms`) の説明に出る. `weight` を書いた"
-        "条件は, 書いた重みのまま学習する",
+        "条件は書いた重みのまま学習する",
         *([f"  - 自動では上がらない条件: {', '.join(plain)}"]
           if plain else []),
-        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかは, その式ど"
+        *(["  - 小さくする式が 2 つ以上あるので, どれを優先するかはその式ど"
            "うしの `weight` の比で決める"] if len(goals) > 1 else []),
         "  - 「最も大きく破った量」が, 許せる大きさを超えている: 条件に "
         "`weight` を書いていれば消し, `trainer.epochs` を 3 倍にする. それでも"
@@ -3411,7 +3411,7 @@ def balanced_lines(reading: Reading) -> list[str]:
     goals, limits = split_terms(reading)
     unequal = len(limits) > len(balanced_names(reading, written=True))
     lines = [
-        "- 重み: = の条件どうしの重みは, 学習の前に自動で決まる. 決めた重みは,"
+        "- 重み: = の条件どうしの重みは学習の前に自動で決まる. 決めた重みは,"
         " 学習のログと, 式ごとの結果 (`terms`) の説明に出る. どれか 1 つでも ="
         " の条件に `weight` を書くと, 自動では決まらない (書かない重みは 1)"
         if balanced_names(reading) else
@@ -3420,7 +3420,7 @@ def balanced_lines(reading: Reading) -> list[str]:
         "全て消す. 消すと, 条件どうしの重みは学習の前に自動で決まる",
         "  - 「最も大きく破った量」が, 許せる大きさを超えている: " + (
             "小さくする式の `weight` を 1/10 にする. 守れるようになるまで続け"
-            "る (小さくする式との強さは, 自動では決まらない)" if goals
+            "る (小さくする式との強さは自動では決まらない)" if goals
             else "`trainer.epochs` を 3 倍にする"
         ),
         "  - 条件は守れているのに, 確認に使う値が良くない: `trainer.epochs` を"
@@ -3454,7 +3454,7 @@ def weight_lines(reading: Reading, names: list[str]) -> list[str]:
     if is_searched(reading):
         # 試しながら探す課題では, 条件を守った答えを重みに関わらず先に選ぶ
         lines = ["- 重み: `terms` の `weight`. 小さくする式が 2 つ以上あるとき"
-                 "に, どちらを優先するかを決める. 守る条件は, 重みに関わらず先"
+                 "に, どちらを優先するかを決める. 守る条件は重みに関わらず先"
                  "に守る"]
     elif limits and is_direct(reading):
         lines = direct_lines(reading)
@@ -3539,7 +3539,7 @@ def change_lines(
             "- 学習の長さ: `trainer.epochs`. 値がまだ下がっているなら増やす. 早"
             "く結果を見たいなら減らす",
             *(["  - 30 エポック続けて良くならなければ, 途中で終わる. 終わったエ"
-               "ポックと, 答えに使った最も良いエポックは, 学習の終わりに端末の"
+               "ポックと, 答えに使った最も良いエポックは学習の終わりに端末の"
                "「Early Stopping」の行に出る. 最後まで続けるなら, `trainer.earl"
                "y_stopping.use` を false にする"]
               if can_stop_early(reading, batched) else []),
@@ -3563,7 +3563,7 @@ def change_lines(
             "度も上下するなら, およその回数を書く (山と谷の 1 組で 1 回). 書か"
             "ないと, 2 回以上上下する値はほとんど学べず, 学習を長くしても誤差が"
             "下がらない",
-            f"  - 書く所は, 問題の設定の座標の行 (`{fixed[0]}: 0..1, 20 回上下`"
+            f"  - 書く所は問題の設定の座標の行 (`{fixed[0]}: 0..1, 20 回上下`"
             " の形). 書き出し直さずに試すなら, `networks` のモデルが受け取る "
             f"`{fixed[0]}` に `cycles: 20` を足し, `models/` の定義を消す"
         ]
@@ -3598,13 +3598,13 @@ def change_lines(
                          "true は 512, 最大 2048) を書く"
                          if any("outline" in item for item in placed) else ""
                      ) + (
-                         ". 1 件ごとの立体と輪郭の細かさは, 式の中の点の数で決ま"
+                         ". 1 件ごとの立体と輪郭の細かさは式の中の点の数で決ま"
                          "る. 変えるときは, 名前の後の「細かさ」を書き直して, 課題"
                          "から作り直す"
                          if any(form_of(item) for item in each) else ""
                      ) + (
                          ". 配列から受け取る立体と輪郭の大きさは, `cell` に書い"
-                         "た 1 マスの大きさで決まる. 物があるとみなす値は, 式の"
+                         "た 1 マスの大きさで決まる. 物があるとみなす値は式の"
                          "数を変える"
                          if any("cell" in item for item in items) else ""
                      ))
@@ -3730,8 +3730,8 @@ def write_models(problem: dict, path: Path) -> list[str]:
     """
     モデルごとの定義を, 書き出すプロジェクトに書く関数
 
-    学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは, 学習す
-    る前にモデルの作成の段階で開けるようにするため. 書かないのは, 同じ場所に
+    学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは学習す
+    る前にモデルの作成の段階で開けるようにするため. 書かないのは同じ場所に
     定義が既にあるとき (手で直した定義を消さない. 学習済みのモデルの名前だけは新
     しくする), 形がデータで決まるとき, ML-ModelControl が入っていないとき
 

@@ -1,7 +1,7 @@
 # 問題の設定の値 (タスク, 指標, 役割, 出力の形, 作り方, 意思決定の欄など)
-# の画面の名前. 全ての段階の画面と文は, この表の名前で値を呼ぶ (他の
+# の画面の名前. 全ての段階の画面と文はこの表の名前で値を呼ぶ (他の
 # リポジトリはコピーせずにここから読む). 学習のスクリプトのテンプレート (書き出す
-# もの) は ML-Quest を読めないので, テンプレートの文に書いた名前は, 書き出すときに
+# もの) は ML-Quest を読めないので, テンプレートの文に書いた名前は書き出すときに
 # この表から入れるか, テストでこの表と同じかを確かめる
 
 # タスク (問題の設定の task, 受け渡しのデータの分析の task, 推論パッケージの
@@ -20,7 +20,7 @@ TASK_NAMES = {
 }
 
 # 役割 (問題の設定の role. 学習のプロジェクトの task.yaml の role と推論
-# パッケージの role も同じ値) の名前. 問いの選択肢 (ROLES) は, この名前の
+# パッケージの role も同じ値) の名前. 問いの選択肢 (ROLES) はこの名前の
 # 後ろに括弧で説明を添える
 ROLE_NAMES = {
     "predict": "予測する",
@@ -34,9 +34,9 @@ ROLE_NAMES = {
 }
 
 # 出力の形 (問題の設定の output と, 学習のプロジェクトの task.yaml の
-# output) の名前. action は, 問いの選択肢では観測から動作を決める役割の
+# output) の名前. action は問いの選択肢では観測から動作を決める役割の
 # 形で, 方策のテンプレートが task.yaml に書く値でもある. 問いの選択肢 (OUTPUTS)
-# は, 説明があればこの名前の後ろに括弧で添える. boxes, position,
+# は説明があればこの名前の後ろに括弧で添える. boxes, position,
 # structured, action, segments, audio, array は ML-Inference の出力の形
 # (FORM_NAMES) と同じ値で, 同じ名前にする
 OUTPUT_NAMES = {
@@ -124,7 +124,7 @@ METRIC_NAMES = {
 
 # 評価で出す図 (最良を選ぶ指標の表 METRICS の figures の値) の名前. 図を
 # 描く画面と, 図の見出しはこの名前で呼ぶ. テンプレートが評価に書く図 (qini_curve)
-# は, 評価の種類の名前 (EVALUATION_TITLES) と同じ名前
+# は評価の種類の名前 (EVALUATION_TITLES) と同じ名前
 FIGURE_NAMES = {
     "roc": "ROC 曲線",
     "pr": "PR 曲線",
@@ -148,7 +148,7 @@ METHOD_NAMES = {
 }
 
 # 選べない作り方 (学習しない作り方). 問いの選択肢には無く, 古い問題の
-# 設定に残った答えは, 確認で作り方を選び直すよう伝える
+# 設定に残った答えは確認で作り方を選び直すよう伝える
 RETIRED_METHODS = ("rule", "pretrained")
 
 # 効果の見積もりの結果の種類 (問題の設定の uplift.outcome_kind) の名前と,
@@ -232,7 +232,7 @@ DECISION_TYPE_FIELD_NAMES = {
 }
 
 # 意思決定の欄の選んで書く値 (効果の渡し方 effect_kind と, uplift の向き
-# effect_goal) の名前. 要約の文の効果の欄は, 渡し方の名前で呼ぶ
+# effect_goal) の名前. 要約の文の効果の欄は渡し方の名前で呼ぶ
 DECISION_OPTION_NAMES = {
     "share": "防げる割合",
     "uplift": "確率の差",

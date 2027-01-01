@@ -2,7 +2,7 @@
 3D の形を出す課題で, 今のテンプレートに要る撮影 (カメラの位置と深度が分かるもの) が
 あるかを確かめるテスト
 
-書き出すコードは, 深度をカメラの位置で 3D の点に戻して入力にするので, 写真
+書き出すコードは深度をカメラの位置で 3D の点に戻して入力にするので, 写真
 だけでは学べない. 写真だけの課題には使えると言わず, 要るものを先に伝え, 撮影
 がある課題では今まで通り書き出せる
 """
@@ -40,7 +40,7 @@ REASON = ("「カメラの位置と深度が分かる撮影」が無いと、こ
 def test_photo_alone_is_not_ready(keep: str) -> None:
     """
     写真だけから 3D の形を出す課題では, 成果物が何でも, 使えると言わず,
-    役割も自動では入れない. 要る撮影と理由は, テンプレートを選ぶ前に伝える
+    役割も自動では入れない. 要る撮影と理由はテンプレートを選ぶ前に伝える
     """
     problem = shaped_problem(keep, "image", "three_d", "labels")
     assert get_value(problem, ROLE) is None
@@ -53,7 +53,7 @@ def test_photo_alone_is_not_ready(keep: str) -> None:
 
 def test_every_keep_is_explained() -> None:
     """
-    写真だけの課題の答えは, 成果物が何でも, 理由の無い空の文にならない
+    写真だけの課題の答えは成果物が何でも, 理由の無い空の文にならない
     """
     for keep in KEEPS:
         for clue in ("labels", "simulation", "formula", "teacher"):
@@ -134,7 +134,7 @@ def test_attached_capture_is_enough(
 
 def test_capture_problem_still_writes(tmp_path: Path) -> None:
     """
-    撮影がある課題は, 必須の問いに答えると, 今まで通り学習のコードを書き出す
+    撮影がある課題は必須の問いに答えると, 今まで通り学習のコードを書き出す
     """
     problem = shaped_problem("scene", "capture", "three_d", "labels")
     for item in questions(problem):

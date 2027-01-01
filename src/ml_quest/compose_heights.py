@@ -17,7 +17,7 @@ from ml_quest.formula_syntax import (
     constant_number, formula_names, parse_formula, relation_of
 )
 
-# 高さの範囲が分からない配列で, 例に使う範囲. チャンネルの軸のある配列は, 画像と同じ
+# 高さの範囲が分からない配列で, 例に使う範囲. チャンネルの軸のある配列は画像と同じ
 # 0 から 1 の値とみなす
 GUESSED, PICTURED = (0.0, 10.0), (0.0, 1.0)
 
@@ -128,9 +128,9 @@ def height_message(
     ----------
     message: str
         画面の文 (高さの配列の式でなければ空). 点の座標を並べた表のような, LEAST よ
-        り短い軸のある配列は, 高さとみなさない
+        り短い軸のある配列は高さとみなさない
     row: str
-        直した行. 範囲の中の数と比べた縦と横の表は, 平面の形のつもりのこともあり,
+        直した行. 範囲の中の数と比べた縦と横の表は平面の形のつもりのこともあり,
         WIDE より短い軸のある配列は, 高さでないこともあるので, 行は文の中に書いて空
         にする
     """
@@ -197,7 +197,7 @@ def height_samples(reading: Reading) -> list[dict]:
     ----------
     samples: list[dict]
         候補ごとの write (そのまま写せる行) と means (画面の文). 平面の形の候補を
-        出す大きさの, 範囲を書いた実数の表だけ. 0 から 1 の表は, 物の有る無しのこと
+        出す大きさの, 範囲を書いた実数の表だけ. 0 から 1 の表は物の有る無しのこと
         が多いので入れない
     """
     samples = []
@@ -234,7 +234,7 @@ def compared_height(
     Returns
     ----------
     height: Optional[Height]
-        配列 (ほかの形の式なら None). 座標は, 範囲を決めた名前か, 決めていない x,
+        配列 (ほかの形の式なら None). 座標は範囲を決めた名前か, 決めていない x,
         y, z
     """
     reading = checker.reading
@@ -435,7 +435,7 @@ def ticks_of(ends: Ends, width: Optional[float] = None) -> Ticks:
     ----------
     ticks: Ticks
         目盛り. 下の端は 0. 負の高さのある範囲と, 高い所だけの範囲では, 一番低い所に
-        も厚さが残るように, 範囲の下の端より 1 つ下から始める. 数は, 一番高い所の上
+        も厚さが残るように, 範囲の下の端より 1 つ下から始める. 数は一番高い所の上
         にも 1 つ残るようにする
     """
     low, high = ends
@@ -532,7 +532,7 @@ def height_words(
     )
     if noted:
         gaps = "表の縦の間隔、横の間隔、" if form is SOLID else "横の間隔と、"
-        words += f"「1 マス」の後の数は、順に、{gaps}目盛りの幅です。"
+        words += f"「1 マス」の後の数は順に、{gaps}目盛りの幅です。"
     if height.guessed:
         low, high = map(plain_number, height.ends)
         words += (
@@ -547,7 +547,7 @@ def ticks_text(ticks: Ticks, form: Form) -> str:
     """
     目盛りの, マスの真ん中の高さを並べる式を返す関数
 
-    ML-Found は, 配列の値を 1 マスの真ん中のものとみなす. マスの端の高さを並べると,
+    ML-Found は配列の値を 1 マスの真ん中のものとみなす. マスの端の高さを並べると,
     形が半マスだけ高くなる
 
     Parameters

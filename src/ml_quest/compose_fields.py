@@ -12,7 +12,7 @@ from ml_quest.compose_shapes import Shapes, Sizes, port_text
 # 種類を書いた格子で, 軸が 2 つのとき
 MANY_CHANNELS = 16
 
-# 縦と横の数が同じなら, 場とみなす数の下限. 種類を書いていない行は, 表や行列のこ
+# 縦と横の数が同じなら, 場とみなす数の下限. 種類を書いていない行は表や行列のこ
 # ともあるので, 大きいものだけ
 EVEN_GRID = 4
 EVEN_TABLE = 8
@@ -112,8 +112,8 @@ def field_message(
     size, (count, *rest) = size_text(shape), shape
     flat = len(rest) == 1
     spots = f"{rest[0]} 点の並び" if flat else f"{size_text(rest)} の画像"
-    subject = f"モデル {name} の「格子 {size}」は、" if port.get("kind") else (
-        f"モデル {name} は、1 件が {size} の値を、"
+    subject = f"モデル {name} の「格子 {size}」は" if port.get("kind") else (
+        f"モデル {name} は 1 件が {size} の値を、"
     )
     message = (
         f"{subject}1 点が {count} 個の値を持つ {spots}と読みます。このままでよけ"
@@ -152,7 +152,7 @@ def field_line(
     Returns
     ----------
     line: str
-        モデルの行. 幅や深さは, 書いたまま
+        モデルの行. 幅や深さは書いたまま
     """
     names = {"inputs": [port.get("source") for port, _ in ports["inputs"]],
              "outputs": reading.models[name].get("outputs") or [None]}

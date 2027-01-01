@@ -718,7 +718,7 @@ def test_project_error_without_label() -> None:
     ----------
     None
     """
-    # 列の予測と点群の予測は, 正解の出どころが無いと書き出せない
+    # 列の予測と点群の予測は正解の出どころが無いと書き出せない
     unlabeled = example_problem("総菜を作る量")
     unlabeled["ml"]["parts"][0]["target"]["source"] = "none"
     cloud = copy.deepcopy(unlabeled)

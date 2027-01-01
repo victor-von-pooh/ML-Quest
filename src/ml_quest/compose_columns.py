@@ -14,9 +14,9 @@ from ml_quest.formula_syntax import CONSTANTS, clean_text
 if TYPE_CHECKING:
     from ml_quest.compose_check import Checker
 
-# 値の見え方. LINE は, 表の列だけから 1 件に 1 つずつ計算した値 (使う人には 1 次元
-# の配列), FIXED は, 書いたとおりの軸を持つ値, ONE は 1 つの数, MIXED は, LINE と
-# FIXED を 1 つずつ計算した値, UNKNOWN は, 言い切れない値
+# 値の見え方. LINE は表の列だけから 1 件に 1 つずつ計算した値 (使う人には 1 次元
+# の配列), FIXED は書いたとおりの軸を持つ値, ONE は 1 つの数, MIXED は LINE と
+# FIXED を 1 つずつ計算した値, UNKNOWN は言い切れない値
 LINE, FIXED, ONE, MIXED, UNKNOWN = "line", "fixed", "one", "mixed", ""
 
 # 値を並べた軸に沿って計算する関数と, 位置ごとに計算して軸の数を変えない関数
@@ -165,7 +165,7 @@ def product_view(left: str, right: str) -> str:
     Returns
     ----------
     view: str
-        行列と表の列の積は, 行ごとに 1 つの数なので LINE. 列を左に書いた積は, 並び
+        行列と表の列の積は行ごとに 1 つの数なので LINE. 列を左に書いた積は並び
         と 件数 x 1 の表で違う計算なので UNKNOWN
     """
     view = right if left == FIXED and right in (FIXED, LINE) else UNKNOWN
@@ -270,7 +270,7 @@ def data_view(checker: "Checker", name: str) -> str:
     ----------
     view: str
         1 件が 1 つの数の表の列なら LINE. 配列のファイルに入っていた 1 件に 1 つの値
-        は, 並びと 件数 x 1 の表のどちらで保存したかの記録が無いので UNKNOWN
+        は並びと 件数 x 1 の表のどちらで保存したかの記録が無いので UNKNOWN
     """
     source = checker.reading.rows.get(name, {}).get("data", name)
     shape, trait = checker.data[name], checker.traits.get(source, {})
@@ -539,7 +539,7 @@ def is_unclear_axis(checker: "Checker", text: str) -> bool:
     """
     表の列の, 最後の軸に沿って計算する式かを返す関数
 
-    x.sum(-1) は, 1 次元の配列なら全ての合計, 件数 x 1 の表なら 1 件ずつの値なので, ど
+    x.sum(-1) は 1 次元の配列なら全ての合計, 件数 x 1 の表なら 1 件ずつの値なので, ど
     ちらのつもりかを言い切れない
 
     Parameters
@@ -569,7 +569,7 @@ def lined_text(checker: "Checker", pieces: list[str]) -> list[str]:
     """
     並べる値がどれも表の列なら, 列の軸を外した書き方に直す関数
 
-    np.stack([x, y], axis=1) は, 1 次元の配列の x と y から 件数 x 2 の表を作る式
+    np.stack([x, y], axis=1) は 1 次元の配列の x と y から 件数 x 2 の表を作る式
 
     Parameters
     ----------

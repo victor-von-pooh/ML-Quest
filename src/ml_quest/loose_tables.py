@@ -1,5 +1,5 @@
 # 写真や音声のフォルダに置いた表のうち, 読み込まれていないものを伝える部分. ML-EDA
-# は, 直下の metadata.csv の, 列 file_name のある表だけを読み, ほかの名前の表は何も
+# は直下の metadata.csv の, 列 file_name のある表だけを読み, ほかの名前の表は何も
 # 言わずに飛ばす. 使う人からは, 表を一緒に置いたのに列が使えないだけに見える
 import csv
 import importlib
@@ -10,7 +10,7 @@ from typing import Any, NamedTuple, Optional
 from ml_quest.content_shapes import BESIDE_TABLE, FILE_COLUMN
 
 # 列の名前をそのまま読める表と, 中を読まずに名前だけで表とみなすファイルの拡張子.
-# .json は, カメラの位置や領域の印を書いたファイルのことが多いので入れない
+# .json はカメラの位置や領域の印を書いたファイルのことが多いので入れない
 PLAIN_TABLES = (".csv", ".tsv")
 OTHER_TABLES = (".xlsx", ".xlsm", ".xls", ".parquet", ".jsonl")
 
@@ -260,7 +260,7 @@ def matched_text(
     else:
         way = placed_text(found[0].place, found[0].column)
     text = (
-        f"フォルダの中の表 {names} は、読み込んでいません。{noun}ごとの値とし"
+        f"フォルダの中の表 {names} は読み込んでいません。{noun}ごとの値とし"
         f"て使うなら、{way}フォルダごと入れ直してください。"
     ) + ("" if exact else (
         f"列 {FILE_COLUMN} には、選んだフォルダから見た{noun}の場所 (例: "
@@ -356,7 +356,7 @@ def blank_text(found: list[Loose], noun: str, example: str) -> str:
     """
     names = "、".join(item.place for item in found)
     text = (
-        f"フォルダの中の表 {names} は、読み込んでいません。{noun}ごとの値を書いた"
+        f"フォルダの中の表 {names} は読み込んでいません。{noun}ごとの値を書いた"
         f"表なら、どの{noun}の行かを書いた列 {FILE_COLUMN} (例: {example}) を付け、"
         f"{BESIDE_TABLE} という名前のカンマ区切りの CSV で選んだフォルダの直下に置"
         "いて、フォルダごと入れ直してください。"

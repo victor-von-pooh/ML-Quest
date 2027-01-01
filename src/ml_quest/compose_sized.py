@@ -32,7 +32,7 @@ COUNT_NAMES = re.compile(
 )
 
 # 値の後に付けて形を変える関数と, 道具の名前を付けても同じ値を作る関数. 後ろの 2 つ
-# は, 大きさでない数も渡すので, 渡す数の個数が合うときだけ同じ
+# は大きさでない数も渡すので, 渡す数の個数が合うときだけ同じ
 SHAPING = ("reshape", "view")
 FILLING = ("zeros", "ones", "rand", "randn")
 LISTING = {"eye": 1, "linspace": 3}
@@ -45,19 +45,19 @@ NUMBERS = "(cumsum({like} * 0 + 1, dim=0) - 1)"
 PAIRS = "where(dist({count}, {count}) < 0.5, 1, 0)"
 COUNTED = "cumsum({like} * 0 + 1, dim=0)"
 
-# 渡した件の数. x.shape[0] は, 小分けにした 1 回の件の数なので, 計算にも使える.
+# 渡した件の数. x.shape[0] は小分けにした 1 回の件の数なので, 計算にも使える.
 # 「件数」は全ての件の数のつもりのことが, batch_size は設定に書いた数のつもりのこ
 # とがあるので, どちらも計算には使わない
 AMOUNT = "sum({like} * 0 + 1)"
 WHOLE_COUNTS = ("件数", "枚数")
 
-# 計算の中に数として書ける関数. ほかの関数に渡した数は, 大きさか番号のことがある
+# 計算の中に数として書ける関数. ほかの関数に渡した数は大きさか番号のことがある
 SCALED = ("sqrt", "log", "exp", "abs", "max", "min", "sum", "mean", "real",
           "where", "clip")
 
 # 件数を, 大きさを書く所のほかに書いた式の文
-UNSIZED = ("件数は、学習では 1 回に渡す件の数なので、回によって変わります。式で使える"
-           "のは、reshape や zeros のように、大きさを書く所だけです。")
+UNSIZED = ("件数は学習では 1 回に渡す件の数なので、回によって変わります。式で使える"
+           "のは reshape や zeros のように、大きさを書く所だけです。")
 
 
 class CountedShapes(Shapes):
@@ -480,7 +480,7 @@ def likely_sizes(
     Returns
     ----------
     found: list[list]
-        大きさの候補. 繰り返しの状態は, 中では 1 回分, 外では全ての回の値なので, 2
+        大きさの候補. 繰り返しの状態は中では 1 回分, 外では全ての回の値なので, 2
         つになることがある (どちらかが分からなければ空)
     """
     inner, outer = (known_sizes(checker, text, place, sizing)
@@ -641,7 +641,7 @@ def steady_sizes(
     """
     値の大きさのうち, 式に数として書けるものだけを返す関数
 
-    P[1:] と cat([P, P]) の先頭の軸の大きさは, 渡した件の数で変わるので, 式に数とし
+    P[1:] と cat([P, P]) の先頭の軸の大きさは渡した件の数で変わるので, 式に数とし
     て書けない
 
     Parameters
@@ -724,7 +724,7 @@ def numbered_cases(
     返す関数
 
     小分けにした件の中の番号になるので, 同じ件の中で選ぶ番号として使うときだけ直す.
-    行の順番のつもりで書いた式は, 学習と違う番号になる
+    行の順番のつもりで書いた式は学習と違う番号になる
 
     Parameters
     ----------
@@ -1052,7 +1052,7 @@ def amount_message(checker: "Checker", text: str) -> str:
     行の無い batch_size を計算に使った式を断り, 2 つの直し方を伝える文を返す関数
 
     決まった数で割るか, その回の件の数で割るかで, 端数の残る最後の回の値が変わるの
-    で, どちらかに決めては読まない. 大きさを書く所は, 件の数でないと最後の回で大
+    で, どちらかに決めては読まない. 大きさを書く所は件の数でないと最後の回で大
     きさが合わなくなるので, 件の数として読む
 
     Parameters
@@ -1081,7 +1081,7 @@ def amount_message(checker: "Checker", text: str) -> str:
         ]
     )]
     like = [*used, lender(checker)[0]][0]
-    # 例は, 書いた式の記号のままにするので, 構文木の位置でなく, 名前の順で替える
+    # 例は書いた式の記号のままにするので, 構文木の位置でなく, 名前の順で替える
     same = iter([node in found for node in named if node.id == name])
     fixed = re.sub(
         rf"(?<![\w.]){name}(?!\w)",
@@ -1107,7 +1107,7 @@ def unowned_message(checker: "Checker", text: str) -> str:
     checker: Checker
         名前の表を持つもの
     text: str
-        式. 例: sum(s^2) / s.shape[0]. s は, 座標とデータを組にした値
+        式. 例: sum(s^2) / s.shape[0]. s は座標とデータを組にした値
 
     Returns
     ----------
@@ -1198,13 +1198,13 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
         return ""
     if not (checker.data or checker.reading.places):
         return ("入れたデータも、範囲から取る座標も無いので、件数は決まりません。大き"
-                "さは、256 のような数で書いてください。")
+                "さは 256 のような数で書いてください。")
     message = UNSIZED
     for node in ast.walk(tree):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and (
             is_count(checker, node.right)
         ):
-            message = (f"{UNSIZED}件ごとの平均は、mean(sum(x^2, dim=1)) のように、1 "
+            message = (f"{UNSIZED}件ごとの平均は mean(sum(x^2, dim=1)) のように、1 "
                        "件の中で合計してから mean で求めます。")
         if not isinstance(node, ast.Call):
             continue
@@ -1230,8 +1230,8 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
         ), None)
         if added is not None:
             message = (
-                f"{ast.get_source_segment(source, node)} の「{added}」は、大きさに"
-                "書けません。件数は、学習では回によって変わるので、書けるのは、件数"
+                f"{ast.get_source_segment(source, node)} の「{added}」は大きさに"
+                "書けません。件数は学習では回によって変わるので、書けるのは件数"
                 "そのものか、「件数 * 2」のように整数を掛けた数だけです。"
             )
         elif counted.count(True) > 1:
@@ -1239,19 +1239,19 @@ def count_message(checker: "Checker", text: str, looped: bool = False) -> str:
                        "ら、M[:, :, None] のように書きます。")
         elif None not in (*each, *numbers) and -1 not in numbers:
             wanted = math.prod(numbers) / CountedShapes.rows
-            message = (f"{ast.get_source_segment(source, node)} は、値の数が合いませ"
+            message = (f"{ast.get_source_segment(source, node)} は値の数が合いませ"
                        f"ん。{value} は 1 件に {math.prod(each):,} 個、書いた大きさは "
                        f"1 件に {wanted:,.0f} 個です。")
         elif len(found) == 1 and None not in found[0] and not any(
             size % CountedShapes.rows == 0 for size in found[0] if size
         ):
-            message = (f"{value} ({' x '.join(map(str, found[0]))}) は、件ごとの値で"
+            message = (f"{value} ({' x '.join(map(str, found[0]))}) は件ごとの値で"
                        "はないので、件数を書けません。大きさは数で書いてください。")
         else:
             shown = ["-1" if count else ast.unparse(size).replace("**", "^")
                      for size, count in zip(sizes, counted)]
             message = (f"{value} の大きさが、書いた行だけでは分かりません。件数の所を"
                        f" -1 にして、「reshape({', '.join([value, *shown])})」のように"
-                       "書いてください。-1 は、残りの数になります。")
+                       "書いてください。-1 は残りの数になります。")
 
     return message

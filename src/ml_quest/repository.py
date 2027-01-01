@@ -185,7 +185,7 @@ def problem_path(base: Path, name: Any) -> Path:
         any(mark in name for mark in separators) or ".." in name
     ):
         raise ValueError(
-            "ファイルの名前は、ml-studio フォルダの直下のファイルの名前だけ"
+            "ファイルの名前は ml-studio フォルダの直下のファイルの名前だけ"
             "で指定してください。"
         )
     if Path(name).suffix.lower() not in PROBLEM_SUFFIXES:
@@ -555,7 +555,7 @@ def question_table() -> list[dict]:
     使う人向けの手引きに載せる, 問いの表を返す関数
 
     問いの並び (QUESTIONS) の順に, 段の型の行と, 段に分けた問題だけの
-    問いを後ろに足す. 段の問いの場所は, 段の番号を伏せて ml.parts.N.<名前>
+    問いを後ろに足す. 段の問いの場所は段の番号を伏せて ml.parts.N.<名前>
     にする
 
     Parameters
@@ -567,7 +567,7 @@ def question_table() -> list[dict]:
     rows: list[dict]
         行の並び. key (項目の場所), section (節の番号), section_title
         (節の名前), title (問いの題. 課題の種類やテンプレートの有無で題が替わる
-        問いは, 全ての題を「 / 」でつないだもの), kind (問いの種類),
+        問いは全ての題を「 / 」でつないだもの), kind (問いの種類),
         required (必須か), choices (選べる値の value と label の並び. 選ぶ
         問い, はいかいいえの問い, 段の型, 意思決定の型, 今のやり方の書き方
         の他は空)

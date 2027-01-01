@@ -87,8 +87,8 @@ def bundled_uses(problem: dict, reading: Reading) -> list[str]:
     学習の後に使う値のうち, 推論パッケージにできるものを返す関数
 
     新しいデータ, 座標, 乱数から計算する値だけが, 学習の後も計算し直せる. 求めた
-    半径そのもののように, 1 つに決まった値は, 学習の結果で見る. 文か言語モデルを
-    途中の量を通してでも使う値は, 読むときに直す所になるので, ここには残らない
+    半径そのもののように, 1 つに決まった値は学習の結果で見る. 文か言語モデルを
+    途中の量を通してでも使う値は読むときに直す所になるので, ここには残らない
 
     Parameters
     ----------
@@ -268,7 +268,7 @@ def written_split(problem: dict) -> Optional[dict]:
     ----------
     split: Optional[dict]
         given_split の記録 (書いていないか, 分け方の無いグラフがあれば None. ML-
-        EDA は, グラフを 1 枚ずつ除いて書き出せない)
+        EDA はグラフを 1 枚ずつ除いて書き出せない)
     """
     split = get_value(problem, "data.split")
     if split and split.get("lacking") and content_kind_of(problem) == "graph":
@@ -464,7 +464,7 @@ def unneeded_keys(problem: dict) -> tuple[str, ...]:
     計算だけの課題で, 答えなくてよくなる問いの識別子を返す関数
 
     最短経路や乱数で値段を出す計算のように, 書いた計算の答えだけを見る課題に
-    は, 小さくするものも, 比べる相手も無い
+    は小さくするものも, 比べる相手も無い
 
     Parameters
     ----------
@@ -497,7 +497,7 @@ def needed_keys(problem: dict) -> tuple[str, ...]:
     手元のデータを読む式を書いた課題で, 必ず答える問いの識別子を返す関数
 
     表の列を読む行 (文, 会話, 前後の行の値) か, 画像などのデータの名前があれば,
-    データを入れるまで書き出せない. 表の列の名前だけを書いた式は, 書き間違いと
+    データを入れるまで書き出せない. 表の列の名前だけを書いた式は書き間違いと
     見分けられないので, 必ず答える問いにしない
 
     Parameters
@@ -549,7 +549,7 @@ def waiting_names(problem: dict) -> list[str]:
     names = list(dict.fromkeys(names))
 
     # 式ごとに, 知らない名前の初めの 1 つだけが分かるので, 増えなくなるまで読み
-    # 直す. 書いた名前に近い名前は, 手を入れていない例でなければ, 書き間違いなの
+    # 直す. 書いた名前に近い名前は手を入れていない例でなければ, 書き間違いなの
     # で直す所に残す
     labels = ("使える名前", "近い名前") if drafted else ("使える名前",)
     while True:
@@ -577,7 +577,7 @@ def compose_faults(problem: dict) -> list[tuple[str, str]]:
     Returns
     ----------
     faults: list[tuple[str, str]]
-        問いの識別子と文 (直す所が無ければ空). 答えていない欄は, 答えの抜け
+        問いの識別子と文 (直す所が無ければ空). 答えていない欄は答えの抜け
         の確認が伝えるので除く. 入れるデータの名前が無いことも, データを入れる
         前は除く (することはデータを入れることだけで, 書いた行は間違っていない
         ため)
@@ -642,7 +642,7 @@ def unstopped_notes(problem: dict, reading: Reading) -> list[Fault]:
     実演の最後の行の操作を繰り返す行のうち, 最後の操作が 0 に近くない記録で, 確認
     を求める所を返す関数
 
-    操作が速さや動かす量だと, 繰り返した行は, 止まらずに動き続ける見本になる. 学習
+    操作が速さや動かす量だと, 繰り返した行は止まらずに動き続ける見本になる. 学習
     は終わり, 誤差も小さいので, 結果からは気付けない
 
     Parameters
@@ -667,7 +667,7 @@ def unstopped_notes(problem: dict, reading: Reading) -> list[Fault]:
         f"実演の最後の行の {'、'.join(sources)} が、0 に近くありません。操作が向"
         "かう位置や角度なら、このままで正しいです。速さや動かす量なら、止まらずに"
         "動き続けることを学ぶので、「, 足りない行は端の値」を消してください (先の"
-        "行が足りない行は、学習に使いません)。"
+        "行が足りない行は学習に使いません)。"
     )) for row, sources in found.items()]
 
     return notes
@@ -812,7 +812,7 @@ def column_hint(fault: Fault, columns: dict[str, str]) -> str:
     """
     「文」の行に列の名前を表のとおりに書いたときに足す, 式での名前を返す関数
 
-    空白や記号のある列は, 式では別の名前になる. そのまま書いた行は読めないの
+    空白や記号のある列は式では別の名前になる. そのまま書いた行は読めないの
     に, 書き方の説明だけでは, 何を直すのかが分からない
 
     Parameters
@@ -832,7 +832,7 @@ def column_hint(fault: Fault, columns: dict[str, str]) -> str:
     renamed = [f"「{column}」は {name}" for name, column in columns.items()
                if name != column and column in fault.text]
     hint = (
-        f"空白や記号のある列は、式で使う名前で書きます。{'、'.join(renamed)} "
+        f"空白や記号のある列は式で使う名前で書きます。{'、'.join(renamed)} "
         "と書いてください。" if renamed else ""
     )
 
@@ -969,7 +969,7 @@ def used_data(problem: dict, reading: Reading) -> list[str]:
     """
     式とモデルが使う, データの名前を返す関数
 
-    画面は, 欄を書いている途中の問題にもデータが要るかを聞く. 直す所のある
+    画面は欄を書いている途中の問題にもデータが要るかを聞く. 直す所のある
     式で止めると, 答えを保存した問題を画面で開けなくなるので, 読めない式は
     飛ばす (直す所を伝えるのは compose_faults)
 
@@ -1045,7 +1045,7 @@ def is_target_array(problem: dict, name: str) -> bool:
     """
     式で使うデータの名前が, 正解の配列を指すかを返す関数
 
-    target という名前の, 1 件に 1 つの数の列は, ほかの列と同じに使う
+    target という名前の, 1 件に 1 つの数の列はほかの列と同じに使う
 
     Parameters
     ----------
@@ -1092,7 +1092,7 @@ def letter_materials(
     if content_kind_of(problem) == "text":
         return {}
 
-    # 入力データの名前は, ほかの入力データとも表の列とも重ねない (表のデータの学習のコードは,
+    # 入力データの名前はほかの入力データとも表の列とも重ねない (表のデータの学習のコードは,
     # 列と入力データを同じ名前の表から引く)
     taken = {name.lower() for name in (
         *paired_names(problem, list(traits)).values(), beside_name(problem),
@@ -1118,7 +1118,7 @@ def beside_name(problem: dict) -> str:
     """
     画像や音声と一緒に置いた表の列をまとめる入力データの, 名前を決める関数
 
-    組にした配列の入力データは, フォルダの名前で呼ぶ. その名前と重なるときだけ番号を付け
+    組にした配列の入力データはフォルダの名前で呼ぶ. その名前と重なるときだけ番号を付け
     る (同じ名前の入力データが 2 つあると, データの分析で書き出せない)
 
     Parameters
@@ -1169,7 +1169,7 @@ def takes_all_rows(problem: dict, reading: Reading) -> bool:
     1 つの答えを決める. 学習用の行だけで求めると, 残りの行を無視した答えが,
     正しい答えのように見えてしまう. 式を形から探す課題では, 1 行ずつの式なら
     分けて, 使っていない行で確かめる. 隣の行を使う式なら, 時刻の順を崩さない
-    ように分けない. 1 枚だけのグラフは, 頂点と辺がつながっていて分けられない
+    ように分けない. 1 枚だけのグラフは頂点と辺がつながっていて分けられない
     ので, モデルがあっても毎回全て使う. 行の組か順に頼る式がある課題も, 分け
     ると行がそろわないので, モデルがあっても毎回全ての行を使う
 
@@ -1224,7 +1224,7 @@ def row_count_message(problem: dict, rows: int) -> str:
         return ""
 
     # 求める 1 件の値とは, データが 1 件のときだけ比べられる. データの形だけが合わない
-    # 式は, 別に伝えている
+    # 式は別に伝えている
     lone = uneven_rows(Shapes(reading, data), False) if (
         rows > 1 and not reading.unfit
     ) else []

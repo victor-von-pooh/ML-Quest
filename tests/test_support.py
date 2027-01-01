@@ -133,7 +133,7 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
     if status in ("missing", "untrained"):
         assert "used" not in found, problem
 
-    # 段は, 選んだ形を 1 つずつ, どれかの段だけに入れる
+    # 段は選んだ形を 1 つずつ, どれかの段だけに入れる
     stages = support["stages"]
     assert bool(stages) == (status in ("stages", "some_stages")), problem
     if stages:
@@ -153,7 +153,7 @@ def assert_sound(support: Optional[dict], problem: dict) -> None:
                  for axis in ("keeps", "clues")]
         assert all(picks) or not any(picks), problem
 
-    # 必ず知らせる注意は, 合うテンプレートがあるときだけ. 結論か次の文にもある
+    # 必ず知らせる注意は合うテンプレートがあるときだけ. 結論か次の文にもある
     assert not support["notes"] or status == "ready", problem
     assert all(note in support["text"] or note in support["next"]
                for note in support["notes"]), problem
@@ -290,7 +290,7 @@ def test_role_only_problem_waits(name: str) -> None:
 
 def test_chained_problem_needs_a_stage() -> None:
     """
-    段に分けた問題は, 段を取り出してから渡す
+    段に分けた問題は段を取り出してから渡す
     """
     problem = umbrella_problem()
     for axis, value in zip(AXES, UNIQUE["音声の潜在空間"]):
@@ -331,21 +331,21 @@ def test_absent_and_apart_are_told_apart() -> None:
     assert states(absent)["shapes", "order"] == "apart"
     assert absent["text"] == (
         "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
-        "この課題に使えるテンプレートは、まだありません。入力データの「グラフ」に対応する"
-        "テンプレートは、まだ 1 つもありません。"
+        "この課題に使えるテンプレートはまだありません。入力データの「グラフ」に対応する"
+        "テンプレートはまだ 1 つもありません。"
     )
 
     # 2 つ以上のときは, 全てに対応する 1 つのテンプレートが無いとは読めない文
     both = form_support(shaped_problem("solution", "graph", "weights",
                                        "reward"))
-    assert "入力データの「グラフ」、出すものの形の「モデルの重み」は、どれも対応する"\
+    assert "入力データの「グラフ」、出すものの形の「モデルの重み」はどれも対応する"\
         "テンプレートがまだありません。" in both["text"]
 
     apart = form_support(shaped_problem("answers", "image", "map", "labels"))
     assert set(states(apart).values()) == {"apart"}
     assert apart["text"] == (
         "良し悪しを数の式で書けるなら、「式で組み立てる」で学習のコードを書き出せます。"
-        "この課題に使えるテンプレートは、まだありません。足りないのは、「画像」を"
+        "この課題に使えるテンプレートはまだありません。足りないのは「画像」を"
         "受け取り、「位置ごとの値」を出すテンプレートです。1 つずつなら、どの答えに"
         "も、使えるテンプレートがあります。"
     )
@@ -376,7 +376,7 @@ def test_near_template_tells_what_is_left() -> None:
     assert states(support)["clues", "formula"] == "absent"
     assert states(support)["shapes", "three_d"] == "used"
     assert "点群の予測" in support["text"]
-    assert "「数式や観測の仕組み」に対応するテンプレートは、まだ 1 つもありません"\
+    assert "「数式や観測の仕組み」に対応するテンプレートはまだ 1 つもありません"\
         in support["text"]
     assert "点群だけです" in support["text"]
 
@@ -384,7 +384,7 @@ def test_near_template_tells_what_is_left() -> None:
 def test_partial_always_tells_why() -> None:
     """
     近いテンプレートがあるときは, 使わない答えを必ず文で伝える. 「どちらか 1 つだけ
-    なら使えます」は, 片方だけにすると残りの答えを減らさずに使えるときだけ
+    なら使えます」は片方だけにすると残りの答えを減らさずに使えるときだけ
     """
     names = {(axis, choice["value"]): choice["label"].split(" (")[0]
              for axis, choices in AXIS_CHOICES.items() for choice in choices}
@@ -413,7 +413,7 @@ def test_partial_always_tells_why() -> None:
 def test_ties_are_not_narrowed() -> None:
     """
     同じだけ近いテンプレートが 2 つあれば, 1 つに絞らない. どちらかしか使わない
-    入力データは, 両方とも使えるとは言わない
+    入力データは両方とも使えるとは言わない
     """
     problem = formed_problem(["answers"], ["image", "points"], ["class"],
                              ["labels"])
@@ -423,7 +423,7 @@ def test_ties_are_not_narrowed() -> None:
                   for item in support["templates"]) == ["image", "points"]
     assert states(support)["materials", "image"] == "apart"
     assert states(support)["materials", "points"] == "apart"
-    assert "入力データの「画像」「点群」は、どちらか 1 つだけなら使えます。"\
+    assert "入力データの「画像」「点群」はどちらか 1 つだけなら使えます。"\
         "一緒に使うことは、まだできません。" in support["text"]
     assert "この組み合わせではまだ使えません" not in support["text"]
 
@@ -443,7 +443,7 @@ def test_materials_are_joined(materials: list, shape: str) -> None:
     support = form_support(problem)
     assert_sound(support, problem)
     assert support["status"] == "ready"
-    told = "は、一緒に使えます。データの分析で、"
+    told = "は一緒に使えます。データの分析で、"
     assert told in support["text"] and told in "".join(support["notes"])
     problem["data"] = {"recipe": {"materials": [
         {"name": "added", "kind": "text", "column": "列"}
@@ -464,14 +464,14 @@ def test_single_data_is_not_joined(materials: list) -> None:
 
 def test_joined_materials_split_into_stages() -> None:
     """
-    一緒に使う入力データは, 出すものの形を段に分ける課題でも, どの段でも使える
+    一緒に使う入力データは出すものの形を段に分ける課題でも, どの段でも使える
     """
     problem = formed_problem(["answers"], ["image", "table"],
                              ["class", "value"], ["labels"])
     support = form_support(problem)
     assert_sound(support, problem)
     assert support["status"] == "stages"
-    assert support["text"].count("は、一緒に使えます。") == 1
+    assert support["text"].count("は一緒に使えます。") == 1
 
 
 @pytest.mark.parametrize("materials, shapes, clue", [
@@ -485,7 +485,7 @@ def test_two_outputs_split_into_stages(
 ) -> None:
     """
     書き出す学習のコードが学ぶ出力は 1 つなので, 別の出力になる形を 2 つ
-    選んだ課題は, 書き出せるとは言わずに, 段の分け方を返す
+    選んだ課題は書き出せるとは言わずに, 段の分け方を返す
     """
     support = form_support(formed_problem(["answers"], materials, shapes,
                                           [clue]))
@@ -674,7 +674,7 @@ def test_one_output_stays_in_one_stage() -> None:
     )
 
     # 別々の値と分布も一度に学べるとは受け取られないように
-    assert "2 つの形に一度に答えられるのは、同じ 1 つのことを" in (
+    assert "2 つの形に一度に答えられるのは同じ 1 つのことを" in (
         support["text"]
     )
 
@@ -729,12 +729,12 @@ def test_clues_are_chosen_per_stage() -> None:
                                           ["labels", "self"]))
     assert support["status"] == "stages"
     assert "次の条件がそろえば、どの段のモデルも" in support["text"]
-    for text in ("「クラス」を出す段は、手がかりが「正解がある」のときに学習"
+    for text in ("「クラス」を出す段は手がかりが「正解がある」のときに学習"
                  "できます。",
-                 "「集合やグループ」を出す段は、手がかりが「データ自身」のとき"
+                 "「集合やグループ」を出す段は手がかりが「データ自身」のとき"
                  "に学習できます。"):
         assert text in support["text"]
-    assert "手がかりは、「クラス」を出す段では「正解がある」、「集合やグループ"\
+    assert "手がかりは「クラス」を出す段では「正解がある」、「集合やグループ"\
         "」を出す段では「データ自身」を選んでください。" in support["next"]
 
     # 段ごとに違うのが手がかりだけでも, 成果物も全ての段に入れる
@@ -798,9 +798,9 @@ def test_some_stages_tell_each_reason() -> None:
         True, False, False, False
     ]
     for text in ("「クラス」を出す段のモデルは、今あるテンプレートで学習できます。",
-                 "「モデルの重み」に対応するテンプレートは、まだ 1 つもありません。",
+                 "「モデルの重み」に対応するテンプレートはまだ 1 つもありません。",
                  "「位置ごとの値」を出すテンプレートはありますが、ほかの答え"
-                 " (成果物、入力データ、手がかり) と組み合わせては、まだ使え"
+                 " (成果物、入力データ、手がかり) と組み合わせてはまだ使え"
                  "ません。",
                  "「三味線の譜面」は自分の言葉の答えなので、"):
         assert text in support["text"]
@@ -816,14 +816,14 @@ def test_unused_clue_is_told_with_some_stages() -> None:
         ["labels", "formula", "teacher"], role=OWN, builds=["ready"]
     ))
     assert support["status"] == "some_stages"
-    assert "手がかりの「数式や観測の仕組み」「別のモデルや検証器」は、どれも"\
+    assert "手がかりの「数式や観測の仕組み」「別のモデルや検証器」はどれも"\
         "対応するテンプレートがまだありません。" in support["text"]
     assert support["next"][-1].startswith("学習済みのモデルをそのまま使うなら")
 
 
 def test_near_stage_has_a_start() -> None:
     """
-    近いテンプレートしか無い段は, 書き出せるとは言わずに, 始点にするテンプレートを返す
+    近いテンプレートしか無い段は書き出せるとは言わずに, 始点にするテンプレートを返す
     """
     support = form_support(formed_problem(
         ["answers"], ["image"], ["class", "dense"], ["labels"],
@@ -845,7 +845,7 @@ def test_near_stage_has_a_start() -> None:
 
 def test_stage_without_environment_is_told() -> None:
     """
-    環境の無い強化学習の段は, 学べるとは言わずに, 足りないものを伝える
+    環境の無い強化学習の段は学べるとは言わずに, 足りないものを伝える
     """
     support = form_support(formed_problem(
         ["answers", "behavior"], ["table"], ["class", "motion"],
@@ -895,7 +895,7 @@ def test_deciding_problem_is_told_to_join(kind: Optional[str]) -> None:
 def test_many_shapes_are_answered_quickly() -> None:
     """
     入力データに答えず, 出すものの形を全て選んでも, 待たずに答える. 学べると言う
-    形は, その形だけの課題でも学べる
+    形はその形だけの課題でも学べる
     """
     shapes = [choice["value"] for choice in AXIS_CHOICES["shapes"]]
     keeps = [choice["value"] for choice in AXIS_CHOICES["keeps"]]
@@ -920,7 +920,7 @@ def test_dropping_plans_keeps_the_best_split(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    テンプレートの組が多すぎて途中で落としても, 段の数と使わない答えは, 落とさない
+    テンプレートの組が多すぎて途中で落としても, 段の数と使わない答えは落とさない
     ときと同じになる
     """
     problem = formed_problem(
@@ -1045,7 +1045,7 @@ def test_split_problem_exports_each_stage(
         assert not [item for item in check(problem)
                     if item["level"] == "error"]
 
-    # 並べた段は, つながないことを 1 文で伝えるだけ
+    # 並べた段はつながないことを 1 文で伝えるだけ
     texts = [item["message"] for item in check(problem)
              if "段の出力を使わないものとして扱います" in item["message"]]
     assert len(texts) == (kind != "decide")
@@ -1249,7 +1249,7 @@ def test_unlearned_with_near_template() -> None:
 
 def test_own_words_are_not_judged() -> None:
     """
-    自分の言葉の答えは, テンプレートがあるともないとも言わない
+    自分の言葉の答えはテンプレートがあるともないとも言わない
     """
     near = formed_problem(["answers"], ["table"], ["class"],
                           ["labels", "専門家の口伝"])
@@ -1405,7 +1405,7 @@ def test_control_without_environment(
 ) -> None:
     """
     シミュレータの無い空調の制御では, 記録だけから学ぶ式の例が入り, 環境があれ
-    ば強化学習のテンプレートで学べることも伝える. 役割を選んだ後は, 選んだテンプレートについて
+    ば強化学習のテンプレートで学べることも伝える. 役割を選んだ後は選んだテンプレートについて
     伝える. 合うテンプレートは無いと選べば, 使わない答えのある予測のテンプレートより先に, 環境
     だけが足りない強化学習のテンプレートを伝える
     """
@@ -1544,8 +1544,8 @@ def test_policy_does_not_read_images(materials: tuple) -> None:
 
 def test_names_match_the_choices() -> None:
     """
-    テンプレートの名前は, 役割の問いの選択肢の名前と同じになる (強化学習と効果の
-    見積もりは, 役割の値が同じ)
+    テンプレートの名前は役割の問いの選択肢の名前と同じになる (強化学習と効果の
+    見積もりは役割の値が同じ)
     """
     for keeps, materials, shapes, clues in product(
         (["behavior"], ["finding"], ["model"], ["behavior", "finding"]),

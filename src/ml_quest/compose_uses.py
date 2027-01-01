@@ -80,7 +80,7 @@ def check_uses(
     """
     学習の後に使う値の式を確かめ, 直す所を足す関数
 
-    ML-Found は, 使うときと違う答えになる式 (ほかの件の値を使うものなど) を,
+    ML-Found は使うときと違う答えになる式 (ほかの件の値を使うものなど) を,
     学習の前に試して止める. ここでは, 書いた行だけで分かるものを先に伝える
 
     Parameters
@@ -234,7 +234,7 @@ def check_mixed(
     す関数
 
     乱数で作る値を渡す課題では, 学習のときの件がデータの件ではないので, 渡す値を
-    データとみなして確かめる. 渡す値を 1 件だけで作る課題は, 学習はできて, 学習の
+    データとみなして確かめる. 渡す値を 1 件だけで作る課題は学習はできて, 学習の
     後に使えないだけなので, 止めずに, 確認を求める所に足す
 
     Parameters
@@ -295,7 +295,7 @@ def mixed_rows_message(
         if is_wave(checker.reading, checker.data, checker.traits, key)
     })
 
-    # 整数の乱数は, 件を選ぶために引いたのかが分からない. 書いた数だけ並ぶ値とみな
+    # 整数の乱数は件を選ぶために引いたのかが分からない. 書いた数だけ並ぶ値とみな
     # しても混ぜているときだけ, 書いたとおりの行で伝える
     for reading in (drawn_reading(checker.reading), checker.reading):
         made, data = given_reading(reading, checker.data, item)
@@ -397,21 +397,21 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
         plain = [text for text in item["beside"] if text not in texts]
         return Fault(
             "uses", number, shown,
-            f"並べる値「{'」と「'.join(texts)}」は、文か言語モデルを使うので、新"
-            f"しい文を渡す推論の段階では計算できません。「{name}」は、並べる値か"
+            f"並べる値「{'」と「'.join(texts)}」は文か言語モデルを使うので、新"
+            f"しい文を渡す推論の段階では計算できません。「{name}」は並べる値か"
             "ら外せば使えます。",
             taken_title(name, {**item, "beside": plain},
                         item.get("takes", []))
         )
-    # 式と同じ名前は, 名前だけの式なら同じ値を指すので使える. 範囲全体の図にする式
-    # は, 点を並べる式に書き換えるので, 同じ値にならない
+    # 式と同じ名前は名前だけの式なら同じ値を指すので使える. 範囲全体の図にする式
+    # は点を並べる式に書き換えるので, 同じ値にならない
     kind, places = use_kind(checker, formula)
     if name in checker.names and (formula.strip() != name or (
         kind == DATA and places
     )):
         return Fault(
             "uses", number, shown,
-            f"「{name}」は、式で使っている名前と同じです。図や表で見分けられる"
+            f"「{name}」は式で使っている名前と同じです。図や表で見分けられる"
             "ように、別の名前にしてください。",
             taken_title(f"{name}の見本", item, item.get("takes", []))
         )
@@ -480,7 +480,7 @@ def use_fault(checker: Checker, name: str, item: dict) -> Optional[Fault]:
             paired = meets_rows(checker, formula, text)
         if not message and (not paired or mixed and other == DATA):
             message = (
-                f"並べる値「{text}」は、使う値と件や点がそろわないので、並べら"
+                f"並べる値「{text}」は使う値と件や点がそろわないので、並べら"
                 "れません。同じデータか、同じ座標から決まる値を書いてください。"
             ) + each_advice(checker, {formula: kind, text: other})
         elif not message and kind == other == DATA:
@@ -517,7 +517,7 @@ def fixed_fault(
     tree = parse_formula(item["formula"], reading.models, mixed=True)
     rows = row_trees(Shapes(reading, checker.data, OUTSIDE), tree)
 
-    # 立体と輪郭の行の掛け算は, 後で, 格子の配列とみなして確かめる
+    # 立体と輪郭の行の掛け算は後で, 格子の配列とみなして確かめる
     formed = form_of(item) is not None
     for place, key, part in (
         *(("names", row, part) for row, part in rows.items()),
@@ -584,7 +584,7 @@ def untaken_message(
         form is None
     ) else f"1 件につき 1 つずつ、{form.file}"
     message = f"「を渡す」を消すと、{made}になります。" + (
-        f"{given} は、書かなくても、学習の後に新しい値を渡せます。" if given else ""
+        f"{given} は書かなくても、学習の後に新しい値を渡せます。" if given else ""
     )
     line = taken_title(name, item, [])
 
@@ -783,9 +783,9 @@ def use_kinds(
     ----------
     kinds: dict[str, str]
         使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
-        算する値は, 何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
+        算する値は何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
         つ対応する値と, 作る数を「件数」で書いていない乱数の値は, 計算し直せない
-        ので空. グラフのデータから計算する値は, 1 枚ずつに分けて学習し, 1 行が何
+        ので空. グラフのデータから計算する値は 1 枚ずつに分けて学習し, 1 行が何
         の値かが分かるときだけ DATA
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
@@ -813,7 +813,7 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
     求めた値とデータから, 1 件ごとに計算する値かを返す関数
 
     モデルを学習しない課題では, 全ての件を一度に使うので, 学習の間は決まった値と
-    して扱う. 学習の後は, 新しい件を渡して計算し直せる
+    して扱う. 学習の後は新しい件を渡して計算し直せる
 
     Parameters
     ----------
@@ -829,7 +829,7 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
     rowed: bool
         データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値も, ML-Found
         が件を先頭に移して残すので True. 大きさが分からない値も True で, 作れな
-        いときは, ML-Found が学習の終わりに理由を伝える. 繰り返しの状態は, 全ての回数の値を並べた大きさで見る. 学習の件と
+        いときは, ML-Found が学習の終わりに理由を伝える. 繰り返しの状態は全ての回数の値を並べた大きさで見る. 学習の件と
         1 つずつ対応する値を使う式は除く. 前後の行の差に合う式を探す課題でも,
         見つけた式に列をそのまま渡す値は, 1 件ごとに計算し直せる
     """
@@ -865,7 +865,7 @@ def redrawn(
     ----------
     fresh: bool
         式か, 「=」の行か, 繰り返しの中で乱数を引くなら True. 「:」の行の乱数
-        は, 1 度だけ引いてずっと同じ値を使うので, 決まっている値と同じ
+        は 1 度だけ引いてずっと同じ値を使うので, 決まっている値と同じ
     """
     loops = {id(loop): loop for name, loop in book.owners.items()
              if name in used}
@@ -895,7 +895,7 @@ def meets_rows(checker: Checker, *texts: str) -> bool:
     ----------
     met: bool
         どれも全ての件の値か, どれも選んだ件の値なら True (大きさが分からない式
-        は, そろうとみなす. ML-Found が, 学習の前に行の数を確かめる)
+        はそろうとみなす. ML-Found が, 学習の前に行の数を確かめる)
     """
     reading = checker.reading
     shapes = Shapes(reading, checker.data, OUTSIDE)
@@ -1030,11 +1030,11 @@ def text_message(checker: Checker, name: str, text: str) -> str:
     )
     if written:
         message = (
-            "調整した言語モデルが書く文は、この欄に書かなくても、推論の段階で受"
+            "調整した言語モデルが書く文はこの欄に書かなくても、推論の段階で受"
             "け取れます。学習が終わると推論パッケージができ、新しい文を渡すと続"
             "きを書きます。この行を消してください。"
         ) if writing_names(reading) else (
-            "学習済みのモデルが書く文は、この欄に書きません。学習に使っていない件に"
+            "学習済みのモデルが書く文はこの欄に書きません。学習に使っていない件に"
             "実際に書かせた答えが、書かなくても表になります。この行を消してくだ"
             "さい。"
         )
@@ -1047,7 +1047,7 @@ def text_message(checker: Checker, name: str, text: str) -> str:
             "logp" in called_names(row) for row in rows
         ) else ""
         message = (
-            f"「{text}」のように、言語モデルの出す値から計算する値は、新しい文を"
+            f"「{text}」のように、言語モデルの出す値から計算する値は新しい文を"
             "渡す推論の段階では計算できません。学習に使っていない件で測るなら、こ"
             "の行を消し、「結果の確認に使う値」に" + (
                 f"「{name}: {measure}」と書いてください。" if measure else
@@ -1075,7 +1075,7 @@ def gathered_message(checker: Checker, text: str, kind: str) -> str:
     ----------
     message: str
         直す所の文 (件ごとに並ぶか, 大きさが分からなければ空). 作る数を式に決め
-        た乱数の値は, 先頭の軸を件とみなすので, 1 つの数になるときだけ
+        た乱数の値は先頭の軸を件とみなすので, 1 つの数になるときだけ
     """
     reading = checker.reading
     shapes = Shapes(reading, checker.data, OUTSIDE)
@@ -1174,7 +1174,7 @@ def unpaired_message(checker: Checker, text: str, other: str) -> str:
         "書いてください。"
     )
 
-    # 繰り返しの全ての回の値は, 先頭の軸に回が並ぶので, 例には使わない
+    # 繰り返しの全ての回の値は先頭の軸に回が並ぶので, 例には使わない
     if first_side(sizes[1]) is not None:
         likes = {first_side(sizes[0]): main}
         fixed = carried(reading.graph, beside, (start, goal), likes)
@@ -1220,7 +1220,7 @@ def use_samples(
 
     # ほかのモデルに渡す途中の値より, 最後に出る値を先に並べる. 雑音から作る課
     # 題では, 作った値を見分けるモデルより, 作るモデルを先に並べる
-    # (同じ式かは文字で比べる. 組み立てた構文木は, Python のバージョンで ast.dump
+    # (同じ式かは文字で比べる. 組み立てた構文木は Python のバージョンで ast.dump
     # の中身が変わる)
     inner = {ast.unparse(node) for call in calls for item in call.args
              for node in ast.walk(item) if isinstance(node, ast.Call)}
@@ -1244,7 +1244,7 @@ def use_samples(
         samples += [{
             "write": line,
             "means": f"学習したモデル {name} の計算です。"
-                     f"{SEEN if uses_each(reading, call) else seen}名前は、中身の"
+                     f"{SEEN if uses_each(reading, call) else seen}名前は中身の"
                      "分かるものに替えられます。"
         } for line, seen in handed_lines(
             reading, data, traits, f"{name} の値", ast.unparse(call),
@@ -1367,7 +1367,7 @@ def aimed_samples(
             found.setdefault(aim, written)
 
     # 1 件ごとに求める値のある課題では, ほかの件に対応する値が無い. 1 枚だけの
-    # グラフは, 分けずに毎回全て使う. 行の組か順に頼る式のある課題では, 全ての
+    # グラフは分けずに毎回全て使う. 行の組か順に頼る式のある課題では, 全ての
     # 行を学習に使う
     if is_one_network(reading.graph):
         rows = "全ての頂点と辺"
@@ -1387,7 +1387,7 @@ def aimed_samples(
                      "ます。" + (
                          f"{aim} の値の無い所は 0、{known} も 0 と出ます。"
                          if known else ""
-                     ) + f"{seen}名前は、中身の分かるものに替えられます。"
+                     ) + f"{seen}名前は中身の分かるものに替えられます。"
         } for line, seen in handed_lines(
             reading, data, traits, title, ast.unparse(written),
             handed_for(reading, data, written),

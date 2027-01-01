@@ -67,7 +67,7 @@ def item_of(problem: dict, key: str) -> dict:
 
 def test_bounded_notes_state_range() -> None:
     """
-    範囲の両端が決まる指標は, 意味の文に「<下限> から <上限>」を書くこと
+    範囲の両端が決まる指標は意味の文に「<下限> から <上限>」を書くこと
     を確かめる関数 (選べない指標の表も)
 
     Returns
@@ -180,7 +180,7 @@ def test_value_label_of_current_answer() -> None:
 
 def test_loss_label_follows_choices() -> None:
     """
-    loss の名前は, 今の答えに合う選択肢があればその名前 (分類は
+    loss の名前は今の答えに合う選択肢があればその名前 (分類は
     cross-entropy loss) で, 合う選択肢が無ければ名前の表と同じ loss で
     あることを確かめる関数
 

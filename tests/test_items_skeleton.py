@@ -941,7 +941,7 @@ def test_items_spec_weights(tmp_path: Path) -> None:
     assert (runs[0].parent / "model_spec.yaml").is_file()
     assert (runs[0].parent / "inference" / "inference.yaml").is_file()
 
-    # エラーのある定義は, 実験の出力先を作る前に止まる
+    # エラーのある定義は実験の出力先を作る前に止まる
     spec["nodes"]["conv1"] = dict(spec["nodes"]["conv1"], repeat=2)
     (models / "model.yaml").write_text(
         yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8"

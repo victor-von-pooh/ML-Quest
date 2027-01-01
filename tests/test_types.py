@@ -52,8 +52,8 @@ def errors_of(problem: dict) -> list[str]:
 def test_examples_have_types() -> None:
     """
     機械学習を使う見本の問題が全て型で表せることを確認する関数. 一から
-    学習する見本は, 型が無い段として答えを見るとその型になる. 学習済みの重みを
-    元に学ぶ見本は, 型を選んでから作り方を直したものになる
+    学習する見本は型が無い段として答えを見るとその型になる. 学習済みの重みを
+    元に学ぶ見本は型を選んでから作り方を直したものになる
 
     Parameters
     ----------
@@ -80,7 +80,7 @@ def test_examples_have_types() -> None:
         assert state["value"] == value, name
         assert state["changed"] == ["ml.parts.0.method"], name
 
-    # type の無い見本は, 答えが全て同じ型になる
+    # type の無い見本は答えが全て同じ型になる
     for name, value in EXAMPLE_TYPES.items():
         state = part_type(example_problem(name), 0)
         assert state["value"] == value, name

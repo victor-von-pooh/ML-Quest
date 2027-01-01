@@ -26,7 +26,7 @@ LANGUAGE_LIBRARY = "huggingface"
 LORA_LIBRARY = "peft"
 
 # 学習率 (LoRA の足した重みだけを学習するときと, 全ての重みを学習するとき).
-# 学習済みのモデルの重みは, 大きく動かすと元の能力が崩れる
+# 学習済みのモデルの重みは大きく動かすと元の能力が崩れる
 LORA_RATE = 2e-4
 WHOLE_RATE = 2e-5
 
@@ -42,29 +42,29 @@ GATHERED = 2
 
 # データの分析の段階の手順に足す, 文の列の書き出し方と分け方
 LANGUAGE_TEXTS = (
-    "文の列は、文のまま書き出してください (番号の並びにするのは `train.py` で"
+    "文の列は文のまま書き出してください (番号の並びにするのは `train.py` で"
     "す)。"
 )
 JOINT_GROUPS = (
-    "分割は、同じ資料や同じ問いの行がいつも同じ側に入るように、問いにつなぐ列"
+    "分割は同じ資料や同じ問いの行がいつも同じ側に入るように、問いにつなぐ列"
     "の 1 つでグループごとにしてください (画面では、初めからそうなっています)。"
 )
 LANGUAGE_GROUPS = (
-    "分割は、同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにし"
+    "分割は同じ問いの行がいつも同じ側に入るように、問いの列でグループごとにし"
     "てください (画面では、初めからそうなっています)。"
 )
 TALK_TEXTS = (
-    "会話の列は、発言の並びのまま書き出してください (番号の並びにするのは "
+    "会話の列は発言の並びのまま書き出してください (番号の並びにするのは "
     "`train.py` です)。"
 )
 TALK_GROUPS = (
-    "分割は、同じ始まりの会話がいつも同じ側に入るように、会話の列でグループごと"
+    "分割は同じ始まりの会話がいつも同じ側に入るように、会話の列でグループごと"
     "にしてください (画面では、初めからそうなっています)。"
 )
 
 # config の学習の節に足す行
 TRAINER_LINES = f'''\
-  # 1 回の更新に使う件数は, data.batch_size にこの数を掛けたもの
+  # 1 回の更新に使う件数は data.batch_size にこの数を掛けたもの
   accumulate_grad_batches: {GATHERED}
   grad_clip_norm: 1.0
   # 学習した重みだけを保存 (LoRA なら, 足した重みだけ)
@@ -395,7 +395,7 @@ $asked$listed
         count = sum(text in learned for text in texts)
         if split != "train" and count:
             notes.append(
-                f"{split}: {len(texts)} 件のうち {count} 件は、列 {$column} の"
+                f"{split}: {len(texts)} 件のうち {count} 件は列 {$column} の"
                 "${same}が学習用にもあるので、"
                 "覚えた答えを書けるかを確かめることになります。データの分析で、"
                 "分割をグループごとにし、${this}で分けてください。"
@@ -575,7 +575,7 @@ def save_written(
             description="学習に使っていない件に、続きを実際に書かせた表。1 行が "
             "1 件。target は正解の文、prediction は学習した後、before は学習す"
             "る前に書いた文。" + "".join(
-                f"{model}_text は、固定したモデル {model} が書いた文。"
+                f"{model}_text は固定したモデル {model} が書いた文。"
                 for model in fixed
             )
         )
@@ -652,7 +652,7 @@ TEXT_ASKED = '''\
     asked = {split: values[column] for split, values in tensors.items()}
 '''
 TALK_ASKED = Template('''\
-    # 会話は, 初めの user の発言までを比べる
+    # 会話は初めの user の発言までを比べる
     column = $column
     starts = {split: map(conversations.conversation_start, values[column])
               for split, values in tensors.items()}
@@ -710,7 +710,7 @@ FRONT_WHOLE = '''\
     marks = [0] * len(front) + ids[item["scored"]][row]
 '''
 TALK_SAMPLE = Template('''
-    # 最後の assistant の発言の始まり. そこから後ろは, 全て正解の番号
+    # 最後の assistant の発言の始まり. そこから後ろは全て正解の番号
     start = len(marks) - marks[::-1].index(0)
 
     # 同じ番号の並びになる所までの発言 (長い会話は, 途中までを使うため)
@@ -730,7 +730,7 @@ TALK_SAMPLE = Template('''
         )["input_ids"] == whole[:start]), None)
     }
 ''')
-# 続きを分けた会話は, 途中までの発言とつないでから読む
+# 続きを分けた会話は途中までの発言とつないでから読む
 WHOLE_TALK = "values[item[\"answer\"]][row]"
 JOINED_TALK = """joined_talk(
         conversations, values[item["prompt"]][row],
@@ -966,10 +966,10 @@ def language_config(reading: Reading) -> str:
         return ""
     talks = len(talk_fronts(reading))
     long = (
-        "これより長い件は, 学習にも評価にも使わない (問いと答えを合わせたトーク"
+        "これより長い件は学習にも評価にも使わない (問いと答えを合わせたトーク"
         "ン)"
         if not talks else
-        "トークンの数の上限. これより長い会話は, 入る所までの往復を使う"
+        "トークンの数の上限. これより長い会話は入る所までの往復を使う"
         if talks == 1 else
         "トークンの数の上限. どちらかがこれより長い会話の組は使わない"
     )
@@ -1129,7 +1129,7 @@ WRITER_RESULT = (
     "- `inference/`: 学習した言語モデルの推論パッケージ. 推論の段階で新しい文を渡"
     "すと, 続きを書く. 公開のモデルの重みも写すので, そのモデルと同じくらいの大"
     "きさになる. 要らなければ `language.inference` を false にする. 作れなかった"
-    "ときの理由は, 中の `formulas.json` と, 終わりに端末に出る文にある"
+    "ときの理由は中の `formulas.json` と, 終わりに端末に出る文にある"
 )
 
 
@@ -1218,11 +1218,11 @@ def language_results(reading: Reading) -> list[str]:
              if reading.models[name].get("lora")]
     lines = [
         "- `written_test`: 学習に使っていない件に, 学習の前と後に実際に書かせた"
-        "文 (テスト用の分割が無ければ `written_valid`). 上の値は, 正解の途中ま"
+        "文 (テスト用の分割が無ければ `written_valid`). 上の値は正解の途中ま"
         "でを見せて次のトークンを当てさせた値なので, 使うときと同じように書いた"
         "文を必ず読む" + "".join(
             f". 手本の {name} が書いた文は `{name}_text` の列にある. うまくまね"
-            f"ているかは, 表の答え (`target`) でなく, この列と比べる"
+            f"ているかは表の答え (`target`) でなく, この列と比べる"
             for name in fixed
         ),
         "- `used_rows`: 学習と評価に使わない件と, 一部だけを使う件の, 理由ごとの"
@@ -1274,9 +1274,9 @@ def merge_lines(reading: Reading) -> list[str]:
         "2 倍なので, 倍率は 2. **倍率を掛け忘れると, エラーは出ないまま, 学習し"
         "たものと違う文を書く.**", "",
         "次のコードをこのフォルダで実行すると, 足した後のモデルを `tuned` のフォ"
-        "ルダに保存する. `run` は, 学習の結果のフォルダに書き替える. `tuned` は, "
+        "ルダに保存する. `run` は学習の結果のフォルダに書き替える. `tuned` は"
         "元のモデルと同じように, 名前の代わりに場所を書くだけで読める." + (
-            f" ほかに学習したモデル ({', '.join(added[1:])}) は, `place` と "
+            f" ほかに学習したモデル ({', '.join(added[1:])}) は `place` と "
             f"`head` の {added[0]} を替えて, 同じように足す."
             if added[1:] else ""
         ), "",
@@ -1306,7 +1306,7 @@ def language_changes(reading: Reading) -> list[str]:
         "`language.max_tokens` を減らす",
         *(["- 問いの渡し方: `language.chat`. 対話の書き方を持つモデルでは, 問い"
            "をユーザーの発言として渡す. false なら, 問いの文のすぐ後に答えの文"
-           "を続ける (間の改行や記号は, 列の文に入れておく)"]
+           "を続ける (間の改行や記号は列の文に入れておく)"]
           if has_texts(reading) else [])
     ]
     if any(model.get("lora") for model in reading.models.values()):
@@ -1361,7 +1361,7 @@ def ready_spec(row: Any, root: Path) -> dict:
     layer = row.get("layer")
     picked = {} if layer is None else {"layer": int(layer)}
     if row.get("reads") == "image":
-        # 出すものは, 位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
+        # 出すものは位置ごとの特徴 (features) か, 1 枚に 1 本の特徴 (summary)
         fits = {"resize": True} if row.get("resize") else {}
         spec = {
             "format_version": 1, "name": "default",
@@ -1376,7 +1376,7 @@ def ready_spec(row: Any, root: Path) -> dict:
         }
         return spec
     if row.get("reads") == "audio":
-        # 周波数は, 学習のコードが, データセットの音に合わせて書き替える
+        # 周波数は学習のコードが, データセットの音に合わせて書き替える
         spec = {
             "format_version": 1, "name": "default",
             "description": "公開の音のモデル。-1 から 1 の波形の特徴を出す。",
@@ -1532,7 +1532,7 @@ def rename_ready(file: Path, row: dict, root: Path) -> bool:
     try:
         spec = yaml.safe_load(text)
     except yaml.YAMLError:
-        # 読めない定義は, 学習のコードが直す所を伝える
+        # 読めない定義は学習のコードが直す所を伝える
         return False
     params, fresh = ready_params(spec), ready_spec(row, root)
     name, layer = map(ready_params(fresh).get, ("model_name", "layer"))
@@ -1679,7 +1679,7 @@ def stop_loading(name: str, place: str, error: Exception) -> None:
         f"{name} の行を直して、同じ場所に書き出し直してください。"
     ] if advised else [
         "名前が間違っているなら、問題の設定の「$title」の行を直して、同じ場所に"
-        "書き出し直してください。書けるのは、Hugging Face の「持ち主/名前」か、"
+        "書き出し直してください。書けるのは Hugging Face の「持ち主/名前」か、"
         "重みを置いたフォルダの場所です。",
         "名前が合っているなら、ネットワークにつながっているかを確認してくださ"
         "い。つながない PC で学習するなら、つながる PC でモデルをダウンロードし"

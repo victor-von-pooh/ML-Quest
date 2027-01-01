@@ -310,7 +310,7 @@ def test_denoise_script_parts(
     assert float(quiet["loss"]) > float(good["loss"])
     assert quiet["si_sdr"] == pytest.approx(good["si_sdr"], abs=1e-3)
 
-    # 学習しない相手は入力をそのまま返す. 指標の無い行は, 件ごとの SI-SDR
+    # 学習しない相手は入力をそのまま返す. 指標の無い行は件ごとの SI-SDR
     # が相手より高い件と低い件の数
     inputs = torch.cat([noisy, noisy, clean])
     targets = torch.cat([clean, clean, clean])

@@ -41,7 +41,7 @@ DECISION = {"type": "quantity", "under_cost": 3, "over_cost": 1,
 ])
 def test_quantity_costs(decision: dict, expected: dict) -> None:
     """
-    量の損の差の表を書くのは, 量を決める型で損得が決まるときだけで, 列の
+    量の損の差の表を書くのは量を決める型で損得が決まるときだけで, 列の
     名前で書いた損得と今ある量は列の名前のまま返すことを確かめる関数
 
     Parameters

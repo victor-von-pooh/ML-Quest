@@ -74,7 +74,7 @@ def move_regression(tolerance: float = 0.02) -> dict:
 
 def test_position_metrics_only_for_move() -> None:
     """
-    位置の指標は, 位置を決めて動かす型を答えた回帰でだけ選択肢に出る
+    位置の指標は位置を決めて動かす型を答えた回帰でだけ選択肢に出る
     ことを確かめる関数
 
     Parameters
@@ -137,16 +137,16 @@ def test_move_unused_answers_warned() -> None:
     ----------
     None
     """
-    # 文に出す項目の名前は, 欄の名前と同じ
+    # 文に出す項目の名前は欄の名前と同じ
     from ml_quest.questions import FIELDS
 
     found = [item for item in check(move_regression())
              if item["id"] == "action.decision"
              and item["level"] == "warning"]
     assert [item["message"] for item in found] == [
-        "失敗したときの損は、今は推論パッケージと結論の画面で使いません。"
+        "失敗したときの損は今は推論パッケージと結論の画面で使いません。"
         "推論パッケージは「意思決定しない」と答えたときと同じ形になります。"
-        "成功とみなすずれの上限は、最良を選ぶ指標に「許容範囲に入った割合」"
+        "成功とみなすずれの上限は最良を選ぶ指標に「許容範囲に入った割合」"
         "を選んだときだけ学習で使います。"
     ]
     assert FIELDS["failure_cost"] in found[0]["message"]
@@ -162,7 +162,7 @@ def test_move_unused_answers_warned() -> None:
 
 def test_tolerance_is_a_number(tmp_path: Path) -> None:
     """
-    成功とみなすずれの上限は, 列の名前で書くと error にし, 許容範囲に
+    成功とみなすずれの上限は列の名前で書くと error にし, 許容範囲に
     入った割合を選んでいれば書き出さないことを確かめる関数
 
     Parameters

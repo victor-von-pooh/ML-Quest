@@ -116,13 +116,13 @@ def fit_rate(cfg: Any, diff: dict, networks: dict) -> str:
     key, guide = "optimizer.params.lr", cfg.get("rate_guide")
     rate = OmegaConf.select(cfg, key)
     if not guide or rate != guide.lr or key in diff:
-        return f"学習率は、自分で決めた {rate:g} のままです。"
+        return f"学習率は自分で決めた {rate:g} のままです。"
     if cfg.optimizer.name != "Adam":
         return (f"学習率は {rate:g} です。最適化の方法を {cfg.optimizer.name} に変え"
                 "てあるので、モデルに合わせて下げません。")
 
     # 重みのある層と, sin の活性化関数 (sin で下げない課題では見ない). 受け取る数や出
-    # す数が多いだけの層の幅は, 狭い方の数で測る
+    # す数が多いだけの層の幅は狭い方の数で測る
     layers = [(name, part) for name, network in networks.items()
               for part in network.modules()
               if any(True for _ in part.parameters(recurse=False))
@@ -158,7 +158,7 @@ RATE_NOTE = "    experiment.logger.info(rate_note)\n"
 # README の「直すときに変える所」の, 学習率の行の続き
 RATE_CHANGE = (
     ". 初めの値のままなら, 広くしたモデルと, 畳み込みなどの層を足したモデルでは, 学"
-    "習の始めに `rate_guide` に合わせて下げる. 使った値と理由は, 学習の記録に出る. "
+    "習の始めに `rate_guide` に合わせて下げる. 使った値と理由は学習の記録に出る. "
     "自分で決めた値は下げない"
 )
 
@@ -246,7 +246,7 @@ def learns_numbers(
         モデルが全て, 始めから学習する全結合のモデルで, 小さくする式が全て, モデルの
         出した値と, モデルを使わない値との違いなら True. 求める値のある課題, 微分を使
         う課題, 式ごとに動かすものを分けた課題, 繰り返しの中のモデルを学ぶ課題と, グラ
-        フの課題は, 当てはまらない
+        フの課題は当てはまらない
     """
     if kind == "graph" or not learns_alone(reading, rows, shapes):
         return False
@@ -282,7 +282,7 @@ def solves_laws(
     solved: bool
         モデルが全て, 始めから学習する全結合のモデルで, 書いた行が全て = の条件で, そ
         のどれかがモデルの微分を使うなら True. 小さくする式か不等号の条件もある課題
-        と, 求める値のある課題と, データを使う課題は, 当てはまらない
+        と, 求める値のある課題と, データを使う課題は当てはまらない
     """
     if used or not learns_alone(reading, rows, {}, waves=True):
         return False
@@ -432,7 +432,7 @@ def is_gap(
     if not isinstance(tree, ast.BinOp):
         return False
 
-    # 足した式は, 学習するモデルを使う全ての部分を見る. 掛けた式と割った式では, 学
+    # 足した式は学習するモデルを使う全ての部分を見る. 掛けた式と割った式では, 学
     # 習するモデルを使うのが, 違いの大きさの方だけ
     parts = [part for part in (tree.left, tree.right)
              if has_learned(part, book, learned)]

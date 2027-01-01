@@ -6,7 +6,7 @@ from ml_quest.names import ROLE_NAMES
 # 入力データ, 出すものの形, 手がかり, 作り方, 確かめ方の組み合わせ. 予測はその
 # 組み合わせの 1 つ. どの部品も複数選べて, 選択肢に無いものは自分の言葉
 # (種類は出尽くさないので, 一覧は閉じない). 役割, 出力の形, 正解の種類など
-# の細かい問いは, 組み合わせが学習のテンプレートに合うときだけ
+# の細かい問いは組み合わせが学習のテンプレートに合うときだけ
 
 # 成果物 (入口. 括弧の中に, 似たものとの見分け方を書く)
 KEEPS = [
@@ -202,7 +202,7 @@ OWN = "own"
 FREE_ROLES = (COMPOSE, OWN)
 
 # 入れたデータの中身の種類 (problem.py の content_kind_of) に当たる入力データ (数値
-# の配列は, 場も計測の生データも同じ読み込みで受けるので 2 つ)
+# の配列は場も計測の生データも同じ読み込みで受けるので 2 つ)
 CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
                      "audio": ("wave",), "pointcloud": ("points",),
                      "array": ("field", "signal"), "graph": ("graph",)}
@@ -211,7 +211,7 @@ CONTENT_MATERIALS = {"image": ("image",), "text": ("text",),
 COLUMN_MATERIALS = ("table", "series", "events", "trajectory")
 
 # 値やクラスを当てるテンプレートで, 読み込んだデータの 1 件に足せる入力データ (ML-EDA の
-# レシピの materials. 時系列とイベントのログは, 表の列として足す)
+# レシピの materials. 時系列とイベントのログは表の列として足す)
 ADDED_MATERIALS = ("table", "series", "events", "image", "text")
 
 # テンプレートが合うかを決める部品 (段の中の項目の名前. 使わない答えを伝える順)
@@ -282,11 +282,11 @@ HUMAN_LABELS = {"target.source": ("human",)}
 
 # 正解か計算の結果をまねて学ぶテンプレートの derived. モデルの学び方は, 成果物
 # が「1 件ごとの答え」のときと変わらず, 出力の使い方だけが違うもの.
-# 次は入れない. 1. 生成物と表現は, モデルの出力からは作れない. 2. 方策は,
+# 次は入れない. 1. 生成物と表現はモデルの出力からは作れない. 2. 方策は,
 # 1 件ごとの正しさでは良し悪しが分からない (前の行動で次の状況が変わる).
 # 3. 分かったことは, よく当たるモデルからでも, 因果や効果とは言えない. ほかの
 # 学び方のテンプレート (異常の検知, 需要, 並び順, グループ, 効果, 値段, 強化学習,
-# 生成) は, 成果物が変わると学ぶことも変わることがあるので, derived を
+# 生成) は成果物が変わると学ぶことも変わることがあるので, derived を
 # 持たない
 DERIVED = ("solution", "scene", "system", "foundation")
 
@@ -310,9 +310,9 @@ LANGUAGE_KINDS = {"human": "preference", "teacher": "distill",
                   "labels": "answers", "self": "texts"}
 
 # 方策を決める課題のうち, 式の例から組み立てられるもの (compose_motion_drafts
-# の MOTION_DRAFTS のキー) ごとの, 部品の値. needs は, どれも選んでいるときだけ
-# 合う値で, 先に合ったものを使う. 記録は, 1 行が 1 つの時刻の, 数値の列の表とし
-# て読む. 点群や文も見て動く課題は, 例の式を大きく書き替えることになるので入
+# の MOTION_DRAFTS のキー) ごとの, 部品の値. needs はどれも選んでいるときだけ
+# 合う値で, 先に合ったものを使う. 記録は 1 行が 1 つの時刻の, 数値の列の表とし
+# て読む. 点群や文も見て動く課題は例の式を大きく書き替えることになるので入
 # れない
 RECORDS = ("trajectory", "table", "series")
 MOTION_FORMS = {
@@ -380,8 +380,8 @@ DERIVED_BESIDE_SCENE = ("solution", "system", "foundation")
 # たときの成功は分からないため)
 IMITATION_NAME = "実演をまねる"
 IMITATION_CAUTION = (
-    "学ぶのは、実演の行動をまねることだけです。実演に無い状況での動きと、"
-    "動かしたときに課題が成功するかは、評価の値からは分かりません。実機か"
+    "学ぶのは実演の行動をまねることだけです。実演に無い状況での動きと、"
+    "動かしたときに課題が成功するかは評価の値からは分かりません。実機か"
     "シミュレータで動かして確認してください。"
 )
 
@@ -389,17 +389,17 @@ IMITATION_CAUTION = (
 # テンプレートの型 (SKELETON_TYPES), role は役割. shapes は出すものの形から出力の
 # 形, clues は手がかりから正解の出どころ. kind は正解の種類 (問わない役割は
 # None). answers は役割のほかに決まる答え. also は自動では入れないが選べる
-# 答え (無い行もある). traits はテンプレートが受け持つ条件. needs は, 入力データに無いと学習
-# できないもの (無い行もある). labels は, 選択肢の言葉がテンプレートの中身と違うとき
+# 答え (無い行もある). traits はテンプレートが受け持つ条件. needs は入力データに無いと学習
+# できないもの (無い行もある). labels は選択肢の言葉がテンプレートの中身と違うとき
 # に, 代わりに画面に出す言葉 (問いの項目の名前と値から. 無い行もある).
-# derived は, 学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
+# derived は学習のコードが作るモデルを使って, 自分で求めるか用意すれば残せる
 # もの (keeps とは重ねない. 無い行もある. 上の DERIVED).
-# caution は, そのテンプレートを使うときに必ず伝える注意 (無い行もある). along は,
+# caution はそのテンプレートを使うときに必ず伝える注意 (無い行もある). along は,
 # clues の 1 つが合うときに, 一緒に選んでもよい手がかり (無い行もある).
-# added は, materials の 1 つを読み込んだデータの 1 件に足せる入力データ (無い行も
+# added は materials の 1 つを読み込んだデータの 1 件に足せる入力データ (無い行も
 # ある. materials のどれも選んでいない課題では使わない).
 # 1 つのテンプレートが, 組み合わせによって受けるものを変えるときは行を分ける.
-# 成果物の「モデル」は, どのテンプレートも学習したモデルを残すので, 表に
+# 成果物の「モデル」はどのテンプレートも学習したモデルを残すので, 表に
 # 書かずに全ての行で受ける (下の TEMPLATES)
 ROWS = (
     {"skeleton": "column", "role": "predict", "kind": "column",
@@ -410,7 +410,7 @@ ROWS = (
      "clues": {"labels": "column", "simulation": "process"},
      "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
      "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
-    # 先の値の予測は, 記録そのものが正解になる. 当てるのは記録の先の値なので,
+    # 先の値の予測は記録そのものが正解になる. 当てるのは記録の先の値なので,
     # 記録の元になった状態 (雑音の無い信号など) を求めるのには使えない
     {"skeleton": "column", "role": "predict", "kind": "column",
      "keeps": ("answers",), "materials": ("series",),
@@ -419,7 +419,7 @@ ROWS = (
      "clues": {"self": "column", "labels": "column"},
      "answers": {}, "derived": DERIVED_BESIDE_SCENE,
      "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
-    # 読み込むデータの中身は 1 種類なので, 入力データごとに行を分ける. 点群は, 1 件
+    # 読み込むデータの中身は 1 種類なので, 入力データごとに行を分ける. 点群は 1 件
     # ごとの表の列を持たないので, 入力データを足せない
     *({"skeleton": "column", "role": "predict", "kind": "column",
        "keeps": ("answers",), "materials": (material,),
@@ -490,7 +490,7 @@ ROWS = (
     # 決まった形の数値の配列から, 正解の配列を当てる. 計算の結果をまねる
     # 代理モデルは「後の開発で使うもの」でも選ぶ. 正解が 1 つに決まらない
     # 生成物は受けない (差の 2 乗で学ぶと, ありえる答えの平均になるため).
-    # 時系列や波形は, 決まった長さの 1 次元の配列として受ける. 入力データの表は
+    # 時系列や波形は決まった長さの 1 次元の配列として受ける. 入力データの表は
     # 受けない (CSV の表は配列の読み込みで読めず, 列ごとに単位の違う値を
     # 1 つの平均と標準偏差で標準化すると, 数の小さい列が消えるため)
     *({"skeleton": "assembly", "role": "predict", "kind": "array",
@@ -553,7 +553,7 @@ ROWS = (
      "also": {"collect": ("simulator", "online")},
      "traits": ("streaming",)},
     # 実演の行動を, 1 時刻ごとの正解の列として当てる (behavior cloning). 先の
-    # 何歩かの行動も, 複数の正解の列として一度に出す. 値やクラスは, 好みの点数
+    # 何歩かの行動も, 複数の正解の列として一度に出す. 値やクラスは好みの点数
     # や, 行動でない正解のこともあるので, 方策を残し, 実演から学ぶときだけ
     # 合う (needs と, 一緒に選んでもよいだけの「正解がある」で分ける)
     *({"skeleton": "column", "role": "predict", "kind": "column",
@@ -714,9 +714,9 @@ def matched_values(template: dict, axis: str, answer: object) -> list[str]:
     ----------
     matched: list[str]
         テンプレートの表にある値 (入力データは, 読み込むデータに当たる値があれば, 1 件に
-        足せる値も. 手がかりは, 合う値があれば, 一緒に選んでもよい値も)
+        足せる値も. 手がかりは合う値があれば, 一緒に選んでもよい値も)
     """
-    # 自分の言葉の答えは, テンプレートの表に無いとみなす
+    # 自分の言葉の答えはテンプレートの表に無いとみなす
     known = known_values(axis, answer)
     matched = [value for value in known if value in template[axis]]
     if matched and axis in BESIDE:
@@ -1045,7 +1045,7 @@ def exact_templates(answers: dict) -> list[dict]:
     templates: list[dict]
         テンプレートの行の並び (TEMPLATES の順. 何も答えていなければ全て). 成果物まで合うテンプレートが無ければ,
         成果物だけが違うテンプレート
-        (WIDER_TEMPLATES の行). 要るものが答えに無いテンプレートは, 学習できないので
+        (WIDER_TEMPLATES の行). 要るものが答えに無いテンプレートは学習できないので
         入れない
     """
     # 使わない答えも足りないものも無いテンプレートだけ
@@ -1405,7 +1405,7 @@ def misfit_text(
     rows = role_rows(role, autonomous)
     misses = [missed_axes(template, answers) for template in rows]
     if not misses:
-        text = f"「{ROLE_NAMES.get(role, role)}」のテンプレートは、まだありません。"
+        text = f"「{ROLE_NAMES.get(role, role)}」のテンプレートはまだありません。"
         return text
     fewest = min(map(len, misses))
     closest = [row for row, missed in zip(rows, misses)
@@ -1417,7 +1417,7 @@ def misfit_text(
     joint = "という答え" if all(missed == least[0] for missed in least) else (
         "という答えの組み合わせ"
     )
-    text = (f"「{role_label(role, closest)}」のテンプレートは、{unused_text(left)}"
+    text = (f"「{role_label(role, closest)}」のテンプレートは{unused_text(left)}"
             f"{joint}に合いません。")
 
     # 合わない答えとは別の, 足りないものの文

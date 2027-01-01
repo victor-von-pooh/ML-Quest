@@ -105,10 +105,10 @@ READINGS = [
 ]
 
 # 解約した会員の 1 と, しなかった会員の 2 にかける手順. ML-EDA の手順のうち,
-# 目的の列を消すもの (one_hot, drop_columns, datetime_parts) は, かけると
+# 目的の列を消すもの (one_hot, drop_columns, datetime_parts) はかけると
 # データセットを作れない. 時刻の列が要る日付の抜けを埋める手順と, 行の値が
 # 先の行の値になる手順 (lead) と, 標準化より前にしか置けない, 前後の行の値を並
-# べる手順は, 下の test_untouched_steps で確かめる
+# べる手順は下の test_untouched_steps で確かめる
 NUMBER_STEPS = {
     "無し": [], "番号": [ENCODE], "番号を 2 回": [ENCODE, ENCODE],
     "番号と小数": [ENCODE, step("cast", to="float")],
@@ -181,7 +181,7 @@ def labeled_problem(
     problem: dict
         データを入れた問題の設定
     """
-    # 防げる損の列は, 損得を列の名前で書く問題で使う. 番号の形の文字は, CSV
+    # 防げる損の列は損得を列の名前で書く問題で使う. 番号の形の文字は CSV
     # では数になるので parquet に書く
     pd = pytest.importorskip("pandas")
     path = write_members(root, called=True)
@@ -272,7 +272,7 @@ def test_positive_is_written_value(
     run = train_project(problem, project, 0.25, ["trainer.epochs=2"],
                         steps=steps)
 
-    # 正解が陽性クラスかは, クラスの番号でなく問い合わせの回数 (4 回
+    # 正解が陽性クラスかはクラスの番号でなく問い合わせの回数 (4 回
     # 以上なら解約) で決める
     dataset = load_dataset(project / "outputs" / "dataset")
     x, _ = dataset.tensors("test")
@@ -297,7 +297,7 @@ def test_positive_is_written_value(
         "threshold": 0.3125,
     }
 
-    # いつも連絡する相手の得は, 当たりの行の数で決まる. 今のやり方は, 電話
+    # いつも連絡する相手の得は当たりの行の数で決まる. 今のやり方は, 電話
     # した会員 (問い合わせが 3 回以上) を陽性クラスに回したとみなす
     rows = read_table(run, "decision_test")
     assert rows[0]["trivial_value"] == pytest.approx(
@@ -361,7 +361,7 @@ def test_column_costs_use_written_value(tmp_path: Path) -> None:
     run = train_project(problem, project, 0.25, ["trainer.epochs=2"],
                         steps=(ENCODE,))
 
-    # いつも連絡する相手の損は, 解約しなかった会員 (値の 2, 番号の 1) の数
+    # いつも連絡する相手の損は解約しなかった会員 (値の 2, 番号の 1) の数
     # だけの空振り. 損得の列の値は全ての行で読める
     dataset = load_dataset(project / "outputs" / "dataset")
     _, y = dataset.tensors("test")
@@ -511,7 +511,7 @@ VALUE_CASES = {
     ], {"1": None, "2": None}),
     "3 種類と同じ数の条件": ((1, 2, 3), [condition(1)],
                              {"1": "1", "2": None}),
-    # 欠損の行は, 前処理の前に除かれる
+    # 欠損の行は前処理の前に除かれる
     "欠損": ((1, 2, None), [step("cast", to="int"), condition(2)],
              {"1": "0", "2": "1"}),
     "欠損を埋める": ((1, 2, None), [
@@ -870,7 +870,7 @@ BY_NAME = ("データの分析の段階で, 条件に合う行の値と合わな
 EXPORT = "学習のプロジェクトを書き出し直してください"
 READ_BOTH = ("が, データの目的変数 churned に書いてある値なのか, 前処理の"
              "「条件で列を作る」で付けた値なのかを決められません. ")
-MERGED = ("は, 前処理の「条件で列を作る」で, ほかの値と同じクラスになって"
+MERGED = ("は前処理の「条件で列を作る」で, ほかの値と同じクラスになって"
           "います. ")
 CHANGED = ("が, どのクラスになったかを決められません. 前処理の「{}」が, 目的"
            "変数 churned の値を作り替えています. データの分析の段階で, 「{}」")
@@ -907,7 +907,7 @@ REASONS = [
      f"に直し, {EXPORT}"),
     ("合う行が無い条件", "要る", f"{ABSENT}問題の設定の陽性クラスを, 元の"
      f"値が 1, 2 の行を当たりにするなら「不要」に直し, {EXPORT}"),
-    # 勧めるのは, ほかの値の混ざらないクラスになった値だけ
+    # 勧めるのはほかの値の混ざらないクラスになった値だけ
     ("まとめた切り詰め", "35", f"{ABSENT}問題の設定の陽性クラスを, 選べる"
      f"値 (9) に直し, {EXPORT}"),
     # 選んだ値と違うクラスの値は勧めない

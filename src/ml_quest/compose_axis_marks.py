@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 長さ 1 の軸を足す書き方を読む部分. NumPy と PyTorch の
-# x[:, None], x[np.newaxis], unsqueeze(x, 1) は, どれも stack(x, dim=1) と同じ計算
+# x[:, None], x[np.newaxis], unsqueeze(x, 1) はどれも stack(x, dim=1) と同じ計算
 import ast
 import re
 from typing import Callable, Iterator, Optional
@@ -51,7 +51,7 @@ def spelled_marks(text: str, lined: Optional[Lined] = None) -> str:
         if part is None:
             return text
 
-        # 構文木の位置は, 文字でなく UTF-8 のバイトで数えた数
+        # 構文木の位置は文字でなく UTF-8 のバイトで数えた数
         whole = source.encode()
         inner = whole[node.col_offset:whole.index(
             b"[", value.end_col_offset
@@ -122,7 +122,7 @@ def called_place(node: ast.Call) -> Optional[tuple[ast.expr, int]]:
         軸を足す値と, 足す軸の番号 (軸を足す呼び出しでないか, 番号が数でなければ
         None)
     """
-    # torch.unsqueeze(x, 1) の torch と np は, 値でなく道具の名前
+    # torch.unsqueeze(x, 1) の torch と np は値でなく道具の名前
     owner = node.func.value if isinstance(node.func, ast.Attribute) else None
     packed = isinstance(owner, ast.Name) and owner.id in (
         "np", "numpy", "jnp", "torch"
@@ -211,14 +211,14 @@ def marked_place(node: ast.Subscript) -> Optional[tuple[int, str]]:
     dotted = [index for index, piece in enumerate(pieces)
               if isinstance(piece, ast.Constant) and piece.value is Ellipsis]
 
-    # 「...」の後ろの印は, 後ろから数える. 後ろの印から足すと, 前の印の番号が,
+    # 「...」の後ろの印は後ろから数える. 後ろの印から足すと, 前の印の番号が,
     # 足した軸も数えた番号になる
     last = marks[-1]
     behind = bool(dotted) and dotted[0] < last
     counted = pieces[last + 1:] if behind else pieces[:last]
     rest = [piece for index, piece in enumerate(pieces) if index != last]
 
-    # 番号と今の回数で選んだ軸は無くなる. ほかの名前で選んだ所は, 軸が残るかを言
+    # 番号と今の回数で選んだ軸は無くなる. ほかの名前で選んだ所は軸が残るかを言
     # い切れない
     chosen = [piece for piece in pieces if numbered(piece) is not None
               or isinstance(piece, ast.Name) and piece.id == STEP]

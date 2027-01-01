@@ -86,7 +86,7 @@ def test_single_marks_are_found(make: Callable, count: int) -> None:
 ], ids=["2 つ選ぶ", "平均だけが合う", "選ばない所がある", "種類が多い", "面"])
 def test_other_marks_are_not_single(make: Callable) -> None:
     """
-    2 つ以上を選べる印や, 選ばない所のある印は, 今までと同じ 0 と 1 の番号とみなす
+    2 つ以上を選べる印や, 選ばない所のある印は今までと同じ 0 と 1 の番号とみなす
     """
     record = seen([make(mark) for mark in MARKS])
     assert record == {"count": 2, "guess": CLASSES}
@@ -102,7 +102,7 @@ def test_unknown_marks_are_not_single() -> None:
 
 def test_padded_row_is_a_series() -> None:
     """
-    長さをそろえた 1 列は, 種類でなく時刻の順なので, 0 と 1 の番号とみなす
+    長さをそろえた 1 列は種類でなく時刻の順なので, 0 と 1 の番号とみなす
     """
     items = [mark[None] for mark in MARKS]
     assert "marks" not in seen(items, padded={"axis": 1, "column": "length"})

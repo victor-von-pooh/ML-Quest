@@ -334,7 +334,7 @@ def test_bundle_without_evaluations(
         assert all("FileNotFoundError" in row["reason"] for row in rows)
         assert all(row["next"].endswith("確かめてください。") for row in rows)
 
-        # 残った評価の値は, 全てそろったときと同じ
+        # 残った評価の値は全てそろったときと同じ
         for name, table in tables.items():
             if name.startswith(("trivial_", "decision_")):
                 assert all(row in whole[name] for row in table), case

@@ -323,7 +323,7 @@ def test_group_handoff() -> None:
     assert handoff(answer(problem, f"{PART}.group.k", 4.0))["group"]["k"] == 4
 
     # 他の役割では None. 古い問題の設定に残った選べない作り方 (学習済みの
-    # モデルをそのまま) は, 作り方を選び直すまで渡さない
+    # モデルをそのまま) は作り方を選び直すまで渡さない
     assert handoff(example_problem("総菜を作る量"))["group"] is None
     old = group_problem()
     old["ml"]["parts"][0]["method"] = "pretrained"
@@ -758,7 +758,7 @@ def test_group_training(tmp_path: Path) -> None:
     assert row["ari_min"] <= row["ari"] <= 1
     assert row["ari_baseline"] > 0.9
 
-    # 結果の良し悪しは, この差の表で判定する. 見出しは最も悪い指標の判定
+    # 結果の良し悪しはこの差の表で判定する. 見出しは最も悪い指標の判定
     # (評価のタブは列ごとに良い・悪いを色分けし, 文は指標ごとに出す)
     tones = []
     for name in ("ari", "ari_min", "silhouette"):
@@ -809,7 +809,7 @@ def test_group_training(tmp_path: Path) -> None:
     else:
         assert task.get("target") is None
 
-    # 群の要約の行は, ML-EDA の群の要約 (割り当てた群を labels で渡す) の
+    # 群の要約の行は ML-EDA の群の要約 (割り当てた群を labels で渡す) の
     # 行と, 安定性の他は同じ鍵, 順, 値
     from ml_eda import describe_groups
     described = describe_groups(
@@ -911,7 +911,7 @@ def check_bundle(run: Path, dataset: Path) -> None:
     assert group["columns"] == ["spend", "visits", "region"]
     assert group["check"] == {"rows": 240, "agreement": 1.0}
 
-    # 推論パッケージの群は, 実験の割り当てと同じで, 群の要約も同じ
+    # 推論パッケージの群は実験の割り当てと同じで, 群の要約も同じ
     with open(run / "group_assignments.csv", encoding="utf-8",
               newline="") as file:
         assigned = {row["customer"]: int(row["group"])

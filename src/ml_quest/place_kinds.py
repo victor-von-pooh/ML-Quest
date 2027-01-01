@@ -18,7 +18,7 @@ from ml_quest.compose_names import TARGET_NAME
 CLASSES, AMOUNTS = "classes", "amounts"
 
 # 種類の番号とみなす値の数の上限 (文字の列を番号にするときと同じ. 明るさの 0 から 255
-# は, 名前によらず入らない)
+# は名前によらず入らない)
 MOST_KINDS = 50
 
 # 境目や, 何か分からない所のように, 種類を付けない所に付ける番号. 写真では 1 バイトの
@@ -75,7 +75,7 @@ def target_integers(data: Any, trait: Mapping) -> Optional[dict]:
     record: Optional[dict]
         count (最大の値に 1 を足した数) と guess (CLASSES か AMOUNTS) と, 1 から始ま
         れば first (1) と, 数えない所の番号とみなすものがあれば blank (BLANKS の 1
-        つ. count に入れない. UNKNOWN は, 種類の番号のときだけ数えない所とみなす).
+        つ. count に入れない. UNKNOWN は種類の番号のときだけ数えない所とみなす).
         選んだ種類の所だけを 1 にした並びなら, marks (True) と, count に種類の数. 値
         が 0 か 1 から始まる整数でないか, 1 つだけか, MOST_KINDS より多ければ None
     """
@@ -406,7 +406,7 @@ def is_running(values: pd.Series, count: int) -> bool:
     """
     整数の値が, 種類に順に付けた番号に見えるかを返す関数
 
-    0 から順に抜けなく付いていて, どの番号も何件もあるのは, 種類の番号であることがほ
+    0 から順に抜けなく付いていて, どの番号も何件もあるのは種類の番号であることがほ
     とんどになる. 数の差を小さくする例から始めると, 番号どうしの差を学んでいることに
     気付けないので, 個数がたまたまこの形になることより, こちらを先に防ぐ
 

@@ -32,7 +32,7 @@ def field_draft(runs: Runs) -> dict[str, str]:
     """
     array, run = runs
     draft = {
-        "names": f"""# 入れた配列に合わせてあります。F は、次の時刻までの変化を出す\
+        "names": f"""# 入れた配列に合わせてあります。F は次の時刻までの変化を出す\
 モデルです
 次の場: {array} の次の行, {run} ごと
 F: モデル {array} -> {array} と同じ

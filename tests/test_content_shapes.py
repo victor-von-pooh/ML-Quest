@@ -146,7 +146,7 @@ def write_waves(path: Path, target: bool = False) -> Path:
     (read("audio", {"channels": [2, 2], "frames": [400, 400]}),
      {"audio": {"shape": [2, 400]}}),
     (read("pointcloud", {"points": [30, 30]}), {"points": {"shape": [30, 3]}}),
-    # 正解の配列は, あるときだけ. 組になるときは, 元の名前も残す
+    # 正解の配列はあるときだけ. 組になるときは, 元の名前も残す
     (read("array", arrays={
         "input": {"name": "x", "shape": [1, 32], "dtype": "complex64"},
         "target": {"name": "y", "shape": [2, 8]}
@@ -189,7 +189,7 @@ def test_shapes_by_kind(data: Any, expected: Optional[dict]) -> None:
 @pytest.mark.parametrize("name", ["gray", "color", "waves"])
 def test_shapes_match_dataset(tmp_path: Path, name: str) -> None:
     """
-    データを入れたときに残す形は, 書き出したデータセットから学習のコードに届く
+    データを入れたときに残す形は書き出したデータセットから学習のコードに届く
     形と同じ
     """
     eda = pytest.importorskip("ml_eda")
@@ -300,7 +300,7 @@ F: モデル -> 4
 ])
 def test_unfit_tells_both_ways(names: str, terms: str, words: list) -> None:
     """
-    今の形と合わない所は, 何が合わないか, 形を変えて合わせる場合, 式を直す場合
+    今の形と合わない所は何が合わないか, 形を変えて合わせる場合, 式を直す場合
     の順に伝える. 直し方を先に言ってから「このままで構いません」とは続けない
     """
     reading = read_compose(names, terms, None, {"image": [3, 8, 8]})
@@ -316,7 +316,7 @@ def test_unfit_tells_both_ways(names: str, terms: str, words: list) -> None:
     ("s = array[:, 0]\nG: モデル 16 -> 1", "差: mean(G(s)^2)",
      "渡している値 s の 1 件の大きさは 32 です。"),
     ("G: モデル array -> 1 x 16", "差: mse(G(array), array)",
-     "G(array) (件数 x 1 x 16) と array (件数 x 1 x 32) は、大きさが違う"),
+     "G(array) (件数 x 1 x 16) と array (件数 x 1 x 32) は大きさが違う"),
     ("w: 求める 3 x 3", "差: mean((poses @ w)^2)",
      "左の最後の 4 と、右の行の数 3 が違います。")
 ])
@@ -334,7 +334,7 @@ def test_array_misfits_stop(names: str, terms: str, words: str) -> None:
 
 def test_empty_selection_is_told() -> None:
     """
-    範囲で選んだ所が空になる式は, 選べる番号を伝える. 配列では直す所にし, 画
+    範囲で選んだ所が空になる式は選べる番号を伝える. 配列では直す所にし, 画
     像では, 形を変えて合わせる場合の書き方も伝える. 大きさを 0 とは決めない
     """
     names = "上 = {}[:, 6:12]\nG: モデル 上 -> 上 と同じ"
@@ -416,7 +416,7 @@ def test_missing_axis_stops(uses: Optional[str]) -> None:
 ])
 def test_value_per_photo_stops(formula: str, fixed: str) -> None:
     """
-    1 枚に 1 つの値を, 軸を足さずに画像と計算する式は, 画像の大きさを変えても直ら
+    1 枚に 1 つの値を, 軸を足さずに画像と計算する式は画像の大きさを変えても直ら
     ないので, 直す所として伝える. 伝えた書き方にすると通る
     """
     names = "C: モデル image -> 1\n差 = "
@@ -512,7 +512,7 @@ def test_uneven_pairs_are_told() -> None:
 
 def test_uneven_step_names_match() -> None:
     """
-    そろえる手順の名前は, ML-EDA の画面の名前と同じ (ML-EDA を入れた環境で確か
+    そろえる手順の名前は ML-EDA の画面の名前と同じ (ML-EDA を入れた環境で確か
     める)
     """
     names = pytest.importorskip("ml_eda.names")

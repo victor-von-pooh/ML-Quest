@@ -590,7 +590,7 @@ def test_table_training(tmp_path: Path) -> None:
     assert info["procedure"]["steps"] == 5
     assert info["procedure"]["options"]["train_steps"] == 50
 
-    # 推論パッケージの表は, 同じ種の見本の表とほぼ同じ
+    # 推論パッケージの表は同じ種の見本の表とほぼ同じ
     frame = predict(load_bundle(bundle_dir), {"count": 100, "seed": 0})
     assert list(frame.columns) == ["sample", "seed", "status", "reason",
                                    *COLUMNS]

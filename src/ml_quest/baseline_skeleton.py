@@ -27,7 +27,7 @@ DEFAULT_NAME = "今のやり方"
 ALIGN = '''
 
 # プロジェクトにコピーした元のデータと読み方, 目的の列. データセットの行が
-# 元のデータの何行目かは, 書き出したときと同じ手順をかけ直して求める
+# 元のデータの何行目かは書き出したときと同じ手順をかけ直して求める
 DATA_FILE = PROJECT_DIR / $data_file
 LOADER = $loader
 OPTIONS = $options
@@ -50,10 +50,10 @@ REWRITE = ("学習のプロジェクトとデータセットの両方を書き�
            "学習し直してください。")
 
 # 元のデータが同じでも合わないときの訳と, 次にすること. 同じ手順でも, 分割の
-# 分け方や列の並びは, 使うライブラリのバージョンで変わることがある
+# 分け方や列の並びは使うライブラリのバージョンで変わることがある
 OTHER_VERSION = ("データを変えていなければ、書き出したときと今とで、pandas か "
                  "ML-EDA のバージョンが違うためです。")
-SAME_VERSION = ("pandas と ML-EDA は、書き出すときと学習するときで同じ"
+SAME_VERSION = ("pandas と ML-EDA は書き出すときと学習するときで同じ"
                 "バージョンにしてください。")
 
 
@@ -116,7 +116,7 @@ def same_values(made: pd.Series, saved: pd.Series) -> bool:
         close |= np.isnan(left) & np.isnan(right)
         return bool(close.all())
 
-    # 日時と文字は, 欠損の場所と値がそのまま同じこと
+    # 日時と文字は欠損の場所と値がそのまま同じこと
     known = made.notna().to_numpy()
     if (known != saved.notna().to_numpy()).any():
         return False
@@ -309,7 +309,7 @@ def is_mixed(
     """
     元のデータの列が, 行の集計でまとめる行の中で違う値を持つかを見る関数
 
-    集計する列に無い列は, まとめた行の最初の値になるので, 値が違えば
+    集計する列に無い列はまとめた行の最初の値になるので, 値が違えば
     まとめた行の値が決まらない
 
     Parameters
@@ -352,7 +352,7 @@ def filled_rows(
     記録の無い日の 0 埋めで足した行のうち, 列の値が分からない行を見分ける
     関数
 
-    0 で埋める列に無い列は, 足した行で前の日の値になるので, その行の
+    0 で埋める列に無い列は足した行で前の日の値になるので, その行の
     値として使えない
 
     Parameters
@@ -525,7 +525,7 @@ def lead_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
     rows: pd.DataFrame
         残った行の表 (行の名前は frame のまま)
     """
-    # 目的の値の欠けた行は, 手順より前に除かれる (1〜N 期先の全ての列は元の
+    # 目的の値の欠けた行は手順より前に除かれる (1〜N 期先の全ての列は元の
     # データに無いので, 元の目的の列で見る)
     names = [name for name in TARGETS if name in frame] or [TARGET]
     rows = frame[frame[names].notna().all(axis=1)]
@@ -564,7 +564,7 @@ def answer_rows(dataset: Dataset, frame: pd.DataFrame) -> pd.DataFrame:
                                index=frame.index)
         return answers
 
-    # 正解の代わりに, 行の位置を先へずらす. 1〜N 期先の全ては, k 番目の
+    # 正解の代わりに, 行の位置を先へずらす. 1〜N 期先の全ては k 番目の
     # 列が k 期先
     rows = lead_rows(dataset, frame)
     rows = rows.assign(__row__=rows.index)
@@ -876,7 +876,7 @@ def compare_baseline(
                "left_out": left_out[split],
                **scores(dataset, split, keep, output, base, center,
                         scale)}
-        rest = (f"残りは、{left_out[split]}です。" if left_out[split] else "")
+        rest = (f"残りは{left_out[split]}です。" if left_out[split] else "")
         save_evaluation(
             experiment, f"$prefix{split}", row, split=split,
             baseline=BASELINE_NAME, better=BETTER,
@@ -943,7 +943,7 @@ def current_values(
     values: pd.DataFrame
         正解の列ごとの今のやり方の値 (前の期の値が無い行は欠損)
     """
-    # 列は, 正解と同じ行の値. 過去の値は, 1〜N 期先の全てなら k 番目の
+    # 列は正解と同じ行の値. 過去の値は 1〜N 期先の全てなら k 番目の
     # 列を k 期先とし, まとめて予測する列はそれぞれの列で作る
     lead, values = lead_params(dataset), {}
     for shift, name in enumerate(answers, start=1):
@@ -981,7 +981,7 @@ def past_values(
         今のやり方の値 (前の期の値が無い行は欠損)
     """
     # ML-EDA の過去の値の手順を時刻でずらす扱い (休みで日が飛んでも暦の
-    # k 期前. 系列ごと). k 期前は, 答えの時刻の k 期前が決める時点より後
+    # k 期前. 系列ごと). k 期前は答えの時刻の k 期前が決める時点より後
     # なら, 決める時点の値をそのまま答える (k 期前がまだ分からないため).
     # 平均は決める時点で求めた値
     k = int(CURRENT["periods"])
@@ -1011,7 +1011,7 @@ def lossy_steps(
     目的変数の値を, 元に戻せない値に変えた手順の名前を返す関数
 
     行を絞る手順や型の変換のように, 目的変数にかかっていても値の変わらない
-    手順は, 外しても比べられるようにならないので入れない
+    手順は外しても比べられるようにならないので入れない
 
     Parameters
     ----------

@@ -156,7 +156,7 @@ def test_rule_alone_is_not_good(
     tmp_path: Path, monkeypatch: Any, form: str, learns: bool
 ) -> None:
     """
-    何も学べていないモデルは, 行ごとの損得に合わせて行動を変えるだけでは緑に
+    何も学べていないモデルは行ごとの損得に合わせて行動を変えるだけでは緑に
     ならず, 学べたモデルは緑になることを確かめる関数
 
     Parameters

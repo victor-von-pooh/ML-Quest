@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 学習でも使う乱数から作る値を, 学習した後は好きな数だけ作
-# れる式にする部分. 学習の間の z = normal(件数, 8) は, 渡したデータの件数だけ引く.
+# れる式にする部分. 学習の間の z = normal(件数, 8) は渡したデータの件数だけ引く.
 # 使う値の式には, 作る数を使うときに決められるように, 件数のまま書く
 import ast
 import copy
@@ -49,7 +49,7 @@ def drawn_uses(
             item["formula"], reading.models, mixed=True
         )))
 
-        # データも使う値は, 渡したデータの件数だけ作る. 1 つの乱数を 2 か所に書くと,
+        # データも使う値は渡したデータの件数だけ作る. 1 つの乱数を 2 か所に書くと,
         # 別の乱数を引くことになる
         if opened.drawn and opened.fits and not (
             used_names(tree, book) & given
@@ -128,7 +128,7 @@ class Opened(ast.NodeTransformer):
         if not used_names(node, self.book) & {*self.rows}:
             return node
 
-        # 繰り返しは, 式の中に書けない
+        # 繰り返しは式の中に書けない
         if name not in self.reading.values:
             self.fits = False
             return node

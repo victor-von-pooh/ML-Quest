@@ -223,7 +223,7 @@ def test_words_name_the_cloud(tmp_path: Path) -> None:
     told = next_steps(problem)[0]["text"]
     assert "組にした点群 cloud を足してください。" in told
     for text in (told, notes_of(problem)):
-        assert (f"組にした点群 cloud は、「点の数の統一」で {EVEN} 点にそろえま"
+        assert (f"組にした点群 cloud は「点の数の統一」で {EVEN} 点にそろえま"
                 "す。") in text
         assert "点の数が件ごとに違うので、ほとんどの件で" in text
         assert "細かい形まで比べる課題なら、点の数を大きくしてください。" in text
@@ -279,7 +279,7 @@ def test_written_counts_are_followed(
 ) -> None:
     """
     モデルの行に点の数を書き, その数でないと式に合わなければ, 手順もその数にする.
-    点群を受け取るモデルと, 出した点を近さで比べるモデルは, 順番の無い点の集まりとし
+    点群を受け取るモデルと, 出した点を近さで比べるモデルは順番の無い点の集まりとし
     て扱う
     """
     source = write_solids(tmp_path / "data", counts=COUNTS)
@@ -348,7 +348,7 @@ def test_other_answers_get_no_draft(tmp_path: Path) -> None:
 def test_support_leads_to_the_draft(tmp_path: Path) -> None:
     """
     役割を選ぶ前は式の例の選び方を, 選んだ後はデータの置き方を, データを入れた後は例を
-    入れたことを伝える. 例に手を入れた後は, 例の話をしない
+    入れたことを伝える. 例に手を入れた後は例の話をしない
     """
     before = form_support(asked(role=None))["next"]
     assert before[0].endswith("画像から点群を作る式の例が入ります。")

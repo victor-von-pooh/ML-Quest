@@ -11,7 +11,7 @@ from ml_quest.formula_syntax import CONSTANTS, clean_text
 if TYPE_CHECKING:
     from ml_quest.compose_lines import Reading
 
-# 数だけの計算に使える記号と関数. 整数だけの計算の答えは, Python と同じく整数になる
+# 数だけの計算に使える記号と関数. 整数だけの計算の答えは Python と同じく整数になる
 OPERATORS: dict[type, Callable] = {
     **ARITHMETIC, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod
 }

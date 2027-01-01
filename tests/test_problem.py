@@ -273,7 +273,7 @@ def test_check_finds_inconsistencies() -> None:
     missing = levels(new_problem("空"))["error"]
     assert "issue.pain" in missing and "ml.use" in missing
 
-    # 何を決めるかは, 機械学習を使うかより先に, 使わない場合も問う
+    # 何を決めるかは機械学習を使うかより先に, 使わない場合も問う
     order = [question["id"] for question in QUESTIONS]
     assert order.index("action.what") < order.index("ml.use")
     assert order.index("action.when") < order.index("ml.parts.0.what")
@@ -351,7 +351,7 @@ def test_handoff_current() -> None:
     weekly = answer(sozai, "action.current", {"type": "lag", "periods": 7})
     assert "current" not in handoff(weekly)["inference"]["decision"]
 
-    # 量の型は, 今ある量が無いときだけ (置いた量と足した量の違い)
+    # 量の型は今ある量が無いときだけ (置いた量と足した量の違い)
     sozai = answer(sozai, "information.columns",
                    get_value(sozai, "information.columns") + ["made"])
     placed = answer(sozai, "action.current",
@@ -726,7 +726,7 @@ def test_known_without_roles() -> None:
     only_time = answer(problem, "information.known", ["date"])
     assert "information.known" not in levels(only_time)["info"]
 
-    # まとめて予測する列は, 使う列にも使わない列にも入れなくてよい
+    # まとめて予測する列は使う列にも使わない列にも入れなくてよい
     extra = answer(problem, "ml.parts.0.target.extra",
                    ["temperature_forecast"])
     warnings = [item["message"] for item in check(extra)

@@ -1,5 +1,5 @@
 # 役割「式で組み立てる」の, 学習の後に使う値の行のうち, 音として聞くもの. ML-Found
-# は, サンプリング周波数の分かる音のデータと同じ長さの値を, 波形のほかに WAV でも残
+# はサンプリング周波数の分かる音のデータと同じ長さの値を, 波形のほかに WAV でも残
 # す. ここでは, 横に並べて聞く音を決め, 周波数を調べる学習のコードを書く
 import ast
 from typing import Container, Mapping, Optional
@@ -24,7 +24,7 @@ LEAST_SAMPLES, MOST_CHANNELS = 16, 8
 class Contents:
     # 途中の量の名前ごとに, 中身を表す番号を 1 度だけ求めて覚える部分. 名前で書い
     # ても式で書いても, 計算するものが同じなら番号も同じになる. 名前を式に替えた木
-    # は, 前の値を 2 回使う行が続くと 1 行ごとに 2 倍になるので作らない
+    # は前の値を 2 回使う行が続くと 1 行ごとに 2 倍になるので作らない
     def __init__(self, reading: Reading):
         super(Contents, self).__init__()
 
@@ -32,7 +32,7 @@ class Contents:
         self.numbers: dict[ast.AST, int] = {}
         self.known: dict[tuple, int] = {}
 
-        # 途中の量の式と, 名前ごとの番号 (行は, 使う行より先に書いてある)
+        # 途中の量の式と, 名前ごとの番号 (行は使う行より先に書いてある)
         self.rows = {
             name: parse_formula(text, reading.models, True)
             for name, text in reading.values.items()
@@ -173,7 +173,7 @@ def add_beside(
     音になる値の横に, もとの音と, 近づけた相手の音を並べる関数
 
     聞き比べる相手が無いと, 音の良し悪しが分からない. 並べる値を書いた行と, 音に
-    ならない値は, 書いたままにする
+    ならない値は書いたままにする
 
     Parameters
     ----------
@@ -278,8 +278,8 @@ def sound_message(
     ):
         return ""
     message = (
-        "音にできるのは、1 件が 長さ か チャンネル x 長さ の値だけです (長さは "
-        f"{LEAST_SAMPLES} 以上、チャンネルは {MOST_CHANNELS} まで)。この値は、1 "
+        "音にできるのは 1 件が 長さ か チャンネル x 長さ の値だけです (長さは "
+        f"{LEAST_SAMPLES} 以上、チャンネルは {MOST_CHANNELS} まで)。この値は 1 "
         f"件が {size_text(shape) if shape else '1 つの数'} です。"
     )
 
@@ -306,7 +306,7 @@ def sound_text(reading: Reading, sounded: bool) -> str:
                                for item in reading.uses.values()):
         return ""
     text = (
-        ". 音は, 波の図の横で聞ける. もとの音, 求めた音, 比べる音の順に, 同じ件"
+        ". 音は波の図の横で聞ける. もとの音, 求めた音, 比べる音の順に, 同じ件"
         "を並べる. 1 件の音は全て同じ倍率なので, 大きさの違いも比べられる"
     )
 
@@ -369,7 +369,7 @@ def sample_rates(cfg: Any, tensors: dict) -> dict:
     return rates
 '''
 
-# 件が画像で, 音声が組の相手のときの, 同じ働きの部分. 相手の周波数は, データセットの
+# 件が画像で, 音声が組の相手のときの, 同じ働きの部分. 相手の周波数はデータセットの
 # 説明の, 組にしたファイルの記録にある
 PARTNER_RATES_PART = '''
 

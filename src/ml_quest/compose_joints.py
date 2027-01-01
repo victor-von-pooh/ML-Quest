@@ -1,7 +1,7 @@
 # 役割「式で組み立てる」の「文」の行で, 資料と質問のように 2 つ以上の列をつない
 # で, 1 つの問いにする部分. つなぐのは学習のコードと推論パッケージで, 表の列は分
 # けたまま書き出す. つなぎ方 (前後の空白を除き, 書いた順に空の行を挟み, 空の列は
-# 飛ばす) は, ML-Inference の joined_text と同じ. 変えると, 推論で, 学習のときと
+# 飛ばす) は ML-Inference の joined_text と同じ. 変えると, 推論で, 学習のときと
 # 違う文を渡すことになる
 import json
 from typing import Any, Mapping
@@ -20,7 +20,7 @@ JOINT_LINES = """\
 
 # つなぐ列を, 番号の並びにする列と分ける行
 JOINT_USES = """
-    # つなぐ列は, つないだ後の列だけを番号の並びにする
+    # つなぐ列はつないだ後の列だけを番号の並びにする
     for columns in cfg.language.joined.values():
         uses.update({column: "part" for column in columns})"""
 

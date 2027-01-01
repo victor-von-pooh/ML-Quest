@@ -165,7 +165,7 @@ def pairs_message(shapes: Shapes, tree: ast.expr) -> str:
                     continue
                 name = written(points)
                 message = (
-                    f"dist({name}) は、2 点の組を 1 回ずつ並べた値です。点が 3 "
+                    f"dist({name}) は 2 点の組を 1 回ずつ並べた値です。点が 3 "
                     f"つなので組も 3 つになり、{written(table)} と "
                     f"{written(line)} の計算は止まりませんが、別の組の距離を使い"
                     "ます。全ての点どうしの表にするなら、"

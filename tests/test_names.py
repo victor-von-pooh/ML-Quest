@@ -105,7 +105,7 @@ def test_uplift_task_name():
 
 def test_task_choices_use_task_names():
     """
-    タスクの選択肢は, 表の名前で始まる
+    タスクの選択肢は表の名前で始まる
     """
     for item in TASKS:
         assert item["label"].startswith(f"{TASK_NAMES[item['value']]} (")
@@ -113,7 +113,7 @@ def test_task_choices_use_task_names():
 
 def test_role_choices_use_role_names():
     """
-    役割の選択肢は, 表の名前で始まり, 表のキーと選択肢の値が同じ
+    役割の選択肢は表の名前で始まり, 表のキーと選択肢の値が同じ
     """
     assert [item["value"] for item in ROLES] == list(ROLE_NAMES)
     for item in ROLES:
@@ -122,7 +122,7 @@ def test_role_choices_use_role_names():
 
 def test_output_choices_use_output_names():
     """
-    出力の形の選択肢は, 表の名前か, 表の名前の後ろに括弧で説明を添えた
+    出力の形の選択肢は表の名前か, 表の名前の後ろに括弧で説明を添えた
     文. 表のキーは選択肢の値と同じ並び (action は観測から動作を決める
     役割の形で, 方策のテンプレートが書く値でもある)
     """
@@ -187,7 +187,7 @@ def test_role_and_output_choice_texts():
 
 def test_metric_choices_use_metric_names():
     """
-    最良を選ぶ指標の選択肢は, 表の名前で始まる (分類の loss は
+    最良を選ぶ指標の選択肢は表の名前で始まる (分類の loss は
     cross-entropy を前に付ける. その他は名前を書いてもらう)
     """
     for item in METRICS:
@@ -199,7 +199,7 @@ def test_metric_choices_use_metric_names():
 
 def test_metric_titles_use_metric_names():
     """
-    問いの題で名指す指標の名前は, 表の名前と同じ
+    問いの題で名指す指標の名前は表の名前と同じ
     """
     for metric, title in QUESTIONS_MODULE.METRIC_TITLES.items():
         assert title == METRIC_NAMES[metric]
@@ -236,7 +236,7 @@ def test_skeleton_texts_use_metric_names():
 
 def test_diff_verdict_uses_metric_names():
     """
-    比べる相手との差の判定の文は, 指標を表の名前で呼ぶ (表に無い指標は
+    比べる相手との差の判定の文は指標を表の名前で呼ぶ (表に無い指標は
     列の名前のまま)
     """
     row = {"mae": 1.0, "mae_baseline": 2.0, "mae_diff": -1.0,
@@ -285,7 +285,7 @@ def test_package_exports_new_names():
 
 def test_choices_use_new_names():
     """
-    作り方, 結果の種類, 効果の決め方, 群の安定性の選択肢は, 名前の表の
+    作り方, 結果の種類, 効果の決め方, 群の安定性の選択肢は名前の表の
     名前を使う (作り方, 結果の種類, 群の安定性は名前で始め, 効果の決め方
     は括弧に名前を入れる)
     """
@@ -318,7 +318,7 @@ def test_choices_use_new_names():
 
 def test_decision_fields_use_names():
     """
-    意思決定の欄の題は, 欄の名前 (型で変わる欄は型の名前) で始める
+    意思決定の欄の題は欄の名前 (型で変わる欄は型の名前) で始める
     """
     from ml_quest.questions import DECISION_TYPES
 
@@ -335,7 +335,7 @@ def test_decision_fields_use_names():
 
 def test_decision_types_use_names():
     """
-    意思決定の型の選択肢は, 型の名前で始め, 名前の表と同じ型を並べる.
+    意思決定の型の選択肢は型の名前で始め, 名前の表と同じ型を並べる.
     ML-Inference の検索の推論パッケージの判断 (search) は名前だけを持ち,
     選択肢には無い
     """
@@ -352,7 +352,7 @@ def test_decision_types_use_names():
 
 def test_anomaly_capacity_title_uses_name():
     """
-    異常の検知の件数の上限の問いの題と, Precision@K の選択肢は, 振り分け
+    異常の検知の件数の上限の問いの題と, Precision@K の選択肢は振り分け
     の意思決定の capacity の欄の名前で呼ぶ (推論パッケージにはその欄として
     渡るため)
     """
@@ -376,7 +376,7 @@ def test_anomaly_capacity_title_uses_name():
 
 def test_decision_field_name():
     """
-    要約の文の欄の名前は, 型の名前, 効果の渡し方の名前, 欄の名前の順に
+    要約の文の欄の名前は型の名前, 効果の渡し方の名前, 欄の名前の順に
     引く
     """
     name = ml_quest.decision_field_name
@@ -442,7 +442,7 @@ def test_evaluation_kind():
 
 def test_target_error_unit():
     """
-    列ごとのずれの表の値の単位は, 目印の列から読む. 列の無い表は, データ
+    列ごとのずれの表の値の単位は目印の列から読む. 列の無い表はデータ
     セットを書き出したときの単位. 作り直した値の列が 1 つでもあれば, 表の
     全体を元の単位とは言わない
     """
@@ -462,7 +462,7 @@ def test_target_error_unit():
 
 def test_compared_column_names():
     """
-    比べる相手との差の表の列は, 指標の名前に比べる相手の値か差を添えた名前
+    比べる相手との差の表の列は指標の名前に比べる相手の値か差を添えた名前
     """
     from ml_quest import EVALUATION_COLUMN_NAMES, METRIC_NAMES
 
@@ -470,14 +470,14 @@ def test_compared_column_names():
     assert ranking["ndcg"] == METRIC_NAMES["ndcg"]
     assert ranking["ndcg_baseline"] == f"{METRIC_NAMES['ndcg']} (比べる相手の値)"
     assert ranking["ndcg_diff"] == f"{METRIC_NAMES['ndcg']} (比べる相手との差)"
-    # 括弧で終わる名前の指標は, 添える列で短い名前を使い括弧を続けない
+    # 括弧で終わる名前の指標は添える列で短い名前を使い括弧を続けない
     assert ranking["presentation_auc"] == METRIC_NAMES["presentation_auc"]
     assert ranking["presentation_auc_diff"] == "AUC (比べる相手との差)"
     assert ranking["presentation_auc_baseline"] == "AUC (比べる相手の値)"
     assert all(") (" not in name
                for names in EVALUATION_COLUMN_NAMES.values()
                for name in names.values())
-    # 今のやり方との比べは, 問題の設定で選べる全ての指標の列に名前がある
+    # 今のやり方との比べは問題の設定で選べる全ての指標の列に名前がある
     baseline = EVALUATION_COLUMN_NAMES["baseline"]
     for metric in METRIC_NAMES:
         for column in (metric, f"{metric}_baseline", f"{metric}_diff"):
@@ -685,7 +685,7 @@ def test_eda_length_step_names_match():
 def test_eda_base_step_names_match():
     """
     元にする公開のモデルに合わないレシピの直す所を伝える文の, 手順と引数の
-    名前は, ML-EDA の名前と同じ (ML-EDA を入れた環境で確かめる)
+    名前は ML-EDA の名前と同じ (ML-EDA を入れた環境で確かめる)
     """
     from ml_quest.base_model import BASE_PARAM_NAMES, BASE_STEP_NAMES
 
@@ -701,7 +701,7 @@ def test_inference_metric_copy_match():
     ML-Inference の METRIC_NAMES と ITEM_METRICS は, 指標の表の写し.
     推論パッケージはこの対応で実験の記録と比べる. 監視する指標の名前は
     表の指標か別名で, 別名と元の名前は同じ指標に対応する. 出力の形ごとの
-    指標は, 表でその形の予測に合う指標 (loss を除く) と同じ. 表でその形に
+    指標は表でその形の予測に合う指標 (loss を除く) と同じ. 表でその形に
     合う指標を足したら, ML-Inference にも対応を足すかを決めるために落ちる
     (ML-Inference は ML-Quest に依存しないので, ML-Inference を入れた環境で
     確かめる)
@@ -721,7 +721,7 @@ def test_inference_metric_copy_match():
         if canonical in compared:
             assert bundle.METRIC_NAMES.get(alias) == compared[canonical]
 
-    # 出力の形ごとの指標は, 表でその形の予測に合う指標
+    # 出力の形ごとの指標は表でその形の予測に合う指標
     for kind, metric in bundle.ITEM_METRICS.items():
         fitting = {
             row["value"] for row in METRICS if row["value"] != "loss"

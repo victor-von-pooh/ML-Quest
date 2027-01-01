@@ -62,7 +62,7 @@ def check_slopes(shapes: Shapes) -> None:
     for line, row in changed:
         if line not in sloped:
             message = (
-                "前後の行の差で書いた値は、初めと終わりの行がありません。一緒に"
+                "前後の行の差で書いた値は初めと終わりの行がありません。一緒に"
                 "使う値の長さもそろえてください。"
             )
         else:
@@ -72,7 +72,7 @@ def check_slopes(shapes: Shapes) -> None:
             if row and others and line == sloped[0]:
                 message += (
                     f"「{'」「'.join(others)}」の行も、一緒に書き直してくださ"
-                    "い。この行は、"
+                    "い。この行は"
                 )
         number, shown = reading.lines[line[:2]]
         reading.faults.append(Fault(line.place, number, shown, message, row))

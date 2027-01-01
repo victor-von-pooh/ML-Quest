@@ -183,7 +183,7 @@ def test_action_is_sought(tmp_path: Path, way: str, material: str) -> None:
     source = placed(tmp_path, LOG, way)
     problem = attach_data(started(materials=(material,)), str(source))
     assert drafted(problem)[:2] == [
-        "# 入れた配列に合わせてあります。F は、observations から actions を求めるモデル"
+        "# 入れた配列に合わせてあります。F は observations から actions を求めるモデル"
         "です",
         "# next_observations、rewards、terminals は、actions の後で分かる値なので、F "
         "に渡していません。渡すなら、モデルの行と F(…) の両方に、同じ順で名前を足し"
@@ -243,7 +243,7 @@ def test_pair_without_next_state(tmp_path: Path, way: str) -> None:
 @pytest.mark.parametrize("way", WAYS)
 def test_earlier_direction_is_kept(tmp_path: Path, way: str) -> None:
     """
-    前に作った問題は, 求めたい配列を選んであっても選んでいなくても, 読み直しと入れ直し
+    前に作った問題は求めたい配列を選んであっても選んでいなくても, 読み直しと入れ直し
     で向きを変えない
     """
     source = placed(tmp_path, {"action": (4,), "obs": (10,)}, way)
@@ -265,7 +265,7 @@ def test_earlier_direction_is_kept(tmp_path: Path, way: str) -> None:
 def test_two_arrays_can_be_turned(tmp_path: Path) -> None:
     """
     場と答えた課題でも, 2 つの配列だけの .npz で求めたい配列を選び直せる. この決まりの
-    前に読んだ問題は, 記録も読み方も変えない
+    前に読んだ問題は記録も読み方も変えない
     """
     source = write_log(tmp_path / "log.npz", {
         "pressure": (8, 8), "velocity": (8, 8)
