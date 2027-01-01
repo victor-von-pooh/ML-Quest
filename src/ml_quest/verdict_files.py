@@ -1072,7 +1072,9 @@ def note_silent_current(
         次の評価を足した並び. どれも当たらなければ evaluations のまま
 
         - 比べなかったこと: 学習のスクリプトが比べられる問題
-          (answers_current) なのに, 分割の表に今のやり方の行が無いとき
+          (answers_current) なのに, 分割の表に今のやり方の行が無く, 今のやり方
+          との差の表 (baseline_<分割>) も比べなかったことの評価も, できていな
+          い評価の記録も無いとき
         - 損得で数えなかったこと (silent_payoff)
         - 予測を使わずに決める場合と比べていないこと (silent_plain)
     """
@@ -1152,7 +1154,8 @@ def silent_payoff(
         今の学習のスクリプトなら数える課題 (answers_payoff) は, 数えたか分から
         ないという理由と次にすることの表 (decision_<分割>). 数える仕組みがまだ
         無い課題 (uncountable_reason) はその理由の表. 損の差の表があるか, 損得
-        を答えていないか, 判定の表が無ければ None
+        を答えていないか, 判定の表が無いか, 損得で数える評価の途中でエラーが
+        出ていれば None
     """
     # 評価だけで分かることを先に見る (問題の受け渡しを作るのは, 損の差の表が
     # 無いときだけ)
@@ -1202,7 +1205,8 @@ def silent_plain(
     ----------
     noted: Optional[Evaluation]
         理由と次にすることの 1 行の表 (decision_no_prediction). 相手の行が
-        あるか, 損の差の表が無いか, 相手の要らない課題なら None
+        あるか, 損の差の表が無いか数えられなかった理由だけか, 相手の要らない
+        課題 (needs_plain_rival) なら None
     """
     tables = judged_tables({evaluation.name: evaluation
                             for evaluation in evaluations})

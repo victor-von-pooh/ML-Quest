@@ -77,7 +77,9 @@ class Verdict:
     - title: 見出し
     - text: 数を入れた 1 文
     - chance: 偶然で起きる見込みの文
-    - reason: 判定できなかった理由 (このとき text と chance は None)
+    - reason: 判定できなかった理由 (このとき text と chance は None). 式を
+      組み立てて学習した実験は良し悪しを決めないので, level が unknown でも
+      text に比べた結果があり reason は None
     - split: 使った分割 (test か valid)
     - p_value: 実際の差の向きの片側の確率
     - columns: 選んだ指標で列ごとに判定した結果 (判定しなければ空)
@@ -1226,8 +1228,9 @@ def verdict_from_row(
     Parameters
     ----------
     row: dict[str, Any]
-        評価の 1 行. 分類は correct と trivial_correct か trivial_rate,
-        回帰は better_rows と worse_rows か error と trivial_error を見る
+        評価の 1 行. rows と, 分類は correct と trivial_correct か
+        trivial_rate, 回帰は better_rows と worse_rows か error と
+        trivial_error を見る (相手の名前 trivial_name は任意)
     split: str
         使った分割 (test か valid)
     item_metric: Optional[str] = None
@@ -1621,7 +1624,9 @@ def trivial_verdict(
         - 今のやり方と比べなかったことの評価: untested_note と
           UNTESTED_TITLES
         - 常に同じ値を返す相手でない相手: 比べた相手を並べた文と, 最も手強い
-          相手の呼び方 (named_rivals)
+          相手の呼び方 (named_rivals) と CHOSEN_TITLES
+        - ITEM_METRICS の指標の行がある表: 常に同じ答えを返す相手を
+          ITEM_CONSTANTS の呼び方で言う
     """
     if (
         evaluation.kind != "table" or evaluation.total_rows < 1
@@ -1939,9 +1944,10 @@ def rival_names(
     ----------
     found: tuple[list[str], list[str]]
         相手の呼び方と, 見出しに使う短い呼び方の並び (表に出た順, 重なり
-        なし). 種類のある行は KIND_NAMES の呼び方. 種類の無い古い行と, 知ら
-        ない種類の行は名前のまま. 1 件を数えた行も, まとめるとどれに負けた
-        かを読めないので名前のまま
+        なし). 種類のある行は KIND_NAMES の呼び方. 種類の無い古い行と知らない
+        種類の行は, is_constant_row が常に同じ値を返す相手とみなせば constant
+        のまとめた呼び方で, ほかは名前のまま. 1 件を数えた行も, まとめるとどれ
+        に負けたかを読めないので名前のまま
     """
     names: list[str] = []
     shorts: list[str] = []
@@ -2037,8 +2043,8 @@ def decision_of(
         損の差の表の判定 (decision_verdict) に, 指標の判定 (metric_verdict)
         と列ごとの結果 (columns) を入れたもの. 表の形が違えば判定できない.
         予測を使わずに決める場合と比べていなければ, 緑を黄にする
-        (without_plain). 損の差の表が無ければ, 指標の判定に損得で数えて
-        いないことを足したもの
+        (without_plain). 損の差の表が無いか, 数えられなかった理由と次にする
+        ことだけの表なら, 指標の判定に損得で数えていないことを足したもの
         (with_uncounted)
     """
     if metric is not None and metric.level != "unknown" and (

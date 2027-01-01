@@ -2132,7 +2132,8 @@ def check_compose(problem: dict) -> list[dict]:
     found: list[dict]
         確認. 式で組み立てない問題では空
 
-        - error: 直す行, データに無いカメラ, 合わない枚数や行の数
+        - error: 直す行, データに無いまとめて分ける列やカメラ, 合わない枚数や
+          行の数
         - warning: 書いたとおりでよいかを見る行, 今の形と合わない行
         - info: 推論パッケージにならない使う値の理由
     """
@@ -4666,7 +4667,8 @@ def apart_findings(problem: dict, index: int, name: str) -> list[dict]:
     ----------
     found: list[dict]
         確認. 前の段が予測する列を, 予測の時点で分かる列に選んでいれば
-        warning, ほかは info が 1 つ. 受け取る段では空
+        warning, ほかは info が 1 つ. テンプレートをまだ決めていない段と, ほか
+        の段から何かを受け取る段と, 受け取るものを聞かない段は空
     """
     if links_columns(problem, index):
         key, title = "from", PART_LINKS_QUESTION["title"]

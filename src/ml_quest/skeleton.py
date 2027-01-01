@@ -7542,7 +7542,8 @@ def project_finding(
     ----------
     item: Optional[dict]
         check と同じ形の error. 段に分けた問題では, 場所を段の問いの場所にし,
-        文の頭に段の名前を付ける. 答えの組で書き出せるか, 段を選ばなければ None
+        文の頭に段の名前を付ける. 答えの組で書き出せるか, 段を選ばないか, 合う
+        テンプレートが無ければ None
     """
     # 段に分けた問題は選んだ段を取り出して見る (段を選ばなければ見ない)
     whole = upgrade_problem(problem)
@@ -9140,7 +9141,7 @@ def make_project(
         既にあるファイルを上書きするか
     origin: Optional[Union[str, Path]] = None
         元の問題の設定 (problem.yaml か, それが入ったディレクトリ). コピーの
-        origin に絶対パスで残す
+        origin に絶対パスで残す (省くと, 渡した問題の設定の origin のまま)
     accept_errors: bool = False
         「それでも書き出す」. 書き出せる確認の error が残ったまま書き出すか
     inspected: Optional[dict] = None

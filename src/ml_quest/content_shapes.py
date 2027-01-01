@@ -798,7 +798,8 @@ def class_traits(data: Any, shapes: Mapping[str, dict]) -> dict[str, dict]:
         式で使う名前から, text, column (列の名前), beside, classes と, 表から
         付けたクラスなら written (表に書いてあった列の名前), クラスの無い件が
         あれば lacking, 名前の順が数字の大きさの順と違えば jumps への辞書.
-        クラスで分かれていないフォルダでは空
+        クラスで分かれていないフォルダ, 同じ種類の組の片方として読んだデータ,
+        1 種類だけか件ごとに違うクラス, 式で使える数の列から付けたクラスでは空
     """
     source = data.source or {}
     written = (source.get("label_table") or {}).get("label_column")
@@ -841,7 +842,9 @@ def mark_jumps(
     Parameters
     ----------
     traits: dict[str, dict]
-        式で使う名前ごとの記録. 表の列の記録に jumps を足す
+        式で使う名前ごとの記録. 表の列の記録に jumps を足す (files は続けて読む
+        2 つのファイルの名前, by は数字の大きさの順と違えば number, 表の順と
+        違えば table)
     frame: pd.DataFrame
         ML-EDA が読んだ表 (path がファイルの場所)
     table: Optional[pd.DataFrame] = None
