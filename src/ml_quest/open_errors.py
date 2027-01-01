@@ -139,7 +139,7 @@ def locked_reason(place: Path) -> str:
     """
     # フォルダは開けないのが中のファイルであることも伝える
     inside = "中を" if os.path.isdir(place) else ""
-    reason = f"{place.name} は、読み出しの権限が無くて{inside}読めません。{GRANT}"
+    reason = f"{place.name} は読み出しの権限が無くて{inside}読めません。{GRANT}"
 
     return reason
 
