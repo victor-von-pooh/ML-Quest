@@ -529,7 +529,7 @@ def test_unopened_place(tmp_path: Path, copied: bool) -> None:
     assert "lost.csv が見つかりません。" in lost
     assert "shop.csv はフォルダではなくファイルです。" in mixed
     for message in (folder, inside):
-        assert "closed は、読み出しの権限が無くて中を読めません。" in message
+        assert "closed は読み出しの権限が無くて中を読めません。" in message
     for message in (lost, mixed, folder, inside):
         assert "選び直してください。" in message
         assert "Errno" not in message and str(tmp_path) not in message
@@ -614,7 +614,7 @@ def test_place_changed_later(tmp_path: Path) -> None:
         (lost, "shop.csv が見つかりません。"),
     ]
     if not readable:
-        expected.append((closed, "shop.csv は、読み出しの権限が無くて"))
+        expected.append((closed, "shop.csv は読み出しの権限が無くて"))
     for findings, text in expected:
         (item,) = findings
         assert item["level"] == "error" and item["id"] == "data.source"
