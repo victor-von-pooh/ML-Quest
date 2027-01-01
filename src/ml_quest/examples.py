@@ -321,25 +321,22 @@ def find_example(
     """
     答えが合う最初の問題の例の名前を返す関数
 
-    問題の例の名前は変わることがあるので, 問題の例を使うテストや画面の E2E
-    テストは名前を写さずに作り方, 役割, タスクの答えで問題の例を選ぶ
+    問題の例の名前は変わることがあるので, 問題の例を使うテストや画面の E2E テストは,
+    名前を写さずに作り方, 役割, タスクの答えで問題の例を選ぶ
 
-    例: 機械学習を使わない問題の例は find_example(None, None),
-    一から学習する分類の問題の例は find_example("scratch", "predict",
-    "classification")
+    例: 機械学習を使わない問題の例は find_example(None, None), 一から学習する分類の
+    問題の例は find_example("scratch", "predict", "classification")
 
     Parameters
     ----------
     method: Optional[str]
-        作り方 (scratch など. 機械学習を使わない問題の例は None)
+        作り方 (機械学習を使わない問題の例は None)
     role: Optional[str] = "predict"
         役割 (機械学習を使わない問題の例は None)
     task: Optional[str] = None
-        列の予測のタスク (classification, forecasting など. 問わなければ None)
+        列の予測のタスク (問わなければ None)
     answers: Optional[dict[str, Any]] = None
-        問いの識別子と値の組. 作り方, 役割, タスクが同じ問題の例を絞るとき
-        に足す (例: 解約の引き止めと図形の写真の仕分けは, 結果を使う相手の
-        答え `{f"{PART}.consumer": "human"}` で分かれる). 問わなければ None
+        問いの識別子と値の組. 作り方, 役割, タスクが同じ問題の例を絞るときに足す
 
     Returns
     ----------

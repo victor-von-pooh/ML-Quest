@@ -344,12 +344,10 @@ def action_choice(
     Returns
     ----------
     choice: Optional[dict]
-        target (動作の配列) と input (先に並べる入力の配列). はっきり正解と書いた名
-        前の配列を ML-EDA が正解にしたか, 求めるのに使える配列が無ければ None. 次の
-        状態や深度や, 相手が写真というだけで正解にした配列より, 動作を先にする. 動作
-        の配列が 1 つに決まらず, 正解が名前で決まらないか, 次の状態になるときは, 次の
-        状態と今の状態 (state_pairs の初めの組. 無ければ ML-EDA の決めた入力と正解)
-        にする. それも無ければ None
+        target (動作の配列) と input (先に並べる入力の配列). はっきり正解と書いた
+        名前の配列を ML-EDA が正解にしたか, 求めるのに使える配列が無ければ None.
+        名前で正解の決まらない配列より動作を先にし, 動作が 1 つに決まらなければ,
+        次の状態と今の状態 (state_pairs の初めの組) にする
     """
     target = action_of(dict.fromkeys([*reading["names"], *columns]))
     later = next_names(filter(None, [reading["target"]]))

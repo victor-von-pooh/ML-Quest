@@ -234,8 +234,8 @@ def check_mixed(
     す関数
 
     乱数で作る値を渡す課題では, 学習のときの件がデータの件ではないので, 渡す値を
-    データとみなして確かめる. 渡す値を 1 件だけで作る課題は学習はできて, 学習の
-    後に使えないだけなので, 止めずに, 確認を求める所に足す
+    データとみなして確かめる. 渡す値を 1 件だけで作る課題は学習はできるので, 止め
+    ずに確認を求める所に足す
 
     Parameters
     ----------
@@ -782,11 +782,8 @@ def use_kinds(
     Returns
     ----------
     kinds: dict[str, str]
-        使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して計
-        算する値は何から作って学習したかに依らず DATA. 学習に使った件と 1 つず
-        つ対応する値と, 作る数を「件数」で書いていない乱数の値は, 計算し直せない
-        ので空. グラフのデータから計算する値は 1 枚ずつに分けて学習し, 1 行が何
-        の値かが分かるときだけ DATA
+        使う値の名前から, DATA, PLACES, DRAWN, FIXED のどれか. 測った値を渡して
+        計算する値はいつも DATA. 計算し直せない値は空
     """
     checker, book = Checker(reading, data, {}), Shapes(reading, data).book
     each = each_names(reading)
@@ -827,11 +824,9 @@ def is_rowed(checker: Checker, tree: ast.expr, used: set[str]) -> bool:
     Returns
     ----------
     rowed: bool
-        データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値も, ML-Found
-        が件を先頭に移して残すので True. 大きさが分からない値も True で, 作れな
-        いときは, ML-Found が学習の終わりに理由を伝える. 繰り返しの状態は全ての回数の値を並べた大きさで見る. 学習の件と
-        1 つずつ対応する値を使う式は除く. 前後の行の差に合う式を探す課題でも,
-        見つけた式に列をそのまま渡す値は, 1 件ごとに計算し直せる
+        データを使い, 件数の軸があるなら True. 件数の軸が先頭に無い値と, 大きさが
+        分からない値も True (作れないときは, ML-Found が学習の終わりに理由を伝え
+        る). 学習の件と 1 つずつ対応する値を使う式は除く
     """
     reading = checker.reading
     given = used & set(checker.data) - set(reading.defined)
@@ -1198,18 +1193,15 @@ def use_samples(
     reading: Reading
         読んだ行
     data: Optional[Mapping[str, Optional[list]]] = None
-        データの名前から, 1 件の形 (決まっていなければ None). 1 件ごとに求める値
-        から作った値の横に並べるデータを探すときに使う
+        データの名前から, 1 件の形 (決まっていなければ None)
     traits: Optional[Mapping[str, Mapping]] = None
-        データの名前から, データを入れたときの形の記録. 写真か音のファイルで渡せる
-        値を探すときに使う
+        データの名前から, データを入れたときの形の記録
 
     Returns
     ----------
     samples: list[dict]
-        候補ごとの write (そのまま写せる行) と means (画面の文). 学習するモデル
-        も, 立体か輪郭になる求める値も, 形から探す式も無い課題と, 文を書く学習済みの
-        モデルでは空
+        候補ごとの write (そのまま写せる行) と means (画面の文). 候補の無い課題
+        では空
     """
     if reading.law is not None:
         return law_samples(reading)
@@ -1329,8 +1321,8 @@ def aimed_samples(
     """
     データに近づける式から, 学習の後に使う値の書き方の候補を作る関数
 
-    モデルを繰り返しの中で使う課題 (グラフのつながりに沿って値を伝えるものなど)
-    では, モデルの出す値そのものでなく, 繰り返しの最後の値が答えになる
+    モデルを繰り返しの中で使う課題では, モデルの出す値そのものでなく, 繰り返しの
+    最後の値が答えになる
 
     Parameters
     ----------

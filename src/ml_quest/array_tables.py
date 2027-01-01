@@ -39,8 +39,8 @@ def table_guess(
     """
     表としても, 1 件にそろう配列としても読める .npz の, 両方の読み方を返す関数
 
-    配列としてしか読まない .npz でも, 名前で向きの決まらない 2 つの配列か, 1 件に 1
-    つの値があれば, どれを求めるかを選べるように返す
+    配列としてしか読まない .npz でも, 名前で向きの決まらない 2 つの配列か 1 件に 1 つ
+    の値があれば, どれを求めるかを選べるように返す
 
     Parameters
     ----------
@@ -61,12 +61,9 @@ def table_guess(
     ----------
     guess: Optional[dict]
         ML-EDA の guess_kinds の結果と同じ形の files, clear, readings と, table
-        (表として読むときの name (配列の名前) と columns (列の数. 表にできなけれ
-        ば None) と, 1 件に 1 つの値の配列の名前の values) か, 表として読まなけれ
-        ば settled (True. まとめ方を聞かない). そろう配列が 1 つだけか, 3 つ以上で
-        ML-EDA の guess_kinds が返すか, 読み方を設定で選んでいるか, この決まりの前
-        に読んだデータを入れ直すところなら None. 表として読まないデータでは, 1 件に
-        1 つの値が無くて, 名前で向きが決まるときも None
+        (name, columns, values) か, 表として読まなければ settled. そろう配列が 1 つ
+        だけか 3 つ以上のときと, 読み方を設定で選んでいるときと, この決まりの前に
+        読んだデータを入れ直すところなら None
     """
     if options or location.suffix.lower() != FILE_SUFFIX or (
         not location.is_file()

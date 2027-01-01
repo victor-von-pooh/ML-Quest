@@ -18,27 +18,22 @@ from ml_quest.skeleton import (
     positive_code, positive_text
 )
 
-# 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前).
-# 口は出力が tensor 1 つでない部品, 何度もモデルを呼ぶ部品, 件ごとの比で
-# 数える指標の部品も, 骨に手を入れずに差せる形
+# 出力の部品が書き出すコードで定める決まった口 (骨が定めずに呼ぶ名前). 出力が
+# tensor 1 つでない部品も, 骨に手を入れずに差せる形
 # - VERDICT_NOTE: 判定の表の説明に足す, 指標の無い行の文
 # - output_width(dataset, inputs): 出力の大きさ (最後の次元の大きさ) の
 #   求め方. 部品ごとに名乗るキー (ASSEMBLY_OUTPUTS の width) の数
 # - target_state(dataset, y_train, width): 学習用の分割から部品が使う値
-#   (標準化, 学習しない相手の答え, 語彙など)
-# - train_target(y, state): loss に渡す正解の tuple (文の番号の並びと長さの
-#   ような 2 つ以上も可. 骨の Step の受け方は x, *targets)
+# - train_target(y, state): loss に渡す正解の tuple (骨の Step の受け方は
+#   x, *targets)
 # - forward(model, x, targets, state): 学習の 1 バッチのモデルの呼び方
-#   (1 語ずつ出す文は教師の並びをずらした入力)
-# - predict(model, x, state): 予測のモデルの呼び方 (1 語ずつ出す文は,
-#   greedy で何度も呼ぶ形)
+# - predict(model, x, state): 予測のモデルの呼び方
 # - batch_values(output, targets, state): 1 バッチの loss と記録する指標
 # - decode(output, state): モデルの出力から予測 (CPU の tensor か文の並び
 #   など) への戻し方
 # - join_predictions(parts, state): バッチごとの予測のつなぎ方
 # - item_values(prediction, target, metric, state): 1 件ごとの分子と分母
-#   ((件数, 正解の列の数) の 2 つ. 件の平均の指標は分母が 1. state で CTC の
-#   空白の番号, 語彙, 1 刻みの秒の受け渡しも可)
+#   ((件数, 正解の列の数) の 2 つ. 件の平均の指標は分母が 1)
 # - metric_value(numerators, denominators, metric): 分子と分母から指標の
 #   値へのまとめ方 (件の平均, 比, RMSE の平方根)
 # - rivals(state): 学習しない相手 (名前, 呼べるもの, 比べる正解の列). 相手
@@ -51,10 +46,8 @@ from ml_quest.skeleton import (
 #   行 (作り方の部品が足した相手 added の行も)
 # - save_tables(experiment, dataset, split, caller, state): 追加の評価の表
 # - check_output(output, x, spec, cfg, state): 1 バッチの確認. 止める文と,
-#   state に足す値 (1 刻みの秒など. train.log と bundle_options へ) の組.
-#   spec と cfg は作り方の部品の check_method と同じ (正解の tokenizer と
-#   定義のノードの比べなど). 足す値の note は state に入れず, train.log に
-#   注意として書く
+#   state に足す値の組. spec と cfg は作り方の部品の check_method と同じ.
+#   足す値の note は state に入れず, train.log に注意として書く
 # - bundle_options(state): make_bundle に渡す出力の形などの引数
 # 定めなくてよい口 (OPTIONAL_PORTS) は, 定めた部品が名乗り (ASSEMBLY_OUTPUTS)
 # の ports に書く. 書かない部品には骨が既定を足す (assembly.py の

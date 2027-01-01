@@ -1,6 +1,5 @@
-# 役割「式で組み立てる」の答えの, 1 行ずつの読み取り. 式で使うもの (範囲, 決
-# まっている値, 求める値, 文, モデル, 途中の量, 繰り返し), 小さくするものと
-# 守る条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
+# 役割「式で組み立てる」の答えの, 1 行ずつの読み取り. 式で使うもの, 小さくするもの
+# と守る条件, 確認に使う値を, ML-Found の compose に渡す形にする. 画面が書いた行を
 # その場で確かめるので, PyTorch を読まない
 from collections import Counter
 import copy
@@ -42,7 +41,6 @@ PORT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 EXPORT_NAMES = ("self", "torch", "nn", "ops", "result", "_pick")
 
 # 受け取るものと出すものの, 名前と大きさの間に書ける言葉と, 括弧に入れた大きさ
-# (括弧の前の名前は無くてもよい)
 SIZED = re.compile(
     rf"(\S.*?)\s*(?:は|[:=])\s*({SHAPE})|(\S.*?)?\s*\(\s*({SHAPE})\s*\)"
 )
@@ -55,8 +53,7 @@ PORT_KINDS = {
     "点の集まり": "points", "点群": "points"
 }
 
-# モデルに付けられない名前 (ML-Found がモデルと求める値を入れる PyTorch の
-# 入れ物が, 自分で使っている名前)
+# モデルに付けられない名前 (ML-Found が使う PyTorch の入れ物の名前)
 TAKEN_NAMES = frozenset((
     "T_destination", "add_module", "append", "apply", "bfloat16", "buffers",
     "call_super_init", "children", "clear", "compile", "copy", "cpu",
@@ -91,16 +88,15 @@ OTHER_OPTIONS = {
     "幅": r"width|hidden(?:_dim)?|units?|(?:隠れ)?ユニット(?:数)?|チャンネル(?:数)?"
 }
 
-# 「端がつながる」の, ほかの言い方. 大きさのある項目 (周期 8, 周期の場 と同じ) は,
-# 出すものとして読む
+#「端がつながる」の, ほかの言い方. 大きさのある項目は, 出すものとして読む
 PERIODIC_WORDS = re.compile(
     r"(?!.*(?:ない|なし|と同じ))(?:周期|トーラス|巡回|torus|periodic|circular"
     r"|(?:両?端|格子)[^\d,]*(?:つな|繋|継))[^\d,]*", re.IGNORECASE
 )
 
-# 近くのマスだけを見るモデルの決まり「1 マス先まで」の, ほかの言い方. 数の無い
-# ものと, 囲むマスの数で書いたもの (8 近傍) は 1 マスとみなす. 畳み込みの幅で書い
-# たものは中央から端までの数に直す
+# 近くのマスだけを見るモデルの決まり「1 マス先まで」の, ほかの言い方. 数の無いもの
+# と, 囲むマスの数で書いたものは 1 マスとみなす. 畳み込みの幅で書いたものは, 中央
+# から端までの数に直す
 NEAR_WORDS = re.compile(
     r"(?:半径|radius|near)\s*[=:は]?\s*(?P<near>\d+)(?:\s*マス)?"
     r"|(?P<far>\d+)\s*(?:マス|セル|格子点?|点|cells?)\s*(?:先|隣|だけ|まで)+"
@@ -114,8 +110,8 @@ NEAR_WORDS = re.compile(
 # モデルの行の初めに書かれやすい, 「モデル」と同じ意味の語
 MODEL_WORDS = r"(?:ニューラル)?ネットワーク|ネット|[Mm]odel|[Nn]etwork|[Nn]et|NN"
 
-# 文の行に付けた名前の後ろに付けて, 式で使えるようにする名前 (モデルが見る位
-# 置の印と, 正解のトークンの番号. ML-Found の compose の sequences と同じ)
+# 文の行に付けた名前の後ろに付けて, 式で使えるようにする名前 (ML-Found の compose
+# の sequences と同じ)
 TEXT_ENDINGS = ("_mask", "_labels")
 
 # 会話の行の列の名前の後ろに付ける, 正解にする所の印の列の名前 (ML-Found の
@@ -125,13 +121,12 @@ SCORED = "_scored"
 # LoRA の rank を書かないときの値
 LORA_RANK = 8
 
-# 2 つ以上の列をつないで問いにするときに, 列の名前をつないだ後に付ける, つないだ
-# 文の列の名前の終わり (列そのものは学習のコードが作る)
+# 2 つ以上の列をつないで問いにするときに, 列の名前の後に付ける終わり (列そのものは
+# 学習のコードが作る)
 JOINED = "_joined"
 
 # 文, 会話, 学習済みのモデル, 調整の前のモデルの行の書き方と, そのどれかを書こうと
-# している行. 文の行は問いの列をいくつでも並べられるので, 「文」の後を分けて読
-# む
+# している行. 文の行は問いの列をいくつでも並べられるので,「文」の後を分けて読む
 TEXT_LINE = re.compile(r"文\s+(\S.*)$")
 TEXT_BREAK, TEXT_FOLLOWED = re.compile(r"\s*[,、，]\s*"), "に続けて"
 TALK_LINE = re.compile(
@@ -182,10 +177,9 @@ NOTED_END = (rf"(?:い(?:ほど|方|ほう|{WITH}|(?:値|もの|の)[がは])|�
 SIZE_END = (rf"(?:い(?:ほど|(?:方|ほう)が|{WITH}|(?:値|もの|の)[がは]|$)|ければ|"
             rf"く(?:する|したい|したくな|なる(?:ほど|{WITH})|$))")
 
-# 値の向きを表す語. 括弧の中 (ends) は初めの語で見て, 名前 (named) は途中に
-# あっても見る. 「最大の誤差」のように値の説明にも付く語 (alone) は, 語だけが
-# 書いてあって, 式がその関数を使わないときだけ向きと読む. 大文字と小文字は区別
-# しない. 小さくする式の欄と, 確認に使う値の欄の両方で使う
+# 値の向きを表す語. 括弧の中 (ends) は初めの語で見て, 名前 (named) は途中にあっても
+# 見る. 値の説明にも付く語 (alone) は, 語だけが書いてあって式がその関数を使わない
+# ときだけ向きと読む. 大文字と小文字は区別しない
 WAYS = {
     "higher": {
         "ends": rf"大き{SIZE_END}|(?:高|多|長|広|重|遠){NOTED_END}|"
@@ -208,9 +202,8 @@ WAYS = {
     }
 }
 
-# 「大きいほど」の後にあれば, その向きを良い向きと読む語, 逆にする語, 「大きいほ
-# ど」の形でなくても逆にする語 (大きくしたくない) と, 良い向きを決められない語
-# (良いとは限らない)
+#「大きいほど」の後にあれば, その向きを良い向きと読む語, 逆にする語, その形でなく
+# ても逆にする語と, 良い向きを決められない語
 GOOD = re.compile(
     r"良|よ[いくけろり]|いい|優|望|好|嬉|うれ|得|有利|助か|ありがた|理想|安全|"
     r"プラス|[◎○〇]|\b(?:better|good)\b", re.IGNORECASE
@@ -231,8 +224,8 @@ UP_TO = re.compile(
     rf".*(?:ほど|(?:方|ほう|値|もの|の)[がは]|[いる]{WITH}|れば|\bis\b)\s*"
 )
 
-# ちょうど良い所がある値の書き方 (多いほど良いが多すぎると悪い, 高すぎても低すぎ
-# ても悪い). 大きい方と小さい方のどちらか一方が良いのではない
+# ちょうど良い所がある値の書き方. 大きい方と小さい方のどちらか一方が良いのでは
+# ない
 MIDDLE = re.compile(
     r"(?:すぎ|過ぎ)(?:ると|ても|るほど|るの[はが]|たら|れば|な[いく]|ず)|"
     r"ちょうど(?:良|よ|いい)|ほどほど|適度"
@@ -249,7 +242,7 @@ NEAR = re.compile(
 )
 
 # 確認に使う値の名前の括弧に書いた注釈のうち, 向きか既知の値か学習の決まりの書き
-# 間違いかもしれないもの. 数のある注釈も, 既知の値のつもりかもしれない
+# 間違いかもしれないもの
 NOTED = re.compile(r"\d|最|既知|厳密|正しい|正解|理論|学習|選|良|いい|best",
                    re.IGNORECASE)
 
@@ -2060,11 +2053,10 @@ def unknown_of(
     Returns
     ----------
     unknown: dict
-        shape (個数を書かなければ [] で, 1 つの数) と, low, high, start,
-        complex, log, integer, binary, order (並べるものの数), choice (選べ
-        るものの数), names (order と choice の番号が指すものの名前), rows,
-        columns (結果の表の行と列の名前), each (データの 1 件ごとに求めるな
-        ら True. shape は 1 件分の形)
+        shape (個数を書かなければ []) と, low, high, start, complex, log,
+        integer, binary, order (並べるものの数), choice (選べるものの数),
+        names (order と choice の番号が指すものの名前), rows, columns (結果の
+        表の行と列の名前), each (データの 1 件ごとに求めるか)
 
     Raises
     ----------
@@ -3038,10 +3030,9 @@ def ready_model_of(name: str, body: str) -> tuple[dict, dict]:
         ML-Found の models の 1 つ (学習するなら checkpointing と, 書いてあ
         れば lora. 学習しないなら frozen)
     network: dict
-        pretrained (Hugging Face の名前か, フォルダの場所) と, 「全体」と書いて
-        あれば whole, 層の番号を書いてあれば layer, VAE の使い方を書いてあれば
-        part (encoder か decoder). 言語モデル, 画像のモデル, 音のモデル, VAE の
-        どれかはデータを見てから決める (compose_public.settle_ready)
+        pretrained (Hugging Face の名前か, フォルダの場所) と, whole, layer,
+        part (encoder か decoder). モデルの種類はデータを見てから決める
+        (compose_public.settle_ready)
 
     Raises
     ----------
@@ -3996,9 +3987,9 @@ def measure_of(title: str, formula: str) -> tuple[str, dict]:
     name: str
         向きと既知の値を除いた名前 (単位などの注釈は, 括弧に残す)
     item: dict
-        ML-Found の measures の 1 つ (formula, better, known, final) と, 最良
-        の時点を選ぶ値の印 (best). better は向きを書いた値にだけ付ける (使っ
-        たお金や着いた位置のような値に, 書いていない良し悪しを付けない)
+        ML-Found の measures の 1 つ (formula, better, known, final) と, 最良の
+        時点を選ぶ値の印 (best). 書いていない良し悪しを付けないよう, better は
+        向きを書いた値にだけ付ける
 
     Raises
     ----------

@@ -32,31 +32,32 @@ def example_of(
     """
     例の名前から, 欄に入れる中身を返す関数
 
+    kind のほかの引数は, その形のデータを使う例だけが読む
+
     Parameters
     ----------
     kind: Optional[str]
-        例の名前 (無ければ None)
+        例の名前
     talks: Optional[Mapping[str, bool]] = None
         データの, 会話の入った列の式で使う名前から, 途中からの会話だけが入って
-        いるか (言語モデルの調整の例だけが使う)
+        いるか
     columns: Union[Columns, Pictures, None] = None
-        ロボットの実演の記録の列 (方策を決める課題の例だけが使う)
+        ロボットの実演の記録の列
     runs: Optional[Runs] = None
-        計算ごとに並べた配列の名前 (次の時刻の場を予測する課題の例だけが使う)
+        計算ごとに並べた配列の名前
     sets: Optional[Sets] = None
-        1 件にそろえた配列の名前と形 (2 種類以上の配列を使う課題の例だけが使う)
+        1 件にそろえた配列の名前と形
     beside: Optional[Beside] = None
-        1 件の中身と一緒に置いた表の列の名前 (その 1 つの列を求める課題の例だけが
-        使う)
+        1 件の中身と一緒に置いた表の列の名前
     clouds: Optional[Clouds] = None
-        写真と, 組にした点群の名前 (写真から 3D の形を作る課題の例だけが使う)
+        写真と, 組にした点群の名前
     values: Optional[Values] = None
-        点群と, 点ごとの値の名前と形 (点ごとの値を求める課題の例だけが使う)
+        点群と, 点ごとの値の名前と形
 
     Returns
     ----------
     example: dict[str, str]
-        欄の名前から, 例 (例の無い欄は入れない. 名前が無ければ空)
+        欄の名前から例. 例の無い欄は入れず, 名前が無ければ空
     """
     if kind is None:
         return {}

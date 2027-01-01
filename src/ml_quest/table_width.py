@@ -176,17 +176,14 @@ def table_encoding(
     Returns
     ----------
     encoding: Optional[dict]
-        width (符号化した行の幅), numbers (数の列の数), categories (種類の
-        列の数), columns (列ごとの符号化. table_columns). 表の生成でなければ
-        None. 幅は学習用の分割だけで決まるので, 検証用の分割が無くても
-        止まらない (骨組みの train.py は学習の前に止まる)
+        width (符号化した行の幅), numbers (数の列の数), categories (種類の列の数),
+        columns (列ごとの符号化. table_columns). 表の生成でなければ None
 
     Raises
     ----------
     ValueError
-        ML-EDA が無い場合, 表のデータセットでないか, 目的の列か欠損の
-        ある列があるか, 学習用の分割が無い場合と, 列の符号化を決められない
-        場合 (table_columns)
+        ML-EDA が無い場合, 表のデータセットでないか, 目的の列か欠損のある列がある
+        か, 学習用の分割が無い場合と, 列の符号化を決められない場合
     FileNotFoundError
         データセットの説明 (dataset.yaml) が無い場合
     """
