@@ -1483,13 +1483,9 @@ def network_rows(problem: dict, reading: Reading) -> dict[str, dict]:
     rows: dict[str, dict]
         モデルの名前から, spec (定義の場所), inputs と outputs (名前から
         shape, kind, low, high, cycles, complex, data), width, depth,
-        weights か, copies (同じ形にする相手). data はデータの名前で, 学習の
-        コードが, 形を実際のデータの 1 件と同じにする. formula は公開のモデ
-        ルの特徴から計算する式で, 学習のコードが計算して同じ形にする. 学習済みのモ
-        デルは spec と pretrained だけ (言語モデル以外では reads と gives, 画像
-        の特徴を取り出すモデルでは side, 層の番号を書いたモデルでは layer, 画
-        像の大きさを自分で合わせるなら resize も) で, LoRA を切って呼ぶだけのモ
-        デルの行は無い
+        weights か, copies (同じ形にする相手). data と formula は, 学習のコード
+        が形を実際のデータや公開のモデルに合わせるための項目. 学習済みのモデルは
+        spec と pretrained だけで, LoRA を切って呼ぶだけのモデルの行は無い
     """
     data = read_shapes(problem, reading)
     shapes = Shapes(reading, data)
@@ -1997,8 +1993,7 @@ def main_text(
     reading: Reading
         読んだ行
     rated: str
-        音のデータのサンプリング周波数を調べる関数に渡すもの ({tensors} の所に分割ご
-        とのデータが入る. 音を使わなければ空)
+        音のデータのサンプリング周波数を調べる関数に渡すもの. 音を使わなければ空
     roomy: bool
         1 件の大きさを見て, 1 回に渡す件数を決め直すか
     guided: bool

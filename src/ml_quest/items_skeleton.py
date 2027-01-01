@@ -14,9 +14,9 @@ from ml_quest.names import METRIC_NAMES
 from ml_quest.problem import active_value, get_value
 from ml_quest.questions import PART
 
-# 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前
-# (ml_eda, ml_modelcontrol, ml_inference. config の model.spec の定義が
-# 無いうちは ml_modelcontrol と ml_inference を読まない)
+# 学習のスクリプトが読み込むライブラリの, ML-Found の登録簿の機能の名前.
+# config の model.spec の定義が無いうちは ml_modelcontrol と ml_inference を
+# 読まない
 ITEMS_LIBRARIES = ["eda", "modelcontrol", "inference"]
 
 # 学習のスクリプトの頭 (読み込みと, 問題の設定から決まる既定値). 答えの
@@ -1572,9 +1572,8 @@ def items_script(
         output=literal(active_value(problem, f"{PART}.output")),
         method=literal(active_value(problem, f"{PART}.method")),
     )
-    # 比べる相手: 答えた今のやり方での指標の値があれば並べる部分, 無ければ
-    # 並べるための手の注記
-    # (テスト用の分割が無い場合と, 答えていない場合は train.log にも)
+    # 比べる相手: 答えた今のやり方での指標の値があれば並べる部分, 無ければ並べる
+    # ための手の注記
     metric = reported_metric(problem, kind)
     reported, no_test, reason_log = "", "しません", ""
     if reported_value(problem) is not None:
