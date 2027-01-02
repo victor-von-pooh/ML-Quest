@@ -202,6 +202,8 @@ def test_only_chained_blocks_are_written(tmp_path) -> None:
     script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     assert "BLOCKS = (take_features, make_groups, show_examples,)" in script
     assert "compare_sets" not in script and "VERDICTS" not in script
+    readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
+    assert "比べる 2 組を読み取れないので" in readme
     config = config_of(tmp_path / "project")
     assert "compare_sets" not in config["blocks"]
     assert config["data"]["table"] == "tracks.csv"
@@ -447,7 +449,7 @@ def test_project_runs_to_the_end(tmp_path) -> None:
     sets = evaluation(run, "group_sets")["rows"]
     assert [row["set"] for row in sets] == ["低い声", "高い声", "全体"]
     assert [row["rows"] for row in sets] == [24, 24, 48]
-    assert sets[2]["verdict"] == "離れている"
+    assert sets[2]["verdict"] == "離れている" and sets[2]["wanted"] == 0.8
     assert [row["verdict"] for row in sets[:2]] == [None, None]
     assert [row["count"] for row in
             evaluation(run, "group_counts")["rows"]] == [2, 3]
@@ -489,7 +491,15 @@ def test_uncomparable_sets_are_recorded(tmp_path) -> None:
     run, told = run_project(project, "blocks.compare_sets.first=無い声")
     assert "「無い声」と「高い声」を比べられませんでした" in told
     failed = evaluation(run, "failed_evaluations")["rows"]
-    assert failed[0]["name"] == "group_sets" and failed[0]["reason"]
+    assert failed[0]["name"] == "挙げた 2 組の比較" and failed[0]["reason"]
     assert not (run / "evaluations/group_sets.json").exists()
     assert (run / "evaluations/group_examples.json").exists()
     assert (run / "inference").is_dir()
+
+    # 表に無い列の名前を書いた場合と, グループの数を決めた場合
+    run, _ = run_project(project, "blocks.compare_sets.column=singers",
+                         "blocks.split_clusters.max_count=2")
+    failed = evaluation(run, "failed_evaluations")["rows"]
+    assert "「singers」の列がありません" in failed[0]["reason"]
+    told = evaluation(run, "group_counts")["description"]
+    assert "config で 2 に決めています" in told

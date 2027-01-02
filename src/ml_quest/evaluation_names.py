@@ -124,6 +124,7 @@ EVALUATION_COLUMN_NAMES = {
         "same": "近い件が同じ組の割合",
         "chance": "組を混ぜたときの割合",
         "high": "組を混ぜたときの上限",
+        "wanted": "離れているとみなす割合",
         "group": "最も多いグループ",
         "verdict": "判定",
     },

@@ -7675,7 +7675,7 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         reason = (f"{PART}.role", OWN_MESSAGE)
         return reason
 
-    # 部品で組む問題は, つながらない理由を確認 (check) が先に伝える
+    # 部品で組む問題は, つながらない理由を確認 (check) で先に伝えるので対象外
     if uses_blocks(problem):
         return None
 
@@ -9232,7 +9232,7 @@ def make_project(
     if chosen is not None:
         problem = {**problem, "origin_part": chosen}
 
-    # 部品で組む問題の画像や音声は大きく, そのまま読むので, コピーしない
+    # 元の場所のまま読む部品の問題を除いた, コピーするデータ
     source = data_location(problem)
     data_file = (Path("data") / Path(source).name
                  if isinstance(source, str) and Path(source).exists()

@@ -226,8 +226,13 @@ def item_table(cfg: Any, data: Data) -> Optional[pd.DataFrame]:
     ----------
     table: Optional[pd.DataFrame]
         件と同じ順の表 (表に無い件は空の文字. 表の無いデータでは None)
+
+    Raises
+    ----------
+    ValueError
+        config に書いた表か, ファイルの場所の列が無い場合
     """
-    # 表の中の文を読むデータと, フォルダの名前が正解の画像は, 読んだ表が情報を持つ
+    # 表の中の文と, フォルダの名前が正解の画像は, 読んだ表が件ごとの情報
     if cfg.data.table is None:
         used = set(data.roles.values()) - {data.roles.get("label")}
         names = [name for name in data.frame.columns
@@ -239,9 +244,15 @@ def item_table(cfg: Any, data: Data) -> Optional[pd.DataFrame]:
         }) if names else None
         return table
 
-    # 場所は, 表のあるフォルダか, その直下のフォルダから
+    # 表のあるフォルダか, その直下のフォルダからの場所でのファイルとの対応付け
     path = Path(cfg.data.dataset).expanduser() / cfg.data.table
-    table, places = read_table(path), item_places(data)
+    table = read_table(path) if path.is_file() else pd.DataFrame()
+    if cfg.data.file_column not in table:
+        raise ValueError(
+            f"表 {path.name} が無いか、「{cfg.data.file_column}」の列がありません。"
+            "config の data.table と data.file_column を直してください。"
+        )
+    places = item_places(data)
     folders = [path.parent, *sorted(
         folder for folder in path.parent.iterdir() if folder.is_dir()
     )]
@@ -393,7 +404,7 @@ def run_blocks(cfg: Any, work: Work) -> list[str]:
     for block in BLOCKS:
         notes += block(cfg, work)
 
-        # 特徴を取り出した後も, 部品の区切りで止められるように
+        # 特徴を取り出した後も部品の区切りで止めるための, 進み具合の通知
         work.tell(work.done + len(work.data.frame), work.total)
 
     return notes
@@ -453,8 +464,8 @@ def take_features(cfg: Any, work: Work) -> list[str]:
     settings, failed = work.features.settings, [
         reason for reason in work.features.reasons if reason]
     layer = f" の {settings['layer']} 層目" if settings["layer"] else ""
-    notes = [f"特徴: {settings['name']}{layer}で {len(work.data.frame):,} 件から取"
-             "り出しました"]
+    fine = len(work.data.frame) - len(failed)
+    notes = [f"特徴: {settings['name']}{layer}で {fine:,} 件から取り出しました"]
     if failed:
         most = max(set(failed), key=failed.count).rstrip("。")
         notes.append(f"特徴を取り出せなかった件: {len(failed):,} 件 (一番多い理由: "
@@ -517,18 +528,23 @@ def make_groups(cfg: Any, work: Work) -> list[str]:
     chosen = next(row for row in tried if row["count"] == count)
     firm = ("分け直しても、ほぼ同じグループになります。" if work.clusters.stable else
             "分け直すとグループが変わるので、はっきりした境目は無いとみてください。")
+    how = (f"グループの数は、config で {count} に決めています。{firm}"
+           if len(tried) == 1 else
+           "分け直してもほぼ同じグループになる数のうち、グループどうしが最も離れている "
+           f"{count} つに分けました。" if work.clusters.stable else
+           f"分け直したときの一致が最も高い {count} つに分けました。{firm}")
     save_evaluation(
         work.place, COUNTS, tried, "all", kind="curve", x="count",
         better={"stability": "higher", "silhouette": "higher"},
-        description=f"グループの数ごとに、一部の件で分け直したときの一致 (stability。"
-        "1 は同じ、0 は偶然と同じ) と、シルエット係数 (silhouette) を比べた表です。"
-        f"一致の高い {count} つに分けました。{firm}"
+        description="グループの数ごとに、一部の件で分け直したときの一致 (1 は同じ、0 は"
+        "偶然と同じ) と、シルエット係数 (1 に近いほどグループどうしが離れている) を比べ"
+        f"た表です。{how}"
     )
     save_evaluation(
         work.place, SUMMARY,
         summarize_clusters(work.clusters, numbered(work.table)), "all",
-        description="グループごとの件数 (rows)、割合 (share) と、件ごとの情報の、数の"
-        "列は平均、ほかの列は最も多い値と割合です。最後の行は全ての件です。"
+        description="グループごとの件数と割合です。件ごとの情報は、数の列なら平均、ほか"
+        "の列なら最も多い値とその割合です。最後の行は全ての件です。"
     )
     notes = [f"グループの数: {count} (分け直したときの一致 "
              f"{chosen['stability']:.2f})。{firm}"]
@@ -543,7 +559,8 @@ SETS = "group_sets"
 FAILED = "failed_evaluations"
 
 # 離れているかの判定 (compare_sets の apart) の言い方
-VERDICTS = {True: "離れている", False: "離れていない", None: "決められない"}
+VERDICTS = {True: "離れている", False: "離れているとは言えない",
+            None: "決められない"}
 
 
 def set_rows(cfg: Any, work: Work) -> list[np.ndarray]:
@@ -560,9 +577,21 @@ def set_rows(cfg: Any, work: Work) -> list[np.ndarray]:
     Returns
     ----------
     rows: list[np.ndarray]
-        組ごとの, 件の位置 (試すために選ぶときは 10 件ずつ)
+        組ごとの, 件の位置 (試すために選ぶときは 10 件ずつ. 表に列が無ければ空)
+
+    Raises
+    ----------
+    ValueError
+        組を比べるときに, 表に列が無い場合
     """
     part = cfg.blocks.compare_sets
+    known = [] if work.table is None else list(work.table.columns)
+    lost = [name for name in (part.column, part.together)
+            if name is not None and name not in known]
+    if lost and work.features is None:
+        return []
+    if lost:
+        raise ValueError(f"件ごとの情報の表に「{lost[0]}」の列がありません。")
     rows = [np.flatnonzero(work.table[part.column] == str(name))
             for name in (part.first, part.second)]
     if work.features is None:
@@ -589,22 +618,24 @@ def measure_sets(cfg: Any, work: Work) -> list[str]:
     notes: list[str]
         train.log に残す文
     """
-    # 少ない件数で試すときは, 同じ物の件を除くと比べる件が残らないことがある
     part = cfg.blocks.compare_sets
-    made = None if work.trial or part.together is None else (
-        work.table[part.together].replace("", None))
     try:
+        sides = set_rows(cfg, work)
+
+        # 少ない件数で試すときに, 比べる件が残らないことを避けるための省略
+        made = None if work.trial or part.together is None else (
+            work.table[part.together].replace("", None))
         found = compare_sets(
-            work.clusters.points(work.features.values),
-            *set_rows(cfg, work), work.clusters.labels, made, part.near,
-            part.wanted, cfg.experiment.seed
+            work.clusters.points(work.features.values), *sides,
+            work.clusters.labels, made, part.near, part.wanted,
+            cfg.experiment.seed
         )
     except ValueError as error:
         save_evaluation(
             work.place, FAILED, [{
-                "name": SETS, "reason": str(error),
-                "next": "config の blocks.compare_sets の組を見直して、もう一度学"
-                "習を始めてください。取り出した特徴はそのまま使います。"}], "all",
+                "name": "挙げた 2 組の比較", "reason": str(error),
+                "next": "config の blocks.compare_sets の列と組の名前を見直して、もう"
+                "一度学習を始めてください。取り出した特徴はそのまま使います。"}], "all",
             description="できていない評価と、その理由です。"
         )
         notes = [f"「{part.first}」と「{part.second}」を比べられませんでした: {error}"]
@@ -622,6 +653,7 @@ def measure_sets(cfg: Any, work: Work) -> list[str]:
             "set": name, "rows": found["counts"][number],
             "units": found["units"][number] if made is not None else None,
             "same": found["sides"][number], "chance": None, "high": None,
+            "wanted": None,
             "group": f"{most} ({inside[most] / sum(inside.values()):.0%})",
             "verdict": None
         })
@@ -629,18 +661,20 @@ def measure_sets(cfg: Any, work: Work) -> list[str]:
     rows.append({
         "set": "全体", "rows": sum(found["counts"]), "units": None,
         "same": found["same"], "chance": found["chance"],
-        "high": found["chance_high"], "group": None, "verdict": verdict
+        "high": found["chance_high"], "wanted": part.wanted, "group": None,
+        "verdict": verdict
     })
     left_out = "" if made is None else (
         f"{part.together} が同じ件どうしは、近くて当然なので比べていません。")
+    few = "件数" if made is None else f" {part.together} の種類"
     unsure = "" if found["apart"] is not None else (
-        "近い件の多くは同じ組ですが、件数が少なく、偶然でないと言い切れません。")
+        f"近い件の多くは同じ組ですが、組ごとの{few}が少なく、偶然でないと言い切れませ"
+        "ん。")
     save_evaluation(
         work.place, SETS, rows, "all",
-        description=f"2 組の件だけを並べ、1 件ごとに近い {found['near']} 件のうち同じ"
-        "組の割合 (same) を数えた表です。組を混ぜたときの割合 (chance) と、その上限 "
-        f"(high) より高く、{part.wanted:.0%} 以上なら、離れているとみなします。"
-        f"{left_out}{unsure}"
+        description=f"2 組の件だけを並べ、1 件ごとに、近い {found['near']} 件のうち同"
+        "じ組の割合を数えた表です。この割合が、組を混ぜたときの上限より高く、"
+        f"{part.wanted:.0%} 以上なら、離れているとみなします。{left_out}{unsure}"
     )
     notes = [f"「{names[0]}」と「{names[1]}」: {verdict} (近い {found['near']} 件のう"
              f"ち同じ組は {found['same']:.0%}、組を混ぜると {found['chance']:.0%})。"
@@ -702,7 +736,7 @@ def show_examples(cfg: Any, work: Work) -> list[str]:
             order[:cfg.blocks.show_representatives.count]
         ):
             told = {} if table is None else {
-                f"{name} (表)" if name in ("group", "rank", "item", "distance")
+                f"{name} (入力)" if name in ("group", "rank", "item", "distance")
                 else name: value for name, value in table.iloc[index].items()}
             rows.append({
                 "group": group, "rank": rank + 1,
@@ -715,7 +749,7 @@ def show_examples(cfg: Any, work: Work) -> list[str]:
         "グループの特徴を言葉にしてください。"
     )
 
-    # 代表の中身を推論の段階で見て, 新しい件も同じグループに割り当てられるように
+    # 代表の中身を見て, 新しい件も割り当てるための推論パッケージ
     info = make_feature_group(
         work.place / "inference", work.features, clusters, work.data, table,
         work.compared, cfg.experiment.name
@@ -920,7 +954,7 @@ def block_config(
             settings["batch_size"] = BATCH_SIZE
         lines += [f"  # {block['title']}", f"  {block['name']}:"]
         for key, value in settings.items():
-            # 表の場所は data に書き, 件数は数え直す
+            # data に書く表の場所と, 数え直す件数は除外
             if key in ("table", "file_column", "counts"):
                 continue
             if key in SETTING_NOTES:
@@ -1002,10 +1036,15 @@ def block_readme(problem: dict, stages: dict) -> str:
     lines += ["", "## つないだ部品", "",
               "`train.py` が次の順に動かす. 設定は `configs/default/train.yaml` の "
               "`blocks` にある.", ""]
+    keys = []
     for number, block in enumerate(stages["blocks"], 1):
+        keys.append(f"{BLOCKS_KEY}.{block['name']}")
         lines.append(f"{number}. {block['title']}")
         lines += [f"    - {entry['text']}" for entry in assumed
-                  if entry["key"] == f"{BLOCKS_KEY}.{block['name']}"]
+                  if entry["key"] == keys[-1]]
+    left = [f"- {entry['text']}" for entry in assumed
+            if entry["key"] not in keys]
+    lines += ["", *left] if left else []
     lines += ["", "## 次にすること", ""]
     lines += [f"{number}. {step['text']}"
               for number, step in enumerate(BLOCK_STEPS, 1)]
