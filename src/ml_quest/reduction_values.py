@@ -97,6 +97,9 @@ TARGET_PROBLEMS = {
 ROLE_PROBLEMS = {"rank": "推薦", "group": "クラスタリング",
                  "act": "動作の予測"}
 
+# 名前を決められない問題の呼び方
+OTHER_PROBLEM = "そのほかの問題"
+
 
 def with_reduction(problem: dict, value: dict) -> dict:
     """
@@ -114,8 +117,8 @@ def with_reduction(problem: dict, value: dict) -> dict:
         - solved: text と conditions (守る条件 text と fixed の並び)
         - problems: kind (何の問題かの名前) と text の, 解く順の並び
         - data, use, check: text
-        - assumed: text と, どの項目のことか (item) の並び. key を持つもの
-          はアプリが値から作った文なので, 保存しない
+        - assumed: text と, どの項目のことか (item) の並び. アプリが値から
+          作る文 (key を持つものと, made_texts にあるもの) は保存しない
 
     Returns
     ----------
@@ -137,8 +140,9 @@ def with_reduction(problem: dict, value: dict) -> dict:
     filled = filled_reduction(value)
     settle_values(written, problem_kinds(filled))
 
-    # アプリが値から作った文は, 読むときに作り直すので除外
-    made = [entry["text"] for entry in assumed_entries(written)]
+    # アプリが値から作る文は, 読むときに作り直すので除外 (前の値の文を残すと,
+    # 今の値の文と食い違って並ぶ)
+    made = made_texts()
     filled["assumed"] = [entry for entry in filled.get("assumed", [])
                          if "key" not in entry and entry["text"] not in made]
     filled = filled_reduction(filled)
@@ -161,7 +165,8 @@ def reduction_of(problem: dict) -> Optional[dict]:
     ----------
     reduction: Optional[dict]
         中身のある項目だけの 6 項目 (まだ 1 つも書いていなければ None). 仮に
-        決めたことには, 今の値から作った文 (assumed_entries) を足す
+        決めたことには, 今の値から作った文 (assumed_entries) を足す (値が別の
+        問題のものなら足さない)
 
     Raises
     ----------
@@ -178,8 +183,9 @@ def reduction_of(problem: dict) -> Optional[dict]:
     filled = filled_reduction(value)
     if not filled:
         return None
-    filled["assumed"] = [*filled.get("assumed", []),
-                         *assumed_entries(problem)]
+    if is_same_problem(problem, problem_kinds(filled)):
+        filled["assumed"] = [*filled.get("assumed", []),
+                             *assumed_entries(problem)]
     reduction = filled_reduction(filled)
 
     return reduction
@@ -228,9 +234,10 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
     """
     何の問題かから決まる値と, まだ答えの無い値を, 問題の設定に入れる関数
 
-    今の答えが同じ問題を指していれば, 段の答えに触らない. 違う問題を指して
-    いれば, 決まる値に直すか, 決められない問題なら消す (残すと前の問題の
-    まま書き出すため). 段が 2 つ以上の問題では段の答えに触らない
+    名前を読める問題で, 今の答えが違う問題を指しているときだけ, 段の答えを
+    直す. 名前を読めないときは何も消さない (言い方が違うだけのことがあり, 消す
+    と元に戻せないため. 食い違いは open_gaps が伝える). 段が 2 つ以上の問題と,
+    使う人が自分で組み立てる段にも触らない
 
     Parameters
     ----------
@@ -247,22 +254,21 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
     if not kinds:
         return
     set_value(problem, "ml.use", kinds != [WITHOUT_LEARNING])
-    if kinds == [WITHOUT_LEARNING] or is_chained(problem):
+    known = known_kind(kinds[0]) if len(kinds) == 1 else None
+    if known is None or is_chained(problem) or get_value(
+            problem, f"{PART}.role") in (COMPOSE, OWN):
         return
 
     # 違う問題を指す段の答え
-    known = known_kind(kinds[0]) if len(kinds) == 1 else None
-    if not is_same_problem(problem, kinds):
-        answers = KIND_ANSWERS.get(str(known), {})
-        for key in KIND_KEYS:
-            set_value(problem, key, answers.get(key[len(PART) + 1:]))
+    if answered_kind(problem) != known:
+        for key, value in KIND_ANSWERS[known].items():
+            set_value(problem, f"{PART}.{key}", value)
         set_value(problem, f"{PART}.type", None)
         drop_unfit_metric(problem)
-    if known is None:
-        return
 
     # まだ答えの無い値
     defaults = {
+        f"{PART}.output": KIND_ANSWERS[known]["output"],
         **{f"{PART}.{key}": value for key, value in KIND_DEFAULTS.items()},
         f"{PART}.method": "scratch", "action.decision.type": "none",
         f"{PART}.evaluation.metric": ASSUMED_METRICS[known],
@@ -288,7 +294,7 @@ def drop_unfit_metric(problem: dict) -> None:
     key = f"{PART}.evaluation.metric"
     fits = any(item["value"] == get_value(problem, key)
                and choice_fits(problem, item) for item in METRICS)
-    if not fits or not get_value(problem, f"{PART}.role"):
+    if not fits:
         set_value(problem, key, None)
 
 
@@ -332,11 +338,13 @@ def answered_kind(problem: dict) -> Optional[str]:
         名前 (合うテンプレートが無いと答えた段, 式で組み立てる段, 名前を
         決めるには答えが足りない段は None)
     """
-    # 段の答えがそろえば, 名前を読める問題
+    # 段の答えがそろえば, 名前を読める問題. 出力の形は同じ問題でも替わる (時系
+    # 列予測で分布を出すなど) ので, 見分けには使わない
     answers = {key[len(PART) + 1:]: active_value(problem, key)
                for key in KIND_KEYS}
     kind = next((name for name, fixed in KIND_ANSWERS.items()
-                 if fixed == answers), None)
+                 if {**fixed, "output": None} == {**answers, "output": None}),
+                None)
     role = answers["role"]
     if kind is not None or role in (COMPOSE, OWN):
         return kind
@@ -368,23 +376,22 @@ def is_same_problem(problem: dict, kinds: list[str]) -> bool:
     Returns
     ----------
     same: bool
-        段の数と名前が合うか. 名前を読める問題では段の答えが全て要る. 他の
-        問題では「曲のクラスタリング」のように前に言葉が付いてもよく, 名前を
-        決められない段はどの問題とも合うとみなす
+        段の数と名前が合うか. 「曲のクラスタリング」のように前に言葉が付いて
+        もよいが, 名前を読める問題では決まった言い方だけを読む. 名前を決めら
+        れない段はどの問題とも合うとみなす
     """
-    # 機械学習を使わない課題と, 使う人が自分で学習のコードを作る段 (段の数も
-    # 問わない)
     current = current_kinds(problem)
-    if WITHOUT_LEARNING in (*kinds, *current):
+    if WITHOUT_LEARNING in kinds:
         same = current == kinds
         return same
-    if current and not any((*current, *map(known_kind, kinds))):
+    if not kinds or not any(current):
         return True
 
     # 段ごとの名前
     same = len(current) == len(kinds) and all(
-        now == known_kind(kind) if known_kind(kind) or now in KIND_ANSWERS
-        else now is None or kind.endswith(now)
+        now is None or (
+            now == known_kind(kind) if known_kind(kind) or now in KIND_ANSWERS
+            else kind.endswith(now))
         for now, kind in zip(current, kinds)
     )
 
@@ -448,6 +455,30 @@ def assumed_text(key: str, value: Any) -> Optional[str]:
     return text
 
 
+def made_texts() -> set[str]:
+    """
+    仮に決めた値からアプリが作る文を, 全ての値について返す関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    texts: set[str]
+        assumed_text が返す文の全て
+    """
+    values = {
+        f"{PART}.method": ("scratch", *METHOD_NAMES),
+        "action.decision.type": ("none",),
+        f"{PART}.evaluation.metric": tuple(item["value"] for item in METRICS),
+    }
+    texts = {text for key, choices in values.items() for choice in choices
+             if (text := assumed_text(key, choice))}
+
+    return texts
+
+
 def worded_keys(problem: dict) -> tuple[str, ...]:
     """
     6 項目を書いた問題で, 答えなくてよくなる問いの識別子を返す関数
@@ -501,20 +532,48 @@ def open_gaps(problem: dict, missing: set[str]) -> list[dict]:
     gaps = [gap for gap in reduction_gaps(reduction)
             if gap["level"] != "error" or gap["item"] not in settled]
 
-    # 学習のコードを作れない問題と, 答えとの食い違い
-    kinds = problem_kinds(reduction)
-    current = current_kinds(problem)
-    message = None
-    if kinds and not current:
-        message = (f"「{' → '.join(kinds)}」の学習のコードはまだ作れません。"
-                   "今作れるのは「画像の分類」「回帰」「時系列予測」のような"
-                   "問題です。")
-    elif kinds and not is_same_problem(problem, kinds):
-        names = " → ".join(kind or "名前の無い問題" for kind in current)
-        message = (f"何の問題かは「{' → '.join(kinds)}」ですが、前に答えた"
-                   f"内容は「{names}」のままです。どちらかに合わせてください。")
+    message = mismatch_message(problem, problem_kinds(reduction))
     if message:
         gaps.append({"item": "problems", "level": "error",
                      "message": message})
 
     return gaps
+
+
+def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
+    """
+    書いた問題の学習のコードを作れないか, 答えと食い違うことを伝える文を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    kinds: list[str]
+        何の問題かの名前の並び
+
+    Returns
+    ----------
+    message: Optional[str]
+        文 (伝えることが無ければ None)
+    """
+    written = " → ".join(kinds)
+    current = current_kinds(problem)
+    now = " → ".join(kind or OTHER_PROBLEM for kind in current)
+    if kinds and not current and kinds != [WITHOUT_LEARNING]:
+        message = (f"「{written}」の学習のコードはまだ作れません。今作れるのは"
+                   "「画像の分類」「回帰」「時系列予測」のような問題です。")
+    elif is_same_problem(problem, kinds):
+        message = None
+    elif len(kinds) == len(current) and all(map(known_kind, kinds)):
+        message = (f"何の問題かは「{written}」ですが、前に答えた内容は「{now}」"
+                   "のままです。どちらかに合わせてください。")
+    elif kinds == [WITHOUT_LEARNING]:
+        message = (f"何の問題かは「{written}」ですが、前に機械学習を使うと答え"
+                   "ています。どちらかに合わせてください。")
+    else:
+        message = (f"「{written}」の学習のコードはまだ作れません。前に答えた"
+                   f"「{now}」でよければ、何の問題かも「{now}」と書いてくださ"
+                   "い。")
+
+    return message

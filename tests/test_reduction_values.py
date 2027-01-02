@@ -231,6 +231,11 @@ def test_assumed_texts_are_not_saved() -> None:
     emptied = with_reduction(problem, {})
     assert reduction_of(with_reduction(emptied, reduced(["分類"]))) == shown
 
+    # 値が替わった後に, 前の値の文を送り返した場合
+    changed = with_reduction(problem, reduced(["回帰"], assumed=bare))
+    assert "assumed" not in changed["reduction"]
+    assert assumed_texts(changed)[-1] == "最も良いモデルは mae で選ぶ"
+
 
 @pytest.mark.parametrize("kinds", [
     ["表現学習", "クラスタリング"], ["画像の異常検知"], ["分類", "回帰"],
@@ -285,10 +290,10 @@ def test_known_names_are_read(kind, task) -> None:
 
 @pytest.mark.parametrize("between", [None, {}, {"solved": {"text": "文"}}])
 @pytest.mark.parametrize("start", ["new", "answered"])
-def test_changing_problem_drops_old_answers(start, between) -> None:
+def test_changing_problem_replaces_answers(start, between) -> None:
     """
-    何の問題かを書き直すと, 間に 6 項目を消しても, 問いに答えてあっても, 前の
-    問題のまま書き出さないことを確かめる関数
+    何の問題かを書き直すと, 間に 6 項目を消しても, 問いに答えてあっても, 段の
+    答えが新しい問題のものに替わることを確かめる関数
 
     Parameters
     ----------
@@ -305,15 +310,103 @@ def test_changing_problem_drops_old_answers(start, between) -> None:
         "解約の引き止め")
     problem = with_reduction(problem, reduced(["分類"]))
     assert get_value(problem, f"{PART}.task") == "classification"
-    for kind, task, metric in (("回帰", "regression", "mae"),
-                               ("表現学習", None, None)):
-        if between is not None:
-            problem = with_reduction(problem, between)
-        problem = with_reduction(problem, reduced([kind]))
-        assert get_value(problem, f"{PART}.task") == task
-        assert get_value(problem, f"{PART}.evaluation.metric") == metric
-    assert all(get_value(problem, key) is None for key in KIND_KEYS)
-    assert errors(problem) == ["reduction.problems"]
+    if between is not None:
+        problem = with_reduction(problem, between)
+    problem = with_reduction(problem, reduced(["回帰"]))
+    assert get_value(problem, f"{PART}.task") == "regression"
+    assert get_value(problem, f"{PART}.output") == "value"
+    assert get_value(problem, f"{PART}.evaluation.metric") == "mae"
+
+
+@pytest.mark.parametrize("name, kinds, right", [
+    ("解約の引き止め", ["解約する人の分類"], "分類"),
+    ("解約の引き止め", ["表現学習"], "分類"),
+    ("解約の引き止め", ["分類", "回帰"], "分類"),
+    ("解約の引き止め", [WITHOUT_LEARNING], "分類"),
+    ("総菜を作る量", ["需要予測"], "時系列予測"),
+    ("クーポンを配る相手 (効果の見積もり)", ["因果効果の推定"],
+     "効果の見積もり"),
+])
+def test_unread_name_erases_nothing(name, kinds, right) -> None:
+    """
+    名前を読めないときは食い違いを伝えるだけで, 名前を直せば前と同じ値を渡せる
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        例題の名前
+    kinds: list[str]
+        読めない名前か, 答えと違う名前の並び
+    right: str
+        答えと合う名前
+
+    Returns
+    ----------
+    None
+    """
+    original = example_problem(name)
+    problem = with_reduction(original, reduced(kinds))
+    assert problem["ml"]["parts"] == original["ml"]["parts"]
+    if kinds != [WITHOUT_LEARNING]:
+        # 直し方が分かる文と, 別の問題の値を見せないこと
+        message = next(item["message"] for item in check(problem)
+                       if item["id"] == "reduction.problems")
+        assert f"何の問題かも「{right}」と書いてください" in message
+        assert "assumed" not in reduction_of(problem)
+    with pytest.raises(ValueError):
+        handoff(problem)
+    fixed = with_reduction(problem, reduced([right]))
+    assert handoff(fixed) == handoff(original)
+
+
+@pytest.mark.parametrize("name, kind, output", [
+    ("総菜を作る量", "時系列予測", "distribution"),
+    ("解約の引き止め", "分類", "value"),
+])
+def test_output_of_same_problem_is_kept(name, kind, output) -> None:
+    """
+    分布を出す時系列予測のように, 同じ問題で答えた出力の形を変えないことを確か
+    める関数
+
+    Parameters
+    ----------
+    name: str
+        例題の名前
+    kind: str
+        何の問題かの名前
+    output: str
+        出力の形
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(example_problem(name), f"{PART}.output", output)
+    problem = with_reduction(original, reduced([kind]))
+    assert problem["ml"]["parts"] == original["ml"]["parts"]
+
+
+@pytest.mark.parametrize("role", ["own", "compose"])
+def test_own_part_is_not_replaced(role) -> None:
+    """
+    使う人が自分で組み立てる段は, 読める名前を書いても予測の段に替えないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    role: str
+        役割
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(new_problem("例"), "ml.use", True)
+    original = answer(original, f"{PART}.role", role)
+    problem = with_reduction(original, reduced(["分類"]))
+    assert problem["ml"]["parts"] == original["ml"]["parts"]
+    assert "reduction.problems" not in errors(problem)
 
 
 @pytest.mark.parametrize("key", KIND_KEYS)
