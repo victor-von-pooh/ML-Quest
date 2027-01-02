@@ -364,8 +364,8 @@ def settings_fault(value: Any) -> str:
             for key in ("column", "first", "second")]
     fault = ""
     if not 2 <= counts["min_count"] <= counts["max_count"]:
-        fault = ("グループの数は、min_count を 2 以上、max_count を min_count 以上"
-                 "にしてください。")
+        fault = ("グループの数は、少ないときの数 (min_count) を 2 以上、多いときの数 "
+                 "(max_count) を min_count 以上にしてください。")
     elif any(sets) and (not all(sets) or sets[1] == sets[2]):
         fault = ("比べる 2 組は、表の列 column と、その列の違う 2 つの値 first、"
                  "second をそろえて書いてください。")
@@ -665,7 +665,7 @@ def assumed_blocks(problem: dict) -> list[dict]:
     ----------
     entries: list[dict]
         仮に決めたことの text, item, key の並び (部品がつながらないか, データを入れ
-        ていなければ空)
+        ていなければ空). key から, 設定を変える問いを引ける (block_questions.py)
     """
     if settings_fault(problem.get(BLOCKS_KEY)) or block_fault(problem) or (
         content_kind_of(problem) is None
@@ -710,7 +710,7 @@ def feature_texts(settings: dict) -> list[tuple[str, str, str]]:
               f"特徴は公開モデル {settings['model']}{layer}で取り出し、モデルの学習"
               "はしない")]
     if settings["seconds"]:
-        texts.append((name, "data", "音声は 1 件ごとに、真ん中の "
+        texts.append((f"{name}.seconds", "data", "音声は 1 件ごとに、真ん中の "
                       f"{settings['seconds']:g} 秒だけを使う"))
 
     return texts

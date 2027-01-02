@@ -4143,6 +4143,7 @@ def questions(problem: dict) -> list[dict]:
     # 読むモジュールが作る
     from ml_quest.compose_guide import known_names, own_samples
     from ml_quest.compose_role import needed_keys, unneeded_keys
+    from ml_quest.block_questions import block_questions
     from ml_quest.reduction_values import worded_keys
 
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
@@ -4200,7 +4201,7 @@ def questions(problem: dict) -> list[dict]:
         )
         items.append(item)
 
-    return items
+    return [*items, *block_questions(problem)]
 
 
 def is_part_item(key: str) -> bool:
@@ -4961,6 +4962,10 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         updated = chained_answer(problem, key, value)
         return updated
     key = current_key(problem, key)
+    if key.startswith("blocks."):
+        from ml_quest.block_questions import block_answer
+        updated = block_answer(problem, key, value)
+        return updated
     if key not in BY_ID:
         raise ValueError(f"{key} という問いはありません。")
     cleaned = clean_answer(problem, worded(problem, BY_ID[key]), value)
