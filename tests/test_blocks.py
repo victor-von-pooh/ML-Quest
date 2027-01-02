@@ -468,8 +468,8 @@ def test_own_way_is_kept(role, tmp_path) -> None:
 ])
 def test_unread_sets_are_told(text, tmp_path) -> None:
     """
-    比べる 2 組が読み取れない文と, 離れていることを言わない文では, 組を比べず,
-    そのことを仮に決めたこととして見せることを確かめる関数
+    比べる 2 組が読み取れない文と, 離れていることを言わない文では, 組を比べない
+    ことを確かめる関数. 2 組の書き方は, 離れていることを書いた人にだけ見せる
 
     Parameters
     ----------
@@ -485,8 +485,9 @@ def test_unread_sets_are_told(text, tmp_path) -> None:
     problem = songs(tmp_path / "songs", text=text)
     assert [block["name"] for block in handoff(problem)["blocks"]] == [
         name for name in CHAIN if name != "compare_sets"]
-    assert any("読み取れないので" in entry["text"]
-               for entry in reduction_of(problem)["assumed"])
+    assumed = [entry["text"] for entry in reduction_of(problem)["assumed"]]
+    assert any("2 組" in line for line in assumed) == ("離れ" in text)
+    assert any("分け直しても同じ" in line for line in assumed)
 
 
 def test_table_needs_files(tmp_path) -> None:

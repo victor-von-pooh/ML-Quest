@@ -11,7 +11,9 @@ import copy
 import re
 from typing import Any, Optional
 
-from ml_quest.block_sets import compared_sets, plain, places_of
+from ml_quest.block_sets import (
+    apart_sentences, compared_sets, plain, places_of
+)
 from ml_quest.parts import REDUCTION_KEY, is_chained
 from ml_quest.problem import (
     content_kind_of, get_value, input_kind_of, is_answered, set_value
@@ -558,11 +560,29 @@ def sets_of(problem: dict) -> Optional[dict]:
     sets: Optional[dict]
         compared_sets の結果
     """
-    text = (written_reduction(problem).get("check") or {}).get("text") or ""
-    sets = compared_sets(problem, text,
+    sets = compared_sets(problem, check_text(problem),
                          block_settings(problem, "compare_sets"))
 
     return sets
+
+
+def check_text(problem: dict) -> str:
+    """
+    6 項目に書いた確かめ方を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    text: str
+        確かめ方の文 (書いていなければ空)
+    """
+    text = (written_reduction(problem).get("check") or {}).get("text") or ""
+
+    return text
 
 
 def planned_blocks(problem: dict) -> list[dict]:
@@ -662,7 +682,7 @@ def assumed_blocks(problem: dict) -> list[dict]:
         ("show_representatives", "use",
          f"グループごとに、代表の {settings['show_representatives']['count']} "
          "件を見せる"),
-        *sets_texts(settings.get("compare_sets")),
+        *sets_texts(settings.get("compare_sets"), check_text(problem)),
     ]
     entries = [{"text": text, "item": item, "key": f"{BLOCKS_KEY}.{name}"}
                for name, item, text in texts]
@@ -719,21 +739,30 @@ def cluster_texts(settings: dict) -> list[tuple[str, str, str]]:
     return texts
 
 
-def sets_texts(settings: Optional[dict]) -> list[tuple[str, str, str]]:
+def sets_texts(
+    settings: Optional[dict], text: str
+) -> list[tuple[str, str, str]]:
     """
     比べる 2 組と, 離れているとみなす決まりを文にする関数
+
+    2 組を挙げる書き方は, 確かめ方に離れていることを書いた人にだけ伝える. ほかの人には
+    関係の無い話になるため
 
     Parameters
     ----------
     settings: Optional[dict]
         compare_sets の設定 (比べる 2 組が見つからなければ None)
+    text: str
+        6 項目に書いた確かめ方
 
     Returns
     ----------
     texts: list[tuple[str, str, str]]
         部品の名前, 項目, 文の並び
     """
-    if settings is None:
+    if settings is None and not apart_sentences(text):
+        lines = ["分かれ方がはっきりしているかは、分け直しても同じグループになるかで測る"]
+    elif settings is None:
         lines = ["比べる 2 組を読み取れないので、分け直しても同じ分かれ方になるかだ"
                  "けを測る。2 組を比べるなら、確かめ方に「A の件と B の件が離れた所"
                  "に並ぶ」の形で、A と B にはデータの表にある値をそのまま書く"]
