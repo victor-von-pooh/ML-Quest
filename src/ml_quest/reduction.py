@@ -251,6 +251,25 @@ def filled_reduction(value: dict) -> dict:
     return filled
 
 
+def problem_kinds(reduction: Optional[dict]) -> list[str]:
+    """
+    6 項目から, 何の問題かの名前を解く順に返す関数
+
+    Parameters
+    ----------
+    reduction: Optional[dict]
+        6 項目 (空の項目を消した後)
+
+    Returns
+    ----------
+    kinds: list[str]
+        名前の並び
+    """
+    kinds = [entry["kind"] for entry in (reduction or {}).get("problems", [])]
+
+    return kinds
+
+
 def reduction_gaps(reduction: Optional[dict]) -> list[dict]:
     """
     6 項目のうち, まだ決まっていないものを一覧にする関数

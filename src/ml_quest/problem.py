@@ -5228,8 +5228,17 @@ def answer_version(problem: dict) -> str:
     version: str
         sha256 の 16 進の文字列 (64 文字)
     """
-    # 除く項目は VERSION_EXCLUDED だけ
-    version = version_without(problem, VERSION_EXCLUDED, ())
+    # 部品をつなぐ問題は, 何の問題かと確かめ方の文が学習のコードを決めるので, それ
+    # だけを残す
+    from ml_quest.blocks import uses_blocks, written_reduction
+
+    told = upgrade_problem(problem)
+    if uses_blocks(told):
+        written = written_reduction(told)
+        told = {**told, "told": [
+            [entry["kind"] for entry in written["problems"]],
+            (written.get("check") or {}).get("text")]}
+    version = version_without(told, VERSION_EXCLUDED, ())
 
     return version
 

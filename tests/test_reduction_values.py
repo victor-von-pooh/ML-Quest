@@ -238,7 +238,7 @@ def test_assumed_texts_are_not_saved() -> None:
 
 
 @pytest.mark.parametrize("kinds", [
-    ["表現学習", "クラスタリング"], ["画像の異常検知"], ["分類", "回帰"],
+    ["表現学習", "異常検知"], ["画像の異常検知"], ["分類", "回帰"],
     ["ロジスティック回帰"], ["画素ごとの分類"], ["時系列の分類"],
     ["表現学習と分類"],
 ])
@@ -260,7 +260,7 @@ def test_unbuilt_problem_is_kept_and_told(kinds) -> None:
     assert [entry["kind"] for entry in reduction_of(problem)["problems"]
             ] == kinds
     assert errors(problem) == ["reduction.problems"]
-    with pytest.raises(ValueError, match="学習のコードはまだ作れません"):
+    with pytest.raises(ValueError, match="部品がまだありません"):
         handoff(problem)
 
 
@@ -320,7 +320,7 @@ def test_changing_problem_replaces_answers(start, between) -> None:
 
 @pytest.mark.parametrize("name, kinds, right", [
     ("解約の引き止め", ["解約する人の分類"], "分類"),
-    ("解約の引き止め", ["表現学習"], "分類"),
+    ("解約の引き止め", ["因果推論"], "分類"),
     ("解約の引き止め", [WITHOUT_LEARNING], "分類"),
     ("総菜を作る量", ["需要予測"], "時系列予測"),
     ("クーポンを配る相手 (効果の見積もり)", ["因果効果の推定"],

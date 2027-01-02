@@ -9,15 +9,20 @@
 import copy
 from typing import Any, Optional
 
+from ml_quest.blocks import (
+    BLOCK_KINDS, assumed_blocks, block_fault, block_of, uses_blocks,
+    written_reduction
+)
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
     active_value, choice_fits, content_kind_of, get_value, is_answered,
     set_value
 )
-from ml_quest.questions import COMPOSE, METRICS, OWN, PART
+from ml_quest.questions import COMPOSE, METRICS, OWN, PART, QUESTIONS
 from ml_quest.reduction import (
-    WITHOUT_LEARNING, filled_reduction, reduction_fault, reduction_gaps
+    WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
+    reduction_gaps
 )
 
 # 何の問題かの名前から, その問題なら必ず同じになる段の答え. ここに無い問題は
@@ -105,7 +110,8 @@ def with_reduction(problem: dict, value: dict) -> dict:
     """
     6 項目を入れた問題の設定を返す関数
 
-    何の問題かから決まる値と, まだ答えの無い値も入れる (settle_values)
+    何の問題かから決まる値と, まだ答えの無い値も入れる (settle_values,
+    settle_blocks)
 
     Parameters
     ----------
@@ -148,6 +154,7 @@ def with_reduction(problem: dict, value: dict) -> dict:
     filled = filled_reduction(filled)
     if filled:
         written[REDUCTION_KEY] = filled
+    settle_blocks(written, uses_blocks(problem))
 
     return written
 
@@ -183,31 +190,13 @@ def reduction_of(problem: dict) -> Optional[dict]:
     filled = filled_reduction(value)
     if not filled:
         return None
-    if is_same_problem(problem, problem_kinds(filled)):
+    if uses_blocks(problem) or is_same_problem(problem,
+                                               problem_kinds(filled)):
         filled["assumed"] = [*filled.get("assumed", []),
                              *assumed_entries(problem)]
     reduction = filled_reduction(filled)
 
     return reduction
-
-
-def problem_kinds(reduction: Optional[dict]) -> list[str]:
-    """
-    6 項目から, 何の問題かの名前を解く順に返す関数
-
-    Parameters
-    ----------
-    reduction: Optional[dict]
-        6 項目 (空の項目を消した後)
-
-    Returns
-    ----------
-    kinds: list[str]
-        名前の並び
-    """
-    kinds = [entry["kind"] for entry in (reduction or {}).get("problems", [])]
-
-    return kinds
 
 
 def known_kind(kind: str) -> Optional[str]:
@@ -282,6 +271,40 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
     for key, value in defaults.items():
         if not is_answered(get_value(problem, key)):
             set_value(problem, key, value)
+
+
+def settle_blocks(problem: dict, before: bool) -> None:
+    """
+    部品で組む問題の段の答えを入れ, 部品で組まなくなったら消す関数
+
+    Parameters
+    ----------
+    problem: dict
+        6 項目を入れた問題の設定 (書き換える)
+    before: bool
+        6 項目を書き直す前も, 部品で組む問題だったか
+
+    Returns
+    ----------
+    None
+    """
+    # 部品がつながらない間は, 前の答えを消さない
+    kinds = problem_kinds(written_reduction(problem))
+    role = get_value(problem, f"{PART}.role")
+    named = bool(kinds) and all(map(block_of, kinds))
+    fits = named and not is_chained(problem) and (
+        not block_fault(problem) if uses_blocks(problem)
+        else not is_answered(role))
+    if fits and role != "group":
+        for key in (*KIND_KEYS, f"{PART}.type", f"{PART}.method"):
+            set_value(problem, key, None)
+        set_value(problem, f"{PART}.role", "group")
+        set_value(problem, f"{PART}.output", "cluster")
+        drop_unfit_metric(problem)
+    elif before and not named and role == "group":
+        # 使う人の答えでないので, 残すと聞かなくてよい問いが出る
+        set_value(problem, f"{PART}.role", None)
+        set_value(problem, f"{PART}.output", None)
 
 
 def drop_unfit_metric(problem: dict) -> None:
@@ -419,6 +442,9 @@ def assumed_entries(problem: dict) -> list[dict]:
         text, item, key の並び (答えの無い値は除く. 段に分けた問題は最後の
         段の値. 学習のコードをまだ作れない問題では空)
     """
+    if uses_blocks(problem):
+        entries = assumed_blocks(problem)
+        return entries
     if not current_kinds(problem):
         return []
     last = part_problem(problem, len(parts_of(problem)) - 1) if is_chained(
@@ -499,12 +525,17 @@ def worded_keys(problem: dict) -> tuple[str, ...]:
     Returns
     ----------
     keys: tuple[str, ...]
-        問いの識別子 (6 項目が無いか, 形が違って読めなければ空)
+        問いの識別子 (6 項目が無いか, 形が違って読めなければ空). 部品で組む問題は,
+        データのほかの全て
     """
     # 空の項目は open_gaps が伝えるので, 問いの答えは求めない
     written = problem.get(REDUCTION_KEY)
     if not written or reduction_fault(written):
         return ()
+    if uses_blocks(problem):
+        keys = tuple(question["id"] for question in QUESTIONS
+                     if question["id"] not in STILL_ASKED)
+        return keys
     keys = tuple(key for names in WORD_KEYS.values() for key in names
                  if key not in STILL_ASKED)
     if problem_kinds(filled_reduction(written)) and not current_kinds(problem):
@@ -528,8 +559,17 @@ def open_gaps(problem: dict, missing: set[str]) -> list[dict]:
     ----------
     gaps: list[dict]
         reduction_gaps と同じ形. 書いた問題の学習のコードをまだ作れないか,
-        答えが別の問題を指していれば, その文を足す
+        答えが別の問題を指していれば, その文を足す. 部品で組む問題は, 問いに答えない
+        ので, 全ての空きと部品がつながらない理由
     """
+    if uses_blocks(problem):
+        gaps = reduction_gaps(reduction_of(problem))
+        fault = block_fault(problem)
+        if fault:
+            gaps.append({"item": "problems", "level": "error",
+                         "message": fault})
+        return gaps
+
     # 空の項目は, 同じことを聞く問いに答えていて, 空の問いが無ければ決まった
     # もの. 要る問いに全て答えた問題では, 聞かれていない項目も求めない (6 項目
     # を保存しただけで, 書き出せた問題が書き出せなくなるため)
@@ -571,8 +611,7 @@ def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
     current = current_kinds(problem)
     now = " → ".join(kind or OTHER_PROBLEM for kind in current)
     if kinds and not current and kinds != [WITHOUT_LEARNING]:
-        message = (f"「{written}」の学習のコードはまだ作れません。今作れるのは"
-                   "「画像の分類」「回帰」「時系列予測」のような問題です。")
+        message = lacking_message(kinds)
     elif is_same_problem(problem, kinds):
         message = None
     elif kinds == [WITHOUT_LEARNING]:
@@ -592,5 +631,33 @@ def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
         message = (f"「{written}」の学習のコードはまだ作れません。前に答えた"
                    f"「{now}」でよければ、何の問題かも「{now}」と書いてくださ"
                    "い。")
+
+    return message
+
+
+def lacking_message(kinds: list[str]) -> str:
+    """
+    書いた問題のうち, 解く部品の無いものを名前で伝える文を返す関数
+
+    Parameters
+    ----------
+    kinds: list[str]
+        何の問題かの名前の並び
+
+    Returns
+    ----------
+    message: str
+        文
+    """
+    # 1 つだけなら解ける問題も, ほかの問題とはつなげない
+    lacking = [kind for kind in kinds if block_of(kind) is None]
+    alone = [kind for kind in lacking if known_kind(kind)]
+    named = "".join(f"「{kind}」" for kind in lacking if kind not in alone)
+    able = ("今解けるのは、1 つだけなら「画像の分類」「回帰」「時系列予測」のような問"
+            f"題、つなぐなら{''.join(f'「{kind}」' for kind in BLOCK_KINDS)}です。")
+    message = (f"{named}を解く部品がまだありません。{able}" if named else
+               f"{''.join(f'「{kind}」' for kind in alone)}をほかの問題とつなぐ部品"
+               f"がまだありません。{able}" if alone else
+               f"「{' → '.join(kinds)}」を解くには、答えが足りません。")
 
     return message

@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from ml_quest.array_sets import sought_fault
 from ml_quest.base_model import base_faults
+from ml_quest.blocks import BLOCKS_KEY, settings_fault, uses_blocks
 from ml_quest.compose_role import (
     COMPOSE_KEYS, compose_faults, compose_notes, is_composed, needed_keys,
     read_composed, unbundled_lines, unneeded_keys, waiting_names
@@ -255,8 +256,8 @@ UNUSED_KEYS = ("unknown", "forbidden")
 # ml.parts は段の並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
     "format_version", "name", "created_at", "updated_at", "origin",
-    "origin_part", "theme", "reduction", "base", "data", "project",
-    "action.part", "ml.parts"
+    "origin_part", "theme", "reduction", BLOCKS_KEY, "base", "data",
+    "project", "action.part", "ml.parts"
 )
 
 # 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後でない
@@ -2220,6 +2221,9 @@ def answer_findings(problem: dict) -> list[dict]:
     shape = check_shape(problem)
     if shape:
         return shape
+    if uses_blocks(problem):
+        found = check_blocks(problem)
+        return found
     # 選べない作り方の案内は先頭 (古い答えでは, 学習しない作り方で問わ
     # なかった問いが空のまま残るので, 受け渡しの文の初めの 3 件に入れる)
     found: list[dict] = []
@@ -2260,6 +2264,33 @@ def answer_findings(problem: dict) -> list[dict]:
         found += check_terms(problem)
     found = [item for level in ("error", "warning", "info")
              for item in found if item["level"] == level]
+
+    return found
+
+
+def check_blocks(problem: dict) -> list[dict]:
+    """
+    部品をつないで解く問題の, 足りないデータと設定の間違いを一覧にする関数
+
+    6 項目の空きと, 部品がつながるかは check_reduction が確かめる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (uses_blocks が真のもの)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (error)
+    """
+    found = []
+    if not is_answered(get_value(problem, "data.source")):
+        found.append(finding("error", "data.source",
+                             "手元のデータをまだ入れていません"))
+    fault = settings_fault(problem.get(BLOCKS_KEY))
+    if fault:
+        found.append(finding("error", BLOCKS_KEY, fault))
 
     return found
 
