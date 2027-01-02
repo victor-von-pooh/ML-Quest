@@ -111,6 +111,7 @@ def write_run(run_dir: Path, problem: dict) -> Path:
     {"terms": "差: mse(予測, x)\n上限: 0.1 * mean(予測^2)"},
     {"terms": "差: mean(abs(予測 - x))\n上限: 0.5 * mean(予測^2)"},
     {"terms": WRITTEN["terms"] + "\n正: f(前) >= 0"},
+    {"terms": "差: 1 * mse(予測, x)\n上限: 0.5 * mean(予測^2)"},
     {"names": WRITTEN["names"].replace("2 *", "3 *")},
     {"names": WRITTEN["names"].replace("幅 16", "幅 32")},
     {"names": WRITTEN["names"].replace("1 行前", "2 行前")},
@@ -122,7 +123,8 @@ def write_run(run_dir: Path, problem: dict) -> Path:
 def test_changed_formulas(tmp_path: Path, changes: dict[str, str]) -> None:
     """
     式か数かモデルの大きさを変えると変わったと言い切り, 元に戻すか, 変えた後の式
-    で学習し直すと言わなくなることを確かめる関数
+    で学習し直すと言わなくなることを確かめる関数 (重みを 1 と書くと, 重みの自動の
+    調整が止まるので, 書いていないこととは違う)
 
     Parameters
     ----------
@@ -156,6 +158,8 @@ def test_changed_formulas(tmp_path: Path, changes: dict[str, str]) -> None:
      "北", False),
     ("n: 求める 3, 0..1, 試しながら探す 1000 回",
      "合計: sum(n)\n量: sum(n) >= 1", "1000", "2000", False),
+    ("f: モデル 1 -> 1\ny: 3 回, 始め x, 次 y + f(y)", "差: mean(y^2)",
+     "3 回", "4 回", True),
     ("G: モデル 2 -> 2\nD: モデル 2 -> 1, 固定\nz = normal(2)",
      "差: mean(D(G(z)))\n大きさ: mse(G(z), 0)", ", 固定", "", True),
     ("G: モデル 2 -> 2\nD: モデル 2 -> 1\nz = normal(2)",
@@ -171,9 +175,9 @@ def test_changed_lines(
     changed: bool
 ) -> None:
     """
-    範囲, 使う数, 求める値, 学習しないモデル, 式ごとに動かすもの, 言語モデルに渡す
-    列を変えると変わったと言い切り, 行の名前と試す回数だけを変えても言わないこと
-    を確かめる関数
+    範囲, 使う数, 求める値, 繰り返しの回数, 学習しないモデル, 式ごとに動かすもの,
+    言語モデルに渡す列を変えると変わったと言い切り, 行の名前と試す回数だけを変えて
+    も言わないことを確かめる関数
 
     Parameters
     ----------
@@ -302,11 +306,8 @@ def test_uncertain_files(
 
 def test_rewritten_config(tmp_path: Path) -> None:
     """
-    書き出した後に config の式を手で変えたか, 上書きして学習した実験では, 変わっ
-    たと言わないことを確かめる関数
-
-    式のほかの項目 (学習の長さなど) を上書きした実験は, 書き出したままの式なので
-    比べる
+    書き出した後に config の式を手で変えたか, 上書きして学習した実験は, 使った式を
+    今の問題と比べることを確かめる関数
 
     Parameters
     ----------
@@ -318,6 +319,7 @@ def test_rewritten_config(tmp_path: Path) -> None:
     None
     """
     run = write_run(tmp_path / "run", composed_problem())
+    same = problem_parts(composed_problem())
     current = problem_parts(composed_problem(terms="差: mean(abs(予測 - x))"))
     place = run / "config.yaml"
     config = yaml.safe_load(place.read_text(encoding="utf-8"))
@@ -326,8 +328,41 @@ def test_rewritten_config(tmp_path: Path) -> None:
     place.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
     assert changed_since(run, current)
 
-    config["compose"]["values"]["予測"] = "5 * f(前)"
+    # 問題の式が変わっていなければ, 上書きして試した実験も古いと言わない
+    config["compose"]["terms"]["差"]["formula"] = "mean(abs(予測 - y))"
     place.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
+    assert not changed_since(run, same)
+    assert changed_since(run, current)
+
+    # 上書きして試した式を, 後から問題に書いたとき
+    config["compose"] = compose_config(read_composed(
+        composed_problem(terms="差: mean(abs(予測 - x))")
+    ))
+    place.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
+    assert not changed_since(run, current)
+
+
+def test_huge_weight(tmp_path: Path) -> None:
+    """
+    config の重みが小数にできない大きさでも, 止まらずに「変わっていない」と返すこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    run = write_run(tmp_path / "run", composed_problem())
+    place = run / "config.yaml"
+    config = yaml.safe_load(place.read_text(encoding="utf-8"))
+    config["compose"]["terms"]["差"]["weight"] = 10 ** 400
+    place.write_text(yaml.safe_dump(config, allow_unicode=True), "utf-8")
+    current = problem_parts(composed_problem(terms="差: mean(abs(予測 - x))"))
+
     assert not changed_since(run, current)
 
 

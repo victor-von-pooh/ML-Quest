@@ -17,6 +17,9 @@ from ml_quest.verdict_files import (
     RUN_PROBLEM_FILE, read_plain_file
 )
 
+# 式の設定を読めないときの例外 (小数にできない大きさの数を含む)
+READ_ERRORS = (*PROBLEM_ERRORS, OverflowError)
+
 # 中身をそのまま比べる, config の compose の項目
 SAME_PARTS = ("places", "constants", "sequences", "models", "values", "loops")
 
@@ -94,11 +97,14 @@ def answer_parts(config: dict[str, Any]) -> dict[str, Any]:
         name: without(item, LABEL_KEYS)
         for name, item in (config.get("unknowns") or {}).items()
     }
-    parts["terms"] = sorted(
-        [str(item.get("formula")), float(item.get("weight", 1)),
-         item.get("moves") or []]
+    # 重みを書いた式があると重みの自動の調整が止まるので, 書いていないことと 1 を
+    # 分ける
+    terms = [
+        [str(item.get("formula")), float(item["weight"])
+         if item.get("weight") is not None else None, item.get("moves") or []]
         for item in (config.get("terms") or {}).values()
-    )
+    ]
+    parts["terms"] = sorted(terms, key=json.dumps)
     parts["uses"] = sorted(
         json.dumps(without(item, BESIDE_KEYS), sort_keys=True)
         for item in (config.get("uses") or {}).values()
@@ -137,7 +143,7 @@ def problem_parts(problem: dict) -> Optional[dict[str, Any]]:
             "shapes": even([network_rows(problem, reading), reading.rows,
                             reading.joints])
         }
-    except PROBLEM_ERRORS:
+    except READ_ERRORS:
         return None
 
     return parts
@@ -161,7 +167,7 @@ def copied_parts(content: bytes) -> str:
     """
     try:
         problem = yaml.safe_load(content.decode("utf-8"))
-    except PROBLEM_ERRORS:
+    except READ_ERRORS:
         problem = None
     parts = json.dumps(
         problem_parts(problem) if isinstance(problem, dict) else None
@@ -188,7 +194,7 @@ def used_parts(content: bytes) -> str:
     try:
         config = yaml.safe_load(content.decode("utf-8"))
         parts = json.dumps(answer_parts(config["compose"]))
-    except PROBLEM_ERRORS:
+    except READ_ERRORS:
         parts = json.dumps(None)
 
     return parts
@@ -208,9 +214,9 @@ def changed_since(run_dir: Path, current: Optional[dict[str, Any]]) -> bool:
     Returns
     ----------
     changed: bool
-        実験が書き出したままの式で学習していて, 今の問題の式と違えば True. 式を残し
-        ていない実験と, 式を手で書き換えたか上書きして学習した実験は, 何の式で学習
-        したかを問題と比べられないので False
+        書き出した後に問題の式が変わり, 学習に使った式が今の問題の式と違えば True.
+        式を手で書き換えたか上書きして学習した実験も, 使った式を今の問題と比べる.
+        問題の式が変わっていない実験と, 式を残していない実験は False
     """
     copied = read_plain_file(
         run_dir / RUN_PROBLEM_FILE, None, MAX_PROBLEM_BYTES
@@ -225,12 +231,18 @@ def changed_since(run_dir: Path, current: Optional[dict[str, Any]]) -> bool:
     if all(exported[key] == current[key] for key in ("config", "shapes")):
         return False
 
-    # 実験が, 書き出したままの式で学習したか
+    # 学習に使った式が今の問題と同じなら, 先に上書きして試した式を問題に書いたとき
     content = read_plain_file(
         run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
     )
-    changed = content is not None and (
-        json.loads(used_parts(content)) == exported["config"]
+    used = None if content is None else json.loads(used_parts(content))
+    if used is None:
+        return False
+
+    # モデルの大きさなどは config の compose に無い. 書き出したままの式で学習した
+    # 実験だけ, 書き出したときの大きさを比べられる
+    changed = used != current["config"] or (
+        used == exported["config"] and exported["shapes"] != current["shapes"]
     )
 
-    return changed
+    return bool(changed)
