@@ -454,10 +454,29 @@ DIFF_SPLITS: tuple[tuple[str, str], ...] = (
 DIFF_SUFFIX = "_diff"
 DIFF_TOLERANCE = 1e-12
 
+# 差の 95 % 信頼区間の両端の列の終わり (<指標>_diff_low と <指標>_diff_high.
+# 評価のファイルには無く, 読む側 (verdict_files の note_interval) が足す)
+DIFF_ENDS = ("_diff_low", "_diff_high")
+
 # 差の表で判定したときの偶然の見込みの文
 DIFF_CHANCE = (
     "差を出したのは 1 つの結果だけなので、この差が偶然で起きる見込みは"
     "求めていません。"
+)
+
+# 差の信頼区間で判定したときの, 偶然の見込みの文 (0 を含むとき, 含まないとき,
+# 行が MIN_METRIC_ROWS 未満で良いと言い切れないとき)
+DIFF_WITHIN = (
+    "{label}の差の 95% 信頼区間は {low:.4g} から {high:.4g} で、0 を含むので、"
+    "偶然でも起きる大きさの差です。"
+)
+DIFF_BEYOND = (
+    "{label}の差の 95% 信頼区間は {low:.4g} から {high:.4g} で、0 を含まない"
+    "ので、偶然では起きにくい大きさの差です。"
+)
+DIFF_FEW = (
+    "{label}を数えた行が {rows} 行と少ないので、差の 95% 信頼区間 ({low:.4g} "
+    "から {high:.4g}) は目安です。良いと言い切るには {needed} 行以上必要です。"
 )
 
 # 偶然とは言いにくいとする片側の確率の境
@@ -2293,17 +2312,91 @@ def diff_columns(evaluation: EvaluationLike) -> list[tuple[str, str]]:
     return metrics
 
 
+def diff_ends(
+    row: dict[str, Any], metric: str
+) -> Optional[tuple[float, float]]:
+    """
+    差の表の行から, 比べる相手との差の信頼区間の両端を取り出す関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行
+    metric: str
+        指標
+
+    Returns
+    ----------
+    ends: Optional[tuple[float, float]]
+        下の端と上の端. どちらかが無ければ None
+    """
+    low, high = (finite_of(row, f"{metric}{end}") for end in DIFF_ENDS)
+    ends = None if low is None or high is None else (low, high)
+
+    return ends
+
+
+def diff_level(
+    row: dict[str, Any], metric: str, direction: str, diff: float
+) -> tuple[VerdictLevel, Optional[str]]:
+    """
+    比べる相手との 1 つの差の判定と, 偶然の見込みの文を決める関数
+
+    Parameters
+    ----------
+    row: dict[str, Any]
+        評価の 1 行 (信頼区間の列は任意)
+    metric: str
+        指標
+    direction: str
+        指標の向き (higher か lower)
+    diff: float
+        差 (モデル - 相手)
+
+    Returns
+    ----------
+    found: tuple[VerdictLevel, Optional[str]]
+        差の信頼区間があれば, 0 を含むときは unclear, 含まないときは差の向き.
+        行が MIN_METRIC_ROWS 未満の信頼区間は狭く出やすいので, 良い向きでも
+        unclear にする. 信頼区間が無ければ差の向きだけで決め, 文は None
+    """
+    better = (diff > 0) == (direction == "higher")
+    level: VerdictLevel = "good" if better else "bad"
+    if abs(diff) <= DIFF_TOLERANCE:
+        level = "unclear"
+    ends = diff_ends(row, metric)
+    if ends is None:
+        return level, None
+
+    # 信頼区間での判定と, その根拠の文
+    low, high = ends
+    rows = count_of(row, "rows")
+    line = DIFF_BEYOND
+    if low <= 0 <= high:
+        level, line = "unclear", DIFF_WITHIN
+    elif level == "good" and rows is not None and rows < MIN_METRIC_ROWS:
+        level, line = "unclear", DIFF_FEW
+    chance = line.format(
+        label=particle_ready(METRIC_NAMES.get(metric, metric)), low=low,
+        high=high, rows=rows, needed=MIN_METRIC_ROWS
+    )
+
+    return level, chance
+
+
 def judge_diffs(
     row: dict[str, Any], metrics: list[tuple[str, str]], split: str,
     where: str, rival: Optional[str]
 ) -> Verdict:
     """
-    比べる相手との差の表の 1 行を, 指標ごとの差の向きで判定する関数
+    比べる相手との差の表の 1 行を, 指標ごとの差の向きと, あれば差の信頼区間で
+    判定する関数
 
     Parameters
     ----------
     row: dict[str, Any]
-        評価の 1 行 (<指標>, <指標>_baseline, <指標>_diff)
+        評価の 1 行 (<指標>, <指標>_baseline, <指標>_diff. 任意で差の 95 %
+        信頼区間の <指標>_diff_low と <指標>_diff_high)
     metrics: list[tuple[str, str]]
         (<指標>, 向き) の並び
     split: str
@@ -2316,14 +2409,16 @@ def judge_diffs(
     Returns
     ----------
     verdict: Verdict
-        最も悪い指標の判定 (p_value と rows は None). 使える指標が無ければ
-        判定できない
+        最も悪い指標の判定 (p_value と rows は None). 偶然の見込みの文は, 全て
+        の指標に差の信頼区間があればその文, 無ければ求めていないことの文. 使え
+        る指標が無ければ判定できない
     """
     name = rival.strip() if isinstance(rival, str) and rival.strip() else (
         "比べる相手"
     )
     levels: list[VerdictLevel] = []
     lines: list[str] = []
+    chances: list[str] = []
     for metric, direction in metrics:
         diff = finite_of(row, f"{metric}{DIFF_SUFFIX}")
         value = finite_of(row, metric)
@@ -2337,16 +2432,15 @@ def judge_diffs(
             label += " "
         if label[0].isascii():
             label = " " + label
+        level, chance = diff_level(row, metric, direction, diff)
         if abs(diff) <= DIFF_TOLERANCE:
-            level: VerdictLevel = "unclear"
             side = "と同じでした"
-        elif (diff > 0) == (direction == "higher"):
-            level = "good"
-            side = "より良い値でした"
+        elif level == "unclear":
+            side = "と差があるとは言えません"
         else:
-            level = "bad"
-            side = "より悪い値でした"
+            side = f"より{'良い' if level == 'good' else '悪い'}値でした"
         levels.append(level)
+        chances += [chance] if chance is not None else []
         lines.append(
             f"{where}で数えた{label}は {value:.4g} で、"
             f"{f'{name}{shown}' if shown else particle_ready(name)}{side}。"
@@ -2360,8 +2454,10 @@ def judge_diffs(
     )
     title = REPORTED_BAD_TITLE if worst == "bad" else TITLES[worst]
     verdict = Verdict(
-        level=worst, title=title, text="".join(lines), chance=DIFF_CHANCE,
-        split=split
+        level=worst, title=title, text="".join(lines), split=split,
+        chance=(
+            "".join(chances) if len(chances) == len(lines) else DIFF_CHANCE
+        )
     )
 
     return verdict
