@@ -179,7 +179,7 @@ ASK_TERM_SAMPLES = [
               "はこの式に入りません。"}
 ]
 ASK_MEASURE_SAMPLES = [
-    {"write": "正解のトークンを選んだ割合 (大きいほど良い、最良 1): count(argma"
+    {"write": "正解のトークンを選んだ割合 (大きいほど良い): count(argma"
               "x(policy(qa, qa_mask), dim=-1) == qa_labels) / count(qa_labels "
               ">= 0)",
      "means": "答えのトークンを、1 つずつ当てた割合。学習に使っていない問いで計"

@@ -254,9 +254,9 @@ def class_measures(truths: str, guesses: str, shared: str) -> list[str]:
     """
     either = f"{truths} + {guesses}"
     lines = [
-        f"mIoU (大きいほど良い、最良 1): sum({shared} / max({either} - "
+        f"mIoU (大きいほど良い): sum({shared} / max({either} - "
         f"{shared}, 1)) / count({either} > 0)",
-        f"accuracy (大きいほど良い、最良 1): sum({shared}) / sum({truths})",
+        f"accuracy (大きいほど良い): sum({shared}) / sum({truths})",
         f"いつも最も多い種類を答えたときの accuracy: max({truths}) / "
         f"sum({truths})"
     ]

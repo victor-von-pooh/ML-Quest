@@ -152,17 +152,17 @@ def beside_draft(beside: Beside) -> dict[str, str]:
     )
     if kinds:
         judged = "mean(argmax({}, dim=1) == " + f"{target}[:, 0])"
-        name, best = "accuracy", "大きいほど良い、最良 1"
+        name, side = "accuracy", "大きいほど良い"
         usual = (f"いつも最も多い {target} を答えたときの accuracy: "
                  f"max(mean(one_hot({target}[:, 0], {kinds}), dim=0))")
         term, used = "ce", f"argmax({value}, dim=1)"
     else:
         judged = "sqrt(mse({}, " + f"{target}))"
-        name, best = "RMSE", "小さいほど良い、最良 0"
+        name, side = "RMSE", "小さいほど良い"
         usual = (f"いつも平均の {target} を答えたときの RMSE: "
                  f"sqrt(mean(({target} - mean({target}))^2))")
         term, used = "mse", value
-    measures = [f"{name} ({best}): {judged.format(value)}", usual, *(
+    measures = [f"{name} ({side}): {judged.format(value)}", usual, *(
         [] if blind is None else [
             f"どの件にも平均の{word}を渡したときの {name}: {judged.format(blind)}"
         ]

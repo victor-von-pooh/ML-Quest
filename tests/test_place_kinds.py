@@ -642,7 +642,7 @@ def test_every_place_has_the_same_example(tmp_path: Path, place: str) -> None:
     assert "なので、4 種類の番号とみなしました" in fields["names"]
     assert f"-> 4 x {SIZE} x {SIZE}" in fields["names"]
     assert fields["terms"] == CHOSEN_TERM
-    assert fields["measures"].startswith("mIoU (大きいほど良い、最良 1): ")
+    assert fields["measures"].startswith("mIoU (大きいほど良い): ")
     name = "y" if place == "stacked" else "masks"
     assert fields["uses"] == (
         f"{name} (array, target と並べる): 予測[:, None]"
