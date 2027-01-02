@@ -238,7 +238,7 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     placed = named == before or bool(old) and named is None
     if before != known and (
         # 実演をまねる課題は回帰とも言えるので, 名前を書き直したときだけ替える
-        BROADER_KINDS.get(before or "") != known or placed
+        BROADER_KINDS.get(before or "") != known or named == before
     ):
         # 前の問題で仮に入れる値と同じ答えは入れ直し (使う人が選んだものか, 仮に入
         # れたものかは見分けられない). 正解の種類が替われば, 前の正解の列は使わない

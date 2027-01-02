@@ -210,8 +210,10 @@ def test_answered_imitation_is_kept(tmp_path: Path) -> None:
     for key, values in marks.items():
         original = answer(original, f"{PART}.{key}", values)
     assert errors(original) == []
-    for kind in ("回帰", "模倣学習"):
-        problem = with_reduction(original, reduced([kind]))
+    named = with_reduction(original, reduced(["腕の動き"]))
+    for before, kind in ((original, "回帰"), (original, "模倣学習"),
+                         (named, "回帰")):
+        problem = with_reduction(before, reduced([kind]))
         assert errors(problem) == []
         assert all(get_value(problem, f"{PART}.{key}") == values
                    for key, values in marks.items())
@@ -440,8 +442,11 @@ def test_answered_problem_takes_longer_name(kind: str, name: str) -> None:
     assert problem["ml"] == original["ml"]
 
 
-@pytest.mark.parametrize("before", KIND_MARKS)
-@pytest.mark.parametrize("after", ["分類", "回帰"])
+@pytest.mark.parametrize("before, after", [
+    (before, after) for before in KIND_MARKS for after in ("分類", "回帰")
+    # 模倣学習は回帰とも言えるので, 前の答えを残す
+    if (before, after) != ("模倣学習", "回帰")
+])
 def test_unread_name_between_leaves_no_old_answer(
     before: str, after: str
 ) -> None:
