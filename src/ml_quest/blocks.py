@@ -66,8 +66,9 @@ KIND_BLOCKS = {
     "教師なしクラスタリング": "split_clusters",
 }
 
-# データの項目の文で, 列の名前の後に続くと, 読む文の列を指す言い方
-READ_COLUMN = re.compile("[\\s」』\"')]*(の|という)?(列|カラム)?の(文|テキスト|本文)")
+# データの項目の文で, 名前の後に続くと表の列を指す言い方. 「顧客の文章」の顧客のよう
+# に, 持ち主を表す語は列とみなさない
+COLUMN_WORDS = re.compile("[\\s」』\"')]*(の|という)?\\s*(列|カラム)(の文|のテキスト)?")
 
 # 画面の文で挙げる, 部品のある問題の名前
 BLOCK_KINDS = ("表現学習", "クラスタリング")
@@ -266,20 +267,22 @@ def named_text_column(text: str, columns: Any, texts: Any) -> Optional[str]:
     Returns
     ----------
     column: Optional[str]
-        「感想の列の文」か「感想の文」と書いた列, 文に出てくる長い文の列, 長い文の列
-        の順に見て, 初めに 1 つに決まったもの (決まらなければ None)
+        「感想の列の文」と書いた列, 文に出てくる長い文の列, 「感想の列」と書いた列,
+        長い文の列の順に見て, 初めに 1 つに決まったもの (決まらなければ None)
     """
     told = plain(text)
     columns, texts = ([name for name in value if isinstance(name, str)]
                       if isinstance(value, list) else []
                       for value in (columns, texts))
-    called = {name: [told[place + len(plain(name)):]
+    called = {name: [COLUMN_WORDS.match(told, place + len(plain(name)))
                      for place in places_of(plain(name), told)]
               for name in columns if plain(name)}
-    chosen = [name for name, rests in called.items()
-              if any(READ_COLUMN.match(rest) for rest in rests)]
+    marked = {name: [word[3] for word in words if word]
+              for name, words in called.items()}
+    chosen = [name for name, words in marked.items() if any(words)]
     shown = [name for name in texts if called.get(name)]
-    column = next((found[0] for found in (chosen, shown, texts)
+    pointed = [name for name, words in marked.items() if words]
+    column = next((found[0] for found in (chosen, shown, pointed, texts)
                    if len(found) == 1), None)
 
     return column
