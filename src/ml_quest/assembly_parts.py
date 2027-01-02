@@ -3446,12 +3446,12 @@ def bundle_options(state: dict) -> dict:
     return options
 '''
 
-# 出力の部品: 雑音の除去. 出力は入力と同じ形の波形, 正解は入力にそろえた
-# 雑音の無い波形
+# 出力の部品: ノイズ除去. 出力は入力と同じ形の波形, 正解は入力にそろえた
+# ノイズの無い波形
 DENOISE_CODE = '''
 
-# 出力の部品: 雑音の除去 (出力は入力と同じ形の波形. 正解はレシピの
-# align_audio が入力と同じ形にそろえた, 雑音の無い正解の波形)
+# 出力の部品: ノイズ除去 (出力は入力と同じ形の波形. 正解はレシピの
+# align_audio が入力と同じ形にそろえた, ノイズの無い正解の波形)
 
 # 推論パッケージの出力の形 (ML-Inference の FORM_NAMES)
 FORM = $form
@@ -3475,7 +3475,7 @@ class InputCaller:
         """
         分割の入力の波形をそのまま返す関数
 
-        雑音を除かない, 学習しない相手 (入力をそのまま返すモデル) の予測
+        ノイズを除かない, 学習しない相手 (入力をそのまま返すモデル) の予測
 
         Parameters
         ----------
@@ -3597,7 +3597,7 @@ def forward(
     model: nn.Module
         学習するモデル
     x: torch.Tensor
-        データセットの配列のバッチ (雑音の入った波形)
+        データセットの配列のバッチ (ノイズの入った波形)
     targets: tuple
         train_target の正解 (使わない)
     state: dict
@@ -3622,7 +3622,7 @@ def predict(model: nn.Module, x: torch.Tensor, state: dict) -> torch.Tensor:
     model: nn.Module
         モデル (評価の状態)
     x: torch.Tensor
-        データセットの配列のバッチ (雑音の入った波形)
+        データセットの配列のバッチ (ノイズの入った波形)
     state: dict
         target_state の値 (使わない)
 
@@ -3783,7 +3783,7 @@ def rivals(state: dict) -> list[dict]:
     ----------
     found: list[dict]
         相手の 1 つ (名前, 呼べるもの, 答え, 比べる正解の列). 入力の波形を
-        そのまま返すモデル (雑音を除かないときの SI-SDR)
+        そのまま返すモデル (ノイズを除かないときの SI-SDR)
     """
     found = [{"name": INPUT_RIVAL, "caller": InputCaller(), "answer": None,
               "column": None}]
@@ -3809,7 +3809,7 @@ def row_extras(
     Returns
     ----------
     extras: dict
-        空 (雑音の除去には添える値が無い)
+        空 (ノイズ除去には添える値が無い)
     """
     extras: dict = {}
 
@@ -3828,7 +3828,7 @@ def reference_metrics(state: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        空 (雑音の除去には参考の指標が無い)
+        空 (ノイズ除去には参考の指標が無い)
     """
     found: list[dict] = []
 
@@ -3887,7 +3887,7 @@ def save_tables(
     """
     追加の評価の表を書く関数
 
-    雑音の除去には追加の表が無いので, 何も書かない
+    ノイズ除去には追加の表が無いので, 何も書かない
 
     Parameters
     ----------
@@ -3920,7 +3920,7 @@ def check_output(
     output: torch.Tensor
         1 バッチの predict の出力
     x: torch.Tensor
-        そのバッチの入力 (雑音の入った波形)
+        そのバッチの入力 (ノイズの入った波形)
     spec: Path
         プロジェクトのモデルの定義 (使わない)
     cfg: Any
@@ -4511,7 +4511,7 @@ def rivals(state: dict) -> list[dict]:
         正解について言えること (same) の並び. 学習用の位置ごとの平均を返す
         モデルと, 位置が 2 つ以上なら, 全ての位置でチャンネルごとの平均を
         返すモデル (位置で平均が変わらない場では, 位置ごとの平均に学習用の
-        件の雑音が乗って弱くなるため), 入力と正解の形が同じなら入力を
+        件のノイズが乗って弱くなるため), 入力と正解の形が同じなら入力を
         そのまま返すモデル, チャンネルの数が同じで空間の大きさだけが違う
         なら入力を線形に補間するモデル
     """
@@ -6049,7 +6049,7 @@ output:
 
 def denoise_code(problem: dict, stages: dict) -> str:
     """
-    出力の部品「雑音の除去」の, 学習のスクリプトに書くコードを作る関数
+    出力の部品「ノイズ除去」の, 学習のスクリプトに書くコードを作る関数
 
     Parameters
     ----------
@@ -6064,7 +6064,7 @@ def denoise_code(problem: dict, stages: dict) -> str:
         部品の決まった口と, 学習しない相手を呼ぶクラスを定めるコード
     """
     code = Template(DENOISE_CODE).substitute(
-        form=literal(ASSEMBLY_OUTPUTS["雑音の除去"]["form"])
+        form=literal(ASSEMBLY_OUTPUTS["ノイズ除去"]["form"])
     )
 
     return code
@@ -6072,7 +6072,7 @@ def denoise_code(problem: dict, stages: dict) -> str:
 
 def denoise_size(stages: dict) -> str:
     """
-    出力の部品「雑音の除去」の, README の出力の大きさの文を作る関数
+    出力の部品「ノイズ除去」の, README の出力の大きさの文を作る関数
 
     Parameters
     ----------
@@ -6092,7 +6092,7 @@ def denoise_size(stages: dict) -> str:
 
 def denoise_data_lines(stages: dict) -> list[str]:
     """
-    出力の部品「雑音の除去」の, README の「次にすること」の 1 のレシピの
+    出力の部品「ノイズ除去」の, README の「次にすること」の 1 のレシピの
     値の行を作る関数
 
     Parameters
@@ -6108,7 +6108,7 @@ def denoise_data_lines(stages: dict) -> list[str]:
     """
     lines = [
         f"    - 目的変数 (正解の音声の列): `{stages['data']['target']}`, "
-        "タスク: `none`. 雑音の入った入力の音声と雑音の無い正解の音声を 1 つ"
+        "タスク: `none`. ノイズの入った入力の音声とノイズの無い正解の音声を 1 つ"
         "のフォルダに置き, 正解の表 `metadata.csv` の `file_name` で入力を, "
         "この列で正解の音声を指す (どちらもフォルダからの相対パス)",
         ("    - 1 件ごとの前処理 (`item_steps`): `resample`, `mix_channels`, "
@@ -6126,7 +6126,7 @@ def denoise_data_lines(stages: dict) -> list[str]:
 
 def denoise_model_text(stages: dict) -> str:
     """
-    出力の部品「雑音の除去」の, README の「次にすること」の 2 の初めの文を
+    出力の部品「ノイズ除去」の, README の「次にすること」の 2 の初めの文を
     作る関数
 
     Parameters
@@ -6140,12 +6140,12 @@ def denoise_model_text(stages: dict) -> str:
         入力と出力の決まり (勧める例があれば例の名前と形も)
     """
     example = stages["model"]["example"]
-    text = ("入力をデータセットの入力 (雑音の入った波形. 名前は問わない) に"
+    text = ("入力をデータセットの入力 (ノイズの入った波形. 名前は問わない) に"
             "し, 出力を入力と同じ形の波形 (件数 × チャンネルの数 × 標本の数) "
             "にしたモデルを組み, `models/model.yaml` に置く")
     if example:
         text += (f". 同梱の例 `{example}` から始められる (1 次元の畳み込みで"
-                 "雑音にあたる差分を推定し, 入力の波形に足す. モデルの作成・"
+                 "ノイズにあたる差分を推定し, 入力の波形に足す. モデルの作成・"
                  "選定の段階の「データセットから入力と出力を作る」で, "
                  "チャンネルの数がデータセットに合う)")
 
@@ -6562,7 +6562,7 @@ def text_model_text(stages: dict) -> str:
 
 # 出力の部品. キーは frames.py の OUTPUT_PARTS のキー.
 # id は識別子 (出力の形 1 つに部品が 1 つなら問題の設定の出力の形と同じ
-# 綴り. 音声は雑音の除去と音声合成の 2 つが使うので denoise), frame は枠,
+# 綴り. 音声はノイズ除去と音声合成の 2 つが使うので denoise), frame は枠,
 # role, output,
 # kind, inputs は受ける組 (役割, 出力の形, 正解の種類, 入力の種類), task は
 # データセットのタスク, shape は 1 件あたりの出力の形, aligned は出力が入力
@@ -6642,8 +6642,8 @@ ASSEMBLY_OUTPUTS: dict[str, dict[str, Any]] = {
         "data_lines": segments_data_lines,
         "model_text": segments_model_text, "config": SEGMENTS_CONFIG,
     },
-    "雑音の除去": {
-        **ASSEMBLY_PAIRS["雑音の除去"], "frame": "generate",
+    "ノイズ除去": {
+        **ASSEMBLY_PAIRS["ノイズ除去"], "frame": "generate",
         "output": "audio", "kind": "audio", "task": None,
         "aligned": True, "procedure": None,
         "metrics": ("si_sdr",),

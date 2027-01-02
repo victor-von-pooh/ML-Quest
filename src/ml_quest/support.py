@@ -90,7 +90,7 @@ LEARNED_NAMES = {
     ("items", "shape"): "点群の予測",
     ("assembly", "text"): "文の予測",
     ("assembly", "segments"): "時間の区間の予測",
-    ("assembly", "audio"): "雑音の除去",
+    ("assembly", "audio"): "ノイズ除去",
     ("assembly", "array"): "数値の配列の予測",
     ("generate", "image"): "画像の生成",
     ("table", "table"): "表の生成",

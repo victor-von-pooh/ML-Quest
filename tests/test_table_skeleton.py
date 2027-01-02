@@ -399,7 +399,7 @@ def test_table_project(tmp_path: Path) -> None:
     assert config["model"]["placeholder"] is True
     assert config["diffusion"]["train_steps"] == 1000
 
-    # README: データの分析, モデルの入力, 分布の近さ, 雑音だけの推論パッケージ
+    # README: データの分析, モデルの入力, 分布の近さ, ノイズだけの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/customers.csv", "drop_columns",
                   "int64", "diffusion_denoiser", "KS 統計量", "全変動距離",
@@ -574,7 +574,7 @@ def test_table_training(tmp_path: Path) -> None:
     log = (run / "train.log").read_text(encoding="utf-8")
     assert "学習したデータそのものが正解" in log
 
-    # 雑音だけの推論パッケージ (バージョン 7): 学習と同じ雑音の予定の ddim で, 列の符号化を
+    # ノイズだけの推論パッケージ (バージョン 7): 学習と同じノイズスケジュールの ddim で, 列の符号化を
     # 写した表の出力
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")

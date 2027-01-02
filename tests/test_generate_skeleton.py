@@ -504,7 +504,7 @@ def test_generate_project(tmp_path: Path) -> None:
     assert config["model"]["placeholder"] is True
     assert config["diffusion"]["train_steps"] == 1000
 
-    # README: データの分析, モデルの入力, FID, 雑音だけの推論パッケージ
+    # README: データの分析, モデルの入力, FID, ノイズだけの推論パッケージ
     readme = (project / "README.md").read_text(encoding="utf-8")
     for words in ("task: none", "data/images", "int64", "FID を選んで",
                   "バージョン 5", "見本", "grayscale", "1 / (1 - decay)"):
@@ -747,7 +747,7 @@ def test_generate_training(tmp_path: Path) -> None:
     assert {f"generated_{i}" for i in range(8)} <= names
     assert "valid_0_real" in names
 
-    # 雑音だけの推論パッケージ (バージョン 5): 学習と同じ雑音の予定の ddim
+    # ノイズだけの推論パッケージ (バージョン 5): 学習と同じノイズスケジュールの ddim
     bundle_dir = run / "inference"
     info = yaml.safe_load((bundle_dir / "inference.yaml")
                           .read_text(encoding="utf-8"))

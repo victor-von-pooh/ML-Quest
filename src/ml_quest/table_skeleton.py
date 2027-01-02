@@ -271,7 +271,7 @@ def time_embedding(t: torch.Tensor, width: int) -> torch.Tensor:
 
 def make_schedule(cfg: Any) -> torch.Tensor:
     """
-    線形のノイズの予定から, 時刻ごとの累積の alpha を求める関数
+    線形のノイズスケジュールから, 時刻ごとの累積の alpha を求める関数
 
     Parameters
     ----------
@@ -1110,7 +1110,7 @@ def make_inference(
         )
         return
 
-    # 学習と同じノイズの予定の ddim で, データセットを持たない推論パッケージ (行の数
+    # 学習と同じノイズスケジュールの ddim で, データセットを持たない推論パッケージ (行の数
     # と種で表を作る). 列のエンコードは推論パッケージにコピーするので, 1 件の形は省く
     from ml_inference import make_bundle
     state, time = noise_inputs(spec)
@@ -1349,7 +1349,7 @@ model:
   width: 64
 
 diffusion:
-  # 線形のノイズの予定 (学習の時刻の数と beta の始まりと終わり). train.py が
+  # 線形のノイズスケジュール (学習の時刻の数と beta の始まりと終わり). train.py が
   # 同じ値を推論パッケージの ddim に書く
   train_steps: 1000
   beta_start: 0.0001
@@ -1492,7 +1492,7 @@ def table_readme(
         "で学習する (config の `model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 数の列は"
         "学習用の分割の平均と標準偏差で標準化し, 種類の列は学習用の分割の値"
-        "でワンホットにした行に, 線形のノイズの予定 (config の `diffusion`) で"
+        "でワンホットにした行に, 線形のノイズスケジュール (config の `diffusion`) で"
         "ノイズを加え, 加えたノイズを当てる (平均二乗誤差). 重みの指数移動平均 "
         "(`trainer.ema.decay`. 既定 0.995) の重みで検証し (更新の回数 "
         "(エポック数 × 1 エポックのバッチ数) が 1 / (1 - decay) より十分"
@@ -1515,7 +1515,7 @@ def table_readme(
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を置いて"
         "学習すると, `train.py` が学習の後に実験の中の `inference/` に"
         "ノイズだけの推論パッケージ (バージョン 7. データセットが無く, 行の数と種で"
-        "作る. 手順は学習と同じノイズの予定の `ddim`. 出力の形は `table` で, "
+        "作る. 手順は学習と同じノイズスケジュールの `ddim`. 出力の形は `table` で, "
         "列のエンコード `table_columns.json` を推論パッケージにコピーする) を作る. バージョン 7 の推論パッケージを"
         "作れる ML-Inference が必要. その `inference/` に行の数と種を渡すと, "
         "件ごとの `sample`, `seed`, `status`, `reason` と, 列の名前と値の"

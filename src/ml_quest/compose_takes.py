@@ -35,8 +35,8 @@ MOST_ROWS = 3
 LINEAR = (ast.Add, ast.Sub, ast.Mult, ast.Div)
 
 # 渡した値に乱数を混ぜる 2 つの混ぜ方の言い方と, 混ぜた大きさが 0 のまわりに散る乱
-# 数を引く関数 (元 + 元 * noise(元) は, 雑音を足す式とみなす)
-ADDED, SCALED = "雑音を足し", "乱数を掛け"
+# 数を引く関数 (元 + 元 * noise(元) は, ノイズを足す式とみなす)
+ADDED, SCALED = "ノイズを足し", "乱数を掛け"
 RIPPLES = ("noise", "normal")
 
 
@@ -480,7 +480,7 @@ def measured_row(
     """
     モデルに渡すまでの途中の量から, 測る値に当たるものを選ぶ関数
 
-    測った値には雑音が入っているので, 雑音を足した所を選ぶ. 雑音を足さない式で
+    測った値にはノイズが入っているので, ノイズを足した所を選ぶ. ノイズを足さない式で
     はモデルに渡す値を選ぶ
 
     Parameters
@@ -508,7 +508,7 @@ def measured_row(
         ) for tree in trees_of(name, book)
     )]
     if noisy:
-        # 雑音を何度も足すなら, モデルに一番近い所
+        # ノイズを何度も足すなら, モデルに一番近い所
         return [max(noisy, key=lambda name: len(reached(name, book)))]
     names = [name for name in dict.fromkeys(formula_names(value))
              if name in rows]
@@ -555,7 +555,7 @@ def taken_for(
         ):
             continue
 
-        # データに混ぜた雑音を当てるモデルは, 雑音から作るためのもの
+        # データに混ぜたノイズを当てるモデルは, ノイズから作るためのもの
         if used & {*data} - {*reading.defined} and any(
             is_drawn(name, book, moving) for name in aimed
         ):
@@ -607,7 +607,7 @@ def remade_for(
     Returns
     ----------
     taken: Optional[Taken]
-        渡す名前 (崩した値のほかにも要るものがあれば None. 雑音から作る課題の,
+        渡す名前 (崩した値のほかにも要るものがあれば None. ノイズから作る課題の,
         混ぜた割合など)
     """
     if not is_takeable(reading):
@@ -788,7 +788,7 @@ def handed_for(
     Returns
     ----------
     taken: Optional[Taken]
-        渡す名前 (データか座標をそのまま渡せばよい課題と, 雑音から作る課題では
+        渡す名前 (データか座標をそのまま渡せばよい課題と, ノイズから作る課題では
         None)
     """
     taken = (taken_for(reading, data, tree)
@@ -1437,7 +1437,7 @@ def noise_message(
     if row:
         return (
             f"渡した {given} に、{row} の式がもう一度{way}ます。本当に測った値には始"
-            f"めから雑音が入っているので、{way}た後の {row} を渡してください。"
+            f"めからノイズが入っているので、{way}た後の {row} を渡してください。"
             if way == ADDED else
             f"渡した {given} に、{row} の式が{way}ます。本当に測った値が{way}た後の"
             f"ものなら、{way}た後の {row} を渡してください。"
@@ -1451,7 +1451,7 @@ def noise_message(
 class Stirred:
     # 渡した値に, もう一度乱数を混ぜる途中の量を選ぶ部分. モデルに渡すだけの乱数,
     # 繰り返しの始めの乱数, 行動のようなモデルの答えに足す乱数は, 測った値に入って
-    # いる雑音ではないので選ばない
+    # いるノイズではないので選ばない
     def __init__(self, names: Iterable[str], book: Book, moving: set[str]):
         # 渡す名前, 値の依り方だけを残して渡す名前の先をたどらない表, 乱数だけの
         # 式が使わない名前, 調べ終えた途中の量の混ぜ方
@@ -1556,7 +1556,7 @@ class Stirred:
 
     def is_ripple(self, tree: ast.expr, held: Mapping[ast.AST, str]) -> bool:
         """
-        明るさで大きさの変わる雑音のように, 雑音に渡した値を掛けただけの式かを返
+        明るさで大きさの変わるノイズのように, ノイズに渡した値を掛けただけの式かを返
         す関数
 
         Parameters
@@ -1569,7 +1569,7 @@ class Stirred:
         Returns
         ----------
         ripple: bool
-            雑音に渡した値を掛けただけの式なら True
+            ノイズに渡した値を掛けただけの式なら True
         """
         ways = {held.get(node, "") for node in ast.walk(tree)}
         ripple = ways - {""} == {SCALED} and bool(

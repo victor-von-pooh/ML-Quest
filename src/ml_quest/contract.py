@@ -16,7 +16,7 @@ from ml_quest.questions import PART
 from ml_quest.skeleton import skeleton_type
 
 # 表と画像の生成の時刻の入力の型 (骨組みの noise_inputs と同じ. もう 1 つの
-# 入力が雑音を加えた行か画像)
+# 入力がノイズを加えた行か画像)
 TIME_DTYPE = "int64"
 
 # 最後の大きさの鍵ごとの説明 (骨組みの確認の文と同じ言葉). 鍵の名前は
@@ -26,7 +26,7 @@ TIME_DTYPE = "int64"
 #   項目には使わない
 # - vocabulary: 型 assembly の文の語彙の数. 学習済みの重みで決まる
 # - classes: 型 assembly の時間の区間のクラスの数
-# - channels: 雑音の除去の音声と数値の配列のチャンネルの数 (数値の配列は
+# - channels: ノイズ除去の音声と数値の配列のチャンネルの数 (数値の配列は
 #   件数の次の次元)
 WIDTH_LABELS = {
     "features": "学習に使う列の数",
@@ -69,11 +69,11 @@ ASSEMBLY_CONTRACTS: dict[str, dict] = {
         "inputs": [], "aligned": True, "procedure": None,
     },
     "denoise": {
-        "output": "雑音を除いた波形 (件数 × チャンネルの数 × 標本の数)",
+        "output": "ノイズを除いた波形 (件数 × チャンネルの数 × 標本の数)",
         "form": "audio",
         "per_item": "音声 1 つ (チャンネルの数 × 標本の数の波形)",
         "inputs": [], "aligned": True, "procedure": None,
-        "data": [(None, "データセットの入力 (雑音の入った音声の波形)",
+        "data": [(None, "データセットの入力 (ノイズの入った音声の波形)",
                   None)],
     },
     "array": {

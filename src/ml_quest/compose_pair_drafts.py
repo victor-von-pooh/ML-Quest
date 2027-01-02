@@ -14,7 +14,7 @@ PAIR_KIND = "pair"
 MAIN_COLUMN = "file_name"
 
 # 求めたい画像, 入力の画像, 混ざった音のフォルダによく使われる名前. 英語は言葉の 1 つに
-# あればよく, WHOLE は名前の全てが同じときだけ (high_iso は雑音の多い側,
+# あればよく, WHOLE は名前の全てが同じときだけ (high_iso はノイズの多い側,
 # after_compression は画質の落ちた側)
 GOAL_WORDS = ("target", "targets", "output", "outputs", "gt", "truth",
               "groundtruth", "clean", "clear", "sharp", "hr", "hq", "denoised",

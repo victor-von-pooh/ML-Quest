@@ -1210,7 +1210,7 @@ def use_samples(
              for call in [model_use(reading, name)] if call is not None]
     solids = [*array_samples(reading, calls), *height_samples(reading)]
 
-    # ほかのモデルに渡す途中の値より, 最後に出る値を先に並べる. 雑音から作る課
+    # ほかのモデルに渡す途中の値より, 最後に出る値を先に並べる. ノイズから作る課
     # 題では, 作った値を見分けるモデルより, 作るモデルを先に並べる
     # (同じ式かは文字で比べる. 組み立てた構文木は Python のバージョンで ast.dump
     # の中身が変わる)
@@ -1430,7 +1430,7 @@ def model_use(reading: Reading, name: str) -> Optional[ast.Call]:
     Returns
     ----------
     call: Optional[ast.Call]
-        呼び出し. 雑音を渡すモデルでは, 作る数を件数に替えたもの (繰り返しの中
+        呼び出し. ノイズを渡すモデルでは, 作る数を件数に替えたもの (繰り返しの中
         だけで使うモデルなら None)
     """
     call = written_call(reading, name)
@@ -1443,7 +1443,7 @@ def model_use(reading: Reading, name: str) -> Optional[ast.Call]:
 
 
 class Counted(ast.NodeTransformer):
-    # 決まった数の雑音を, 件数の数だけの雑音に替える部分. 例: z = normal(256, 4)
+    # 決まった数のノイズを, 件数の数だけのノイズに替える部分. 例: z = normal(256, 4)
     # の z を normal(件数, 4) にする
     def __init__(self, reading: Reading):
         # 読んだ行を保存
@@ -1451,7 +1451,7 @@ class Counted(ast.NodeTransformer):
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         """
-        途中の量の名前が決まった数の雑音なら, 式に替える関数
+        途中の量の名前が決まった数のノイズなら, 式に替える関数
 
         Parameters
         ----------
@@ -1461,7 +1461,7 @@ class Counted(ast.NodeTransformer):
         Returns
         ----------
         turned: ast.AST
-            替えた式 (雑音でなければ受け取ったもの)
+            替えた式 (ノイズでなければ受け取ったもの)
         """
         text = self.reading.values.get(node.id)
         drawn = None if text is None else (
@@ -1475,7 +1475,7 @@ class Counted(ast.NodeTransformer):
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         """
-        雑音を引く数を替える関数
+        ノイズを引く数を替える関数
 
         Parameters
         ----------

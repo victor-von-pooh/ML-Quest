@@ -322,7 +322,7 @@ class Draws:
         free = [(part, names - (added & taken)) for part, names in roots
                 if signs != {part.sign}]
 
-        # 決まった値か, 両側に同じだけ入る乱数の値があれば, 残りの乱数は雑音
+        # 決まった値か, 両側に同じだけ入る乱数の値があれば, 残りの乱数はノイズ
         if any(formula_names(part.tree) and self.sources(part.tree) <= shared
                for part in others):
             return set()
@@ -377,7 +377,7 @@ class Draws:
         self, tree: ast.expr, owner: str, shared: set[str], path: tuple = ()
     ) -> set[str]:
         """
-        式の値を決めている乱数を, 雑音と期待値の見積もりを除いて返す関数
+        式の値を決めている乱数を, ノイズと期待値の見積もりを除いて返す関数
 
         Parameters
         ----------
@@ -412,7 +412,7 @@ class Draws:
         elif isinstance(tree, ast.BinOp) and isinstance(
             tree.op, (ast.Add, ast.Sub)
         ):
-            # 名前のある決まった値や, 両側に入る乱数の値に足した乱数は雑音
+            # 名前のある決まった値や, 両側に入る乱数の値に足した乱数はノイズ
             fixed = any(
                 formula_names(part.tree) and self.sources(part.tree) <= shared
                 for part in self.parts(tree)
@@ -421,7 +421,7 @@ class Draws:
         elif isinstance(tree, ast.BinOp) and isinstance(
             tree.op, (ast.Mult, ast.Div)
         ):
-            # 名前のある値に掛ける (1 + 0.1 * normal(32)) は, 雑音
+            # 名前のある値に掛ける (1 + 0.1 * normal(32)) は, ノイズ
             children = [
                 side for side, other in ((tree.left, tree.right),
                                          (tree.right, tree.left))

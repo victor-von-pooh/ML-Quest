@@ -1,8 +1,8 @@
 """
-音声から雑音を除く課題 (入力も出力も音声) を, 型 assembly で書き出して
+音声からノイズを除く課題 (入力も出力も音声) を, 型 assembly で書き出して
 学習するテスト
 
-合成の音 (正解) に雑音を足した音声と, 正解の音声の場所を書いた正解の表で
+合成の音 (正解) にノイズを足した音声と, 正解の音声の場所を書いた正解の表で
 データセットを書き出し, ML-ModelControl の同梱の例 denoise_audio を
 2 エポック学習する. 判定の表, 判定の文, 推論パッケージの出力の形までを見る
 """
@@ -48,7 +48,7 @@ INPUT_RIVAL = "入力をそのまま返すモデル"
 
 def write_sounds(root: Path) -> Path:
     """
-    雑音の入った音声と雑音の無い正解の音声と, 正解の表のフォルダを書く
+    ノイズの入った音声とノイズの無い正解の音声と, 正解の表のフォルダを書く
     関数
 
     Parameters
@@ -60,7 +60,7 @@ def write_sounds(root: Path) -> Path:
     ----------
     folder: Path
         noisy/ と clean/ の 16 kHz の WAV と, metadata.csv (file_name に
-        雑音の入った音声, clean に正解の音声のフォルダからの相対パス) の
+        ノイズの入った音声, clean に正解の音声のフォルダからの相対パス) の
         フォルダ
     """
     np = pytest.importorskip("numpy")
@@ -91,7 +91,7 @@ def write_sounds(root: Path) -> Path:
 
 def denoise_problem(root: Path) -> dict:
     """
-    音声から雑音を除く問題の設定を作り, 音声のデータを入れる関数
+    音声からノイズを除く問題の設定を作り, 音声のデータを入れる関数
 
     Parameters
     ----------
@@ -153,7 +153,7 @@ def test_audio_target_is_public() -> None:
 
 def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
     """
-    音声から雑音を除く問題が型 assembly になり, 指標の既定, 受け渡し,
+    音声からノイズを除く問題が型 assembly になり, 指標の既定, 受け渡し,
     テンプレートの約束, レシピの下書きと反映, 書き出したファイルが部品の組に合う
     ことを確かめる関数
 
@@ -238,7 +238,7 @@ def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
     assert config["trainer"]["monitor"] == "valid/si_sdr"
     assert config["trainer"]["mode"] == "max"
     readme = (project / "README.md").read_text(encoding="utf-8")
-    assert "出力の部品「雑音の除去」(`denoise`)" in readme
+    assert "出力の部品「ノイズ除去」(`denoise`)" in readme
     assert "`denoise_audio`" in readme and "`align_audio`" in readme
     script = (project / "train.py").read_text(encoding="utf-8")
     assert 'OUTPUT_PART = "denoise"' in script
@@ -248,7 +248,7 @@ def test_denoise_problem_is_assembly(tmp_path: Path) -> None:
 
     # 部品が受けるのは音声の入力と予測する役割だけ. 生成する役割に変えると,
     # 出力の形と正解の種類と指標が合わないと伝える
-    assert ASSEMBLY_OUTPUTS["雑音の除去"]["inputs"] == ("audio",)
+    assert ASSEMBLY_OUTPUTS["ノイズ除去"]["inputs"] == ("audio",)
     generate = answer(problem, f"{PART}.role", "generate")
     message = project_error(generate)
     assert message is not None

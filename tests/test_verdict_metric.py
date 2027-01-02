@@ -896,7 +896,7 @@ def denoise_rows(
     extra: Optional[list[dict[str, Any]]] = None
 ) -> list[dict[str, Any]]:
     """
-    雑音の除去の判定の表 (部品の組の雑音の除去の出力) の行を作る関数
+    ノイズ除去の判定の表 (部品の組のノイズ除去の出力) の行を作る関数
 
     Parameters
     ----------
@@ -932,7 +932,7 @@ def denoise_rows(
 
 def test_si_sdr_text() -> None:
     """
-    雑音の除去の判定の文が, 件で数えて SI-SDR が高い件と低い件で言い,
+    ノイズ除去の判定の文が, 件で数えて SI-SDR が高い件と低い件で言い,
     学習しない相手を入力をそのまま返すモデルと呼ぶことを確かめる関数
 
     Parameters
@@ -987,7 +987,7 @@ def test_si_sdr_higher_is_better() -> None:
     assert near.level == "good"
     assert near.columns[0].skill is None and not near.columns[0].small
 
-    # 負の値も読み, 向きのとおりに判定する (入力の音声の SI-SDR は, 雑音が
+    # 負の値も読み, 向きのとおりに判定する (入力の音声の SI-SDR は, ノイズが
     # 大きいと負になる)
     assert judge(denoise_rows(40, -1.0, -3.0)).level == "good"
     assert judge(denoise_rows(40, -3.0, -1.0)).level == "bad"

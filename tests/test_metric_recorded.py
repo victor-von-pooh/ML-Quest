@@ -166,7 +166,7 @@ def segments_problem() -> dict:
 
 def denoise_problem() -> dict:
     """
-    総菜の例を, 音声から雑音を除く問題 (型 assembly) にした問題の設定を
+    総菜の例を, 音声からノイズを除く問題 (型 assembly) にした問題の設定を
     作る関数 (データは入れず, 読み込みの名前だけを書く)
 
     Parameters
