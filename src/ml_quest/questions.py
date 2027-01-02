@@ -1903,14 +1903,8 @@ QUESTIONS: list[dict[str, Any]] = [
     {"id": f"{PART}.available_lag", "section": 5, "kind": "number",
      "required": True,
      "when": [*COLUMN_TARGET, {"id": f"{PART}.task", "equals": "forecasting"}],
-     "kind_texts": {kind: {
-         "title": "予測の時点で、目的の値は何期前の分まで分かっていますか",
-         "help": "予測の時点で値が確定している期のうち、最も新しいものが"
-                 "何期前かを答えます。"}
-         for kind in KINDS_WITHOUT_DECISION},
-     "title": "決める時点 (4 の「いつ決めますか」) で、目的の値は何期前の"
-              "分まで分かっていますか",
-     "help": "決める時点で値が確定している期のうち、最も新しいものが"
+     "title": "予測の時点で、目的の値は何期前の分まで分かっていますか",
+     "help": "予測の時点で値が確定している期のうち、最も新しいものが"
              "何期前かを答えます。"},
     {"id": f"{PART}.horizon", "section": 5, "kind": "number",
      "required": True,

@@ -47,8 +47,7 @@ KINDS: dict[str, tuple[Callable[[], dict], tuple[str, ...]]] = {
     "合成データの生成": (table_problem, ()),
     "推薦": (rank_problem, ("rank.user", "rank.item", "rank.time", "rank.k")),
     "強化学習": (policy_problem, (
-        "policy.action_limits", "policy.stop", "policy.fallback",
-        "policy.approver")),
+        "policy.action_limits", "policy.stop", "policy.fallback")),
 }
 
 

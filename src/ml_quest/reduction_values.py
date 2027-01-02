@@ -26,11 +26,12 @@ from ml_quest.known_kinds import (
     WRITTEN_KINDS, known_kind, table_name, takes_other_data
 )
 from ml_quest.names import METHOD_NAMES
-from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
+from ml_quest.parts import (
+    REDUCTION_KEY, is_chained, part_key, part_problem, parts_of
+)
 from ml_quest.problem import (
-    PART_DRAFTED, active_value, applies, choice_fits, content_kind_of,
-    language_words, pair_names, paired_places, spoken_columns, table_columns,
-    tuned_kind,
+    PART_DRAFTED, active_value, applies, choice_fits, language_words,
+    pair_names, paired_places, spoken_columns, table_columns, tuned_kind,
     drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
     input_kind_of, is_answered, set_value
 )
@@ -59,7 +60,8 @@ WORD_KEYS = {
     "problems": ("decomposition", "ml.use", "ml.reason", f"{PART}.keeps",
                  f"{PART}.what"),
     "data": ("data.source", "information.columns"),
-    "use": ("action.what", "action.who", "action.when"),
+    "use": ("action.what", "action.who", "action.when",
+            f"{PART}.policy.approver"),
     "check": (f"{PART}.baseline", "verification.success"),
 }
 
@@ -662,7 +664,7 @@ def assumed_entries(problem: dict) -> list[dict]:
     ----------
     entries: list[dict]
         text, item, key の並び (答えの無い値は除く. 段に分けた問題は最後の
-        段の値. 学習のコードをまだ作れない問題では空)
+        段の値で, key もその段の場所. 学習のコードをまだ作れない問題では空)
     """
     if uses_blocks(problem):
         entries = assumed_blocks(problem)
@@ -673,6 +675,11 @@ def assumed_entries(problem: dict) -> list[dict]:
         problem) else problem
     entries = []
     for key, item in ASSUMED_KEYS.items():
+        if key == "action.decision.type" and not applies(
+            last, BY_ID["action.decision"]
+        ):
+            # 行動を決めない問題 (画像の変換など) では, 損得の話をしない
+            continue
         value = active_value(last, key)
         text = (SOURCE_TEXTS.get((answered_kind(last) or "", str(value)))
                 if key == f"{PART}.target.source" else
@@ -683,6 +690,10 @@ def assumed_entries(problem: dict) -> list[dict]:
     entries += [{"text": text, "item": item, "key": f"{PART}.shapes"}
                 for item, text in written.items()]
     entries += tuned_entries(last) + paired_entries(last)
+    if is_chained(problem):
+        count = len(parts_of(problem))
+        entries = [{**entry, "key": part_key(count - 1, entry["key"])}
+                   for entry in entries]
 
     return entries
 

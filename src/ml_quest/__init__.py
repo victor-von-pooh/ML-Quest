@@ -74,6 +74,7 @@ from ml_quest.reduction import (
     REDUCTION_ITEMS, WITHOUT_LEARNING, reduction_gaps
 )
 from ml_quest.reduction_draft import shown_reduction
+from ml_quest.reduction_questions import item_questions, known_problems
 from ml_quest.reduction_values import reduction_of, with_reduction
 from ml_quest.repository import (
     REPOSITORY_FOLDER, list_repository_problems, question_table,
@@ -143,7 +144,8 @@ __all__ = [
     "get_value", "handoff", "inspect_data", "inspect_key", "is_column_part",
     "is_array_target", "is_audio_target", "is_chained", "is_items_part",
     "is_composed", "is_own", "is_ready",
-    "is_segments_target", "is_text_target",
+    "is_segments_target", "is_text_target", "item_questions",
+    "known_problems",
     "list_repository_problems",
     "load_problem",
     "make_project", "merge_part", "metric_better", "metric_figures",
