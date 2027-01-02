@@ -13,55 +13,33 @@ from ml_quest.blocks import (
     BLOCK_KINDS, assumed_blocks, block_fault, block_of, groups_rows,
     uses_blocks
 )
+from ml_quest.known_kinds import (
+    DATA_FIRST, EXACT_KINDS, KIND_ANSWERS, KIND_DEFAULTS, KIND_INPUTS,
+    KIND_MARKS, NAME_METRICS, known_kind, plain_name, takes_other_data
+)
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
-    active_value, choice_fits, content_kind_of, get_value, is_answered,
-    set_value
+    active_value, applies, choice_fits, content_kind_of, get_value,
+    input_kind_of, is_answered, set_value
 )
 from ml_quest.questions import (
-    COMPOSE, METHODS, METRICS, OWN, PART, QUESTIONS
+    BY_ID, COMPOSE, INPUT_NAMES, METHODS, METRICS, OWN, PART, QUESTIONS,
+    TEXT_COLUMN
 )
 from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
     reduction_gaps
 )
 
-# 何の問題かの名前から, その問題なら必ず同じになる段の答え. ここに無い問題は
-# 段の答えを決めない
-KIND_ANSWERS: dict[str, dict[str, str]] = {
-    "分類": {"role": "predict", "output": "class", "target.kind": "column",
-             "task": "classification"},
-    "回帰": {"role": "predict", "output": "value", "target.kind": "column",
-             "task": "regression"},
-    "時系列予測": {"role": "predict", "output": "value",
-                   "target.kind": "column", "task": "forecasting"},
-}
-
-# 1 件の中身の種類から, 分類の名前の頭に付ける言葉
-CONTENT_WORDS = {"image": "画像", "text": "文章", "audio": "音声",
-                 "pointcloud": "点群", "array": "数値の配列",
-                 "graph": "グラフ"}
-
-# KIND_ANSWERS の問題の別の言い方 (空白は見ない). 名前の終わりだけで見分け
-# ると, 「ロジスティック回帰」や「画素ごとの分類」を取り違えるので, 決まった
-# 名前だけを読む
-KIND_ALIASES = {
-    "クラス分類": "分類", "2クラス分類": "分類", "二値分類": "分類",
-    "多クラス分類": "分類", "時系列の予測": "時系列予測",
-    **{f"{word}{joint}分類": "分類" for joint in ("の", "")
-       for word in (*CONTENT_WORDS.values(), "写真", "文", "文書",
-                    "テキスト", "音", "表の行")}
-}
-
-# 何の問題かが決まれば, 答えが無いときに入れる段の答え
-KIND_DEFAULTS = {"unit": "row", "target.source": "column"}
-
 # 何の問題かを決める段の答えの場所と, 学習のコードを作れるかが決まるまでは
 # 聞かない問い
 KIND_KEYS = tuple(f"{PART}.{key}" for key in KIND_ANSWERS["分類"])
-LATER_KEYS = (*KIND_KEYS, *(f"{PART}.{key}" for key in KIND_DEFAULTS),
+LATER_KEYS = (*KIND_KEYS, f"{PART}.unit", f"{PART}.target.source",
               f"{PART}.method", f"{PART}.evaluation.metric")
+
+# 役割のほかに, 何の問題かを見分ける答えの場所
+MARK_KEYS = tuple({key for marks in KIND_MARKS.values() for key in marks})
 
 # 6 項目の文と同じことを聞いている問い. 6 項目を書いた問題では, 答えなくて
 # よい (STILL_ASKED を除く)
@@ -81,12 +59,25 @@ STILL_ASKED = ("data.source", "information.columns")
 # 使う人に選んでもらわずに, 仮に決めたこととして見せる値の場所と, どの項目の
 # ことか
 ASSUMED_KEYS = {
-    f"{PART}.method": "problems", "action.decision.type": "use",
+    f"{PART}.method": "problems", f"{PART}.target.source": "data",
+    f"{PART}.anomaly.score": "problems", "action.decision.type": "use",
     f"{PART}.evaluation.metric": "check",
 }
 
-# 何の問題かから仮に決める指標
-ASSUMED_METRICS = {"分類": "accuracy", "回帰": "mae", "時系列予測": "mae"}
+# 異常の見分け方と, 異常の正解が無いことを仮に決めたときの文
+SCORE_TEXTS = {
+    "autoencoder": "正常な行の特徴を学び、そこから外れた行を異常とみなす",
+    "distance": "正常な行の中心から遠い行を異常とみなす",
+}
+
+# 何の問題かと, 仮に決めた正解の出どころの組の文
+SOURCE_TEXTS = {
+    ("異常検知", "none"): "どの行が異常かの記録は無いものとして学習する",
+    ("領域分割", "files"): "入力のファイルごとに、正解のファイルがある",
+    ("点群の生成", "files"): "入力のファイルごとに、正解のファイルがある",
+    ("推薦", "feedback"): "見せたものへの反応の記録から学習する",
+    ("強化学習", "feedback"): "行動した結果の報酬から学習する",
+}
 
 # 正解の種類から, 何の問題かの名前
 TARGET_PROBLEMS = {
@@ -146,7 +137,9 @@ def with_reduction(problem: dict, value: dict) -> dict:
     written = copy.deepcopy(problem)
     written.pop(REDUCTION_KEY, None)
     filled = filled_reduction(value)
-    settle_values(written, problem_kinds(filled))
+    old = problem.get(REDUCTION_KEY)
+    settle_values(written, problem_kinds(filled), problem_kinds(
+        filled_reduction(old)) if old and not reduction_fault(old) else [])
 
     # アプリが値から作る文は, 読むときに作り直すので除外 (前の値の文を残すと,
     # 今の値の文と食い違って並ぶ)
@@ -207,27 +200,7 @@ def reduction_of(problem: dict) -> Optional[dict]:
     return reduction
 
 
-def known_kind(kind: str) -> Optional[str]:
-    """
-    書いた名前を, KIND_ANSWERS の名前にそろえる関数
-
-    Parameters
-    ----------
-    kind: str
-        何の問題かの名前
-
-    Returns
-    ----------
-    known: Optional[str]
-        KIND_ANSWERS の名前 (段の答えを決められない問題なら None)
-    """
-    name = "".join(kind.split())
-    known = name if name in KIND_ANSWERS else KIND_ALIASES.get(name)
-
-    return known
-
-
-def settle_values(problem: dict, kinds: list[str]) -> None:
+def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     """
     何の問題かから決まる値と, まだ答えの無い値を, 問題の設定に入れる関数
 
@@ -242,6 +215,8 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
         問題の設定 (書き換える)
     kinds: list[str]
         何の問題かの名前の並び
+    old: list[str]
+        前に書いた, 何の問題かの名前の並び
 
     Returns
     ----------
@@ -258,9 +233,23 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
 
     # 違う問題を指す段の答え
     output = get_value(problem, f"{PART}.output")
-    if answered_kind(problem) != known:
+    before = answered_kind(problem)
+    if before != known:
+        # 前の問題で仮に入れる値と同じ答えは入れ直し (使う人が選んだものか, 仮に入
+        # れたものかは見分けられない). 正解の種類が替われば, 前の正解の列は使わない
+        for key, value in KIND_DEFAULTS.get(before or "", {}).items():
+            if get_value(problem, f"{PART}.{key}") == value:
+                set_value(problem, f"{PART}.{key}", None)
+        if get_value(problem, f"{PART}.target.kind") not in (
+            None, KIND_ANSWERS[known]["target.kind"]
+        ):
+            set_value(problem, f"{PART}.target.column", None)
+            set_value(problem, f"{PART}.target.extra", None)
         for key, value in KIND_ANSWERS[known].items():
             set_value(problem, f"{PART}.{key}", value)
+        for key in MARK_KEYS:
+            set_value(problem, f"{PART}.{key}",
+                      KIND_MARKS.get(known, {}).get(key))
         set_value(problem, f"{PART}.type", None)
         drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
     elif is_answered(output) and (output == "class") != (known == "分類"):
@@ -269,12 +258,23 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
         set_value(problem, f"{PART}.output", KIND_ANSWERS[known]["output"])
         drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
 
+    # 同じ問題でも名前で指標が替わるときは, 前の名前で仮に入れた指標を入れ直し
+    metric = f"{PART}.evaluation.metric"
+    usual = KIND_DEFAULTS[known]["evaluation.metric"]
+    first, now = (NAME_METRICS.get(plain_name(name), usual)
+                  for name in ([*old, ""][0], kinds[0]))
+    if not is_answered(get_value(problem, metric)) or (
+        before == known and old and first != now
+        and get_value(problem, metric) == first
+    ):
+        set_value(problem, metric, now)
+
     # まだ答えの無い値
     defaults = {
         f"{PART}.output": KIND_ANSWERS[known]["output"],
-        **{f"{PART}.{key}": value for key, value in KIND_DEFAULTS.items()},
+        **{f"{PART}.{key}": value
+           for key, value in KIND_DEFAULTS[known].items()},
         f"{PART}.method": "scratch", "action.decision.type": "none",
-        f"{PART}.evaluation.metric": ASSUMED_METRICS[known],
     }
     for key, value in defaults.items():
         if not is_answered(get_value(problem, key)):
@@ -380,7 +380,9 @@ def answered_kind(problem: dict) -> Optional[str]:
     answers = {key[len(PART) + 1:]: active_value(problem, key)
                for key in KIND_KEYS}
     kind = next((name for name, fixed in KIND_ANSWERS.items()
-                 if {**fixed, "output": None} == {**answers, "output": None}),
+                 if {**fixed, "output": None} == {**answers, "output": None}
+                 and all(active_value(problem, f"{PART}.{key}") == value
+                         for key, value in KIND_MARKS.get(name, {}).items())),
                 None)
     role = answers["role"]
     if kind is not None or role in (COMPOSE, OWN):
@@ -427,12 +429,34 @@ def is_same_problem(problem: dict, kinds: list[str]) -> bool:
     # 段ごとの名前
     same = len(current) == len(kinds) and all(
         now is None or (
-            now == known_kind(kind) if known_kind(kind) or now in KIND_ANSWERS
-            else kind.endswith(now) or (
+            now == known_kind(kind) if known_kind(kind) or now in EXACT_KINDS
+            else names_same(kind, now) or (
                 now == ROLE_PROBLEMS["group"]
                 and block_of(kind) == "split_clusters"))
         for now, kind in zip(current, kinds)
     )
+
+    return same
+
+
+def names_same(kind: str, now: str) -> bool:
+    """
+    書いた名前が, 今の答えの指す問題の名前に言葉を足しただけかを返す関数
+
+    Parameters
+    ----------
+    kind: str
+        書いた名前
+    now: str
+        今の答えの指す問題の名前
+
+    Returns
+    ----------
+    same: bool
+        同じ問題か. 時刻の順の行を 1 行ずつ見る表の問題も「時系列の異常検知」と呼ぶ
+        ので, 既に答えた問題ではその名前を認める
+    """
+    same = kind.endswith(now) and not takes_other_data(kind, now, ("時系列",))
 
     return same
 
@@ -461,7 +485,10 @@ def assumed_entries(problem: dict) -> list[dict]:
         problem) else problem
     entries = []
     for key, item in ASSUMED_KEYS.items():
-        text = assumed_text(key, active_value(last, key))
+        value = active_value(last, key)
+        text = (SOURCE_TEXTS.get((answered_kind(last) or "", str(value)))
+                if key == f"{PART}.target.source" else
+                assumed_text(key, value))
         if text:
             entries.append({"text": text, "item": item, "key": key})
 
@@ -491,6 +518,8 @@ def assumed_text(key: str, value: Any) -> Optional[str]:
         text = "公開されているモデルは使わず、一から学習する"
     elif key == f"{PART}.method" and value in METHOD_NAMES:
         text = f"公開されているモデルを元に学習する ({METHOD_NAMES[value]})"
+    elif key == f"{PART}.anomaly.score" and value in SCORE_TEXTS:
+        text = SCORE_TEXTS[value]
     elif key == "action.decision.type" and value == "none":
         text = "行動の損得は決めず、予測だけを出す"
     elif key == f"{PART}.evaluation.metric" and value != "other":
@@ -515,10 +544,12 @@ def made_texts() -> set[str]:
     values = {
         f"{PART}.method": ("scratch", *METHOD_NAMES),
         "action.decision.type": ("none",),
+        f"{PART}.anomaly.score": tuple(SCORE_TEXTS),
         f"{PART}.evaluation.metric": tuple(item["value"] for item in METRICS),
     }
     texts = {text for key, choices in values.items() for choice in choices
              if (text := assumed_text(key, choice))}
+    texts |= set(SOURCE_TEXTS.values())
 
     return texts
 
@@ -593,11 +624,57 @@ def open_gaps(problem: dict, missing: set[str]) -> list[dict]:
             if gap["level"] != "error" or gap["item"] not in settled]
 
     message = mismatch_message(problem, problem_kinds(reduction))
-    if message:
-        gaps.append({"item": "problems", "level": "error",
-                     "message": message})
+    fault = None if message else data_fault(problem,
+                                            problem_kinds(reduction))
+    for item, text in (("problems", message), ("data", fault)):
+        if text:
+            gaps.append({"item": item, "level": "error", "message": text})
 
     return gaps
+
+
+def data_fault(problem: dict, kinds: list[str]) -> Optional[str]:
+    """
+    書いた問題の学習のコードが, 入れたデータの種類では作れないことを伝える文を返す
+    関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    kinds: list[str]
+        何の問題かの名前の並び
+
+    Returns
+    ----------
+    message: Optional[str]
+        文 (作れるか, 種類の分からないデータなら None)
+    """
+    known = known_kind(kinds[0]) if len(kinds) == 1 else None
+    able = KIND_INPUTS.get(known or "", ())
+    kind = input_kind_of(problem)
+    names = "か".join(INPUT_NAMES[name] for name in able)
+    message = None
+    if is_chained(problem) or get_value(
+            problem, f"{PART}.role") in (COMPOSE, OWN):
+        # 使う人が自分で組み立てる段では, データの種類を限らない
+        return message
+    reading = get_value(problem, "data.reading")
+    if applies(problem, BY_ID[TEXT_COLUMN]) and (
+        not isinstance(reading, dict) or "kinds" in reading
+        or get_value(problem, "data.text_columns")
+    ):
+        # 入力の文の列を選ぶと, 表の中の文のデータになる (文字の列が無い表だけは, 読
+        # んだ記録に kinds が無い)
+        return message
+    if able and kind is not None and kind not in able:
+        message = (f"「{kinds[0]}」の学習のコードは、{names}のデータからだけ作れます"
+                   f"。入れたデータは{INPUT_NAMES[kind]}です。")
+    elif known in DATA_FIRST and not get_value(problem, "data.loader"):
+        message = (f"「{kinds[0]}」の学習のコードを作るには、{names}のデータを入れて"
+                   "ください。")
+
+    return message
 
 
 def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
@@ -665,8 +742,9 @@ def lacking_message(kinds: list[str]) -> str:
     lacking = [kind for kind in kinds if block_of(kind) is None]
     alone = [kind for kind in lacking if known_kind(kind)]
     named = "".join(f"「{kind}」" for kind in lacking if kind not in alone)
-    able = ("今扱えるのは、1 つだけなら「画像の分類」「回帰」「時系列予測」のような問"
-            f"題、つなぐなら{''.join(f'「{kind}」' for kind in BLOCK_KINDS)}です。")
+    able = ("今扱えるのは、1 つだけなら「画像の分類」「時系列予測」「領域分割」「文の"
+            "生成」「異常検知」「強化学習」のような問題、つなぐなら"
+            f"{''.join(f'「{kind}」' for kind in BLOCK_KINDS)}です。")
     message = (f"{named}を解く部品がまだありません。{able}" if named else
                f"{''.join(f'「{kind}」' for kind in alone)}をほかの問題とつなぐ部品"
                f"がまだありません。{able}" if alone else

@@ -1585,8 +1585,11 @@ def items_script(
                   "無いので, 今のやり方の値とは並べない. " + reported_hint(
                       problem, ITEMS_HINTS[kind]
                   ))
+        # 6 項目だけを書いた問題では, 比べる相手の問いに答えていない
+        told = active_value(problem, f"{PART}.baseline")
+        named = f" ({told})" if told else ""
         baseline = "\n" + comment_lines(
-            f"比べる相手 ({active_value(problem, f'{PART}.baseline')}): "
+            f"比べる相手{named}: "
             f"{reason}", indent=""
         ) + ("\n\n# 今のやり方と比べない理由 (train.log に書く)\n"
              f"BASELINE_REASON = {literal(reason)}")

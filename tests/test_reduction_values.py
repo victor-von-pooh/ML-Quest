@@ -239,8 +239,8 @@ def test_assumed_texts_are_not_saved() -> None:
 
 @pytest.mark.parametrize("kinds", [
     ["表現学習", "異常検知"], ["画像の異常検知"], ["分類", "回帰"],
-    ["ロジスティック回帰"], ["画素ごとの分類"], ["時系列の分類"],
-    ["表現学習と分類"],
+    ["ロジスティック回帰"], ["時系列の分類"], ["表現学習と分類"],
+    ["点群の領域分割"], ["動画の生成"], ["物体検出"],
 ])
 def test_unbuilt_problem_is_kept_and_told(kinds) -> None:
     """
