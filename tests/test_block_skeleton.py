@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from test_blocks import given, songs, tracks, written
+from test_blocks import given, written
 
 from ml_quest import (
     check, default_name, load_problem, make_project, model_contract,
@@ -32,6 +32,62 @@ pytest.importorskip("ml_eda")
 # 部品のコードが読み込む, ML-Inference の名前
 NAMES = ("extract_features", "split_clusters", "compare_sets",
          "make_feature_group")
+
+# 離れているかを比べる確かめ方の文
+CHECK = "送風機の音とポンプの音が離れた所に並ぶ"
+
+
+def record_table(folder: Path) -> pd.DataFrame:
+    """
+    機械の音のファイルと, 録音ごとの情報の表を作る関数
+
+    Parameters
+    ----------
+    folder: Path
+        作るフォルダ
+
+    Returns
+    ----------
+    frame: pd.DataFrame
+        書いた表 (2 つの機械の録音が 6 件ずつと, ほかの 2 件)
+    """
+    (folder / "audio").mkdir(parents=True)
+    rows = []
+    machines = ["送風機"] * 6 + ["ポンプ"] * 6 + ["ほか"] * 2
+    for index, machine in enumerate(machines):
+        name = f"{index:02d}.wav"
+        (folder / "audio" / name).write_bytes(b"")
+        rows.append({"path": name, "title": f"録音 {index}",
+                     "machine": machine, "year": "2024",
+                     "session": f"{machine} {index // 3}"})
+    frame = pd.DataFrame(rows)
+    frame.to_csv(folder / "records.csv", index=False)
+
+    return frame
+
+
+def sounds(folder: Path, text: str = CHECK) -> dict:
+    """
+    機械の音をグループに分ける問題を作る関数
+
+    Parameters
+    ----------
+    folder: Path
+        データのフォルダ (無ければ作る)
+    text: str = CHECK
+        確かめ方の文
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    if not folder.exists():
+        record_table(folder)
+    problem = given(with_reduction(new_problem("機械の音"), written(
+        ["表現学習", "クラスタリング"], text)), folder)
+
+    return problem
 
 
 def config_of(project: Path) -> dict:
@@ -152,7 +208,7 @@ def test_blocks_become_project(tmp_path) -> None:
     ----------
     None
     """
-    problem, project = songs(tmp_path / "songs"), tmp_path / "project"
+    problem, project = sounds(tmp_path / "sounds"), tmp_path / "project"
     assert skeleton_type(problem) == "blocks"
     assert default_name(problem) == "audio_group"
     assert model_contract(problem) is None
@@ -167,23 +223,23 @@ def test_blocks_become_project(tmp_path) -> None:
     assert config["requires"] == ["eda", "inference", "huggingface"]
     assert config["experiment"] == {"name": "audio_group", "seed": 0}
     assert config["data"] == {
-        "dataset": str(tmp_path / "songs"), "table": "tracks.csv",
+        "dataset": str(tmp_path / "sounds"), "table": "records.csv",
         "file_column": "path", "features": "outputs/features.npz",
         "trial": 40}
     assert config["blocks"]["public_features"] == {
         "model": "facebook/hubert-base-ls960", "layer": None, "seconds": 30,
         "batch_size": 8}
     assert config["blocks"]["compare_sets"] == {
-        "column": "artist", "first": "Gang Starr", "second": "Bone Thugs",
-        "together": "album", "near": 10, "wanted": 0.8}
+        "column": "machine", "first": "送風機", "second": "ポンプ",
+        "together": "session", "near": 10, "wanted": 0.8}
 
     # データは元の場所のまま読むこと
     assert not (project / "data").exists()
     assert load_problem(project / "problem.yaml")["data"]["source"] == str(
-        tmp_path / "songs")
+        tmp_path / "sounds")
     readme = (project / "README.md").read_text(encoding="utf-8")
     for told in ("## 帰着した形", "## つないだ部品", "`python train.py`",
-                 "「Gang Starr」の 6 件", "データはコピーせず"):
+                 "「送風機」の 6 件", "データはコピーせず"):
         assert told in readme, told
 
 
@@ -201,7 +257,7 @@ def test_only_chained_blocks_are_written(tmp_path) -> None:
     ----------
     None
     """
-    problem = songs(tmp_path / "songs", text="聴いて確かめる")
+    problem = sounds(tmp_path / "sounds", text="聴いて確かめる")
     make_project(problem, tmp_path / "project")
     script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     assert "BLOCKS = (take_features, make_groups, show_examples,)" in script
@@ -210,7 +266,7 @@ def test_only_chained_blocks_are_written(tmp_path) -> None:
     assert "比べる 2 組を読み取れないので" in readme
     config = config_of(tmp_path / "project")
     assert "compare_sets" not in config["blocks"]
-    assert config["data"]["table"] == "tracks.csv"
+    assert config["data"]["table"] == "records.csv"
 
 
 def test_long_or_odd_words_stay_in_place(tmp_path) -> None:
@@ -228,15 +284,15 @@ def test_long_or_odd_words_stay_in_place(tmp_path) -> None:
     None
     """
     config_library = pytest.importorskip("omegaconf")
-    folder = tmp_path / "${songs}"
-    frame = tracks(folder)
-    odd = 'A"$AP ${name}: #1'
-    frame["artist"] = [odd] * 6 + ["Bone Thugs"] * 8
-    frame.to_csv(folder / "tracks.csv", index=False)
-    problem = {**songs(folder, text="聴いて確かめる"),
-               "name": '曲"""\n${x} \\ $name', "blocks": {"compare_sets": {
-                   "column": "artist", "first": odd,
-                   "second": "Bone Thugs"}}}
+    folder = tmp_path / "${sounds}"
+    frame = record_table(folder)
+    odd = '送風"$機 ${name}: #1'
+    frame["machine"] = [odd] * 6 + ["ポンプ"] * 8
+    frame.to_csv(folder / "records.csv", index=False)
+    problem = {**sounds(folder, text="聴いて確かめる"),
+               "name": '音"""\n${x} \\ $name', "blocks": {"compare_sets": {
+                   "column": "machine", "first": odd,
+                   "second": "ポンプ"}}}
     make_project(problem, tmp_path / "project")
     script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     names: dict[str, Any] = {}
@@ -300,8 +356,8 @@ def test_table_follows_files(tmp_path) -> None:
     ----------
     None
     """
-    folder = tmp_path / "songs"
-    problem = songs(folder, text="聴いて確かめる")
+    folder = tmp_path / "sounds"
+    problem = sounds(folder, text="聴いて確かめる")
     make_project(problem, tmp_path / "project")
     names = load_script(tmp_path / "project")
     sound = folder / "audio"
@@ -312,7 +368,7 @@ def test_table_follows_files(tmp_path) -> None:
         "number": ["007", "010", "2", "4", "5", "6"],
         "year": ["1994", " 1995 ", "", "3", "4", "5"],
     }).iloc[::-1]
-    frame.to_csv(folder / "tracks.csv", index=False, encoding="cp932")
+    frame.to_csv(folder / "records.csv", index=False, encoding="cp932")
     data = pytest.importorskip("ml_eda").load_data(folder)
     config = pytest.importorskip("omegaconf").OmegaConf.load(
         tmp_path / "project/configs/default/train.yaml")
@@ -350,7 +406,7 @@ def sound_project(root: Path, **changes: Any) -> Path:
     project: Path
         プロジェクトのフォルダ
     """
-    folder = root / "songs"
+    folder = root / "sounds"
     (folder / "audio").mkdir(parents=True)
     rows = []
     for number in range(84):
@@ -359,13 +415,13 @@ def sound_project(root: Path, **changes: Any) -> Path:
         write_sound(folder / "audio" / name,
                     (200 if low else 3000) + 3 * number)
         side = "低い声" if low else "高い声"
-        rows.append({"path": name, "title": f"曲 {number}", "year": 1990 + low,
-                     "singer": side if number < 48 else "ほか",
-                     "album": f"{side} {number // 6}"})
+        rows.append({"path": name, "title": f"録音 {number}", "year": 1990 + low,
+                     "speaker": side if number < 48 else "ほか",
+                     "session": f"{side} {number // 6}"})
     (folder / "audio/broken.wav").write_bytes(b"RIFF broken")
-    pd.DataFrame(rows).to_csv(folder / "tracks.csv", index=False)
+    pd.DataFrame(rows).to_csv(folder / "records.csv", index=False)
     problem = given(with_reduction(new_problem("声"), written(
-        ["表現学習", "クラスタリング"], "低い声と高い声の曲が離れた所に並ぶ"
+        ["表現学習", "クラスタリング"], "低い声と高い声の録音が離れた所に並ぶ"
     )), folder)
     problem["blocks"] = {
         "public_features": {"model": str(save_model(root / "model"))},
@@ -505,9 +561,9 @@ def test_uncomparable_sets_are_recorded(tmp_path) -> None:
     assert (run / "inference").is_dir()
 
     # 表に無い列の名前を書いた場合と, グループの数を決めた場合
-    run, _ = run_project(project, "blocks.compare_sets.column=singers",
+    run, _ = run_project(project, "blocks.compare_sets.column=speakers",
                          "blocks.split_clusters.max_count=2")
     failed = evaluation(run, "failed_evaluations")["rows"]
-    assert "「singers」の列がありません" in failed[0]["reason"]
+    assert "「speakers」の列がありません" in failed[0]["reason"]
     told = evaluation(run, "group_counts")["description"]
     assert "config で 2 に決めています" in told

@@ -524,7 +524,7 @@ def item_table(
     problem: dict, sets: Optional[dict]
 ) -> tuple[Optional[str], Optional[str]]:
     """
-    件ごとの情報 (曲名など) を持つ表を返す関数
+    件ごとの情報 (名前など) を持つ表を返す関数
 
     Parameters
     ----------
