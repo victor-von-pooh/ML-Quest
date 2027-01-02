@@ -17,6 +17,7 @@ from ml_quest.apply import decision_threshold
 from ml_quest.base_model import (
     LAYER_NODE, example_params, layer_text, used_base
 )
+from ml_quest.blocks import uses_blocks
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, align_code, baseline_code, baseline_note,
     baseline_reason, predict_log, python_value, reported_code,
@@ -84,8 +85,8 @@ from ml_quest.price_skeleton import (
     price_script
 )
 from ml_quest.parts import (
-    chained_key, is_chained, part_index, part_name, part_problem,
-    require_single
+    REDUCTION_KEY, chained_key, is_chained, part_index, part_name,
+    part_problem, require_single
 )
 from ml_quest.problem import (
     DECISION_FIELDS, active_value, applies, content_kind_of, data_location,
@@ -7577,6 +7578,10 @@ def project_finding(
     return item
 
 
+# 部品をつないで解く問題を書き出そうとしたときの文
+BLOCKS_MESSAGE = ("この問題を解く部品はそろっていますが、部品をつないだ学習のコードは"
+                  "まだ書き出せません。")
+
 # 合うテンプレートが無い問題を書き出そうとしたときの文
 OWN_MESSAGE = (
     "合うテンプレートが無いので、学習のコードは書き出しません。書いた課題の形は要約"
@@ -7667,6 +7672,11 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
     # 合うテンプレートが無いと答えた問題は, 近いテンプレートのコードも書き出さない
     if is_own(problem):
         reason = (f"{PART}.role", OWN_MESSAGE)
+        return reason
+
+    # 部品はつながるが, 学習のコードはまだ書き出せない
+    if uses_blocks(problem):
+        reason = (f"{REDUCTION_KEY}.problems", BLOCKS_MESSAGE)
         return reason
 
     # 式で組み立てる問題は書いた式と, グラフの枚数で決まる

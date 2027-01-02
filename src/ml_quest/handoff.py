@@ -6,6 +6,9 @@ from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
 from ml_quest.base_model import LAYER_EXAMPLES, base_of
+from ml_quest.blocks import (
+    block_problem, block_sentences, planned_blocks, uses_blocks
+)
 from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, grouped_column,
     guard_numbers,
@@ -73,6 +76,12 @@ COMPOSE_NEEDS = {
              "は無くても進めます。",
     "infer": "この課題の推論パッケージはまだ作れません。結果は学習・評価の"
              "段階で確かめます。",
+}
+
+# 部品をつないで解く問題で, 要らない段階の理由の文
+BLOCK_NEEDS = {
+    "data": "データは元のファイルのまま読むので、この段階は無くても進めます。",
+    "model": "公開モデルの特徴をそのまま使うので、この段階は必要ありません。",
 }
 
 # 学習の後に使う値を書いていない問題で, 推論の段階が要らない理由の文
@@ -993,6 +1002,7 @@ def handoff(problem: dict, part: Optional[Union[str, int]] = None) -> dict:
         - uplift: 効果の見積もりの処置, 結果, 列, 上位の割合と効果の決め方
         - price: 価格の最適化の値段, 売れた数, 原価, 商品の id, 行の id の列
         - demand: 需要の予測と発注の列と, 先の期間の日数と学ぶ水準
+        - blocks: 部品をつないで解く問題の, つないだ部品と設定 (planned_blocks)
         - project: 書き出したプロジェクトの path (記録が無ければ None)
         - chain: 段に分けた問題の段のつなぎ
 
@@ -1223,6 +1233,14 @@ def stage_needs(
         for need in needs.values() if own else ():
             need["reason"] = OWN_NEEDS
         return needs
+    if uses_blocks(problem):
+        needs = {
+            **{name: {"needed": False, "reason": reason}
+               for name, reason in BLOCK_NEEDS.items()},
+            "train": {"needed": True},
+            "infer": {"needed": True, "training": True},
+        }
+        return needs
     if is_composed(problem):
         reading = read_composed(problem)
         needs = {
@@ -1373,6 +1391,11 @@ def build_stages(problem: dict) -> dict:
     stages: dict
         handoff と同じ形の値
     """
+    # 部品で組む問題は, 前に別の問題として答えたものを使わない
+    blocks = planned_blocks(problem) if uses_blocks(problem) else None
+    if blocks is not None:
+        problem = block_problem(problem)
+
     # 役割の答えと, 最良を選ぶ指標 (その他は代わりの指標と, 名前と向き)
     value = active_value
     part = part_of(problem)
@@ -1431,6 +1454,7 @@ def build_stages(problem: dict) -> dict:
             "price": price,
             "demand": demand,
             "assembly": assembly_of(problem),
+            "blocks": blocks,
             "project": {"path": project["path"]},
         }
         return stages
@@ -1469,6 +1493,7 @@ def build_stages(problem: dict) -> dict:
         "price": None,
         "demand": None,
         "assembly": None,
+        "blocks": None,
         "project": {"path": project["path"]},
     }
 
@@ -2357,7 +2382,9 @@ def training_of(problem: dict) -> dict:
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
-    if distance or is_own(problem) or is_composed(problem):
+    if distance or is_own(problem) or is_composed(problem) or (
+        uses_blocks(problem)
+    ):
         training: dict[str, Any] = {"metric": None, "monitor": None,
                                     "mode": None, "other": None}
         return training
@@ -2704,6 +2731,9 @@ def describe(
         problem = part_problem(problem, part)
     if is_chained(problem):
         sentences = chained_describe(problem)
+        return [closed(text) for text in sentences]
+    if uses_blocks(problem):
+        sentences = block_sentences(problem)
         return [closed(text) for text in sentences]
 
     # 課題と指標 (要らなくなった問いの古い答えは使わない. 答えは文の途中に

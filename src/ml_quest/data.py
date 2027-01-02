@@ -85,6 +85,7 @@ from ml_quest.questions import (
     FILE_ID_COLUMNS, GOAL, JOINED_COLUMNS, PART, SOUGHT_COLUMN, SPLIT_NAMES,
     TEXT_COLUMN, TOGETHER
 )
+from ml_quest.reduction_values import settle_groups
 
 # まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
 # 少ないと, テスト用を作らないことがある)
@@ -1643,6 +1644,7 @@ def attach_data(
     updated = put_reading(problem, str(copied or location), values, columns)
     if GOAL_OPTION in given:
         set_value(updated, GOAL, read_goal(updated))
+    settle_groups(updated, False)
 
     return updated
 
