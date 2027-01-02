@@ -415,6 +415,11 @@ def test_output_of_same_problem_is_kept() -> None:
     problem = with_reduction(problem, reduced(["回帰"]))
     assert get_value(problem, f"{PART}.output") == "value"
 
+    # 位置を出す回帰
+    problem = answer(problem, f"{PART}.output", "position")
+    problem = with_reduction(problem, reduced(["回帰"]))
+    assert get_value(problem, f"{PART}.output") == "position"
+
 
 @pytest.mark.parametrize("role", ["own", "compose"])
 def test_own_part_is_not_replaced(role) -> None:

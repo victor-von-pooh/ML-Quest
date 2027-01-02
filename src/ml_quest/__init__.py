@@ -73,6 +73,7 @@ from ml_quest.questions import (
 from ml_quest.reduction import (
     REDUCTION_ITEMS, WITHOUT_LEARNING, reduction_gaps
 )
+from ml_quest.reduction_draft import shown_reduction
 from ml_quest.reduction_values import reduction_of, with_reduction
 from ml_quest.repository import (
     REPOSITORY_FOLDER, list_repository_problems, question_table,
@@ -159,7 +160,7 @@ __all__ = [
     "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
     "reduction_gaps", "reduction_of", "remove_part",
     "required_features", "reread_data", "resolve_choice", "save_problem",
-    "section_titles", "skeleton_type",
+    "section_titles", "shown_reduction", "skeleton_type",
     "stage_needs", "stale_message", "stale_reading", "table_encoding",
     "upgrade_problem", "verb_of",
     "LEFT_OUT_NAMES", "MEASURE_METHOD_NAMES", "METRIC_FORMS",
