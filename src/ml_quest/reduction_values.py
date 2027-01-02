@@ -31,10 +31,6 @@ KIND_ANSWERS: dict[str, dict[str, str]] = {
                    "target.kind": "column", "task": "forecasting"},
 }
 
-# 何の問題かごとの, 使う人が選んでよい出力の形
-KIND_OUTPUTS = {"分類": ("class",), "回帰": ("value", "distribution"),
-                "時系列予測": ("value", "distribution")}
-
 # 1 件の中身の種類から, 分類の名前の頭に付ける言葉
 CONTENT_WORDS = {"image": "画像", "text": "文章", "audio": "音声",
                  "pointcloud": "点群", "array": "数値の配列",
@@ -264,17 +260,21 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
         return
 
     # 違う問題を指す段の答え
+    output = get_value(problem, f"{PART}.output")
     if answered_kind(problem) != known:
         for key, value in KIND_ANSWERS[known].items():
             set_value(problem, f"{PART}.{key}", value)
         set_value(problem, f"{PART}.type", None)
         drop_unfit_metric(problem)
-    elif get_value(problem, f"{PART}.output") not in KIND_OUTPUTS[known]:
-        # 種類だけを答え直して, 前の問題の出力の形が残った場合
+    elif is_answered(output) and (output == "class") != (known == "分類"):
+        # 種類だけを答え直して, 前の問題の出力の形が残った場合 (位置や分布を
+        # 出す回帰は食い違いでないので直さない)
         set_value(problem, f"{PART}.output", KIND_ANSWERS[known]["output"])
+        drop_unfit_metric(problem)
 
     # まだ答えの無い値
     defaults = {
+        f"{PART}.output": KIND_ANSWERS[known]["output"],
         **{f"{PART}.{key}": value for key, value in KIND_DEFAULTS.items()},
         f"{PART}.method": "scratch", "action.decision.type": "none",
         f"{PART}.evaluation.metric": ASSUMED_METRICS[known],
@@ -449,13 +449,15 @@ def assumed_text(key: str, value: Any) -> Optional[str]:
         文 (値が無いか, 使う人が書いた行動の損得なら None)
     """
     text = None
+    if not isinstance(value, str):
+        return text
     if key == f"{PART}.method" and value == "scratch":
         text = "公開されているモデルは使わず、一から学習する"
     elif key == f"{PART}.method" and value in METHOD_NAMES:
         text = f"公開されているモデルを元に学習する ({METHOD_NAMES[value]})"
     elif key == "action.decision.type" and value == "none":
         text = "行動の損得は決めず、予測だけを出す"
-    elif key == f"{PART}.evaluation.metric" and value not in (None, "other"):
+    elif key == f"{PART}.evaluation.metric" and value != "other":
         text = f"最も良いモデルは {value} で選ぶ"
 
     return text
@@ -529,11 +531,13 @@ def open_gaps(problem: dict, missing: set[str]) -> list[dict]:
         答えが別の問題を指していれば, その文を足す
     """
     # 空の項目は, 同じことを聞く問いに答えていて, 空の問いが無ければ決まった
-    # もの
+    # もの. 要る問いに全て答えた問題では, 聞かれていない項目も求めない (6 項目
+    # を保存しただけで, 書き出せた問題が書き出せなくなるため)
     reduction = reduction_of(problem)
     settled = {
-        item for item, keys in WORD_KEYS.items() if not missing & set(keys)
-        and any(is_answered(get_value(problem, key)) for key in keys)
+        item for item, keys in WORD_KEYS.items() if not missing or (
+            not missing & set(keys)
+            and any(is_answered(get_value(problem, key)) for key in keys))
     }
     gaps = [gap for gap in reduction_gaps(reduction)
             if gap["level"] != "error" or gap["item"] not in settled]
