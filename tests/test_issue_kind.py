@@ -273,9 +273,8 @@ def test_table_shows_every_title() -> None:
         "何に困っていますか / 何を作りたいですか / 何を知りたいですか"
     )
     assert rows["verification.success"]["title"] == "どうなれば成功ですか"
-    lag = rows["ml.parts.N.available_lag"]["title"]
-    assert lag.count(" / ") == 1
-    assert BY_ID[f"{PART}.available_lag"]["title"] in lag
+    assert rows["ml.parts.N.available_lag"]["title"] == (
+        BY_ID[f"{PART}.available_lag"]["title"])
     # 合うテンプレートの無い問題で替わる題も同じ
     assert rows["ml.parts.N.baseline"]["title"] == (
         "機械学習を使わない比べる相手は何ですか / 比べる相手は何ですか"

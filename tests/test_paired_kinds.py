@@ -252,7 +252,7 @@ def test_rewritten_lines_are_not_told(tmp_path: Path) -> None:
     lines = get_value(problem, f"{LINES}.names")
     problem = answer(problem, f"{LINES}.names", lines.replace("image +", ""))
     assert not any("noisy" in entry["text"]
-                   for entry in reduction_of(problem)["assumed"])
+                   for entry in reduction_of(problem).get("assumed", []))
 
 
 @pytest.mark.parametrize("kind", PAIRED_NAMES)

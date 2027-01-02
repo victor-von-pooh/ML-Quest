@@ -425,4 +425,4 @@ def test_assumed_order_of_times_is_told(tmp_path: Path) -> None:
     assert len(told) == 1 and told[0]["item"] == "data"
     problem = reread_data(answer(problem, STACKED, "single"))
     assert STACKED not in [
-        entry["key"] for entry in reduction_of(problem)["assumed"]]
+        entry["key"] for entry in reduction_of(problem).get("assumed", [])]
