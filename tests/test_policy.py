@@ -300,6 +300,70 @@ def test_open_action_is_told_before_training(
     assert is_ready(problem) == is_ready(policy_problem())
 
 
+@pytest.mark.parametrize("name, needed", [
+    ("a.wav", []), ("a.WAV", []), ("a.m4a", ["audio"]), ("a.MP3", ["audio"])
+])
+def test_packed_sounds_need_reader(
+    name: str, needed: list[str], tmp_path: Path
+) -> None:
+    """
+    WAVE でない音声がリンクの先のフォルダにでもあれば, 音声を読む機能が要り, 上のフォ
+    ルダを指すリンクがあっても止まらないことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        音声のファイルの名前
+    needed: list[str]
+        要る機能の名前
+    tmp_path: Path
+        音声を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    store, sounds = tmp_path / "store", tmp_path / "sounds"
+    for folder in (store, sounds):
+        folder.mkdir()
+    (store / name).touch()
+    (sounds / "b.wav").touch()
+    (sounds / "linked").symlink_to(store)
+    (sounds / "again").symlink_to(sounds)
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem["data"] = {"source": str(sounds), "loader": "audio_folder"}
+    assert required_features(problem) == needed
+    problem["data"]["loader"] = "image_folder"
+    assert required_features(problem) == []
+
+    # 画像と組にした音声
+    problem["data"]["shapes"] = {"sound": {"kind": "audio", "shape": [1, 80]}}
+    assert required_features(problem) == needed
+
+
+def test_added_sound_is_found(tmp_path: Path) -> None:
+    """
+    下の階層のフォルダに後から足した WAVE でない音声も, 見落とさないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        音声を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    (tmp_path / "low").mkdir()
+    (tmp_path / "low" / "a.wav").touch()
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem["data"] = {"source": str(tmp_path), "loader": "audio_folder"}
+    assert required_features(problem) == []
+    (tmp_path / "low" / "b.m4a").touch()
+    assert required_features(problem) == ["audio"]
+
+
 def test_required_features() -> None:
     """
     必要な機能が答えから決まり, 要らなくなった問いの古い答えを使わない
