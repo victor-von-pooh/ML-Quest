@@ -10,7 +10,9 @@
 total_rows を持つもので渡す
 
 式を組み立てて学習した実験は良し悪しを決めない. 悪くなった値か, 守れていない
-条件があれば黄, 無ければ灰にし, 比べた結果を文で伝える
+条件があれば黄, 無ければ灰にし, 比べた結果を文で伝える. 公開モデルの特徴でグループに
+分けた実験も正解が無いので, 分け直すとグループが変わるときは黄, 変わらなければ灰に
+し, いくつに分かれたかを伝える
 """
 
 import json
@@ -21,6 +23,7 @@ from functools import lru_cache
 from typing import Any, Literal, Optional, Protocol, Sequence
 
 from ml_quest.composed import composed_reading, finite_of
+from ml_quest.grouped import grouped_reading
 from ml_quest.names import METRIC_NAMES
 from ml_quest.questions import METRICS
 
@@ -78,8 +81,8 @@ class Verdict:
     - text: 数を入れた 1 文
     - chance: 偶然で起きる見込みの文
     - reason: 判定できなかった理由 (このとき text と chance は None). 式を
-      組み立てて学習した実験は良し悪しを決めないので, level が unknown でも
-      text に比べた結果があり reason は None
+      組み立てて学習した実験とグループ分けの実験は良し悪しを決めないので,
+      level が unknown でも text に結果があり reason は None
     - split: 使った分割 (test か valid)
     - p_value: 実際の差の向きの片側の確率
     - columns: 選んだ指標で列ごとに判定した結果 (判定しなければ空)
@@ -1392,6 +1395,7 @@ def verdict_of(
         - 同じ分割の decision_<分割> の表 (decision_verdict). 指標の判定を
           metric_verdict に入れる
         - 式を組み立てて学習した実験 (composed_verdict)
+        - 公開モデルの特徴でグループに分けた実験 (grouped_verdict)
         - 比べる相手との差の表 (diff_verdict)
     """
     # 単位を評価の行に書いてから (行の unit の列が無いものだけ), 名前と
@@ -1409,7 +1413,8 @@ def verdict_of(
         )
         verdict = decision_of(decision, by_name, split, metric)
     else:
-        verdict = composed_verdict(by_name) or diff_verdict(evaluations)
+        verdict = (composed_verdict(by_name) or grouped_verdict(by_name)
+                   or diff_verdict(evaluations))
     verdict = unit_of(with_missing(verdict, by_name), unit)
 
     return verdict
@@ -1451,10 +1456,16 @@ def with_missing(
     # 灰を黄にするのも同じ理由
     lowered = without_good(verdict)
     text = verdict.text or ""
+
+    # グループ分けは比べる相手が無いので, 上回ったかの話にせず, いくつに分かれた
+    # かの見出しを残す
+    grouped = verdict == grouped_verdict(by_name)
     if verdict.level == "unknown":
         text += "" if verdict.reason == NOT_RECORDED else verdict.reason or ""
-        lowered = replace(lowered, level="unclear", title=MISSING_TITLE,
-                          reason=None)
+        lowered = replace(
+            lowered, level="unclear", reason=None,
+            title=verdict.title if grouped else MISSING_TITLE
+        )
 
     # 今のやり方と比べていないことは, 1 度だけ言う
     told = untested_advice(by_name.get(UNTESTED_EVALUATION))
@@ -1469,7 +1480,7 @@ def with_missing(
         note = MISSING_UNNAMED
     if UNTESTED_UNCLEAR in text:
         lowered = replace(lowered, title=MISSING_TITLE)
-    elif verdict.level in ("good", "unknown"):
+    elif verdict.level in ("good", "unknown") and not grouped:
         note += MISSING_UNCLEAR
     for advice in dict.fromkeys(text_of(row, "next") or "" for row in rows):
         note += advice if advice not in text else ""
@@ -2380,6 +2391,35 @@ def composed_verdict(
     verdict = Verdict(
         level="unclear" if reading.caution else "unknown",
         title=reading.title, text=reading.text, split=reading.split
+    )
+
+    return verdict
+
+
+def grouped_verdict(
+    by_name: dict[str, EvaluationLike]
+) -> Optional[Verdict]:
+    """
+    公開モデルの特徴でグループに分けた実験の結果を, 良し悪しを決めずに伝える関数
+
+    Parameters
+    ----------
+    by_name: dict[str, EvaluationLike]
+        評価の名前から評価
+
+    Returns
+    ----------
+    verdict: Optional[Verdict]
+        分け直すとグループが変わるときは黄, 変わらなければ灰で, いくつに分かれた
+        かの見出しと文を持つ判定 (灰でも reason は None). グループ分けの評価を読
+        めなければ None
+    """
+    reading = grouped_reading(by_name)
+    if reading is None:
+        return None
+    verdict = Verdict(
+        level="unclear" if reading.caution else "unknown",
+        title=reading.title, text=reading.text
     )
 
     return verdict

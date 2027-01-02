@@ -1,7 +1,7 @@
 """
 実験のディレクトリの評価のファイル (evaluations/trivial_<分割>.json と
 損の差の表 decision_<分割>.json. 無ければ, 式を組み立てて学習した実験の表か,
-比べる相手との差の表) を読んで, 結果の良し悪しを判定する
+グループの数と要約の表か, 比べる相手との差の表) を読んで, 結果の良し悪しを判定する
 
 判定の計算と文は ml_quest.verdict が持ち, ここは評価のファイルを安全に読んで
 評価の表にして渡す. 読み方の決まりはこのモジュールだけが持つ
@@ -33,6 +33,7 @@ from ml_quest.composed import (
     RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, TUNED_TABLE,
     composed_reading
 )
+from ml_quest.grouped import GROUPED_EVALUATIONS, grouped_reading
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
 from ml_quest.questions import PART
@@ -603,6 +604,34 @@ def composed_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
     return evaluations
 
 
+def grouped_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
+    """
+    公開モデルの特徴でグループに分けた実験の, グループの数と要約の表を読む関数
+
+    Parameters
+    ----------
+    folder: Path
+        evaluations/
+    files: list[Path]
+        verdict_file_paths(folder, every=True) が集めたファイル
+
+    Returns
+    ----------
+    evaluations: list[Evaluation]
+        2 つの表. グループの数か, 分け直したときの一致を読めない実験では空
+    """
+    names = {f"{name}.json" for name in GROUPED_EVALUATIONS}
+    evaluations = load_evaluations(
+        folder, [path for path in files if path.name in names],
+        names={path.name for path in files}
+    )
+    found = grouped_reading(
+        {evaluation.name: evaluation for evaluation in evaluations}
+    )
+
+    return [] if found is None else evaluations
+
+
 def read_unmet(run_dir: Path) -> Optional[str]:
     """
     式を組み立てて学習した実験の答えを, そのまま使えない理由を読む関数
@@ -900,8 +929,8 @@ def compare_evaluations(folder: Path, files: list[Path]) -> list[Evaluation]:
 def read_verdict(run_dir: Path) -> Verdict:
     """
     実験の評価のファイル (evaluations/trivial_<分割>.json. 無ければ, 式を
-    組み立てて学習した実験の表か, 比べる相手との差の表) を読んで結果の良し
-    悪しを判定する関数
+    組み立てて学習した実験の表か, グループの数と要約の表か, 比べる相手との差
+    の表) を読んで結果の良し悪しを判定する関数
 
     Parameters
     ----------
@@ -926,8 +955,10 @@ def read_verdict(run_dir: Path) -> Verdict:
             # 比べる相手との差の表を探す (数を絞り, キャッシュを使う)
             if not every:
                 return unknown(NOT_RECORDED)
-            evaluations = composed_evaluations(folder, every) or (
-                compare_evaluations(folder, every)
+            evaluations = (
+                composed_evaluations(folder, every)
+                or grouped_evaluations(folder, every)
+                or compare_evaluations(folder, every)
             )
         evaluations = note_missing(evaluations, folder, every)
     except (OSError, ValueError, RecursionError):
