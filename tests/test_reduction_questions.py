@@ -5,9 +5,11 @@ import pandas as pd
 import pytest
 from ml_quest import (
     WITHOUT_LEARNING, add_part, answer, attach_data, example_problem,
-    item_questions, known_problems, new_problem, questions, with_reduction
+    item_questions, known_problems, new_problem, questions, shown_reduction,
+    with_reduction
 )
 from ml_quest.known_kinds import KIND_ANSWERS
+from ml_quest.problem import set_value
 from ml_quest.questions import BY_ID, PART
 from ml_quest.reduction_questions import ITEM_OF
 
@@ -59,6 +61,8 @@ def table_problem(kind: str, folder: Path) -> dict:
     problem: dict
         問題の設定
     """
+    # データを読むには ML-EDA が要る
+    pytest.importorskip("ml_eda")
     columns = COLUMNS.get(kind, {"question": "a", "answer": "b"})
     table = pd.DataFrame({name: [f"{word} {row} の文" for row in range(40)]
                           for name, word in columns.items()})
@@ -265,6 +269,54 @@ def test_answered_value_can_be_changed(
     """
     problem = answer(table_problem("回帰", tmp_path), key, value)
     assert key in states(problem, "set")
+
+
+@pytest.mark.parametrize("line,state", [(None, "needed"), ("5 件", "set")])
+def test_open_limit_of_old_problem_can_be_answered(
+    line: Any, state: str
+) -> None:
+    """
+    前の画面で書いたガードレール指標のしきい値が, 空か数でなければ, 直す問いを出す
+    かの確認
+
+    Parameters
+    ----------
+    line: Any
+        しきい値の答え
+    state: str
+        問いの状態
+
+    Returns
+    ----------
+    None
+    """
+    problem = example_problem("解約の引き止め")
+    set_value(problem, "issue.guard.line", line)
+    written = with_reduction(problem, shown_reduction(problem) or {})
+    placed = {item["id"]: item for item in item_questions(written)}
+    assert placed["issue.guard.line"] == {
+        "id": "issue.guard.line", "item": "solved", "state": state}
+
+
+def test_note_with_key_written_by_hand_is_not_question(
+    tmp_path: Path
+) -> None:
+    """
+    手で書いた仮に決めたことに key があっても, 答えが要る問いを隠さないかの確認
+
+    Parameters
+    ----------
+    tmp_path: Path
+        pytest が作る一時フォルダ
+
+    Returns
+    ----------
+    None
+    """
+    problem = table_problem("回帰", tmp_path)
+    problem["reduction"]["assumed"] = [
+        {"text": "メモ", "key": "information.known"}]
+    assert "information.known" in states(problem, "needed")
 
 
 @pytest.mark.parametrize("chained", [False, True])

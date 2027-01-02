@@ -24,12 +24,14 @@ from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault
 )
 from ml_quest.reduction_draft import shown_reduction
+from ml_quest.reduction_values import assumed_entries
 
 # 何の問題かの候補. まとまりの名前から, 問題の名前と, 何をするかと, 要るデータの組.
 # 学習のコードを書き出せる問題だけを置く
 KIND_TEXTS: dict[str, dict[str, tuple[str, Optional[str]]]] = {
     "値や種類を予測する": {
-        "分類": ("決まった種類のうちのどれかを予測する", "正解の種類の列がある表"),
+        "分類": ("決まった種類のうちのどれかを予測する",
+               "正解の種類の列がある表か、種類ごとのフォルダに分けた画像や音声"),
         "回帰": ("数値を予測する", "正解の数値の列がある表"),
         "時系列予測": ("過去の値から、先の値を予測する", "時刻と値の列がある表"),
         "数値の配列の予測": ("数値の配列から、答えの数値の配列を予測する",
@@ -66,7 +68,7 @@ KIND_TEXTS: dict[str, dict[str, tuple[str, Optional[str]]]] = {
                      "入力と正解の文の組"),
         "手順の生成": ("順番のある手順の文を作る", "入力と正解の手順の文の組"),
         "画像の生成": ("集めた画像に似た、新しい画像を作る", "画像"),
-        "点群の生成": ("画像などから、点群を作る", "入力と正解の点群の組"),
+        "点群の生成": ("画像から、点群を作る", "撮影した画像と、正解の点群の組"),
         "合成データの生成": ("元の表に似た、新しい表を作る", "表"),
     },
     "画像や音を変換する": {
@@ -145,9 +147,10 @@ ITEM_OF = {
     for item, keys in ITEM_QUESTIONS.items() for key in keys
 }
 
-# ITEM_OF に無いのに答えが要る問いを置く項目 (節の番号から). 何の問題かから決まらな
-# かった値なので, 隠すと進めなくなる
-SECTION_ITEMS = {5: "problems", 6: "data", 7: "use", 8: "check", 9: "check",
+# ITEM_OF に無いのに, 答えが要るか, 答えを直す問いを置く項目 (節の番号から). 隠すと
+# 進めなくなる
+SECTION_ITEMS = {1: "solved", 2: "solved", 3: "problems", 4: "use",
+                 5: "problems", 6: "data", 7: "use", 8: "check", 9: "check",
                  10: "use"}
 
 # 学習の目標の式の問い. 画面では聞かない
@@ -216,11 +219,15 @@ def item_questions(problem: dict) -> list[dict]:
         return []
     # 列の名前から読み取れなかった値は, 必須の問いでなくても, 確認が題を挙げて答えを求
     # める
-    faults = [finding["message"] for finding in check(problem)
+    faults = [finding for finding in check(problem)
               if finding["level"] == "error"]
+    messages = {fault["message"] for fault in faults}
+    wrong = {fault["id"] for fault in faults}
+    # 手で書いた行には item が無いことがあるので, アプリが値から作った行だけを使う
+    shown = reduction.get("assumed", [])
     told = {ASSUMED_QUESTIONS.get(local_key(entry["key"])[1], entry["key"]):
-            entry for entry in reduction.get("assumed", [])
-            if "key" in entry and local_key(entry["key"])[1] not in (
+            entry for entry in assumed_entries(problem)
+            if entry in shown and local_key(entry["key"])[1] not in (
                 KIND_PLACES)}
     placed = []
     for question in questions(problem):
@@ -229,9 +236,9 @@ def item_questions(problem: dict) -> list[dict]:
             placed.append({"id": question["id"], "item": entry["item"],
                            "state": "assumed", "key": entry["key"]})
             continue
-        item, state = placed_question(problem, question, kinds,
-                                      f"「{question['title']}」に答えてください。"
-                                      in faults)
+        asked = f"「{question['title']}」に答えてください。" in messages
+        item, state = placed_question(problem, question, kinds, asked,
+                                      question["id"] in wrong)
         if item:
             placed.append({"id": question["id"], "item": item,
                            "state": state})
@@ -240,7 +247,8 @@ def item_questions(problem: dict) -> list[dict]:
 
 
 def placed_question(
-    problem: dict, question: dict, kinds: list[str], asked: bool
+    problem: dict, question: dict, kinds: list[str], asked: bool,
+    wrong: bool
 ) -> tuple[Optional[str], str]:
     """
     1 つの問いの項目と状態を決める関数
@@ -255,6 +263,8 @@ def placed_question(
         何の問題かの名前の並び
     asked: bool
         確認が答えを求めている問いか
+    wrong: bool
+        確認が直すところを挙げている問いか
 
     Returns
     ----------
@@ -287,7 +297,9 @@ def placed_question(
     ):
         # 表を入れれば列の名前が決まる. それまでは, 列を選ぶ問いにも答えられない
         item = None
-    elif item is None and state == "needed" and is_written(problem):
+    elif item is None and (answered and wrong or state == "needed"
+                           and is_written(problem)):
+        # 6 項目を保存する前は, 文に書くことの問いも空なので, 答えた問いだけを出す
         item = SECTION_ITEMS.get(question["section"])
 
     return item, state
