@@ -13,8 +13,7 @@ from ml_quest.compose_role import COMPOSE_KEYS, is_composed, read_composed
 from ml_quest.compose_skeleton import network_rows
 from ml_quest.problem import active_value, upgrade_problem
 from ml_quest.verdict_files import (
-    MAX_CONFIG_BYTES, MAX_PROBLEM_BYTES, PROBLEM_ERRORS, RUN_CONFIG_FILE,
-    RUN_PROBLEM_FILE, read_plain_file
+    PROBLEM_ERRORS, RUN_CONFIG_FILE, RUN_PROBLEM_FILE, read_plain_file
 )
 
 # 式の設定を読めないときの例外 (小数にできない大きさの数を含む)
@@ -31,6 +30,9 @@ BESIDE_KEYS = ("beside",)
 # 実験が残したファイルの中身ごとに, 読み取りの結果を使い回す数の上限. 進み具合は何
 # 度も読み直され, 実験の写しは変わらないため
 COPIES_KEPT = 64
+
+# 読むファイルの大きさの上限. 費用の表を式の欄に書くと, 300 x 300 で 1 MiB を超える
+MAX_FORMULA_BYTES = 20 * 1024 * 1024
 
 
 def without(item: dict, keys: tuple[str, ...]) -> dict:
@@ -228,7 +230,7 @@ def changed_since(run_dir: Path, current: Optional[dict[str, Any]]) -> bool:
         問題の式が変わっていない実験と, 式を残していない実験は False
     """
     copied = read_plain_file(
-        run_dir / RUN_PROBLEM_FILE, None, MAX_PROBLEM_BYTES
+        run_dir / RUN_PROBLEM_FILE, None, MAX_FORMULA_BYTES
     )
     if current is None or copied is None:
         return False
@@ -242,7 +244,7 @@ def changed_since(run_dir: Path, current: Optional[dict[str, Any]]) -> bool:
 
     # 学習に使った式が今の問題と同じなら, 先に上書きして試した式を問題に書いたとき
     content = read_plain_file(
-        run_dir / RUN_CONFIG_FILE, None, MAX_CONFIG_BYTES
+        run_dir / RUN_CONFIG_FILE, None, MAX_FORMULA_BYTES
     )
     used = None if content is None else json.loads(used_parts(content))
     if used is None:

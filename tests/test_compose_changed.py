@@ -546,3 +546,28 @@ def test_same_copy_is_read_once(
 
     assert all(changed_since(run, current) for run in [*runs, *runs])
     assert len(reads) == 1
+
+
+@pytest.mark.parametrize("name", ["problem.yaml", "config.yaml"])
+def test_large_files(tmp_path: Path, name: str) -> None:
+    """
+    大きい表を式の欄に書いて, 実験が残すファイルが 1 MiB を超えても, 式が変わった
+    ことに気付くことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    name: str
+        大きくするファイルの名前
+
+    Returns
+    ----------
+    None
+    """
+    run = write_run(tmp_path / "run", composed_problem())
+    with (run / name).open("a", encoding="utf-8") as file:
+        file.write("# " + "0" * 2 * 1024 * 1024 + "\n")
+    terms = WRITTEN["terms"].replace("0.5", "0.1")
+    assert changed_since(run, problem_parts(composed_problem(terms=terms)))
+    assert not changed_since(run, problem_parts(composed_problem()))
