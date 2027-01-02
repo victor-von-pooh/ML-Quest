@@ -14,18 +14,19 @@ from ml_quest.blocks import (
     uses_blocks
 )
 from ml_quest.known_kinds import (
-    DATA_FIRST, EXACT_KINDS, KIND_ANSWERS, KIND_DEFAULTS, KIND_INPUTS,
-    KIND_MARKS, NAME_METRICS, known_kind, plain_name, takes_other_data
+    BROADER_KINDS, DATA_FIRST, DATA_NAMES, EXACT_KINDS, KIND_ANSWERS,
+    KIND_DEFAULTS, KIND_INPUTS, KIND_MARKS, NAME_METRICS, known_kind,
+    plain_name, takes_other_data
 )
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
-    active_value, applies, choice_fits, content_kind_of, get_value,
-    input_kind_of, is_answered, set_value
+    active_value, applies, choice_fits, content_kind_of, fill_demonstrations,
+    follows_demonstrations, get_value, input_kind_of, is_answered, set_value
 )
 from ml_quest.questions import (
-    BY_ID, COMPOSE, INPUT_NAMES, METHODS, METRICS, OWN, PART, QUESTIONS,
-    TEXT_COLUMN
+    BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES, METHODS, METRICS, OWN,
+    PART, QUESTIONS, TEXT_COLUMN
 )
 from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
@@ -37,9 +38,6 @@ from ml_quest.reduction import (
 KIND_KEYS = tuple(f"{PART}.{key}" for key in KIND_ANSWERS["分類"])
 LATER_KEYS = (*KIND_KEYS, f"{PART}.unit", f"{PART}.target.source",
               f"{PART}.method", f"{PART}.evaluation.metric")
-
-# 役割のほかに, 何の問題かを見分ける答えの場所
-MARK_KEYS = tuple({key for marks in KIND_MARKS.values() for key in marks})
 
 # 6 項目の文と同じことを聞いている問い. 6 項目を書いた問題では, 答えなくて
 # よい (STILL_ASKED を除く)
@@ -234,7 +232,14 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     # 違う問題を指す段の答え
     output = get_value(problem, f"{PART}.output")
     before = answered_kind(problem)
-    if before != known:
+    named = known_kind(old[0]) if len(old) == 1 else None
+    # 前の問題が, 前に書いた名前から決まったものか. 間に読めない名前を書いても,
+    # その前の名前から入れた答えが残っている
+    placed = named == before or bool(old) and named is None
+    if before != known and (
+        # 実演をまねる課題は回帰とも言えるので, 名前を書き直したときだけ替える
+        BROADER_KINDS.get(before or "") != known or named == before
+    ):
         # 前の問題で仮に入れる値と同じ答えは入れ直し (使う人が選んだものか, 仮に入
         # れたものかは見分けられない). 正解の種類が替われば, 前の正解の列は使わない
         for key, value in KIND_DEFAULTS.get(before or "", {}).items():
@@ -247,9 +252,9 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
             set_value(problem, f"{PART}.target.extra", None)
         for key, value in KIND_ANSWERS[known].items():
             set_value(problem, f"{PART}.{key}", value)
-        for key in MARK_KEYS:
-            set_value(problem, f"{PART}.{key}",
-                      KIND_MARKS.get(known, {}).get(key))
+        settle_marks(problem, before if placed else None, known)
+        # 実演の記録を先に入れてあれば, 行動の列などを入れる
+        fill_demonstrations(problem)
         set_value(problem, f"{PART}.type", None)
         drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
     elif is_answered(output) and (output == "class") != (known == "分類"):
@@ -279,6 +284,62 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     for key, value in defaults.items():
         if not is_answered(get_value(problem, key)):
             set_value(problem, key, value)
+
+
+def settle_marks(problem: dict, before: Optional[str], known: str) -> None:
+    """
+    段の答えが同じ問題を見分ける答えを, 書き直した問題に合わせる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: Optional[str]
+        名前を書き直す前の問題 (前の問題が名前から決まっていなければ None. 使う人が
+        答えたものなので消さない)
+    known: str
+        書いた問題
+
+    Returns
+    ----------
+    None
+    """
+    # 複数選ぶ答えは, 使う人が選んだほかの値を残して, 要る値だけを出し入れ
+    for kind, needed in ((before, False), (known, True)):
+        if kind is None or needed and is_marked(problem, kind):
+            continue
+        for key, mark in KIND_MARKS.get(kind, {}).items():
+            place = f"{PART}.{key}"
+            if isinstance(mark, list):
+                chosen = [value for value in get_value(problem, place) or []
+                          if value not in mark]
+                value = [*chosen, *mark] if needed else chosen or None
+            else:
+                value = mark if needed else None
+            set_value(problem, place, value)
+
+
+def is_marked(problem: dict, kind: str) -> bool:
+    """
+    段の答えが同じ問題を見分ける答えが, 名前の指す問題に合うかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    kind: str
+        問題の名前
+
+    Returns
+    ----------
+    marked: bool
+        合うか (見分ける答えの無い問題は True)
+    """
+    marked = follows_demonstrations(problem) if kind == "模倣学習" else all(
+        active_value(problem, f"{PART}.{key}") == value
+        for key, value in KIND_MARKS.get(kind, {}).items())
+
+    return marked
 
 
 def settle_groups(problem: dict, rewritten: bool) -> None:
@@ -379,11 +440,13 @@ def answered_kind(problem: dict) -> Optional[str]:
     # 列予測で分布を出すなど) ので, 見分けには使わない
     answers = {key[len(PART) + 1:]: active_value(problem, key)
                for key in KIND_KEYS}
-    kind = next((name for name, fixed in KIND_ANSWERS.items()
-                 if {**fixed, "output": None} == {**answers, "output": None}
-                 and all(active_value(problem, f"{PART}.{key}") == value
-                         for key, value in KIND_MARKS.get(name, {}).items())),
-                None)
+    answers["output"] = None
+    fitting = [name for name, fixed in KIND_ANSWERS.items()
+               if {**fixed, "output": None} == answers
+               and is_marked(problem, name)]
+    # 段の答えが同じ問題では, 見分ける答えのそろった方
+    kind = next((name for name in fitting if name in KIND_MARKS),
+                fitting[0] if fitting else None)
     role = answers["role"]
     if kind is not None or role in (COMPOSE, OWN):
         return kind
@@ -428,7 +491,7 @@ def is_same_problem(problem: dict, kinds: list[str]) -> bool:
 
     # 段ごとの名前
     same = len(current) == len(kinds) and all(
-        now is None or (
+        now is None or BROADER_KINDS.get(now, "") == known_kind(kind) or (
             now == known_kind(kind) if known_kind(kind) or now in EXACT_KINDS
             else names_same(kind, now) or (
                 now == ROLE_PROBLEMS["group"]
@@ -652,8 +715,12 @@ def data_fault(problem: dict, kinds: list[str]) -> Optional[str]:
     """
     known = known_kind(kinds[0]) if len(kinds) == 1 else None
     able = KIND_INPUTS.get(known or "", ())
-    kind = input_kind_of(problem)
-    names = "か".join(INPUT_NAMES[name] for name in able)
+    # 実演の記録は, カメラがあっても時刻ごとの行の表
+    kind = "table" if get_value(
+        problem, "data.loader") == DEMONSTRATION_LOADER else (
+            input_kind_of(problem))
+    names = DATA_NAMES.get(known or "", "か".join(
+        INPUT_NAMES[name] for name in able))
     message = None
     if is_chained(problem) or get_value(
             problem, f"{PART}.role") in (COMPOSE, OWN):
