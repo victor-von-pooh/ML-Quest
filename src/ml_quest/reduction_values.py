@@ -22,7 +22,7 @@ from ml_quest.drafted_kinds import (
 from ml_quest.known_kinds import (
     ARRAYS, BROADER_KINDS, DATA_FIRST, DATA_NAMES, DRAFTED_DATA, EXACT_KINDS,
     KIND_ANSWERS, KIND_DEFAULTS, KIND_INPUTS, KIND_MARKS, NAME_METRICS,
-    known_kind, table_name, takes_other_data
+    WRITTEN_KINDS, known_kind, table_name, takes_other_data
 )
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
@@ -39,6 +39,7 @@ from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
     reduction_gaps
 )
+from ml_quest.support import WRITTEN_FORMS
 
 # 何の問題かを決める段の答えの場所と, 学習のコードを作れるかが決まるまでは
 # 聞かない問い
@@ -70,6 +71,9 @@ ASSUMED_KEYS = {
     f"{PART}.evaluation.metric": "check",
 }
 
+# 何の問題かで決まっていないときに, 仮に入れる作り方
+USUAL_METHOD = {"method": "scratch"}
+
 # 異常の見分け方と, 異常の正解が無いことを仮に決めたときの文
 SCORE_TEXTS = {
     "autoencoder": "正常な行の特徴を学び、そこから外れた行を異常とみなす",
@@ -85,12 +89,21 @@ SOURCE_TEXTS = {
     ("強化学習", "feedback"): "行動した結果の報酬から学習する",
 }
 
+# 決まった書き方の文として書き出す問題から, 書き方の文と, 学習の結果からは分からないこ
+# との文 (キーはどの項目のことか)
+WRITTEN_TEXTS = {
+    name: {"problems": f"{form}、決まった書き方の文として書き出す",
+           "check": f"{checks}は、出てきた文で別に確認する"}
+    for name, (form, checks) in (
+        (name, WRITTEN_FORMS[shape]) for name, shape in WRITTEN_KINDS.items())
+}
+
 # 正解の種類から, 何の問題かの名前
 TARGET_PROBLEMS = {
     "mask": "領域分割", "boxes": "物体検出",
     "point_labels": "点群のセグメンテーション", "point_cloud": "点群の生成",
     "position": "キーポイント検出", "text": "文の生成",
-    "structured": "構造データの生成", "image": "画像の生成",
+    "structured": "構造を持つ出力の生成", "image": "画像の生成",
     "table": "合成データの生成", "anomaly": "異常検知",
     "demand": "需要予測", "action": "動作の予測",
     "segments": "音声の区間検出", "audio": "音声の変換",
@@ -253,7 +266,9 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     ):
         # 前の問題で仮に入れる値と同じ答えは入れ直し (使う人が選んだものか, 仮に入
         # れたものかは見分けられない). 正解の種類が替われば, 前の正解の列は使わない
-        for key, value in KIND_DEFAULTS.get(before or "", {}).items():
+        usual = {**USUAL_METHOD, **KIND_DEFAULTS[before]} if (
+            before in KIND_DEFAULTS) else {}
+        for key, value in usual.items():
             if get_value(problem, f"{PART}.{key}") == value:
                 set_value(problem, f"{PART}.{key}", None)
         if get_value(problem, f"{PART}.target.kind") not in (
@@ -279,11 +294,12 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
 
     # 同じ問題でも名前で指標が替わるときは, 前の名前で仮に入れた指標を入れ直し
     metric = f"{PART}.evaluation.metric"
-    usual = KIND_DEFAULTS[known].get("evaluation.metric")
-    first, now = (NAME_METRICS.get(table_name(name) or "", usual)
-                  for name in ([*old, ""][0], kinds[0]))
+    first, now = (NAME_METRICS.get(
+        table_name(name) or "", KIND_DEFAULTS[known].get("evaluation.metric")
+    ) for name in ([*old, ""][0], kinds[0]))
     if not is_answered(get_value(problem, metric)) or (
-        before == known and old and first != now
+        KIND_ANSWERS.get(before or "") == KIND_ANSWERS[known]
+        and old and first != now
         and get_value(problem, metric) == first
     ):
         set_value(problem, metric, now)
@@ -291,10 +307,10 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
     # まだ答えの無い値
     defaults = {
         f"{PART}.output": KIND_ANSWERS[known]["output"],
-        **{f"{PART}.{key}": value
-           for key, value in KIND_DEFAULTS[known].items()},
+        **{f"{PART}.{key}": value for key, value in {
+            **({} if known in DRAFTED_DATA else USUAL_METHOD),
+            **KIND_DEFAULTS[known]}.items()},
         "action.decision.type": "none",
-        **({} if known in DRAFTED_DATA else {f"{PART}.method": "scratch"}),
     }
     for key, value in defaults.items():
         if not is_answered(get_value(problem, key)):
@@ -361,8 +377,11 @@ def settle_marks(problem: dict, before: Optional[str], known: str) -> None:
                 # ほかの形の答えが残ると, 合う式が決まらない
                 value = mark
             elif isinstance(mark, list):
+                # 決まった書き方は 1 つだけ (2 つあると, 書いた名前の問題と決まらない)
+                others = [*mark, *(WRITTEN_KINDS.values() if needed
+                                   and kind in WRITTEN_KINDS else ())]
                 chosen = [value for value in get_value(problem, place) or []
-                          if value not in mark]
+                          if value not in others]
                 value = [*chosen, *mark] if needed else chosen or None
             else:
                 value = mark if needed else None
@@ -385,6 +404,13 @@ def is_marked(problem: dict, kind: str) -> bool:
     marked: bool
         合うか (見分ける答えの無い問題は True)
     """
+    if kind in WRITTEN_KINDS:
+        # 文章などのほかの形も選んでいてよい. 決まった書き方が 2 つあれば先に選んだ方
+        shapes = active_value(problem, f"{PART}.shapes") or []
+        written = [shape for shape in shapes
+                   if shape in WRITTEN_KINDS.values()]
+        marked = written[:1] == [WRITTEN_KINDS[kind]]
+        return marked
     marked = (
         drafted_problem(problem) == kind if kind in DRAFTED_DATA else
         follows_demonstrations(problem) if kind == "模倣学習" else all(
@@ -638,6 +664,9 @@ def assumed_entries(problem: dict) -> list[dict]:
                 assumed_text(key, value))
         if text:
             entries.append({"text": text, "item": item, "key": key})
+    written = WRITTEN_TEXTS.get(answered_kind(last) or "", {})
+    entries += [{"text": text, "item": item, "key": f"{PART}.shapes"}
+                for item, text in written.items()]
 
     return entries
 
@@ -699,7 +728,8 @@ def made_texts() -> set[str]:
     }
     texts = {text for key, choices in values.items() for choice in choices
              if (text := assumed_text(key, choice))}
-    texts |= set(SOURCE_TEXTS.values())
+    texts |= {*SOURCE_TEXTS.values(), *(
+        text for made in WRITTEN_TEXTS.values() for text in made.values())}
 
     return texts
 
