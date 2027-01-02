@@ -300,6 +300,43 @@ def test_open_action_is_told_before_training(
     assert is_ready(problem) == is_ready(policy_problem())
 
 
+@pytest.mark.parametrize("name, needed", [
+    ("a.wav", []), ("a.WAV", []), ("a.m4a", ["audio"]), ("a.MP3", ["audio"])
+])
+def test_packed_sounds_need_reader(
+    name: str, needed: list[str], tmp_path: Path
+) -> None:
+    """
+    WAVE でない音声がリンクの先のフォルダにでもあれば, 音声を読む機能が要り, 上のフォ
+    ルダを指すリンクがあっても止まらないことを確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        音声のファイルの名前
+    needed: list[str]
+        要る機能の名前
+    tmp_path: Path
+        音声を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    store, sounds = tmp_path / "store", tmp_path / "sounds"
+    for folder in (store, sounds):
+        folder.mkdir()
+    (store / name).touch()
+    (sounds / "b.wav").touch()
+    (sounds / "linked").symlink_to(store)
+    (sounds / "again").symlink_to(sounds)
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem["data"] = {"source": str(sounds), "loader": "audio_folder"}
+    assert required_features(problem) == needed
+    problem["data"]["loader"] = "image_folder"
+    assert required_features(problem) == []
+
+
 def test_required_features() -> None:
     """
     必要な機能が答えから決まり, 要らなくなった問いの古い答えを使わない

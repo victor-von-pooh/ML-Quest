@@ -1,5 +1,11 @@
+import functools
+import os
+from typing import Iterator, Optional
+
 from ml_quest.parts import require_single
-from ml_quest.problem import active_value, upgrade_problem
+from ml_quest.problem import (
+    active_value, content_kind_of, data_location, get_value, upgrade_problem
+)
 from ml_quest.questions import PART
 
 # 問題の設定から要るかが決まる機能. 名前は ML-Found の登録簿
@@ -10,7 +16,11 @@ FEATURES = [
     {"value": "mujoco", "label": "MuJoCo (物理のシミュレータ)"},
     {"value": "ros2", "label": "ROS2 (機械とのやり取り)"},
     {"value": "cuda", "label": "CUDA (GPU で学習)"},
+    {"value": "audio", "label": "音声の読み込み (FLAC、MP3、m4a など)"},
 ]
+
+# ML-EDA が, 追加のライブラリを使って読む音声の拡張子 (WAVE は無くても読める)
+PACKED_SOUNDS = (".flac", ".mp3", ".ogg", ".opus", ".aif", ".aiff", ".m4a")
 
 # 試して集める集め方 (環境とのやり取りが要る)
 TRIAL_COLLECTS = ["online", "simulator"]
@@ -50,7 +60,63 @@ def required_features(problem: dict) -> list[str]:
         "mujoco": value(problem, f"{PART}.simulator") == "mujoco",
         "ros2": value(problem, f"{PART}.ros2") is True,
         "cuda": value(problem, "ml.gpu") is True,
+        "audio": content_kind_of(problem) == "audio" and holds_packed_sounds(
+            data_location(problem), get_value(problem, "data.modified")
+        ),
     }
     names = [item["value"] for item in FEATURES if needed[item["value"]]]
 
     return names
+
+
+@functools.lru_cache(maxsize=32)
+def holds_packed_sounds(location: Optional[str], modified: object) -> bool:
+    """
+    データに, 追加のライブラリを使って読む音声があるかを返す関数
+
+    Parameters
+    ----------
+    location: Optional[str]
+        データの場所 (入れていなければ None)
+    modified: object
+        データを読んだときの更新の時刻 (替わったら調べ直すための印)
+
+    Returns
+    ----------
+    packed: bool
+        WAVE でない音声が 1 つでもあるか
+    """
+    packed = location is not None and any(
+        name.lower().endswith(PACKED_SOUNDS)
+        for name in file_names(os.path.expanduser(location))
+    )
+
+    return packed
+
+
+def file_names(location: str) -> Iterator[str]:
+    """
+    フォルダの中のファイルの名前を, リンクの先のフォルダも含めて順に返す関数
+
+    Parameters
+    ----------
+    location: str
+        フォルダかファイルの場所 (ファイルなら, その名前だけ)
+
+    Yields
+    ----------
+    name: str
+        ファイルの名前
+    """
+    if not os.path.isdir(location):
+        yield os.path.basename(location)
+        return
+    seen = set()
+    for folder, folders, names in os.walk(location, followlinks=True):
+        # 上のフォルダを指すリンクでは, 同じ所を回り続けるので, 先に進まない
+        place = os.path.realpath(folder)
+        if place in seen:
+            folders.clear()
+            continue
+        seen.add(place)
+        yield from names
