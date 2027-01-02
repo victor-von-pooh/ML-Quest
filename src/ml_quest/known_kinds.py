@@ -37,6 +37,9 @@ KIND_ANSWERS: dict[str, dict[str, Optional[str]]] = {
     # 実演の行動の列を正解にする回帰. 回帰とは KIND_MARKS で見分ける
     "模倣学習": {"role": "predict", "output": "value", "target.kind": "column",
              "task": "regression"},
+    # 座標の列を正解にする回帰
+    "キーポイント検出": {"role": "predict", "output": "position",
+                 "target.kind": "column", "task": "regression"},
     # 学習の目標の式を, アプリがデータから作る問題 (DRAFTED_DATA)
     **{name: {"role": "compose", "output": None, "target.kind": None,
               "task": None}
@@ -65,6 +68,7 @@ KIND_ANSWERS |= {name: KIND_ANSWERS["文の生成"] for name in WRITTEN_KINDS}
 # 段の答えが同じ問題を見分けるための答え
 KIND_MARKS: dict[str, dict[str, Any]] = {
     "強化学習": {"autonomous": True},
+    "キーポイント検出": {"output": "position"},
     "模倣学習": {"keeps": ["behavior"], "shapes": ["motion"],
              "clues": ["human"]},
     "点群の領域分割": {"keeps": ["answers"], "materials": ["points"],
@@ -77,7 +81,8 @@ KIND_MARKS: dict[str, dict[str, Any]] = {
 }
 
 # 問題の, より広い言い方. 前からある問題では, どちらの名前でも同じ問題とみなす
-BROADER_KINDS = {"模倣学習": "回帰", **dict.fromkeys(WRITTEN_KINDS, "文の生成")}
+BROADER_KINDS = {"模倣学習": "回帰", "キーポイント検出": "回帰",
+                 **dict.fromkeys(WRITTEN_KINDS, "文の生成")}
 
 # 何の問題かが決まれば, 答えが無いときに入れる段の答え
 COLUMN_DEFAULTS = {"unit": "row", "target.source": "column"}
@@ -110,6 +115,7 @@ KIND_DEFAULTS: dict[str, dict[str, str]] = {
     "強化学習": {"unit": "row", "target.source": "feedback",
              "evaluation.metric": "reward"},
     "模倣学習": {**COLUMN_DEFAULTS, "evaluation.metric": "mae"},
+    "キーポイント検出": {**COLUMN_DEFAULTS, "evaluation.metric": "position_error"},
     # 最も良いモデルを選ぶ値は, 式と一緒に決まる
     "点群の領域分割": {}, "点ごとの値の予測": {},
     # 1 つのファイルを, 1 回の計算の全ての時刻とみなす
@@ -208,6 +214,11 @@ KIND_ALIASES = {
         "画像の生成": ("画像生成",),
         "合成データの生成": ("合成データ生成", "表の生成", "表データの生成"),
         "推薦": ("レコメンド", "レコメンデーション", "推薦システム"),
+        "キーポイント検出": ("キーポイントの検出", "キーポイント推定", "キーポイントの推定",
+                     "ランドマーク検出", "ランドマークの検出", "特徴点検出", "特徴点の検出",
+                     "姿勢推定", "骨格推定", "骨格検出", "関節位置の推定", "座標の予測",
+                     "座標の回帰", "座標回帰", "把持位置の予測", "把持位置の推定",
+                     "把持位置推定", "把持点の検出", "把持点検出", "つかむ位置の予測"),
         "模倣学習": ("動作の模倣", "動作の模倣学習", "行動クローニング",
                  "実演からの学習"),
     }.items() for name in names},
@@ -236,6 +247,8 @@ OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
             "推薦": OTHER_DATA[:-1],
             **dict.fromkeys(("文の生成", *WRITTEN_KINDS), WRITER_DATA),
             "図面の生成": (*WRITER_DATA, "カメラ", "3d", "3次元", "三次元"),
+            "キーポイント検出": ("画像", "写真", "外観", "点群", "lidar", "3d",
+                         "3次元", "三次元", "から"),
             "模倣学習": ("画像", "写真", "カメラ", "言語", "から"),
             **{kind: ("点群", "lidar", "3d", "3次元", "三次元", "から")
                for kind in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")}}
@@ -245,9 +258,18 @@ OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
 # の詰まった立体. 分子の構造は, 決まった書き方の文でなく原子の位置)
 OWN_OTHERS = {"模倣学習": ("llm", "gpt", "チャット", "会話", "応答", "返答", "回答",
                        "文体", "口調", "発言", "発話", "話し方"),
+              "キーポイント検出": ("6d", "6自由度", "分子", "タンパク", "蛋白", "原子",
+                        "結晶"),
               "構造データの生成": ("タンパク", "蛋白", "分子", "結晶"),
               "点群の生成": ("ct", "mr", "x線", "断層", "タンパク", "蛋白",
                        "分子")}
+
+# OWN_OTHERS のうち, 決まった言い方でだけ別の問題になる言葉 (物の姿勢は, 位置のほか
+# に向きも出す. 「物体の把持位置の予測」は位置だけでよい)
+END_OTHERS = {"姿勢推定": ("物体", "衛星", "機体", "自己", "頭部", "imu"),
+              # 信号の特徴点は, 座標でなく時刻
+              **{name: ("心電図", "脈波", "波形", "信号", "ecg")
+                 for name in ("特徴点検出", "特徴点の検出")}}
 
 
 def plain_name(kind: str) -> str:
@@ -292,7 +314,8 @@ def takes_other_data(
         別の問題を指すか
     """
     head, known = plain_name(kind).removesuffix(end).lower(), known or end
-    words = [word for word in (*OTHER_DATA, *OWN_OTHERS.get(known, ()))
+    words = [word for word in (*OTHER_DATA, *OWN_OTHERS.get(known, ()),
+                               *END_OTHERS.get(end, ()))
              if word not in (*OWN_DATA.get(known, ()), *same)]
     other = head == "文の" or any(word in head for word in words)
 
@@ -319,12 +342,13 @@ def table_name(kind: str) -> Optional[str]:
     if name in tables:
         return name
 
-    # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」のように, 画像
-    # と CAD の前は「の」が無くてもよい (動画像は別のデータ)
+    # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」「手の 3D 姿勢
+    # 推定」のように, 「の」が無くてもよい名前もある (動画像は別のデータ)
     ends = [end for end, known in tables.items()
             if known not in EXACT_KINDS and end not in EXACT_ENDS and (
-                name.endswith(f"の{end}") or end.startswith(("画像", "CAD"))
-                and name.endswith(end) and "動画像" not in name)]
+                name.endswith(f"の{end}") or name.endswith(end) and (
+                    end.startswith(("画像", "CAD"))
+                    or known == "キーポイント検出") and "動画像" not in name)]
     longest = max(ends, key=len, default=None)
     found = None if longest is None or takes_other_data(
         name, longest, known=tables[longest]) else longest

@@ -294,9 +294,10 @@ POSITION_TARGET = [
                       {"id": "action.decision.type", "equals": "move"}]}]},
 ]
 
-# 作る課題と知る課題で, 表の列の座標を回帰で当てる場合の条件. 損得を聞か
-# ないので, 位置の指標は行動の型でなく出力の形の答えで出す
-COORDINATES = [BUILDS_OR_LEARNS,
+# 行動の損得を決めずに, 表の列の座標を回帰で当てる場合の条件. 位置の指標は行動の型で
+# なく出力の形の答えで出す
+COORDINATES = [{"any": [BUILDS_OR_LEARNS,
+                        {"id": "action.decision.type", "equals": "none"}]},
                {"id": f"{PART}.output", "equals": "position"}]
 
 # 異常の検知 (予測で, 正解の種類が異常) の場合だけの問い

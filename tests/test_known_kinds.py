@@ -14,8 +14,8 @@ from ml_quest import (
     new_problem, recipe_from, reduction_of, skeleton_type, with_reduction
 )
 from ml_quest.known_kinds import (
-    DRAFTED_DATA, KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, WRITTEN_KINDS,
-    known_kind
+    BROADER_KINDS, DRAFTED_DATA, KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS,
+    WRITTEN_KINDS, known_kind
 )
 from ml_quest.questions import PART, TEXT_COLUMN
 from ml_quest.reduction_values import answered_kind
@@ -113,7 +113,8 @@ def test_every_kind_is_tried() -> None:
     """
     名前を読める問題の全てに, 書き出しの確認と, 答えが無いときに入れる値があることを
     確かめる関数 (分類, 回帰, 時系列予測は test_reduction_values.py, 模倣学習は
-    test_demonstrations_are_enough で確かめる)
+    test_demonstrations_are_enough, キーポイント検出は test_coordinates_are_enough
+    で確かめる)
 
     Parameters
     ----------
@@ -123,7 +124,8 @@ def test_every_kind_is_tried() -> None:
     ----------
     None
     """
-    tried = {*KINDS, "分類", "回帰", "時系列予測", "模倣学習", *DRAFTED_DATA}
+    tried = {*KINDS, "分類", "回帰", "時系列予測", "模倣学習", "キーポイント検出",
+             *DRAFTED_DATA}
     assert tried == set(KIND_ANSWERS) == set(KIND_DEFAULTS)
 
 
@@ -162,6 +164,58 @@ def test_demonstrations_are_enough(
     make_project(problem, tmp_path / "project")
     script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
     compile(script, "train.py", "exec")
+
+
+@pytest.mark.parametrize("first", ["data", "reduction"])
+def test_coordinates_are_enough(first: str, tmp_path: Path) -> None:
+    """
+    画像と座標の列を入れて「キーポイント検出」と書けば, どちらが先でも, 座標の列と座標
+    系を答えるだけで書き出せて, 座標を 1 つしか選んでいなければ伝えることを確かめる関数
+
+    Parameters
+    ----------
+    first: str
+        先に入れるもの (data か reduction)
+    tmp_path: Path
+        データを置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    image = pytest.importorskip("PIL.Image")
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    for place in range(20):
+        image.new("RGB", (16, 16), (place, 0, 0)).save(
+            folder / f"{place:02}.png")
+    pd.DataFrame({
+        "file_name": [f"{place:02}.png" for place in range(20)],
+        "x": [place / 20 for place in range(20)],
+        "y": [1 - place / 20 for place in range(20)]
+    }).to_csv(folder / "metadata.csv", index=False)
+    problem = new_problem("例")
+    if first == "data":
+        problem = attach_data(problem, folder)
+    problem = with_reduction(problem, reduced(["キーポイント検出"]))
+    if first == "reduction":
+        problem = attach_data(problem, folder)
+    assert errors(problem) == [f"{PART}.target.column", f"{PART}.target.frame"]
+    problem = answer(problem, f"{PART}.target.column", "x")
+    problem = answer(problem, f"{PART}.target.frame", "normalized")
+    assert ["求める座標は x だけです" in item["message"]
+            for item in check(problem)] == [True]
+    problem = answer(problem, f"{PART}.target.extra", ["y"])
+    assert check(problem) == []
+    make_project(problem, tmp_path / "project")
+    script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
+    assert 'form="position"' in script
+
+    # 回帰に書き直すと, 座標の答えは残らない
+    plain = with_reduction(problem, reduced(["回帰"]))
+    assert answered_kind(plain) == "回帰" and errors(plain) == []
+    assert get_value(plain, f"{PART}.output") == "value"
 
 
 def test_regression_is_not_read_as_imitation() -> None:
@@ -311,6 +365,13 @@ def test_imitation_without_records_is_told(tmp_path: Path) -> None:
     ("文からの JSON の生成", "構造データの生成"), ("コード生成", "プログラムの生成"),
     ("説明文からのプログラムの生成", "プログラムの生成"),
     ("文書からの情報抽出", "構造データの生成"), ("組み立ての手順の生成", "手順の生成"),
+    ("姿勢推定", "キーポイント検出"), ("画像からのつかむ位置の予測", "キーポイント検出"),
+    ("手の 3D 姿勢推定", "キーポイント検出"), ("動画からの姿勢推定", None),
+    ("物体の 6D 姿勢推定", None), ("カメラの姿勢推定", None),
+    ("物体の把持位置の予測", "キーポイント検出"), ("把持点の検出", "キーポイント検出"),
+    ("画像の物体のキーポイント検出", "キーポイント検出"), ("物体の姿勢推定", None),
+    ("自己姿勢推定", None), ("分子の座標の予測", None),
+    ("結晶の原子の座標の予測", None), ("心電図の特徴点検出", None),
     ("点群からの図面の生成", None), ("動画からの手順の生成", None),
     ("間取り図生成", "図面の生成"), ("CAD モデル生成", "図面の生成"),
     ("質問からの Text-to-SQL", "プログラムの生成"), ("作業手順生成", "手順の生成"),
@@ -470,8 +531,8 @@ def test_answered_problem_takes_longer_name(kind: str, name: str) -> None:
 
 @pytest.mark.parametrize("before, after", [
     (before, after) for before in KIND_MARKS for after in ("分類", "回帰")
-    # 模倣学習は回帰とも言えるので, 前の答えを残す
-    if (before, after) != ("模倣学習", "回帰")
+    # 模倣学習とキーポイント検出は回帰とも言えるので, 前の答えを残す
+    if BROADER_KINDS.get(before) != after
 ])
 def test_unread_name_between_leaves_no_old_answer(
     before: str, after: str

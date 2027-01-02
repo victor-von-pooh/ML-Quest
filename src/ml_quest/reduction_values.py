@@ -373,6 +373,9 @@ def settle_marks(problem: dict, before: Optional[str], known: str) -> None:
             continue
         for key, mark in KIND_MARKS.get(kind, {}).items():
             place = f"{PART}.{key}"
+            if not needed and key in KIND_ANSWERS[known]:
+                # 書き直した問題の答えが, もう入っている
+                continue
             if needed and kind in DRAFTED_DATA:
                 # ほかの形の答えが残ると, 合う式が決まらない
                 value = mark
@@ -817,8 +820,37 @@ def open_gaps(problem: dict, missing: set[str]) -> list[dict]:
     for item, text in (("problems", message), ("data", fault)):
         if text:
             gaps.append({"item": item, "level": "error", "message": text})
+    alone = None if message else lone_coordinate(problem)
+    if alone:
+        gaps.append({"item": "data", "level": "warning", "message": alone})
 
     return gaps
+
+
+def lone_coordinate(problem: dict) -> Optional[str]:
+    """
+    求める座標の列を 1 つしか選んでいないことを伝える文を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    message: Optional[str]
+        文 (座標を求める問題でないか, 列をまだ選んでいないか, 2 つ以上選んでいれば
+        None)
+    """
+    column = active_value(problem, f"{PART}.target.column")
+    extra = active_value(problem, f"{PART}.target.extra")
+    message = None
+    if column and not extra and answered_kind(problem) == "キーポイント検出":
+        title = BY_ID[f"{PART}.target.extra"]["title"]
+        message = (f"求める座標は {column} だけです。ほかにも座標の列があれば、"
+                   f"「{title}」で選んでください。")
+
+    return message
 
 
 def data_fault(problem: dict, kinds: list[str]) -> Optional[str]:
