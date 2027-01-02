@@ -6745,7 +6745,7 @@ def metric_constants(
         前に空行を 2 つ, 後に空行を 1 つ置いた, TRIVIAL_METRIC,
         TRIVIAL_METRIC_NAME, METRIC_NOTE の行. 比べられる指標 (mae, rmse,
         loss, accuracy, position_error と, 文の cer と, 時間の区間の
-        segment_error と, 雑音の除去の si_sdr) でなければ, どれも None か
+        segment_error と, ノイズ除去の si_sdr) でなければ, どれも None か
         空
     """
     # 画面の名前は ML-Quest の指標の名前 (訳さない)
@@ -7595,7 +7595,7 @@ OWN_MESSAGE = (
 UNMATCHED_SOURCES = ("objective", "instruction")
 
 # 「自分自身」でも予測のテンプレートが使えない, 正解の種類. テンプレートは正解のファイルと
-# 比べる. ほかの種類は記録の先の値や, 雑音を足す前の音が正解になる.
+# 比べる. ほかの種類は記録の先の値や, ノイズを足す前の音が正解になる.
 # 数値の配列は入力とは別に用意した正解の配列とだけ比べる
 UNMATCHED_SELF = ("mask", "point_cloud", "array")
 

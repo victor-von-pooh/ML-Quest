@@ -225,10 +225,10 @@ def test_blank_items_keep_evaluation_version() -> None:
     # 0 は空ではない
     line = {**EVALUATION["guards"][0], "line": 0}
     assert evaluation_version({**EVALUATION, "guards": [line]}) != version
-    noisy = evaluation_version({**EVALUATION, "conditions": "雑音あり"})
+    noisy = evaluation_version({**EVALUATION, "conditions": "ノイズあり"})
     assert noisy != version
     assert noisy != evaluation_version(
-        {**EVALUATION, "conditions": "雑音なし"}
+        {**EVALUATION, "conditions": "ノイズなし"}
     )
 
 

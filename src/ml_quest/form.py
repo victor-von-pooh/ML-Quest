@@ -415,7 +415,7 @@ ROWS = (
      "answers": {}, "also": HUMAN_LABELS, "derived": DERIVED,
      "added": ADDED_MATERIALS, "traits": ("uncertainty",)},
     # 先の値の予測は記録そのものが正解になる. 当てるのは記録の先の値なので,
-    # 記録の元になった状態 (雑音の無い信号など) を求めるのには使えない
+    # 記録の元になった状態 (ノイズの無い信号など) を求めるのには使えない
     {"skeleton": "column", "role": "predict", "kind": "column",
      "keeps": ("answers",), "materials": ("series",),
      "shapes": {"value": "value", "series": "value",

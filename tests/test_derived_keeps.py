@@ -380,7 +380,7 @@ def test_parts_written_as_a_mapping_can_be_read() -> None:
 @pytest.mark.parametrize("shape", ["series", "value"])
 def test_forecast_does_not_recover_a_state(shape: str) -> None:
     """
-    正解の無い時系列から雑音の無い信号などを取り出す課題に, 先の値を予測する
+    正解の無い時系列からノイズの無い信号などを取り出す課題に, 先の値を予測する
     テンプレートで書き出せるとは言わない
     """
     support = form_support(shaped_problem("scene", "series", shape, "self"))

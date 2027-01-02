@@ -110,21 +110,21 @@ SEGMENT_ITEM_STEPS = [
     {"op": "fix_length", "seconds": SEGMENT_SECONDS, "align": "start"},
 ]
 
-# 正解が音声の問題 (雑音の除去) の正解の種類と, 正解の音声の列が決まって
+# 正解が音声の問題 (ノイズ除去) の正解の種類と, 正解の音声の列が決まって
 # いないとき, 正解の音声を入力にそろえる手順が無いとき, 正解の音声ごとに
 # 分けるときの通知
 AUDIO_KIND = "audio"
 AUDIO_TARGET_NOTE = ("正解の音声の列が決まっていません。音声のフォルダの正解"
-                     "の表 (metadata.csv) に、雑音の無い正解の音声の場所を"
+                     "の表 (metadata.csv) に、ノイズの無い正解の音声の場所を"
                      "書いた列を置き、その列を目的変数に選んでください。")
 AUDIO_STEP_NOTE = ("正解の音声はデータの分析の段階で入力と同じ形にそろえ"
                    "ます。正解の手順に、正解の音声を入力にそろえる手順 "
                    "(align_audio) を置いてください。")
-DENOISE_GROUP_NOTE = ("1 つの正解の音声に違う雑音を足した件が、学習用と"
+DENOISE_GROUP_NOTE = ("1 つの正解の音声に違うノイズを足した件が、学習用と"
                       "検証用やテスト用に分かれないよう、正解の音声ごとに"
                       "分けます。")
 
-# 雑音の除去のレシピの下書きの 1 件ごとの前処理と正解の手順. 入力を 16 kHz の
+# ノイズ除去のレシピの下書きの 1 件ごとの前処理と正解の手順. 入力を 16 kHz の
 # 1 チャンネルにし, 長さをそろえる. 正解の手順 (align_audio) は, 1 件ごとの
 # 前処理の 3 つの値で正解の音声を入力と同じ形にそろえる
 DENOISE_ITEM_STEPS = [
@@ -521,7 +521,7 @@ def is_segments_target(problem: dict) -> bool:
 
 def is_audio_target(problem: dict) -> bool:
     """
-    正解が音声の問題 (役割が予測で, 正解の種類が音声. 雑音の除去) かを
+    正解が音声の問題 (役割が予測で, 正解の種類が音声. ノイズ除去) かを
     返す関数
 
     書き出せるテンプレートがあるか (型 assembly か) は問わない. データの分析の
@@ -1150,7 +1150,7 @@ def segments_recipe(
 
 def denoise_recipe(data: dict, notes: list) -> dict:
     """
-    正解が音声の問題 (雑音の除去) のレシピのテンプレートを作る関数
+    正解が音声の問題 (ノイズ除去) のレシピのテンプレートを作る関数
 
     Parameters
     ----------
@@ -1176,7 +1176,7 @@ def denoise_recipe(data: dict, notes: list) -> dict:
     recipe = {"format_version": 1, "task": "none", "steps": steps,
               "split": split}
     if data["target"]:
-        # 1 つの正解の音声に違う雑音を足した件を同じ分割に入れる (学習用と
+        # 1 つの正解の音声に違うノイズを足した件を同じ分割に入れる (学習用と
         # 検証用に分かれると, 新しい音声での良さを高く測るため)
         split.update(method="group", column=data["target"])
         recipe = {"format_version": 1, "target": data["target"],
@@ -2678,7 +2678,7 @@ def apply_segments(problem: dict, recipe: dict) -> dict:
 
 def apply_audio(problem: dict, recipe: dict) -> dict:
     """
-    正解が音声の問題 (雑音の除去) のレシピを問題の設定に反映する関数
+    正解が音声の問題 (ノイズ除去) のレシピを問題の設定に反映する関数
 
     Parameters
     ----------

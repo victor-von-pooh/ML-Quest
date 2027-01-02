@@ -286,12 +286,12 @@ SEGMENTS_DATA = [
             if kind in ASSEMBLY_PAIRS["時間の区間"]["inputs"]]},
 ]
 
-# 型 assembly の雑音の除去の部品が受ける入力の種類になるデータ (読み込みの
+# 型 assembly のノイズ除去の部品が受ける入力の種類になるデータ (読み込みの
 # 名前. 正解の音声は音声のフォルダの正解の表 metadata.csv の列が指す)
 DENOISE_DATA = [
     {"id": "data.loader",
      "in": [loader for loader, kind in CONTENT_LOADERS.items()
-            if kind in ASSEMBLY_PAIRS["雑音の除去"]["inputs"]]},
+            if kind in ASSEMBLY_PAIRS["ノイズ除去"]["inputs"]]},
 ]
 
 # 予測で, 正解が表の 1 列にある場合だけの問い. 部品の組は frames.py の
@@ -598,7 +598,7 @@ OUTPUTS = [
      "label": f"{OUTPUT_NAMES['segments']} (いつからいつまで何が起きたか)",
      "roles": ["predict"], "inputs": ["audio"]},
     {"value": "audio",
-     "label": f"{OUTPUT_NAMES['audio']} (雑音を除いた音声)",
+     "label": f"{OUTPUT_NAMES['audio']} (ノイズを除いた音声)",
      "roles": ["predict"], "inputs": ["audio"]},
     {"value": "array",
      "label": f"{OUTPUT_NAMES['array']} (位置ごとの値。温度や流れの場、"
@@ -673,8 +673,8 @@ TARGET_KINDS = [
     {"value": "segments", "label": f"{OUTPUT_NAMES['segments']} (音声の"
      "中で、いつからいつまで何が起きたか。話した人の区間、鳥の声の区間"
      "など。重なってもよい)", "roles": ["predict"], "inputs": ["audio"]},
-    {"value": "audio", "label": f"{OUTPUT_NAMES['audio']} (雑音の入った"
-     "音声ごとの、雑音の無い正解の音声)", "roles": ["predict"],
+    {"value": "audio", "label": f"{OUTPUT_NAMES['audio']} (ノイズの入った"
+     "音声ごとの、ノイズの無い正解の音声)", "roles": ["predict"],
      "inputs": ["audio"]},
     {"value": "array", "label": f"{OUTPUT_NAMES['array']} (入力の配列ごと"
      "の、決まった形の正解の配列。計算で求めた温度や流れの場など)",
@@ -946,7 +946,7 @@ def metric_label(metric: str, note: str) -> str:
 # - figures: 評価で出す図の名前の並び (FIGURE_NAMES のキー)
 # valid/loss なので値も同じ. 意味の文は行ごとに違う). 選択肢は questions
 # の choices (今の答えで絞り, 同じ値は 1 つ) の利用. reward は方策の既定
-# なので, 方策の選択肢の先頭. si_sdr は雑音の除去の既定なので, 雑音の
+# なので, 方策の選択肢の先頭. si_sdr はノイズ除去の既定なので, ノイズの
 # 除去の選択肢の先頭 (loss より前). rmse と mae の 2 つ目の行は正解が数値の
 # 配列のときで, 既定の rmse を先に置く (1 件が多くの位置を持つので図は
 # 出さず, 重く数えるのも行でなく位置)
@@ -2068,10 +2068,10 @@ QUESTIONS: list[dict[str, Any]] = [
              "全体の図になります。受けた信号や正解と並べて見比べるなら、「戻した"
              "信号 (受け, 送り と並べる): G(受け)」のように添えます。1 件ごとに"
              "求めた値から作った値も、「戻した画像 (image と並べる): D(z)」のように、元の"
-             "データと並べられます。雑音から作る課題では「作った波形: G(normal("
+             "データと並べられます。ノイズから作る課題では「作った波形: G(normal("
              "件数, 4))」のように、作る数を件数と書きます"
              "。音のファイルを入れた課題では、音になる値を、もとの音や近づけた"
-             "相手の音と並べて聞けます。配列や雑音から作る音は「作った音 (音 "
+             "相手の音と並べて聞けます。配列やノイズから作る音は「作った音 (音 "
              "16000 Hz): G(z)」のように、サンプリング周波数を添えると聞けます"
              "。式で作った値から元の量を当てる課題では、「推定した向き (電波 を"
              "渡す): A(電波)」のように、使うときに渡すものを書きます。本当に測"

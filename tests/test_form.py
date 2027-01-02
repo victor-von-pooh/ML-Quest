@@ -752,7 +752,7 @@ def test_text_in_table_is_read(tmp_path: Path) -> None:
 
 def test_denoising_from_own_records_has_code() -> None:
     """
-    雑音を足した音を元に戻す課題では, 正解の出どころが自分自身でも止めない
+    ノイズを足した音を元に戻す課題では, 正解の出どころが自分自身でも止めない
     """
     problem = shaped_problem("scene", "wave", "series", "labels")
     set_value(problem, f"{PART}.target.source", "self")

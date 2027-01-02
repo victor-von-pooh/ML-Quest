@@ -795,7 +795,7 @@ def test_parts_declare_ports() -> None:
         # 文書の出力の形の部品の表と同じ枠, 出力の形, 正解の種類
         assert OUTPUT_PARTS[name][:3] == (part["frame"], part["output"],
                                           part["kind"])
-        # 識別子は出力の形と同じ綴り. 音声は雑音の除去と音声合成の 2 つの
+        # 識別子は出力の形と同じ綴り. 音声はノイズ除去と音声合成の 2 つの
         # 部品が使う出力の形なので, 部品の名前で呼ぶ
         assert part["id"] == (
             "denoise" if part["output"] == "audio" else part["output"]

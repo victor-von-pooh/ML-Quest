@@ -10,7 +10,9 @@ from ml_quest import (
     answer, attach_data, check, get_value, make_project, new_problem,
     reduction_of, reread_data, skeleton_type, stale_reading, with_reduction
 )
-from ml_quest.compose_pair_drafts import guessed_file
+from ml_quest.compose_pair_drafts import (
+    GIVEN_WORDS, WHOLE_GIVENS, guessed_file, is_called
+)
 from ml_quest.known_kinds import PAIRED_NAMES
 from ml_quest.problem import applies, worded
 from ml_quest.questions import BY_ID, PAIRED, PAIRED_TEXTS, PART
@@ -56,7 +58,7 @@ def named_problem(kind: str, source: Path, first: str = "name") -> dict:
 @pytest.mark.parametrize("first", ["name", "data"])
 def test_pictures_are_converted(first: str, tmp_path: Path) -> None:
     """
-    画像を 2 つのフォルダに分けて入れれば, どちらが先でも, 雑音の無い側を求める式が入っ
+    画像を 2 つのフォルダに分けて入れれば, どちらが先でも, ノイズの無い側を求める式が入っ
     て書き出せ, 何をどう学ぶかを仮に決めたこととして見せることを確かめる関数
 
     Parameters
@@ -177,6 +179,24 @@ def test_folders_are_guessed_by_names(
     None
     """
     assert guessed_file(kind, labels) == label
+
+
+@pytest.mark.parametrize("label", ["雑音あり", "ノイズあり"])
+def test_noisy_folder_is_called_either_way(label: str) -> None:
+    """
+    「雑音あり」と「ノイズあり」のどちらのフォルダも, 入力の側とみなすことを確かめる
+    関数
+
+    Parameters
+    ----------
+    label: str
+        フォルダの名前
+
+    Returns
+    ----------
+    None
+    """
+    assert is_called(label, GIVEN_WORDS, WHOLE_GIVENS)
 
 
 def test_sounds_are_separated(tmp_path: Path) -> None:
