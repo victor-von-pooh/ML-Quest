@@ -323,6 +323,9 @@ def test_uplift_training(tmp_path: Path, kind: str) -> None:
     assert "テスト用で数えた Qini 係数は" in (verdict.text or "")
     assert "無作為に配る場合 (0) より良い値でした" in (verdict.text or "")
 
+    # 信頼区間は, 学習のスクリプトが書いた行ごとの効果の表から求める
+    assert "0 を含まないので" in (verdict.chance or "")
+
     # 行ごとの効果と効果の決め方
     with open(run / "uplift_effects.csv", encoding="utf-8",
               newline="") as file:

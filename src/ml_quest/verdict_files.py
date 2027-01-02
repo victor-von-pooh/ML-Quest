@@ -19,9 +19,12 @@ import os
 import re
 import stat
 from collections import Counter
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
+import numpy as np
+import pandas as pd
 import yaml
 
 from ml_quest.baseline_skeleton import EVALUATION_PREFIX, baseline_reason
@@ -31,11 +34,12 @@ from ml_quest.compose_tuned import tuned_rows
 from ml_quest.composed import (
     COMPOSED_EVALUATIONS, COPIES_EVALUATION, FLAT_EVALUATION, KEPT_TABLE,
     RANGES_TABLE, SHARED_TABLE, STARTS_TABLE, STOPPED_TABLE, TUNED_TABLE,
-    composed_reading
+    composed_reading, finite_of
 )
 from ml_quest.grouped import GROUPED_EVALUATIONS, grouped_reading
 from ml_quest.handoff import build_stages
 from ml_quest.problem import active_value, count_unit, upgrade_problem
+from ml_quest.qini_interval import qini_interval, qini_value
 from ml_quest.questions import PART
 from ml_quest.range_ends import movable_ranges, range_rows
 from ml_quest.start_rows import start_rows
@@ -44,6 +48,8 @@ from ml_quest.skeleton import (
 )
 from ml_quest.verdict import (
     DECISION_EVALUATIONS,
+    DIFF_ENDS,
+    DIFF_SPLITS,
     MISSING_EVALUATION,
     NOT_RECORDED,
     PLAIN_ADVICE,
@@ -59,6 +65,7 @@ from ml_quest.verdict import (
     Evaluation,
     Verdict,
     ROW_UNIT,
+    diff_columns,
     has_current_row,
     judged_tables,
     uncounted_row,
@@ -108,7 +115,24 @@ MAX_COMPARE_FILES = 64
 COMPARE_CACHE: dict[tuple[Any, ...], Optional[Evaluation]] = {}
 MAX_COMPARE_CACHE = 1024
 
-# キャッシュに無いことを表す値 (値の None は「差の表になれない」の意味)
+# 効果の見積もりの実験が書く行ごとの効果の表と, 読む列 (uplift_skeleton が書き出す
+# 学習のスクリプトの EFFECTS_FILE) と, 読む大きさの上限 (約 250 万行. 初めて
+# 判定するときの数え終わりを数秒に収めるため)
+EFFECTS_FILE = "uplift_effects.csv"
+EFFECTS_COLUMNS = ("split", "effect", "treatment", "outcome")
+MAX_EFFECTS_BYTES = 200 * 1024 * 1024
+
+# 信頼区間を求める指標と, 行ごとの効果から数えた値を評価の表の値と同じとみなす幅
+QINI = "qini"
+QINI_TOLERANCE = 1e-6
+
+# 行ごとの効果の表から求めた信頼区間のキャッシュ. キーは COMPARE_CACHE と同じ
+# ファイルの値と分割の名前. 選び直しを進捗の GET のたびに繰り返さないため.
+# 上限 (MAX_COMPARE_CACHE) を超えたら空にする
+INTERVAL_CACHE: dict[tuple[Any, ...], Optional[dict[str, Any]]] = {}
+
+# キャッシュに無いことを表す値 (値の None は「差の表になれない」か「信頼区間を
+# 求められない」の意味)
 MISSING = object()
 
 # 実験にコピーした問題の設定や, 実験の設定と求めた値の形が違うときに出るエラー
@@ -943,7 +967,8 @@ def read_verdict(run_dir: Path) -> Verdict:
         読めて形の合う評価で判定した結果. 悪いファイルは飛ばし, 予期しない
         エラーは判定できない. 今のやり方を答えたのに比べたかどうかの記録が
         無ければ, 比べていないものとして判定する (note_silent_current).
-        できていない評価の記録があれば緑にしない (note_missing)
+        できていない評価の記録があれば緑にしない (note_missing). 効果の見積もり
+        は Qini 係数の信頼区間で判定する (note_interval)
     """
     folder = run_dir / EVALUATIONS_DIR
     try:
@@ -967,6 +992,7 @@ def read_verdict(run_dir: Path) -> Verdict:
     evaluations = note_silent_current(
         evaluations, problem, {path.stem for path in every}
     )
+    evaluations = note_interval(evaluations, run_dir)
     verdict = verdict_of(evaluations, problem_unit(problem))
 
     return verdict
@@ -1014,6 +1040,191 @@ def note_missing(
     ] + [record]
 
     return noted
+
+
+def note_interval(
+    evaluations: list[Evaluation], run_dir: Path
+) -> list[Evaluation]:
+    """
+    効果の見積もりの実験の評価で, Qini 係数の差の表に, 差の信頼区間の列を足す関数
+
+    学習のスクリプトは Qini 係数だけを評価に残すので, 差が偶然でも起きる大きさかは
+    行ごとの効果の表 (uplift_effects.csv) から求める. ML-Dashboard の実験の画面
+    とも判定が食い違わないよう, verdict_of に渡す前にこの関数を通す
+
+    Parameters
+    ----------
+    evaluations: list[Evaluation]
+        実験の評価
+    run_dir: Path
+        実験のディレクトリ
+
+    Returns
+    ----------
+    noted: list[Evaluation]
+        判定に使う分割 (テスト用が先) の Qini 係数の差の表に, qini_diff_low と
+        qini_diff_high を足した並び. Qini 係数の差の表が無いか, 信頼区間を求め
+        られなければ元のまま (ほかの差の表と同じく, 差の向きだけで判定し, 偶然で
+        起きる見込みは求めていないと伝える)
+    """
+    splits = [evaluation.split for evaluation in evaluations
+              if has_qini(evaluation)]
+    split = next((name for name, _ in DIFF_SPLITS if name in splits), None)
+    noted = [
+        with_interval(evaluation, effect_interval(run_dir, split))
+        if split is not None and evaluation.split == split
+        and has_qini(evaluation) else evaluation
+        for evaluation in evaluations
+    ]
+
+    return noted
+
+
+def has_qini(evaluation: Evaluation) -> bool:
+    """
+    Qini 係数の差の列を持つ 1 行の表かを返す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        実験の評価
+
+    Returns
+    ----------
+    found: bool
+        差の表の判定 (diff_verdict) が Qini 係数の差を読む表なら True
+    """
+    rows = evaluation.rows
+    found = (
+        evaluation.kind == "table" and isinstance(rows, list)
+        and len(rows) == 1 and isinstance(rows[0], dict)
+        and QINI in dict(diff_columns(evaluation))
+    )
+
+    return found
+
+
+def with_interval(
+    evaluation: Evaluation, interval: Optional[dict[str, Any]]
+) -> Evaluation:
+    """
+    Qini 係数の差の表の行に, 差の信頼区間の両端の列を足す関数
+
+    Parameters
+    ----------
+    evaluation: Evaluation
+        Qini 係数の差の表
+    interval: Optional[dict[str, Any]]
+        effect_interval の信頼区間 (無ければ None)
+
+    Returns
+    ----------
+    added: Evaluation
+        列を足した評価 (元は変えない). 信頼区間が無いか, 行ごとの効果から数えた
+        行の数か Qini 係数が表と違えば (書いている途中か, 別の学習の表), 元のまま
+    """
+    row = evaluation.rows[0]
+    value = finite_of(row, QINI)
+    if (
+        interval is None or value is None
+        or interval["rows"] != row.get("rows")
+        or abs(interval["value"] - value) > QINI_TOLERANCE
+    ):
+        return evaluation
+
+    # 相手の値 (無作為に配る場合の 0) を引いた, 差の信頼区間
+    base = finite_of(row, f"{QINI}_baseline") or 0.0
+    ends = {f"{QINI}{DIFF_ENDS[0]}": interval["low"] - base,
+            f"{QINI}{DIFF_ENDS[1]}": interval["high"] - base}
+    added = Evaluation(
+        name=evaluation.name, split=evaluation.split, kind=evaluation.kind,
+        rows=[{**row, **ends}], total_rows=evaluation.total_rows,
+        columns=[*evaluation.columns, *ends],
+        better=dict(evaluation.better), baseline=evaluation.baseline,
+        guard=evaluation.guard
+    )
+
+    return added
+
+
+def effect_interval(run_dir: Path, split: str) -> Optional[dict[str, Any]]:
+    """
+    実験の行ごとの効果の表から, 1 つの分割の Qini 係数の信頼区間を求める関数
+
+    Parameters
+    ----------
+    run_dir: Path
+        実験のディレクトリ
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    interval: Optional[dict[str, Any]]
+        count_interval の値. 表が無いか, 求められなければ None. 変わっていない
+        表は数え直さず, INTERVAL_CACHE の値を返す
+    """
+    path = run_dir / EFFECTS_FILE
+    try:
+        found = path.lstat()
+    except OSError:
+        return None
+    key = (str(path), found.st_dev, found.st_ino, found.st_size,
+           found.st_mtime_ns, found.st_ctime_ns, split)
+    # 1 回だけ引いてローカル変数で使う (compare_evaluations と同じ)
+    interval = INTERVAL_CACHE.get(key, MISSING)
+    if interval is MISSING:
+        interval = count_interval(
+            read_plain_file(path, None, MAX_EFFECTS_BYTES), split
+        )
+        if len(INTERVAL_CACHE) >= MAX_COMPARE_CACHE:
+            INTERVAL_CACHE.clear()
+        INTERVAL_CACHE[key] = interval
+
+    return interval
+
+
+def count_interval(
+    content: Optional[bytes], split: str
+) -> Optional[dict[str, Any]]:
+    """
+    行ごとの効果の表の中身から, 1 つの分割の Qini 係数の信頼区間を数える関数
+
+    Parameters
+    ----------
+    content: Optional[bytes]
+        uplift_effects.csv の中身 (読めなければ None)
+    split: str
+        分割の名前
+
+    Returns
+    ----------
+    interval: Optional[dict[str, Any]]
+        qini_interval の値に, rows (数えた行の数) と value (Qini 係数) を足した
+        もの. 表の形が違うか, 数でない値があるか, 分割に処置群と対照群の両方が
+        無ければ None
+    """
+    if content is None:
+        return None
+    try:
+        table = pd.read_csv(BytesIO(content), usecols=list(EFFECTS_COLUMNS))
+        part = table[table["split"] == split]
+        scores, treatment, outcome = (
+            part[column].to_numpy(dtype=np.float64)
+            for column in EFFECTS_COLUMNS[1:]
+        )
+    except (ValueError, TypeError):
+        return None
+    if set(treatment) != {0.0, 1.0} or not (
+        np.isfinite(scores).all() and np.isfinite(outcome).all()
+    ):
+        return None
+    interval = {
+        **qini_interval(scores, treatment, outcome), "rows": len(part),
+        "value": qini_value(scores, treatment, outcome)
+    }
+
+    return interval
 
 
 def run_problem(run_dir: Path) -> Optional[dict]:
