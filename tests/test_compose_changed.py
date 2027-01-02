@@ -4,6 +4,7 @@
 """
 
 import shutil
+from itertools import permutations
 from pathlib import Path
 from typing import Any, Optional
 
@@ -236,6 +237,36 @@ def test_same_answers(tmp_path: Path, changes: dict[str, str]) -> None:
 
     assert current is not None
     assert not changed_since(run, current)
+
+
+def test_reordered_loops(tmp_path: Path) -> None:
+    """
+    回数が同じ繰り返しがいくつあっても, 行を並べ替えただけでは変わったと言わない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    lines = ["a: 3 回, 始め x, 次 a + f(a)", "z: 3 回, 始め x, 次 z - f(z)",
+             "m: 3 回 (別), 始め x, 次 m + 2 * f(m)"]
+    written = {"terms": "差: mean(a^2) + mean(z^2) + mean(m^2)",
+               "measures": "", "uses": ""}
+    problems = [
+        composed_problem(names="\n".join(["f: モデル 1 -> 1", *order]),
+                         **written) for order in permutations(lines)
+    ]
+    run = write_run(tmp_path / "run", problems[0])
+
+    for problem in problems:
+        current = problem_parts(problem)
+        assert current is not None and len(current["config"]["loops"]) == 2
+        assert not changed_since(run, current)
 
 
 def test_data_only_change(tmp_path: Path) -> None:

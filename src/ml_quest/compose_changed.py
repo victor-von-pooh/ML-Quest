@@ -101,8 +101,10 @@ def answer_parts(config: dict[str, Any]) -> dict[str, Any]:
         for name, item in (config.get("unknowns") or {}).items()
     }
     # 繰り返しの名前は回数から付くので, 回数だけを上書きした実験の名前は違う
+    # (行を並べ替えただけで並びが変わらないように, 中の行の名前の順もそろえる)
     parts["loops"] = sorted(
-        (config.get("loops") or {}).values(), key=json.dumps
+        (config.get("loops") or {}).values(),
+        key=lambda item: json.dumps(item, sort_keys=True)
     )
     # 重みを書いた式があると重みの自動の調整が止まるので, 書いていないことと 1 を
     # 分ける
