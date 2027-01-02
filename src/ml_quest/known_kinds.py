@@ -5,10 +5,21 @@
 足す
 """
 
+import re
 import unicodedata
 from typing import Any, Optional
 
 from ml_quest.frames import ASSEMBLY_PAIRS
+
+# 続きを書く形の言語モデルを調整する問題から, 手がかりの値 (form.py の
+# LANGUAGE_KINDS) と, 要るデータの呼び方
+LANGUAGE_NAMES = {
+    "言語モデルの追加学習": ("labels", "質問と正解の答えの列がある表か、会話の列がある表"),
+    "言語モデルの選好の学習": ("human", "質問と、選ばれた答えと、選ばれなかった答えの列が"
+                    "ある表"),
+    "言語モデルの継続事前学習": ("self", "文の列がある表"),
+    "言語モデルの蒸留": ("teacher", "質問と答えの列がある表か、会話の列がある表"),
+}
 
 # 何の問題かの名前から, その問題なら必ず同じになる段の答え. ここに無い問題は
 # 段の答えを決めない. None は, その問題では聞かない問い
@@ -43,7 +54,8 @@ KIND_ANSWERS: dict[str, dict[str, Optional[str]]] = {
     # 学習の目標の式を, アプリがデータから作る問題 (DRAFTED_DATA)
     **{name: {"role": "compose", "output": None, "target.kind": None,
               "task": None}
-       for name in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")},
+       for name in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測",
+                    *LANGUAGE_NAMES)},
 }
 
 # 学習の目標の式をアプリが作る問題の, 要るデータの呼び方
@@ -51,6 +63,7 @@ DRAFTED_DATA = {
     "点群の領域分割": "点群と、点の順に並べたクラスの番号の組",
     "点ごとの値の予測": "点群と、点の順に並べた値の組",
     "場の時間変化の予測": "計算ごとに、場を時刻の順に並べた数値の配列",
+    **{name: data for name, (_, data) in LANGUAGE_NAMES.items()},
 }
 
 # 入力が 2 種類以上あると, 1 種類しか使わないテンプレートの代わりに, 式を作って組む
@@ -78,6 +91,8 @@ KIND_MARKS: dict[str, dict[str, Any]] = {
     "場の時間変化の予測": {"keeps": ["answers"], "materials": ["field"],
                   "shapes": ["field"], "clues": ["simulation"]},
     **{name: {"shapes": [shape]} for name, shape in WRITTEN_KINDS.items()},
+    **{name: {"keeps": ["model"], "materials": ["text"], "shapes": ["text"],
+              "clues": [clue]} for name, (clue, _) in LANGUAGE_NAMES.items()},
 }
 
 # 問題の, より広い言い方. 前からある問題では, どちらの名前でも同じ問題とみなす
@@ -120,6 +135,7 @@ KIND_DEFAULTS: dict[str, dict[str, str]] = {
     "点群の領域分割": {}, "点ごとの値の予測": {},
     # 1 つのファイルを, 1 回の計算の全ての時刻とみなす
     "場の時間変化の予測": {"stacked": "times"},
+    **{name: {} for name in LANGUAGE_NAMES},
 }
 
 # 同じ問題でも, 名前によって替わる指標 (話した言葉は, 書き起こしが 1 つに決まる)
@@ -162,6 +178,24 @@ WRITTEN_NAMES = {
     )
 }
 
+# 言語モデルの呼び方と, 調整の仕方の言い方
+LANGUAGE_WORDS = ("言語モデル", "LLM", "SLM", "対話モデル", "チャットモデル",
+                  "チャットボット", "GPT", "Llama", "Qwen", "Gemma", "Mistral")
+TUNING_WORDS = {
+    "言語モデルの追加学習": ("追加学習", "追加の学習", "微調整", "教師あり微調整",
+                   "ファインチューニング", "教師ありファインチューニング", "ファインチューン",
+                   "fine-tuning", "finetuning", "指示チューニング", "指示学習",
+                   "調整", "SFT", "LoRA"),
+    "言語モデルの選好の学習": ("選好の学習", "選好学習", "選好の調整", "選好最適化", "アラインメント",
+                    "アライメント", "DPO"),
+    "言語モデルの継続事前学習": ("継続事前学習", "継続的な事前学習", "継続学習", "ドメイン適応"),
+    "言語モデルの蒸留": ("蒸留", "知識蒸留"),
+}
+
+# 言語モデルの名前に付く, 版と大きさの番号 (GPT-4, Llama 3.1 8B など)
+MODEL_NUMBERS = re.compile(
+    r"(gpt|llama|qwen|gemma|mistral)[-_v]*\d[-_.\da-z]*")
+
 # KIND_ANSWERS の問題の別の言い方 (空白は見ない). 名前の終わりだけで見分け
 # ると, 「ロジスティック回帰」や「画素ごとの分類」を取り違えるので, 決まった
 # 名前だけを読む
@@ -202,6 +236,9 @@ KIND_ALIASES = {
         "構造データの生成": (*WRITTEN_NAMES["構造データの生成"], "情報抽出", "情報の抽出",
                      "構造化データの抽出"),
         "手順の生成": WRITTEN_NAMES["手順の生成"],
+        **{kind: (*(f"{model}{joint}{word}" for model in LANGUAGE_WORDS
+                    for joint in ("の", "", "を") for word in words),)
+           for kind, words in TUNING_WORDS.items()},
         "音声の区間検出": ("音声区間検出", "発話区間検出", "発話区間の検出",
                     "話者ダイアライゼーション"),
         "音声の変換": ("音声強調", "音声の雑音除去", "音声の雑音の除去",
@@ -249,6 +286,8 @@ OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
             "図面の生成": (*WRITER_DATA, "カメラ", "3d", "3次元", "三次元"),
             "キーポイント検出": ("画像", "写真", "外観", "点群", "lidar", "3d",
                          "3次元", "三次元", "から"),
+            **{name: ("文章", "文書", "テキスト", "言語", "言語モデル", "対話", "から")
+               for name in LANGUAGE_NAMES},
             "模倣学習": ("画像", "写真", "カメラ", "言語", "から"),
             **{kind: ("点群", "lidar", "3d", "3次元", "三次元", "から")
                for kind in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")}}
@@ -260,6 +299,11 @@ OWN_OTHERS = {"模倣学習": ("llm", "gpt", "チャット", "会話", "応答",
                        "文体", "口調", "発言", "発話", "話し方"),
               "キーポイント検出": ("6d", "6自由度", "分子", "タンパク", "蛋白", "原子",
                         "結晶"),
+              # 強化学習と, 答えの文を書かないモデルは, 学び方が違う
+              **{name: ("視覚", "vlm", "マルチモーダル", "タンパク", "蛋白", "分子",
+                        "ゲノム", "塩基", "dna", "核酸", "アミノ酸", "ペプチド",
+                        "smiles", "強化学習", "rlhf", "報酬", "埋め込み", "マスク",
+                        "拡散", "bert", "エンコーダ") for name in LANGUAGE_NAMES},
               "構造データの生成": ("タンパク", "蛋白", "分子", "結晶"),
               "点群の生成": ("ct", "mr", "x線", "断層", "タンパク", "蛋白",
                        "分子")}
@@ -313,7 +357,8 @@ def takes_other_data(
     other: bool
         別の問題を指すか
     """
-    head, known = plain_name(kind).removesuffix(end).lower(), known or end
+    head = plain_name(kind).lower().removesuffix(end.lower())
+    known = known or end
     words = [word for word in (*OTHER_DATA, *OWN_OTHERS.get(known, ()),
                                *END_OTHERS.get(end, ()))
              if word not in (*OWN_DATA.get(known, ()), *same)]
@@ -337,17 +382,19 @@ def table_name(kind: str) -> Optional[str]:
         表の名前. 「契約書の要約」のように, 前に対象の言葉が付いてもよい (表に無いか,
         前の言葉で別の問題になるなら None)
     """
-    name, tables = plain_name(kind), {**KIND_ALIASES, **{
-        known: known for known in KIND_ANSWERS}}
-    if name in tables:
-        return name
+    name = MODEL_NUMBERS.sub(r"\1", plain_name(kind).lower())
+    tables = {**KIND_ALIASES, **{known: known for known in KIND_ANSWERS}}
+    same = next((end for end in tables if end.lower() == name), None)
+    if same is not None:
+        return same
 
     # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」「手の 3D 姿勢
     # 推定」のように, 「の」が無くてもよい名前もある (動画像は別のデータ)
     ends = [end for end, known in tables.items()
             if known not in EXACT_KINDS and end not in EXACT_ENDS and (
-                name.endswith(f"の{end}") or name.endswith(end) and (
-                    end.startswith(("画像", "CAD"))
+                name.endswith(f"の{end.lower()}")
+                or name.endswith(end.lower()) and (
+                    end.startswith(("画像", "CAD", *LANGUAGE_WORDS))
                     or known == "キーポイント検出") and "動画像" not in name)]
     longest = max(ends, key=len, default=None)
     found = None if longest is None or takes_other_data(
