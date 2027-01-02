@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -24,6 +25,9 @@ from ml_quest import (
     check, default_name, load_problem, make_project, model_contract,
     new_problem, next_steps, skeleton_type, with_reduction
 )
+
+# 書き出す前の確認でデータを読むので, ML-EDA の無い環境では全て飛ばす
+pytest.importorskip("ml_eda")
 
 # 部品のコードが読み込む, ML-Inference の名前
 NAMES = ("extract_features", "split_clusters", "compare_sets",
@@ -442,6 +446,10 @@ def test_project_runs_to_the_end(tmp_path) -> None:
     run, told = run_project(project)
     assert "最後まで動くかを試します" in told
     assert "最後まで動いたので、85 件の全てに進みます" in told
+    # 進み具合は, 試した件を含めない
+    counts = re.findall(r"(\d+) / (\d+) 件を終えました", told)
+    assert counts[-1] == ("85", "85")
+    assert {total for _, total in counts} == {"85"}
     record = json.loads((run / "run.json").read_text(encoding="utf-8"))
     assert record["status"] == "completed"
 

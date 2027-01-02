@@ -98,9 +98,8 @@ class Work:
     # 使うデバイスと, 少ない件数で試しているところか
     device: str
     trial: bool
-    # 進み具合を伝える関数, この件数より前に終えた件数, 全体の件数
+    # 進み具合を伝える関数と, 全ての件数 (試すときも同じ)
     tell: Callable[[int, int], None]
-    done: int
     total: int
     # 部品が順に足す結果
     features: Optional[ItemFeatures] = None
@@ -384,6 +383,30 @@ def trial_work(cfg: Any, work: Work, folder: Path) -> Optional[Work]:
     return small
 
 
+def tell_part(work: Work, done: int, count: int) -> None:
+    """
+    終えた分を, 全ての件のうちの件数にして伝える関数
+
+    少ない件数で試す間は 0 件のままにする. 止める要求は, 試す間も確かめる
+
+    Parameters
+    ----------
+    work: Work
+        全ての件数と, 試しているところか
+    done: int
+        終えた数
+    count: int
+        全体の数 (同じファイルの件は 1 つと数えるので, データの件数より少ない
+        ことがある)
+
+    Returns
+    ----------
+    None
+    """
+    share = 0.0 if work.trial else done / count
+    work.tell(round(share * work.total), work.total)
+
+
 def run_blocks(cfg: Any, work: Work) -> list[str]:
     """
     つないだ部品を順に動かす関数
@@ -405,7 +428,7 @@ def run_blocks(cfg: Any, work: Work) -> list[str]:
         notes += block(cfg, work)
 
         # 特徴を取り出した後も部品の区切りで止めるための, 進み具合の通知
-        work.tell(work.done + len(work.data.frame), work.total)
+        tell_part(work, 1, 1)
 
     return notes
 '''
@@ -416,28 +439,6 @@ BLOCK_CODES: dict[str, tuple[tuple[str, ...], str, str, str]] = {}
 
 BLOCK_CODES["public_features"] = (
     ("extract_features",), "take_features", "", '''
-
-def tell_part(work: Work, done: int, count: int) -> None:
-    """
-    特徴を取り出した件数を, 全体の進み具合にして伝える関数
-
-    Parameters
-    ----------
-    work: Work
-        データと, 前に終えた件数
-    done: int
-        終えた件数
-    count: int
-        取り出す件数 (同じファイルの件は 1 つと数えるので, データの件数より少ない
-        ことがある)
-
-    Returns
-    ----------
-    None
-    """
-    work.tell(work.done + round(done / count * len(work.data.frame)),
-              work.total)
-
 
 def take_features(cfg: Any, work: Work) -> list[str]:
     """
@@ -797,16 +798,14 @@ def main() -> None:
         work = Work(
             data, item_table(cfg, data), run_dir,
             PROJECT_DIR / cfg.data.features, str(experiment.device), False,
-            tell, 0, count
+            tell, count
         )
 
         # 長い計算の前に, 最後まで動くことの確認
         with tempfile.TemporaryDirectory() as folder:
             small = trial_work(cfg, work, Path(folder))
             if small is not None:
-                work.done = len(small.data.frame)
-                small.total = work.total = count + work.done
-                log(f"先に {work.done} 件で、最後まで動くかを試します")
+                log(f"先に {len(small.data.frame)} 件で、最後まで動くかを試します")
                 run_blocks(cfg, small)
                 log(f"最後まで動いたので、{count:,} 件の全てに進みます")
         for note in run_blocks(cfg, work):
