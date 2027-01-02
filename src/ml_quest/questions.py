@@ -226,6 +226,15 @@ REPLY_TITLES = {
     "texts": "学ばせる文の列はどれですか",
 }
 
+# 組にしたファイルのうち, 求めたい画像か, 混ざった音の問いの識別子と, 問題ごとの題と説明
+PAIRED = f"{PART}.compose.paired"
+PAIRED_TEXTS = {
+    "画像の変換": {"title": "求めたい画像はどれですか",
+              "help": "作りたい画像の名前を選びます。残りの画像をモデルに渡します。"},
+    "音源分離": {"title": "混ざった音はどれですか",
+             "help": "分ける前の音の名前を選びます。残りの音を、分けた後の正解にします。"},
+}
+
 # アプリが式を作る, 言語モデルを調整する課題だけの条件
 TUNED = [*COMPOSED, {"id": f"{PART}.drafted", "in": [*LANGUAGE_NAMES]}]
 
@@ -1628,6 +1637,10 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COMPOSED, {"along": 2}], "choices": [],
      "title": POINT_GOALS_TITLE,
      "help": "点ごとに求めたい値を全て選びます。"},
+    # 題と選択肢は問題とフォルダに合わせる (worded が入れる)
+    {"id": PAIRED, "section": 5, "kind": "choice", "required": False,
+     "when": [*COMPOSED, {"paired": 2}], "choices": [],
+     **PAIRED_TEXTS["画像の変換"]},
     # 題は何を学ぶかに合わせる (worded が替える)
     {"id": REPLY, "section": 5, "kind": "column", "required": False,
      "when": [*TUNED, {"id": "information.columns", "filled": True}],
@@ -2349,7 +2362,7 @@ ONE_LINE = {
 # のある数として学ぶ例 (かその逆) が入っても気付けないため
 ASKED = {
     "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, INTEGERS,
-    POINT_GOALS, ASKING, REPLY, REFUSED, BASE_MODEL, TEACHER_MODEL,
+    POINT_GOALS, ASKING, REPLY, REFUSED, BASE_MODEL, TEACHER_MODEL, PAIRED,
     STACKED, AHEAD, FRAMES, GOAL, PAST,
     f"{PART}.target.extra",
     f"{PART}.horizon_mode",

@@ -358,7 +358,7 @@ def test_asked_questions() -> None:
         f"{PART}.compose.sought", f"{PART}.compose.joined",
         f"{PART}.compose.integers", f"{PART}.compose.goals",
         *(f"{PART}.compose.{name}" for name in (
-            "asking", "reply", "refused", "base", "teacher")),
+            "asking", "reply", "refused", "base", "teacher", "paired")),
     }
     assert all(not by_id[key]["required"] for key in ASKED)
     assert {key for key, question in by_id.items()

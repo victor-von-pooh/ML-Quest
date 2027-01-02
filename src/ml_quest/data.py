@@ -75,7 +75,7 @@ from ml_quest.problem import (
     DECISION_NAMES, GATHERED, active_value, alike_column, answer, applies,
     chosen_steps, content_kind_of, data_location,
     fill_demonstrations, fill_goals, fill_integers, fill_scenes, fill_sought,
-    fill_words,
+    fill_paired, fill_words,
     forget_columns, forget_demonstrations, get_value, holds_graphs,
     is_chained, live_cameras, place_draft, placed_columns, read_goal,
     reading_options, scene_column, seeks_whole, set_value, sets_drafted,
@@ -2341,6 +2341,7 @@ def put_reading(
     fill_integers(updated, problem)
     fill_goals(updated, problem)
     fill_words(updated, problem)
+    fill_paired(updated, problem)
 
     # 前のデータに合わせて入れた式の例を, 今のデータの列に合わせる. 例を入れる
     # かは役割で決まるので, 役割を決め直した後に行う

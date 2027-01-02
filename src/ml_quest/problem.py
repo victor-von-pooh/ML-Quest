@@ -28,6 +28,9 @@ from ml_quest.compose_language_drafts import (
 )
 from ml_quest.compose_lines import FIELDS, READY_NAME
 from ml_quest.compose_motion_drafts import Columns, Pictures
+from ml_quest.compose_pair_drafts import (
+    MAIN_COLUMN, PAIR_KIND, Pairs, guessed_file
+)
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
     column_names, kind_columns, names_text
@@ -47,7 +50,7 @@ from ml_quest.form import (
     needs_text, role_label, role_rows, shared_label, short_label,
     tunes_language, uncovered, unused_text
 )
-from ml_quest.known_kinds import LANGUAGE_NAMES
+from ml_quest.known_kinds import LANGUAGE_NAMES, PAIRED_NAMES
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
     METRIC_ALIASES
@@ -66,7 +69,7 @@ from ml_quest.questions import (
     IMPLIED, INPUT_LOADERS, INTEGERS, JOINED_COLUMNS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
     METRIC_SHARED_NOTES,
-    METRIC_TITLES, METRICS, PART,
+    METRIC_TITLES, METRICS, PAIRED, PAIRED_TEXTS, PART,
     PART_CURRENT_TEXTS, PAST,
     PART_LINKS_QUESTION,
     PART_NAME_QUESTION, PART_USES_QUESTION, POINT_GOALS, QUESTIONS, REFUSED,
@@ -485,6 +488,7 @@ def applies(problem: dict, question: dict) -> bool:
     # - along, goals: 点群と組にした点ごとの値と, 求めたい値の数
     # - whole: 1 件の中身の配列そのものを求めるか
     # - asks: 言語モデルに, 答えの前に読ませる列が要るか
+    # - paired: アプリが式を作る課題で, 組にしたファイルのフォルダがその数だけあるか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -500,6 +504,10 @@ def applies(problem: dict, question: dict) -> bool:
             continue
         if "whole" in condition:
             needed = needed and seeks_whole(problem) == condition["whole"]
+            continue
+        if "paired" in condition:
+            needed = needed and (
+                len(paired_places(problem)) >= condition["paired"])
             continue
         if "asks" in condition:
             needed = needed and asks_first(problem) == condition["asks"]
@@ -654,6 +662,7 @@ def worded(problem: dict, question: dict) -> dict:
         - 1 件に集めるファイル, 求めたい配列: 選択肢と説明をデータに合わせる
         - 求めたい列, 点ごとの値: 選択肢を表の列と点ごとの値にする
         - 言語モデルの答えの列: 題を何を学ぶかに合わせる
+        - 組にしたファイル: 題と選択肢を問題とフォルダに合わせる
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
     from ml_quest.array_sets import (
@@ -697,6 +706,10 @@ def worded(problem: dict, question: dict) -> dict:
     elif question.get("id") == POINT_GOALS:
         item = {**item, "choices": [{"value": column, "label": column}
                                     for column in point_values(problem)]}
+    elif question.get("id") == PAIRED:
+        item = {**item, **PAIRED_TEXTS.get(str(paired_kind(problem)), {}),
+                "choices": [{"value": label, "label": label}
+                            for label in paired_places(problem)]}
     elif question.get("id") == REPLY:
         item = {**item, "title": REPLY_TITLES.get(
             tuned_kind(problem) or "", item["title"]
@@ -1986,6 +1999,8 @@ def forget_columns(problem: dict) -> None:
     for key in (REPLY, REFUSED):
         if get_value(problem, key) not in columns:
             set_value(problem, key, None)
+    if get_value(problem, PAIRED) not in paired_places(problem):
+        set_value(problem, PAIRED, None)
     chosen = get_value(problem, ASKING)
     if isinstance(chosen, list):
         set_value(problem, ASKING,
@@ -2459,6 +2474,117 @@ def language_words(problem: dict) -> Optional[Words]:
     return words
 
 
+def paired_kind(problem: dict) -> Optional[str]:
+    """
+    アプリが式を作る, 組にしたファイルから学ぶ問題の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        known_kinds の PAIRED_NAMES の名前 (使う人が自分で組み立てる課題と, ほかの課
+        題なら None)
+    """
+    name = get_value(problem, f"{PART}.{PART_DRAFTED}")
+    kind = name if name in PAIRED_NAMES and (
+        get_value(problem, f"{PART}.role") == COMPOSE) else None
+
+    return kind
+
+
+def paired_places(problem: dict) -> dict[str, str]:
+    """
+    組にしたファイルを分けたフォルダか, 場所を書いた列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    places: dict[str, str]
+        名前から, 式で使う名前 (初めは件の側. 組にしたファイルから学ぶ問題でない
+        か, 問題に合う種類のファイルでなければ空)
+    """
+    kind, traits = paired_kind(problem), get_value(problem, "data.shapes")
+    content = content_kind_of(problem)
+    wanted = {"画像の変換": "image", "音源分離": "audio"}.get(str(kind))
+    if wanted is None or content != wanted or not isinstance(traits, dict):
+        return {}
+    main = CONTENT_NAMES[wanted]
+    places = {str(traits[name].get("folder") or traits[name].get("column")
+                  or MAIN_COLUMN): name for name in traits
+              if name == main or traits[name].get("kind") == wanted}
+
+    return places
+
+
+def fill_paired(problem: dict, before: dict) -> None:
+    """
+    求めたい画像か, 混ざった音のフォルダを, 名前から入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: dict
+        データを入れるか, 答えを変える前の問題の設定 (問題もフォルダも同じなら, 空に
+        した答えを入れ直さない)
+
+    Returns
+    ----------
+    None
+    """
+    now, past = ((paired_kind(held), [*paired_places(held)])
+                 for held in (problem, before))
+    if now == past:
+        return
+    if now[0] != past[0]:
+        # 聞くフォルダが替わるので, 前の答えは消去
+        set_value(problem, PAIRED, None)
+    if now[1] and not is_answered(get_value(problem, PAIRED)):
+        set_value(problem, PAIRED,
+                  guessed_file(str(content_kind_of(problem)), now[1]))
+
+
+def pair_names(problem: dict) -> Optional[Pairs]:
+    """
+    組にしたファイルから学ぶ問題の, 式の例に入れる名前と形を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    pairs: Optional[Pairs]
+        名前と形 (フォルダが決まらないか, 組が無ければ None)
+    """
+    files, chosen = paired_places(problem), get_value(problem, PAIRED)
+    if len(files) < 2 or chosen not in files:
+        return None
+    traits = get_value(problem, "data.shapes")
+    names = [files[chosen], *(name for label, name in files.items()
+                              if label != chosen)]
+    shapes = [tuple(traits[name].get("shape") or ()) for name in names]
+    kind = str(content_kind_of(problem))
+    goals, inputs = (names[:1], names[1:]) if kind == "image" else (
+        names[1:], names[:1])
+    if not all(shapes):
+        return None
+    alike = bool(get_value(problem, "data.reading.folders.alike"))
+    pairs = Pairs(kind, tuple(inputs), tuple(goals), tuple(traits),
+                  alike and shapes[0] == shapes[1])
+
+    return pairs
+
+
 def worded_draft(problem: dict) -> Optional[str]:
     """
     言語モデルを調整する課題の式の例を, 入れたデータに使えるときだけ返す関数
@@ -2543,6 +2669,8 @@ def draft_kind(problem: dict) -> Optional[str]:
         CLOUD_KIND if makes_solid(answers) and cloud_names(problem) else None
     ) or (
         VALUES_KIND if value_names(problem) else None
+    ) or (
+        PAIR_KIND if pair_names(problem) else None
     ) if get_value(problem, f"{PART}.role") == COMPOSE else None
 
     return kind
@@ -2565,7 +2693,7 @@ def draft_names(problem: dict) -> tuple:
     names = (talk_names(problem), recorded_columns(problem),
              run_names(problem), sets_drafted(problem), beside_names(problem),
              cloud_names(problem), value_names(problem),
-             language_words(problem))
+             language_words(problem), pair_names(problem))
 
     return names
 
@@ -4859,6 +4987,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         fill_integers(updated, problem)
         fill_goals(updated, problem)
         fill_words(updated, problem)
+        fill_paired(updated, problem)
         place_draft(updated)
         if value_names(problem):
             # 点ごとの値の例は, 出すものの形と入力データの答えで中身が変わる. 前の答えに合
@@ -4871,7 +5000,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         fill_words(updated, problem)
     if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
                INTEGERS, POINT_GOALS, ASKING, REPLY, REFUSED, BASE_MODEL,
-               TEACHER_MODEL):
+               TEACHER_MODEL, PAIRED):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
@@ -5402,8 +5531,8 @@ DATASET_EXCLUDED = (
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
 # 学習済みのモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 陽性クラス, 学習と評価の設定, 課題の形の部品 (データセットに効くのは,
 # 部品から
-# 決まる役割と出力の形と正解の種類), 求めたい点ごとの値と, 言語モデルに渡す列 (デー
-# タセットに効くのは, 答えから入れる式))
+# 決まる役割と出力の形と正解の種類), 求めたい点ごとの値と, 言語モデルに渡す列と, 組に
+# したファイルの役割 (データセットに効くのは, 答えから入れる式))
 DATASET_PART_EXCLUDED = (
     "keeps", "receives", "materials", "arrival", "shapes", "traits", "clues",
     "movable", "builds", "checks", "truth", "held", "safety",
@@ -5412,7 +5541,7 @@ DATASET_PART_EXCLUDED = (
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
     "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels",
     "compose.goals", "compose.asking", "compose.reply", "compose.refused",
-    "compose.base", "compose.teacher"
+    "compose.base", "compose.teacher", "compose.paired"
 )
 
 

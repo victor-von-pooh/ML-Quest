@@ -16,7 +16,9 @@ from ml_quest.compose_role import (
 )
 from ml_quest.form import COMPOSE, makes_solid
 from ml_quest.names import ROLE_NAMES
-from ml_quest.problem import active_value, applies, form_answers, get_value
+from ml_quest.problem import (
+    active_value, applies, form_answers, get_value, paired_kind
+)
 from ml_quest.questions import BY_ID, PART
 
 # フォルダの分け方の設定を持つ, ML-EDA の読み込みの名前から, データの種類
@@ -300,6 +302,8 @@ def wants_pairs(problem: dict, record: dict) -> bool:
     """
     if not is_composed(problem):
         return False
+    if paired_kind(problem) is not None:
+        return True
     if record.get("way") == "table" and is_numbered(problem, record["others"]):
         return False
     if record.get("led"):
