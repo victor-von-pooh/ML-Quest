@@ -56,6 +56,12 @@ ARRAYS = "数値の配列の予測"
 ARRAY_MARKS = {"keeps": ["answers"], "materials": ["field"],
                "shapes": ["field"], "clues": ["labels"]}
 
+# 決まった書き方の文として書き出す問題から, 出すものの形の値 (form.py の
+# WRITTEN_SHAPES). 学習のコードは「文の生成」と同じ
+WRITTEN_KINDS = {"図面の生成": "drawing", "プログラムの生成": "program",
+                 "構造データの生成": "graph", "手順の生成": "plan"}
+KIND_ANSWERS |= {name: KIND_ANSWERS["文の生成"] for name in WRITTEN_KINDS}
+
 # 段の答えが同じ問題を見分けるための答え
 KIND_MARKS: dict[str, dict[str, Any]] = {
     "強化学習": {"autonomous": True},
@@ -67,10 +73,11 @@ KIND_MARKS: dict[str, dict[str, Any]] = {
                  "shapes": ["map"], "clues": ["labels"]},
     "場の時間変化の予測": {"keeps": ["answers"], "materials": ["field"],
                   "shapes": ["field"], "clues": ["simulation"]},
+    **{name: {"shapes": [shape]} for name, shape in WRITTEN_KINDS.items()},
 }
 
 # 問題の, より広い言い方. 前からある問題では, どちらの名前でも同じ問題とみなす
-BROADER_KINDS = {"模倣学習": "回帰"}
+BROADER_KINDS = {"模倣学習": "回帰", **dict.fromkeys(WRITTEN_KINDS, "文の生成")}
 
 # 何の問題かが決まれば, 答えが無いときに入れる段の答え
 COLUMN_DEFAULTS = {"unit": "row", "target.source": "column"}
@@ -83,8 +90,11 @@ KIND_DEFAULTS: dict[str, dict[str, str]] = {
     "点群の生成": {"unit": "bundle", "target.source": "files",
               "evaluation.metric": "chamfer"},
     # 翻訳や要約では, 正しくても言い回しが違う文がある. 文字の違いを数える cer で
-    # は選ばない (NAME_METRICS)
-    "文の生成": {**COLUMN_DEFAULTS, "evaluation.metric": "loss"},
+    # は選ばない (NAME_METRICS). 仮の作り方は微調整. 一から学ぶと, 文を番号にする手
+    # 順が決まらず, 多くの文も要る
+    **{name: {**COLUMN_DEFAULTS, "method": "finetune",
+              "evaluation.metric": "loss"}
+       for name in ("文の生成", *WRITTEN_KINDS)},
     "音声の区間検出": {**COLUMN_DEFAULTS, "evaluation.metric": "segment_error"},
     "音声の変換": {**COLUMN_DEFAULTS, "evaluation.metric": "si_sdr"},
     "数値の配列の予測": {**COLUMN_DEFAULTS, "evaluation.metric": "rmse"},
@@ -115,7 +125,7 @@ KIND_INPUTS: dict[str, tuple[str, ...]] = {
     "領域分割": ("image", "capture"), "画像の生成": ("image",),
     "異常検知": ("table",), "合成データの生成": ("table",), "推薦": ("table",),
     "模倣学習": ("table",),
-    "文の生成": ASSEMBLY_PAIRS["文"]["inputs"],
+    **dict.fromkeys(("文の生成", *WRITTEN_KINDS), ASSEMBLY_PAIRS["文"]["inputs"]),
     "音声の区間検出": ASSEMBLY_PAIRS["時間の区間"]["inputs"],
     "音声の変換": ASSEMBLY_PAIRS["雑音の除去"]["inputs"],
     "数値の配列の予測": ASSEMBLY_PAIRS["数値の配列"]["inputs"],
@@ -125,12 +135,26 @@ KIND_INPUTS: dict[str, tuple[str, ...]] = {
 DATA_NAMES = {"模倣学習": "ロボットの実演の記録 (LeRobot の形のフォルダ) か表"}
 
 # データの種類が分からないと, どの学習のコードにするかが決まらない問題
-DATA_FIRST = ("文の生成", "音声の区間検出", "音声の変換", "数値の配列の予測")
+DATA_FIRST = ("文の生成", *WRITTEN_KINDS, "音声の区間検出", "音声の変換",
+              "数値の配列の予測")
 
 # 1 件の中身の種類から, 分類の名前の頭に付ける言葉
 CONTENT_WORDS = {"image": "画像", "text": "文章", "audio": "音声",
                  "pointcloud": "点群", "array": "数値の配列",
                  "graph": "グラフ"}
+
+# 決まった書き方の文として書き出すものの呼び方 (「の」を省いた言い方も読む)
+WRITTEN_NAMES = {
+    kind: (f"{word}生成", *(f"{name}{end}" for end in ("の生成", "生成")
+                          for name in names))
+    for kind, word, names in (
+        ("図面の生成", "図面", ("間取り図", "回路図", "SVG", "IFC", "BIMモデル")),
+        ("プログラムの生成", "プログラム", ("コード", "SQL", "数式")),
+        ("構造データの生成", "構造データ", ("構造化データ", "JSON", "知識グラフ",
+                                "シーングラフ")),
+        ("手順の生成", "手順", ("作業手順", "操作手順", "手順書")),
+    )
+}
 
 # KIND_ANSWERS の問題の別の言い方 (空白は見ない). 名前の終わりだけで見分け
 # ると, 「ロジスティック回帰」や「画素ごとの分類」を取り違えるので, 決まった
@@ -163,6 +187,15 @@ KIND_ALIASES = {
         "文の生成": ("文章の生成", "文章生成", "テキスト生成", "テキストの生成",
                  "音声認識", "文字起こし", "翻訳", "機械翻訳", "要約",
                  "文章の要約", "文章要約", "画像の説明文の生成"),
+        "図面の生成": (*WRITTEN_NAMES["図面の生成"], *(
+            f"CAD{name}{end}" for end in ("の生成", "生成") for name in (
+                "", "の図面", "図面", "の操作", "の操作列", "の操作の手順", "の操作手順",
+                "のプログラム", "プログラム", "のモデル", "モデル", "データ"))),
+        "プログラムの生成": (*WRITTEN_NAMES["プログラムの生成"], "text-to-SQL",
+                     "Text-to-SQL", "数式の認識", "数式認識"),
+        "構造データの生成": (*WRITTEN_NAMES["構造データの生成"], "情報抽出", "情報の抽出",
+                     "構造化データの抽出"),
+        "手順の生成": WRITTEN_NAMES["手順の生成"],
         "音声の区間検出": ("音声区間検出", "発話区間検出", "発話区間の検出",
                     "話者ダイアライゼーション"),
         "音声の変換": ("音声強調", "音声の雑音除去", "音声の雑音の除去",
@@ -193,21 +226,26 @@ OTHER_DATA = ("画像", "写真", "動画", "映像", "カメラ", "外観", "�
               "テキスト", "言語", "言語モデル", "対話", "音", "波形", "時系列",
               "点群", "lidar", "3d", "3次元", "三次元", "グラフ", "から")
 
+# 文を書き出す問題が読めるデータの言葉
+WRITER_DATA = ("画像", "写真", "文章", "文書", "テキスト", "言語", "言語モデル", "対話",
+               "音", "から")
+
 # 問題ごとの, 前に付いても問題が替わらない OTHER_DATA の言葉 (推薦は, 勧める物が動
 # 画や文書でも, 学習に使うのは反応の表)
 OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
             "推薦": OTHER_DATA[:-1],
-            "文の生成": ("画像", "写真", "文章", "文書", "テキスト", "言語",
-                     "言語モデル", "対話", "音", "から"),
+            **dict.fromkeys(("文の生成", *WRITTEN_KINDS), WRITER_DATA),
+            "図面の生成": (*WRITER_DATA, "カメラ", "3d", "3次元", "三次元"),
             "模倣学習": ("画像", "写真", "カメラ", "言語", "から"),
             **{kind: ("点群", "lidar", "3d", "3次元", "三次元", "から")
                for kind in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")}}
 
 # OTHER_DATA のほかに, 問題ごとに, 前に付くと別の問題になる言葉 (人の受け答えや文章を
 # まねるのは, 動作の記録からは学べない. 断層の画像から作るのは, 点の集まりでなく中身
-# の詰まった立体)
+# の詰まった立体. 分子の構造は, 決まった書き方の文でなく原子の位置)
 OWN_OTHERS = {"模倣学習": ("llm", "gpt", "チャット", "会話", "応答", "返答", "回答",
                        "文体", "口調", "発言", "発話", "話し方"),
+              "構造データの生成": ("タンパク", "蛋白", "分子", "結晶"),
               "点群の生成": ("ct", "mr", "x線", "断層", "タンパク", "蛋白",
                        "分子")}
 
@@ -281,11 +319,11 @@ def table_name(kind: str) -> Optional[str]:
     if name in tables:
         return name
 
-    # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」のように, 画像の
-    # 前は「の」が無くてもよい (動画像は別のデータ)
+    # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」のように, 画像
+    # と CAD の前は「の」が無くてもよい (動画像は別のデータ)
     ends = [end for end, known in tables.items()
             if known not in EXACT_KINDS and end not in EXACT_ENDS and (
-                name.endswith(f"の{end}") or end.startswith("画像")
+                name.endswith(f"の{end}") or end.startswith(("画像", "CAD"))
                 and name.endswith(end) and "動画像" not in name)]
     longest = max(ends, key=len, default=None)
     found = None if longest is None or takes_other_data(

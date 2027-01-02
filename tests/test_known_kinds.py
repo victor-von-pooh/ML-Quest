@@ -11,13 +11,15 @@ import pytest
 
 from ml_quest import (
     answer, attach_data, check, example_problem, get_value, make_project,
-    new_problem, reduction_of, skeleton_type, with_reduction
+    new_problem, recipe_from, reduction_of, skeleton_type, with_reduction
 )
 from ml_quest.known_kinds import (
-    DRAFTED_DATA, KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, known_kind
+    DRAFTED_DATA, KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, WRITTEN_KINDS,
+    known_kind
 )
-from ml_quest.questions import PART
+from ml_quest.questions import PART, TEXT_COLUMN
 from ml_quest.reduction_values import answered_kind
+from ml_quest.support import WRITTEN_FORMS
 
 from test_anomaly_skeleton import anomaly_problem
 from test_demonstrations import finished, robot_problem, write_records
@@ -35,7 +37,8 @@ from test_table_skeleton import table_problem
 KINDS: dict[str, tuple[Callable[[], dict], tuple[str, ...]]] = {
     "領域分割": (lambda: kind_problem("mask"), ()),
     "点群の生成": (lambda: kind_problem("point_cloud"), ()),
-    "文の生成": (speech_problem, ("target.column",)),
+    **{name: (speech_problem, ("target.column",))
+       for name in ("文の生成", *WRITTEN_KINDS)},
     "音声の区間検出": (segments_problem, ("target.column",)),
     "音声の変換": (denoise_problem, ("target.column",)),
     "数値の配列の予測": (array_problem, ()),
@@ -303,6 +306,16 @@ def test_imitation_without_records_is_told(tmp_path: Path) -> None:
     ("センサの時系列データの異常検知", None), ("LiDAR の領域分割", None),
     ("文章からの画像の生成", None), ("言語モデルの強化学習", None),
     ("文の異常検知", None), ("動画からの文の生成", None),
+    ("CAD の操作の生成", "図面の生成"), ("写真からの図面の生成", "図面の生成"),
+    ("機械部品の図面の生成", "図面の生成"), ("3D CAD モデルの生成", "図面の生成"),
+    ("文からの JSON の生成", "構造データの生成"), ("コード生成", "プログラムの生成"),
+    ("説明文からのプログラムの生成", "プログラムの生成"),
+    ("文書からの情報抽出", "構造データの生成"), ("組み立ての手順の生成", "手順の生成"),
+    ("点群からの図面の生成", None), ("動画からの手順の生成", None),
+    ("間取り図生成", "図面の生成"), ("CAD モデル生成", "図面の生成"),
+    ("質問からの Text-to-SQL", "プログラムの生成"), ("作業手順生成", "手順の生成"),
+    ("帳票からの構造化データの抽出", "構造データの生成"),
+    ("バーコードの生成", None), ("分子の構造データの生成", None),
     # どのデータのことかが決まらない言い方
     ("ノイズ除去", None), ("セグメンテーション", None), ("区間検出", None),
 ])
@@ -485,6 +498,155 @@ def test_unread_name_between_leaves_no_old_answer(
         place = f"{PART}.{key}"
         assert get_value(problem, place) == get_value(fresh, place)
     assert answered_kind(problem) == after
+
+
+@pytest.mark.parametrize("kind, shape", WRITTEN_KINDS.items())
+def test_written_kinds_tell_what_to_check(
+    kind: str, shape: str, tmp_path: Path
+) -> None:
+    """
+    図面やプログラムなどは, 文の列を選ぶだけで書き出せて, 文として書き出すことと, 別に
+    確認することを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        何の問題かの名前
+    shape: str
+        出すものの形の値
+    tmp_path: Path
+        表を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    pd.DataFrame({
+        "request": [f"幅が {size} で高さが 20 の箱を作る" for size in range(40)],
+        "written": [f"box({size}, 20)\nend" for size in range(40)]
+    }).to_csv(tmp_path / "pairs.csv", index=False)
+    problem = attach_data(new_problem("例"), tmp_path / "pairs.csv")
+    problem = with_reduction(problem, reduced([kind]))
+    assert answered_kind(problem) == kind
+    assert errors(problem) == [f"{PART}.target.column", TEXT_COLUMN]
+    problem = answer(problem, f"{PART}.target.column", "written")
+    problem = answer(problem, TEXT_COLUMN, "request")
+    assert errors(problem) == []
+    make_project(problem, tmp_path / "project")
+    recipe = recipe_from(problem)["recipe"]
+    assert recipe["item_steps"] and recipe["target_steps"]
+    told = {entry["text"]: entry["item"]
+            for entry in reduction_of(problem)["assumed"]}
+    form, checks = WRITTEN_FORMS[shape]
+    assert told[f"{form}、決まった書き方の文として書き出す"] == "problems"
+    assert told[f"{checks}は、出てきた文で別に確認する"] == "check"
+
+    # 文の生成に書き直すと, 書き方の文は残らない
+    plain = with_reduction(problem, reduced(["文の生成"]))
+    assert answered_kind(plain) == "文の生成"
+    assert not {entry["text"] for entry in reduction_of(plain)["assumed"]} & {
+        f"{form}、決まった書き方の文として書き出す"}
+
+
+def test_answered_writing_keeps_wider_name() -> None:
+    """
+    問いに答えて作った図面を書き出す課題は「文の生成」と書いても, 選んだ答えが消えない
+    ことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(speech_problem(), f"{PART}.shapes", ["drawing"])
+    assert answered_kind(original) == "図面の生成"
+    for kind in ("文の生成", "図面の生成", "間取りの説明文の生成"):
+        problem = with_reduction(original, reduced([kind]))
+        assert errors(problem) == []
+        assert get_value(problem, f"{PART}.shapes") == ["drawing"]
+
+
+def test_writing_follows_new_name() -> None:
+    """
+    書き方を答えた問題に別の書き方の名前を書くと, 新しい書き方だけが残り, 書き方でない
+    形の答えは残ることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(speech_problem(), f"{PART}.shapes", ["text", "drawing"])
+    assert answered_kind(original) == "図面の生成"
+    problem = with_reduction(original, reduced(["プログラムの生成"]))
+    assert get_value(problem, f"{PART}.shapes") == ["text", "program"]
+    assert errors(problem) == []
+    problem = with_reduction(problem, reduced(["図面の生成"]))
+    assert get_value(problem, f"{PART}.shapes") == ["text", "drawing"]
+    assert errors(problem) == []
+
+
+def test_writing_keeps_answered_method() -> None:
+    """
+    作り方だけを先に選んであれば, 名前を書いても替わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problem = answer(new_problem("例"), f"{PART}.method", "scratch")
+    problem = with_reduction(problem, reduced(["図面の生成"]))
+    assert get_value(problem, f"{PART}.method") == "scratch"
+
+
+def test_speech_metric_is_not_left() -> None:
+    """
+    音声認識の指標が, 図面の生成に書き直した後に残らないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    metric = f"{PART}.evaluation.metric"
+    problem = with_reduction(new_problem("例"), reduced(["音声認識"]))
+    assert get_value(problem, metric) == "cer"
+    problem = with_reduction(problem, reduced(["図面の生成"]))
+    assert get_value(problem, metric) == "loss"
+
+
+def test_structured_target_is_replaced() -> None:
+    """
+    まだ書き出せない正解の種類を選んでいた問題も, 名前を書き直せば文として書き出す答え
+    に替わることを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(speech_problem(), f"{PART}.target.kind", "structured")
+    assert answered_kind(original) != "構造データの生成"
+    problem = with_reduction(original, reduced(["構造データの生成"]))
+    assert get_value(problem, f"{PART}.target.kind") == "text"
+    assert answered_kind(problem) == "構造データの生成"
 
 
 @pytest.mark.parametrize("first, then", [
