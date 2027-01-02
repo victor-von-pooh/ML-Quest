@@ -16,9 +16,10 @@ from ml_quest.compose_names import CONTENT_NAMES, TARGET_NAME
 from ml_quest.compose_role import is_composed, read_composed
 from ml_quest.folder_pairs import FOLDERS_OPTION, is_written
 from ml_quest.form import COMPOSE
+from ml_quest.known_kinds import ARRAYS
 from ml_quest.problem import (
-    GATHERED, NAMES_KEY, PART_SETTLED, active_value, applies, drafted_kind,
-    get_value, held_input, is_answered, set_value, settled_role
+    GATHERED, NAMES_KEY, PART_DRAFTED, PART_SETTLED, active_value, applies,
+    drafted_kind, get_value, held_input, is_answered, set_value, settled_role
 )
 from ml_quest.questions import (
     BY_ID, CONTENT_LOADERS, PART, SETS, SETS_TITLE, SOUGHT, SOUGHT_TITLE
@@ -1035,8 +1036,8 @@ def chosen_way(problem: dict, record: dict) -> str:
     ----------
     way: str
         問いの値. 答えていなければ, 配列の種類と分かる名前か, その名前を式に書い
-        てあるときだけ組とする (クラスごとのフォルダかもしれないため. 前に入れた,
-        別の種類のデータへの答えは使わない)
+        てあるか, アプリが全てを使う式を作る課題のときだけ組とする (クラスごとのフォ
+        ルダかもしれないため. 前に入れた, 別の種類のデータへの答えは使わない)
     """
     if record.get("settled"):
         return KINDS_WAY
@@ -1048,7 +1049,7 @@ def chosen_way(problem: dict, record: dict) -> str:
         return way
     known = record["clear"] or is_written(
         problem, record["readings"][0]["names"]
-    )
+    ) or get_value(problem, f"{PART}.{PART_DRAFTED}") == ARRAYS
     way = KINDS_WAY if known else SINGLE_WAY
 
     return way
@@ -1608,6 +1609,52 @@ def unsure_note(problem: dict) -> Optional[tuple[str, str, str]]:
     )
 
     return note
+
+
+def has_many_inputs(problem: dict) -> bool:
+    """
+    組にした配列に, 求めるもののほかに 2 種類以上あるかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    many: bool
+        2 種類以上あるか (1 件に 1 つの値も 1 種類に数える. 種類を名前で見分けられず,
+        組としても読んでいなければ False)
+    """
+    record = sets_record(problem)
+    reading = None if record is None else reading_of(record) or (
+        record["readings"][0] if record["clear"] else None)
+    many = reading is not None and len({*reading["names"]}) > 2
+
+    return many
+
+
+def is_goal_open(problem: dict) -> bool:
+    """
+    どの配列を求めるかを, 使う人が選ばないと決められないかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    is_open: bool
+        名前から正解が分からず, 問いにも答えていないか
+    """
+    record = sets_record(problem)
+    reading = None if record is None else reading_of(record)
+    is_open = reading is not None and not reading.get("named") and applies(
+        problem, BY_ID[SOUGHT]) and not is_answered(
+            get_value(problem, SOUGHT))
+
+    return is_open
 
 
 def answer_note(problem: dict, record: dict) -> Optional[tuple[str, str, str]]:
