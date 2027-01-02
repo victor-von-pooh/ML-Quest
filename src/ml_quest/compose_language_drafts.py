@@ -25,7 +25,7 @@ DRAFTS: dict[str, dict[str, str]] = {
 qa: 文 question に続けて answer
 policy: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "正解の答え: ce(policy(qa, qa_mask), qa_labels)",
-        "measures": "正解のトークンを選んだ割合 (大きいほど良い、最良 1): "
+        "measures": "正解のトークンを選んだ割合 (大きいほど良い): "
         + RATIO.format("argmax(policy(qa, qa_mask), dim=-1) == qa_labels",
                        "qa")
     },
@@ -43,8 +43,8 @@ bad_gain = logp(policy(bad, bad_mask), bad_labels) \
 - logp(base(bad, bad_mask), bad_labels)""",
         "terms": """選好: mean(softplus(-0.1 * (good_gain - bad_gain)))
 選ばれた答え: ce(policy(good, good_mask), good_labels)""",
-        "measures": "選ばれた答えの方が出やすくなった割合 (大きいほど良い、最良"
-        " 1): mean(good_gain > bad_gain)"
+        "measures": "選ばれた答えの方が出やすくなった割合 (大きいほど良い): "
+        "mean(good_gain > bad_gain)"
     },
     # 問いと, 教師に点を付けさせる答えの表
     "distill": {
@@ -54,7 +54,7 @@ teacher: 学習済みのモデル {LARGE_MODEL}, 固定
 student: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "教師との違い: kl(teacher(qa, qa_mask), "
         "student(qa, qa_mask), qa_labels >= 0)",
-        "measures": "教師と同じトークンを選ぶ割合 (大きいほど良い、最良 1): "
+        "measures": "教師と同じトークンを選ぶ割合 (大きいほど良い): "
         + RATIO.format("where(qa_labels >= 0, argmax(teacher(qa, qa_mask), "
                        "dim=-1) == argmax(student(qa, qa_mask), dim=-1), 0)",
                        "qa")
@@ -65,7 +65,8 @@ student: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
 doc: 文 text
 policy: 学習済みのモデル {SMALL_MODEL}, LoRA 8""",
         "terms": "文の続き: ce(policy(doc, doc_mask), doc_labels)",
-        "measures": "perplexity: exp(ce(policy(doc, doc_mask), doc_labels))"
+        "measures": "perplexity (小さいほど良い): "
+        "exp(ce(policy(doc, doc_mask), doc_labels))"
     },
 }
 

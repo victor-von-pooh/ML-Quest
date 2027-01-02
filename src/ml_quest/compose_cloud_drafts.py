@@ -69,7 +69,7 @@ def cloud_draft(clouds: Clouds) -> dict[str, str]:
         "terms": f"# 点の順番には意味が無いので、一番近い点との距離で比べます\n"
                  f"近さ: chamfer({value}, {cloud})",
         "measures": "\n".join([
-            f"Chamfer 距離 (小さいほど良い、最良 0): chamfer({value}, {cloud})",
+            f"Chamfer 距離 (小さいほど良い): chamfer({value}, {cloud})",
             "どの件にも平均の画像を渡したときの Chamfer 距離: "
             f"chamfer({blind}, {cloud})",
             "ほかの件の形をそのまま答えたときの Chamfer 距離: "

@@ -5,6 +5,9 @@
 # (compose_beside_drafts), 写真から 3D の形を作る課題の例 (compose_cloud_drafts), 点
 # ごとの値を求める課題の例 (compose_value_drafts) を同じ形で扱う. 問いの答えから決める
 # ので, 問題の設定のモジュールを読まない
+#
+# データに合わせる例の測る値には, 差 0 や正解率 1 を最良の値として書かない. 実際のデータ
+# では届かないので, 良くなった実験にも「届いていない」と伝えてしまうため
 from typing import Mapping, Optional, Union
 
 from ml_quest.compose_beside_drafts import (

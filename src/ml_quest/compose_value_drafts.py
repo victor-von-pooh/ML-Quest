@@ -256,7 +256,7 @@ def size_lines(
         "names": [f"{value} = {result}"],
         "terms": [f"{shown}差: {term}"],
         "measures": [
-            f"{shown} RMSE (小さいほど良い、最良 0): sqrt({error})".strip(),
+            f"{shown} RMSE (小さいほど良い): sqrt({error})".strip(),
             f"いつも平均の {name} を答えたときの RMSE: sqrt({spread})"
         ],
         "uses": [f"{name} の予測 ({values.cloud}, {right} と並べる): {value}"]

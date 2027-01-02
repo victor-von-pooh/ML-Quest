@@ -171,7 +171,7 @@ def picture_draft(pairs: Pairs, model: str, value: str) -> dict[str, str]:
     # 似た画像に直す課題では, 入力との差だけを学習 (少ない件数で良くなるため)
     made = f"{first} + {model}({given})" if pairs.near else f"{model}({given})"
     difference = f"mean(abs({value} - {goal}))"
-    measures = [f"画素の差の平均 (小さいほど良い、最良 0): {difference}",
+    measures = [f"画素の差の平均 (小さいほど良い): {difference}",
                 f"PSNR (大きいほど良い): {psnr(value, goal)}"]
     if pairs.near:
         measures += [
@@ -248,7 +248,7 @@ def sound_draft(pairs: Pairs, model: str, value: str) -> dict[str, str]:
         "terms": "\n".join(f"{goal} との差: {gap}"
                            for goal, gap in zip(pairs.goals, gaps)),
         "measures": "\n".join([
-            "波形の差の平均 (小さいほど良い、最良 0): "
+            "波形の差の平均 (小さいほど良い): "
             f"({' + '.join(gaps)}) / {count}",
             "混ざった音をそのまま答えたときの波形の差の平均: "
             f"({' + '.join(plain)}) / {count}"]),

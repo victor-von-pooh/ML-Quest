@@ -37,7 +37,7 @@ NEXT = "次の"
 # 記録から学ぶ動きのモデル (今の状態と操作から, 次の行までの変化を当てる)
 WORLD = "動きの学習 (W だけ): 100 * mse(W(今, 力), 変化)"
 CHANGE = "変化 = cat(次の位置 - 位置, 次の速さ - 速さ, dim=1)"
-DRIFT = "次の状態のずれ (小さいほど良い、最良 0): sqrt(mse(W(今, 力), 変化))"
+DRIFT = "次の状態のずれ (小さいほど良い): sqrt(mse(W(今, 力), 変化))"
 
 # 続けて動かしたずれと比べる値. 学習する前のモデルは大きく外れるので, それと比べる
 # だけでは実際より良く見える
@@ -173,7 +173,7 @@ def pictured(
         else name for name in given
     )
     measures = [
-        f"実演の操作との差 (小さいほど良い、最良 0): sqrt(mse({made}, {truth}))",
+        f"実演の操作との差 (小さいほど良い): sqrt(mse({made}, {truth}))",
         "いつも平均の操作を答えたときの差: "
         f"sqrt(mean(({truth} - mean({truth}, dim=0, keepdim=True))^2))",
         *([] if still is None else [
@@ -257,7 +257,7 @@ P: モデル 2 -> 1
 W: モデル 2, 1 -> 2
 進めた: 10 回, 始め 今, 次 進めた + W(進めた, reshape(先の力[:, step], -1, 1))""",
         "terms": WORLD,
-        "measures": "10 行先の状態のずれ (小さいほど良い、最良 0): sqrt(mse(進"
+        "measures": "10 行先の状態のずれ (小さいほど良い): sqrt(mse(進"
         f"めた[-1], 着いた先))\n{STILL}\n{DRIFT}",
         "uses": "10 行先の状態: 進めた[-1]"
     },
@@ -272,8 +272,8 @@ W: モデル 2, 1 -> 2
 P: モデル 2 -> 10
 動き: 50 回, 始め 今, 次 動き + W(動き, P(動き)[:, :1])""",
         "terms": f"{WORLD}\n実演のまね (P だけ): mse(P(今), 先の力)",
-        "measures": f"{STOPPED}\n{DRIFT}\n実演との差 (小さいほど良い、最良 0"
-        "): sqrt(mse(P(今), 先の力))",
+        "measures": f"{STOPPED}\n{DRIFT}\n実演との差 (小さいほど良い): "
+        "sqrt(mse(P(今), 先の力))",
         "uses": "次の 10 行分の操作: P(今)"
     },
     # 写真と, そのときの状態を見て, 人の実演をまねる. 前後の行の値は使わない
@@ -614,7 +614,7 @@ def recalled_draft(columns: Columns) -> dict[str, str]:
     back = "操作の幅 + 操作の中心"
     draft = {
         "names": names, "terms": f"実演のまね: mse({made}, 先の操作)",
-        "measures": "実演の操作との差 (小さいほど良い、最良 0): "
+        "measures": "実演の操作との差 (小さいほど良い): "
         f"sqrt(mse({made}, 先の操作))\nいつも平均の操作を答えたときの差: "
         "sqrt(mean((先の操作 - mean(先の操作, dim=0, keepdim=True))^2))\n"
         f"{SAME_NAME}: sqrt(mse({same}, 先の操作))",
@@ -679,7 +679,7 @@ def picture_world(pictures: Pictures) -> dict[str, str]:
         f"{FEATURES}"
     ]
     measures = [
-        "次の特徴との差 (小さいほど良い、最良 0): sqrt(mse(予測, 次の特徴))",
+        "次の特徴との差 (小さいほど良い): sqrt(mse(予測, 次の特徴))",
         "次も今と同じと答えたときの特徴の差: sqrt(mse(特徴, 次の特徴))",
         "写真ごとの特徴の散らばり: mean(std(特徴, dim=0))"
     ]
@@ -690,7 +690,7 @@ def picture_world(pictures: Pictures) -> dict[str, str]:
         moved = f"S({', '.join(given)})"
         terms.insert(0, f"次の状態の予測: mse({moved}, 変化) / mean(変化^2)")
         measures[:0] = [
-            "次の状態のずれ (小さいほど良い、最良 0、最良の時点を選ぶ): "
+            "次の状態のずれ (小さいほど良い、最良の時点を選ぶ): "
             f"sqrt(mse({moved}, 変化))",
             "動かないとしたときの次の状態のずれ: sqrt(mean(変化^2))"
         ]
@@ -759,7 +759,7 @@ def fitted_drafts(columns: Columns) -> dict[str, dict[str, str]]:
     )) for kind, edge in (("world", ""), ("imitation", HELD))}
     model = f"W: モデル {size}, {count} -> {size}"
     world = "動きの学習 (W だけ): mse(W(今, 操作), 変化) / mean(変化^2)"
-    drift = ("次の状態のずれ (小さいほど良い、最良 0): "
+    drift = ("次の状態のずれ (小さいほど良い): "
              "sqrt(mse(W(今, 操作), 変化))")
     given = f"動かす操作 ({', '.join(actions)} と並べる): "
     back = "操作の幅 + 操作の中心"
@@ -789,8 +789,8 @@ P: モデル {size} -> {count}
 動き: 50 回, 始め 今, 次 動き + W(動き, P(動き))""",
             "terms": f"{world}\n動かし方 (P だけ): mean((動き - 目標)^2) + 0.1 "
             "* mean(P(動き)^2)",
-            "measures": f"{drift}\n着いた先と目標のずれ (小さいほど良い、最良 "
-            "0): sqrt(mean((動き[-1] - 目標)^2))",
+            "measures": f"{drift}\n着いた先と目標のずれ (小さいほど良い): "
+            "sqrt(mean((動き[-1] - 目標)^2))",
             "uses": f"{given}P(今) * {back}"
         },
         "world": {
@@ -798,7 +798,7 @@ P: モデル {size} -> {count}
 {model}
 進めた: {AHEAD} 回, 始め 今, 次 進めた + W(進めた, 先の操作[:, step])""",
             "terms": world,
-            "measures": f"{AHEAD} 行先の状態のずれ (小さいほど良い、最良 0): "
+            "measures": f"{AHEAD} 行先の状態のずれ (小さいほど良い): "
             f"sqrt(mse(進めた[-1], 着いた先))\n{STILL}\n{drift}",
             "uses": f"{AHEAD} 行先の状態 ({', '.join(ends)} と並べる): 進めた[-1]"
             " * 状態の幅 + 状態の中心"
@@ -810,8 +810,8 @@ P: モデル {policy} -> {AHEAD * count}
 動き: {AHEAD} 回, 始め 今, 次 動き + W(動き, P(動き{known})[:, :{count}])""",
             "terms": f"{world}\n実演のまね (P だけ): mse({chunk}, 先の操作)",
             "measures": f"続けて {AHEAD} 行動かしたときの実演とのずれ (小さいほ"
-            f"ど良い、最良 0): sqrt(mse(動き[-1], 着いた先))\n{STILL}\n{drift}"
-            "\n実演の操作との差 (小さいほど良い、最良 0): "
+            f"ど良い): sqrt(mse(動き[-1], 着いた先))\n{STILL}\n{drift}"
+            "\n実演の操作との差 (小さいほど良い): "
             f"sqrt(mse({chunk}, 先の操作))",
             "uses": f"{given}{move}[:, :{count}] * {back}\n次の {AHEAD} 行分の操"
             f"作: {chunk} * {back}"
