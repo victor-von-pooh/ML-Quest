@@ -213,7 +213,7 @@ def test_six_items_become_blocks(kinds, tmp_path) -> None:
 
 
 @pytest.mark.parametrize("kinds, message", [
-    (["表現学習", "異常検知"], "「異常検知」を解く部品がまだありません"),
+    (["表現学習", "異常検知"], "「異常検知」をほかの問題とつなぐ部品がまだ"),
     (["表現学習", "分類"], "「分類」をほかの問題とつなぐ部品がまだありません"),
     (["表現学習"], "続けて「クラスタリング」を足してください"),
     (["クラスタリング", "表現学習"], "並べる順を見直してください"),
@@ -410,7 +410,7 @@ def test_later_role_is_kept(tmp_path) -> None:
     assert "どちらかに合わせてください" in told(problem, "reduction.problems")
 
 
-@pytest.mark.parametrize("kind", ["異常検知", "因果推論"])
+@pytest.mark.parametrize("kind", ["物体検出", "因果推論"])
 def test_written_role_goes_with_words(kind, tmp_path) -> None:
     """
     表のクラスタリングをほかの問題に書き直したら, 6 項目から入れた役割が残らないこと

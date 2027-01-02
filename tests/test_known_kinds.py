@@ -1,0 +1,403 @@
+"""
+何の問題かの名前だけから, 学習のコードを書き出せる所まで答えが決まることを確か
+めるテスト
+"""
+import copy
+from pathlib import Path
+from typing import Callable, Optional
+
+import pandas as pd
+import pytest
+
+from ml_quest import (
+    answer, attach_data, check, example_problem, get_value, make_project,
+    new_problem, reduction_of, skeleton_type, with_reduction
+)
+from ml_quest.known_kinds import KIND_ANSWERS, KIND_DEFAULTS, known_kind
+from ml_quest.questions import PART
+
+from test_anomaly_skeleton import anomaly_problem
+from test_generate_skeleton import generate_problem
+from test_items_skeleton import kind_problem
+from test_metric_recorded import (
+    array_problem, denoise_problem, segments_problem, speech_problem
+)
+from test_policy_skeleton import policy_problem
+from test_rank_skeleton import rank_problem
+from test_reduction_values import errors, reduced
+from test_table_skeleton import table_problem
+
+# 何の問題かの名前ごとの, 問いに答えて作った問題と, 名前からは決まらずに残る問い
+KINDS: dict[str, tuple[Callable[[], dict], tuple[str, ...]]] = {
+    "領域分割": (lambda: kind_problem("mask"), ()),
+    "点群の生成": (lambda: kind_problem("point_cloud"), ()),
+    "文の生成": (speech_problem, ("target.column",)),
+    "音声の区間検出": (segments_problem, ("target.column",)),
+    "音声の変換": (denoise_problem, ("target.column",)),
+    "数値の配列の予測": (array_problem, ()),
+    "異常検知": (anomaly_problem, ("anomaly.columns", "anomaly.capacity")),
+    "画像の生成": (generate_problem, ()),
+    "合成データの生成": (table_problem, ()),
+    "推薦": (rank_problem, ("rank.user", "rank.item", "rank.time", "rank.k")),
+    "強化学習": (policy_problem, (
+        "policy.action_limits", "policy.stop", "policy.fallback",
+        "policy.approver")),
+}
+
+
+def named_problem(kind: str, original: dict) -> dict:
+    """
+    元の問題のデータだけを入れ, 何の問題かを 6 項目に書いた問題を作る関数
+
+    Parameters
+    ----------
+    kind: str
+        何の問題かの名前
+    original: dict
+        問いに答えて作った問題
+
+    Returns
+    ----------
+    problem: dict
+        問題の設定
+    """
+    problem = new_problem("例")
+    for key in ("data", "information"):
+        if key in original:
+            problem[key] = copy.deepcopy(original[key])
+    problem = with_reduction(problem, reduced([kind]))
+
+    return problem
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_name_is_enough_to_write_project(kind: str, tmp_path: Path) -> None:
+    """
+    何の問題かを書けば, 名前から決まらない問いだけが残り, それに答えると, 問いに全て
+    答えた問題と同じ型の学習のコードを書き出せることを確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        何の問題かの名前
+    tmp_path: Path
+        書き出すフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    build, left = KINDS[kind]
+    original = build()
+    problem = named_problem(kind, original)
+    assert errors(problem) == [f"{PART}.{key}" for key in left]
+    for key in left:
+        problem = answer(problem, f"{PART}.{key}",
+                         get_value(original, f"{PART}.{key}"))
+    assert errors(problem) == []
+    assert skeleton_type(problem) == skeleton_type(original)
+    make_project(problem, tmp_path / "project")
+    script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
+    compile(script, "train.py", "exec")
+    assert "(None)" not in script
+
+
+def test_every_kind_is_tried() -> None:
+    """
+    名前を読める問題の全てに, 書き出しの確認と, 答えが無いときに入れる値があることを
+    確かめる関数 (分類, 回帰, 時系列予測は test_reduction_values.py で確かめる)
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    assert set(KINDS) | {"分類", "回帰", "時系列予測"} == set(KIND_ANSWERS)
+    assert set(KIND_DEFAULTS) == set(KIND_ANSWERS)
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("セマンティック セグメンテーション", "領域分割"), ("肺の領域分割", "領域分割"),
+    ("音声認識", "文の生成"), ("翻訳", "文の生成"),
+    ("音声のノイズ除去", "音声の変換"), ("X 線画像の領域分割", "領域分割"),
+    ("動画の推薦", "推薦"), ("画像からの文の生成", "文の生成"),
+    ("発話区間の検出", "音声の区間検出"), ("設備の異常検知", "異常検知"),
+    ("部屋の画像の生成", "画像の生成"), ("温度の数値の配列の予測", "数値の配列の予測"),
+    # 受け取るデータが違う, 別の問題
+    ("点群の領域分割", None), ("画像の異常検知", None), ("時系列の異常検知", None),
+    ("動画の生成", None), ("物体検出", None), ("３Ｄ の点群の生成", None),
+    ("X 線画像の異常検知", None), ("監視カメラの異常検知", None),
+    ("センサの時系列データの異常検知", None), ("LiDAR の領域分割", None),
+    ("文章からの画像の生成", None), ("言語モデルの強化学習", None),
+    ("文の異常検知", None), ("動画からの文の生成", None),
+    # どのデータのことかが決まらない言い方
+    ("ノイズ除去", None), ("セグメンテーション", None), ("区間検出", None),
+])
+def test_names_are_read_or_left(name: str, kind: Optional[str]) -> None:
+    """
+    よく使う言い方は読み, 似ていても受け取るデータが違う問題は読まないことを確かめ
+    る関数
+
+    Parameters
+    ----------
+    name: str
+        書いた名前
+    kind: Optional[str]
+        KIND_ANSWERS の名前 (読まないものは None)
+
+    Returns
+    ----------
+    None
+    """
+    assert known_kind(name) == kind
+
+
+@pytest.mark.parametrize("before", KIND_ANSWERS)
+def test_rewriting_leaves_no_old_answer(before: str) -> None:
+    """
+    何の問題かを書き直すと, 前の問題だけの答えが残らず, 初めから書いたときと同じ答え
+    になることを確かめる関数
+
+    Parameters
+    ----------
+    before: str
+        書き直す前の問題
+
+    Returns
+    ----------
+    None
+    """
+    first = with_reduction(new_problem("例"), reduced([before]))
+    for after in KIND_ANSWERS:
+        problem = with_reduction(first, reduced([after]))
+        fresh = with_reduction(new_problem("例"), reduced([after]))
+        assert errors(problem) == errors(fresh), after
+        assert reduction_of(problem) == reduction_of(fresh), after
+
+
+def test_assumed_answers_of_anomaly_are_told() -> None:
+    """
+    異常の記録が無いことと見分け方を, 仮に決めたこととして見せ, 記録があると答え直せ
+    ば出さないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problem = with_reduction(new_problem("例"), reduced(["異常検知"]))
+    texts = [entry["text"] for entry in reduction_of(problem)["assumed"]]
+    assert "どの行が異常かの記録は無いものとして学習する" in texts
+    assert "正常な行の特徴を学び、そこから外れた行を異常とみなす" in texts
+    problem = answer(problem, f"{PART}.target.source", "few")
+    texts = [entry["text"] for entry in reduction_of(problem)["assumed"]]
+    assert not any("記録は無い" in text for text in texts)
+
+
+@pytest.mark.parametrize("name, metric", [
+    ("翻訳", "loss"), ("文章の要約", "loss"), ("音声認識", "cer"),
+    ("文字起こし", "cer"), ("合成データの生成", "column_distance"),
+])
+def test_metric_fits_name(name: str, metric: str) -> None:
+    """
+    正しい文が 1 つに決まらない問題では, 文字の違いを数える指標を仮に選ばないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    name: str
+        書いた名前
+    metric: str
+        仮に選ぶ指標
+
+    Returns
+    ----------
+    None
+    """
+    problem = with_reduction(new_problem("例"), reduced([name]))
+    assert get_value(problem, f"{PART}.evaluation.metric") == metric
+
+
+@pytest.mark.parametrize("kind, loader, message", [
+    ("異常検知", "image_folder", "表のデータからだけ作れます。入れたデータは画像です"),
+    ("領域分割", "csv", "入れたデータは表です"),
+    ("翻訳", None, "音声か文か画像のデータを入れてください"),
+])
+def test_data_of_other_kind_is_told(
+    kind: str, loader: Optional[str], message: str
+) -> None:
+    """
+    入れたデータの種類では学習のコードを作れない問題を, 黙って進めないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    kind: str
+        何の問題かの名前
+    loader: Optional[str]
+        データの読み込みの名前 (None ならデータを入れない)
+    message: str
+        伝える文の一部
+
+    Returns
+    ----------
+    None
+    """
+    problem = new_problem("例")
+    if loader is not None:
+        problem["data"] = {"source": "data", "loader": loader}
+    problem = with_reduction(problem, reduced([kind]))
+    found = [item["message"] for item in check(problem)
+             if item["id"] == "reduction.data"]
+    assert len(found) == 1 and message in found[0]
+
+
+@pytest.mark.parametrize("kind, name", [
+    ("異常検知", "教師あり異常検知"), ("異常検知", "時系列の異常検知"),
+    ("推薦", "商品推薦"), ("文の生成", "手書き文の生成"),
+])
+def test_answered_problem_takes_longer_name(kind: str, name: str) -> None:
+    """
+    問いに全て答えた問題には, 前に言葉の付いた名前を書いても, 食い違いと言わないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        KIND_ANSWERS の名前
+    name: str
+        書く名前
+
+    Returns
+    ----------
+    None
+    """
+    original = KINDS[kind][0]()
+    problem = with_reduction(original, reduced([name]))
+    assert errors(problem) == []
+    assert problem["ml"] == original["ml"]
+
+
+@pytest.mark.parametrize("first, then", [
+    ("異常検知", "監視カメラの異常検知"), ("画像の生成", "文章からの画像の生成"),
+    ("領域分割", "LiDAR の領域分割"),
+])
+def test_rewriting_to_other_data_is_told(first: str, then: str) -> None:
+    """
+    受け取るデータの違う問題に書き直したら, 前の問題のまま進めず, 作れないことを伝え
+    るのを確かめる関数
+
+    Parameters
+    ----------
+    first: str
+        初めに書く名前
+    then: str
+        書き直す名前
+
+    Returns
+    ----------
+    None
+    """
+    problem = with_reduction(new_problem("例"), reduced([first]))
+    problem = with_reduction(problem, reduced([then]))
+    assert "reduction.problems" in errors(problem)
+
+
+@pytest.mark.parametrize("values, stopped", [
+    (["cat", "dog"], False), ([1, 2], True),
+])
+def test_table_of_words_is_not_stopped(
+    values: list, stopped: bool, tmp_path: Path
+) -> None:
+    """
+    入力の文の列をこれから選ぶ表は, 短い言葉の列でも止めず, 数の列だけの表は止めること
+    を確かめる関数
+
+    Parameters
+    ----------
+    values: list
+        列の値
+    stopped: bool
+        止めるか
+    tmp_path: Path
+        表を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    table = pd.DataFrame({"source": values * 20, "result": values[::-1] * 20})
+    table.to_csv(tmp_path / "words.csv", index=False)
+    problem = attach_data(new_problem("例"), tmp_path / "words.csv")
+    problem = with_reduction(problem, reduced(["翻訳"]))
+    assert ("reduction.data" in errors(problem)) is stopped
+
+
+def test_own_part_is_not_stopped() -> None:
+    """
+    自分で組み立てる段は, データの種類で止めないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    own = answer(answer(new_problem("例"), "ml.use", True), f"{PART}.role",
+                 "compose")
+    own["data"] = {"source": "data", "loader": "image_folder"}
+    for kind in ("異常検知", "翻訳"):
+        assert "reduction.data" not in errors(
+            with_reduction(own, reduced([kind])))
+
+
+def test_metric_follows_new_name() -> None:
+    """
+    同じ問題の中で名前を書き直すと, 仮に選んだ指標も替わり, 使う人が選んだほかの指標
+    は替わらないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    key = f"{PART}.evaluation.metric"
+    problem = with_reduction(new_problem("例"), reduced(["音声認識"]))
+    problem = with_reduction(problem, reduced(["翻訳"]))
+    assert get_value(problem, key) == "loss"
+    problem = with_reduction(problem, reduced(["文字起こし"]))
+    assert get_value(problem, key) == "cer"
+    chosen = with_reduction(new_problem("例"), reduced(["回帰"]))
+    chosen = answer(chosen, key, "rmse")
+    assert get_value(with_reduction(chosen, reduced(["回帰"])), key) == "rmse"
+
+
+def test_old_target_is_not_learned() -> None:
+    """
+    正解の種類が違う問題に書き直すと, 前の正解の列が残らないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    problem = example_problem("総菜を作る量")
+    kept = with_reduction(problem, reduced(["回帰"]))
+    assert get_value(kept, f"{PART}.target.column") == "sales"
+    moved = with_reduction(problem, reduced(["領域分割"]))
+    assert get_value(moved, f"{PART}.target.column") is None

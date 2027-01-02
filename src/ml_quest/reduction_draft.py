@@ -11,6 +11,7 @@ from typing import Optional
 from ml_quest.handoff import (
     action_text, decision_text, inline_value, number_text
 )
+from ml_quest.known_kinds import CONTENT_WORDS
 from ml_quest.parts import is_chained, part_problem, parts_of
 from ml_quest.problem import (
     DECISION_NAMES, active_value, content_kind_of, get_value, upgrade_problem
@@ -18,8 +19,7 @@ from ml_quest.problem import (
 from ml_quest.questions import KINDS_WITHOUT_DECISION, PART
 from ml_quest.reduction import WITHOUT_LEARNING, filled_reduction
 from ml_quest.reduction_values import (
-    CONTENT_WORDS, OTHER_PROBLEM, answered_kind, assumed_entries,
-    reduction_of
+    OTHER_PROBLEM, answered_kind, assumed_entries, reduction_of
 )
 
 # 「上がる」「下がる」と言う数の名前の終わり
