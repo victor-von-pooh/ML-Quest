@@ -34,7 +34,7 @@ FRAMES = {
     },
     "group": {
         "label": "クラスタリング", "role": "group", "outputs": ("cluster",),
-        "kinds": (), "skeletons": ("group",), "condition": False,
+        "kinds": (), "skeletons": ("group", "blocks"), "condition": False,
     },
     "effect": {
         "label": "効果の見積もり", "role": "effect", "outputs": ("effect",),
@@ -383,6 +383,7 @@ BUNDLE_FORMS = {
     "table": (("table",), "表の 1 行"),
     "rank": (("ranking",), "ユーザー 1 人に、上位の件数のアイテム"),
     "group": (("cluster",), "グループの番号 1 つ"),
+    "blocks": (("cluster",), "グループの番号 1 つ"),
     "uplift": (("effect",), "行動ごとの差 1 つ"),
     "price": (("effect",), "値段の候補ごとの販売数"),
     "policy": (("action",), "観測 1 つに行動 1 つ (行動の数か次元の数)"),

@@ -49,6 +49,9 @@ EVALUATION_TITLES = {
     "test_iou": f"クラスごとの {METRIC_NAMES['iou']}",
     "test_chamfer": METRIC_NAMES["chamfer"],
     "test_loss": "ノイズの予測の loss",
+    "group_counts": "グループの数ごとの安定性",
+    "group_sets": "挙げた 2 組が離れているか",
+    "group_examples": "グループの代表",
 }
 
 # 比べる相手との差の表の列の終わりと, 指標の名前に添える言葉
@@ -108,6 +111,28 @@ EVALUATION_COLUMN_NAMES = {
         "rows": "行の数",
         "share": "割合",
         "stability": "安定性",
+    },
+    "group_counts": {
+        "count": "グループの数",
+        "stability": "分け直したときの一致",
+        "silhouette": METRIC_NAMES["silhouette"],
+    },
+    "group_sets": {
+        "set": "組",
+        "rows": "件数",
+        "units": "一緒に作られた物の数",
+        "same": "近い件が同じ組の割合",
+        "chance": "組を混ぜたときの割合",
+        "high": "組を混ぜたときの上限",
+        "wanted": "離れているとみなす割合",
+        "group": "最も多いグループ",
+        "verdict": "判定",
+    },
+    "group_examples": {
+        "group": "グループ",
+        "rank": "真ん中に近い順",
+        "item": "件",
+        "distance": "真ん中からの距離",
     },
     "trivial": {
         "rows": "比べた行の数",

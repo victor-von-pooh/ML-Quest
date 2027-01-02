@@ -9,7 +9,7 @@ import pytest
 
 from ml_quest import (
     answer, answer_version, attach_data, check, describe, get_value, handoff,
-    is_ready, make_project, new_problem, questions, reduction_of, stage_needs,
+    is_ready, new_problem, questions, reduction_of, stage_needs,
     with_reduction
 )
 from ml_quest.block_sets import apart_sentences, is_apart, named_values
@@ -210,24 +210,6 @@ def test_six_items_become_blocks(kinds, tmp_path) -> None:
         assert any(part in text for text in texts), part
     saved = with_reduction(problem, reduction_of(problem))
     assert "assumed" not in saved["reduction"]
-
-
-def test_code_is_not_written_yet(tmp_path) -> None:
-    """
-    部品がつながっても, 学習のコードはまだ書き出さないことを確かめる関数
-
-    Parameters
-    ----------
-    tmp_path: Path
-        データを作るフォルダ
-
-    Returns
-    ----------
-    None
-    """
-    with pytest.raises(ValueError, match="部品はそろっていますが"):
-        make_project(songs(tmp_path / "songs"), tmp_path / "project")
-    assert not (tmp_path / "project").exists()
 
 
 @pytest.mark.parametrize("kinds, message", [

@@ -17,6 +17,10 @@ from ml_quest.apply import decision_threshold
 from ml_quest.base_model import (
     LAYER_NODE, example_params, layer_text, used_base
 )
+from ml_quest.block_skeleton import (
+    BLOCK_LIBRARIES, BLOCK_STEPS, block_config, block_name, block_readme,
+    block_script
+)
 from ml_quest.blocks import uses_blocks
 from ml_quest.baseline_skeleton import (
     EVALUATION_PREFIX, align_code, baseline_code, baseline_note,
@@ -85,7 +89,7 @@ from ml_quest.price_skeleton import (
     price_script
 )
 from ml_quest.parts import (
-    REDUCTION_KEY, chained_key, is_chained, part_index, part_name,
+    chained_key, is_chained, part_index, part_name,
     part_problem, require_single
 )
 from ml_quest.problem import (
@@ -6909,7 +6913,8 @@ def experiment_name(problem: dict, name: Optional[str]) -> str:
     # ファイルの組の既定は正解の種類と役割
     target = active_value(problem, f"{PART}.target.column")
     task = active_value(problem, f"{PART}.task")
-    default = ("compose" if is_composed(problem)
+    default = (block_name(problem) if uses_blocks(problem)
+               else "compose" if is_composed(problem)
                else f"{target}_{task}" if is_column_part(problem)
                else policy_name(problem) if is_policy_part(problem)
                else rank_name(problem) if is_rank_part(problem)
@@ -7578,10 +7583,6 @@ def project_finding(
     return item
 
 
-# 部品をつないで解く問題を書き出そうとしたときの文
-BLOCKS_MESSAGE = ("この問題を解く部品はそろっていますが、部品をつないだ学習のコードは"
-                  "まだ書き出せません。")
-
 # 合うテンプレートが無い問題を書き出そうとしたときの文
 OWN_MESSAGE = (
     "合うテンプレートが無いので、学習のコードは書き出しません。書いた課題の形は要約"
@@ -7674,10 +7675,9 @@ def type_reason(problem: dict) -> Optional[tuple[str, str]]:
         reason = (f"{PART}.role", OWN_MESSAGE)
         return reason
 
-    # 部品はつながるが, 学習のコードはまだ書き出せない
+    # 部品で組む問題は, つながらない理由を確認 (check) で先に伝えるので対象外
     if uses_blocks(problem):
-        reason = (f"{REDUCTION_KEY}.problems", BLOCKS_MESSAGE)
-        return reason
+        return None
 
     # 式で組み立てる問題は書いた式と, グラフの枚数で決まる
     if is_composed(problem):
@@ -8706,8 +8706,8 @@ def skeleton_kind(problem: dict) -> Optional[str]:
 # 書き出す骨組みの型 (画面が書き出す対話の説明を出し分ける名前. 判定の順).
 # assembly は部品の組で組み立てる型で, 組の中身は受け渡しの assembly で読む
 SKELETON_TYPES = (
-    "compose", "policy", "rank", "group", "anomaly", "uplift", "price",
-    "demand", "table", "generate", "items", "assembly", "column",
+    "blocks", "compose", "policy", "rank", "group", "anomaly", "uplift",
+    "price", "demand", "table", "generate", "items", "assembly", "column",
 )
 
 
@@ -8770,6 +8770,7 @@ def skeleton_type(
         return None
     kind = active_value(upgraded, f"{PART}.target.kind")
     checks = (
+        ("blocks", uses_blocks(upgraded)),
         ("compose", is_composed(upgraded)),
         ("policy", is_policy_part(upgraded)),
         ("rank", is_rank_part(upgraded)),
@@ -8808,21 +8809,22 @@ def next_steps(
     ----------
     steps: Optional[list[dict]]
         手順ごとの stage (後ろの段階. stage_needs のキー), text (画面の文),
-        optional (しなくても次に進めるか). 今は書いた式から組み立てる問題だけ
-        で, ほかの問題と, 直す所が残る式では None (手順が無いのでなく, まだ返
-        せない)
+        optional (しなくても次に進めるか). 今は部品で組む問題と, 書いた式から
+        組み立てる問題だけで, ほかの問題と, 直す所が残る式では None (手順が無い
+        のでなく, まだ返せない)
     """
     kind = skeleton_type(problem, part)
     upgraded = upgrade_problem(problem)
     if part is not None:
         upgraded = part_problem(upgraded, part)
-    if (
+    if kind != "blocks" and (
         kind != "compose" or read_composed(upgraded).faults
         or compose_reason(upgraded) is not None
     ):
         return None
     steps = [{**step, "text": step["text"].replace("`", "")}
-             for step in compose_steps(upgraded)]
+             for step in (BLOCK_STEPS if kind == "blocks"
+                          else compose_steps(upgraded))]
 
     return steps
 
@@ -8894,6 +8896,18 @@ def project_files(
         README.md, configs/default/train.yaml, train.py の中身 (方策は
         model.py と env.py も)
     """
+    # 部品をつないで組む問題
+    if uses_blocks(problem):
+        files = {
+            "README.md": block_readme(problem, stages),
+            "configs/default/train.yaml": block_config(
+                problem, stages, experiment_name(problem, name),
+                requires_text(BLOCK_LIBRARIES, stages)
+            ),
+            "train.py": block_script(problem, stages, literal),
+        }
+        return files
+
     # 書いた式から組み立てる問題
     if is_composed(problem):
         files = compose_files(
@@ -9217,15 +9231,17 @@ def make_project(
         problem = {**problem, "origin": origin_file(origin, path)}
     if chosen is not None:
         problem = {**problem, "origin_part": chosen}
+
+    # 元の場所のまま読む部品の問題を除いた, コピーするデータ
     source = data_location(problem)
     data_file = (Path("data") / Path(source).name
                  if isinstance(source, str) and Path(source).exists()
-                 else None)
+                 and not uses_blocks(problem) else None)
     info = (dataset_info(source)
             if data_file is not None and skeleton_kind(problem) else None)
 
     # 表に場所を書いた画像も, 表と一緒にコピーする
-    images = image_files(problem)
+    images = None if uses_blocks(problem) else image_files(problem)
     pictures = [(Path("data") / name).as_posix()
                 for name in (images["files"] if images is not None else [])]
     folders = sorted({str(Path(name).parent) for name in pictures})

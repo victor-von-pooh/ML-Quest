@@ -8,7 +8,7 @@ from ml_quest import (
     BASED_COLUMN_MODEL_EXAMPLES, COLUMN_MODEL_EXAMPLES, SKELETON_TYPES,
     answer, check_model_contract, column_model_applies, column_model_example,
     example_problem, make_project, model_contract, model_example, new_problem,
-    skeleton_type
+    skeleton_type, with_reduction
 )
 from ml_quest.contract import ASSEMBLY_CONTRACTS
 from ml_quest.frames import (
@@ -36,10 +36,14 @@ ANSWERS = {
               f"{PART}.varied": "price"},
     "assembly": {f"{PART}.target.kind": "text", f"{PART}.output": "text"},
     "compose": {f"{PART}.role": "compose"},
+    "blocks": {},
 }
 
 # 入れたデータの読み込みの名前を書く型 (入力の種類で決まる型)
-LOADERS = {"assembly": "audio_folder"}
+LOADERS = {"assembly": "audio_folder", "blocks": "audio_folder"}
+
+# 何の問題かを 6 項目に書く型 (部品で組む型) の, 問題の名前の並び
+WRITTEN = {"blocks": ["表現学習", "クラスタリング"]}
 
 # 骨組みの型ごとの, 約束の入力と出力の名前 (None は約束無し)
 NAMES = {
@@ -56,6 +60,7 @@ NAMES = {
     "policy": ([None], [None]),
     "assembly": ([None, "decoder_input_ids"], [None, "lengths"]),
     "compose": None,
+    "blocks": None,
 }
 
 # 約束に合う定義 (骨組みの型ごと. 入力の最後の大きさは WIDTHS)
@@ -105,6 +110,10 @@ def problem_of(kind: str, extra: Optional[dict] = None) -> dict:
     """
     # 見本への答えの書き込み
     problem = example_problem("総菜を作る量")
+    if kind in WRITTEN:
+        problem = with_reduction(problem, {
+            "problems": [{"kind": name} for name in WRITTEN[kind]]
+        })
     for key, value in {**ANSWERS[kind], **(extra or {})}.items():
         problem = answer(problem, key, value)
     if kind in LOADERS:
