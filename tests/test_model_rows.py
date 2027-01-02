@@ -367,3 +367,41 @@ def test_crossed_trainings(tmp_path: Path) -> None:
     assert 16 in sizes and 32 not in sizes
     [kept] = (project / "outputs").rglob("models/u.yaml")
     assert widths(kept) == {16}
+
+
+def test_told_rule(tmp_path: Path) -> None:
+    """
+    config の説明が, 自分で組み立てるモデルと学習済みのモデルで, 定義を書き直す決
+    まりを書き分けることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+
+    Returns
+    ----------
+    None
+    """
+    tuned = {
+        **FREE, "names": "qa: 文 question に続けて answer\n"
+        "policy: 学習済みのモデル Qwen/Qwen2.5-0.5B-Instruct, LoRA 8",
+        "terms": "続き: ce(policy(qa, qa_mask), qa_labels)"
+    }
+    problem = composed_problem(tuned)
+    for key, value in (
+        ("data.source", "/data/values.csv"), ("data.loader", "csv"),
+        ("information.columns", ["question", "answer"])
+    ):
+        set_value(problem, key, value)
+    told = []
+    for name, found in (("own", composed_problem(FREE)), ("tuned", problem)):
+        make_project(found, tmp_path / name, accept_errors=True)
+        told.append((
+            tmp_path / name / "configs" / "default" / "train.yaml"
+        ).read_text(encoding="utf-8"))
+    words = ("ここを変えると, 次の学習で定義を書き直す",
+             "ここを変えても定義を書き直さない")
+    assert [[word in text for word in words] for text in told] == [
+        [True, False], [False, True]
+    ]

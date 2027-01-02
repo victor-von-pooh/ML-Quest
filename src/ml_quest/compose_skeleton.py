@@ -2438,18 +2438,24 @@ def compose_text(
     tuned = tunes_public(reading)
     limit = limited_batch(problem, reading)
     size = limit.count if limit else usual_batch(problem, reading)
-    networks = "" if not rows else (
-        "\n# モデルごとの, 受け取るものと出すものの形. 学習するときに, この形から"
-        "定義を書く\n# (場所は spec). ここを変えると, 次の学習で定義を書き直す. 手"
-        "で直した定義は残すので,\n# 書き直すなら消す\n" + (
-            "# 学習済みのモデルは pretrained に書いた名前の重みを読む\n"
-            if ready else ""
-        ) + (PUBLIC_NOTE if public else "") + (FED_NOTE if any(
-            "formula" in port for row in rows.values()
-            for part in ("inputs", "outputs")
-            for port in row.get(part, {}).values()
-        ) else "") + compose_yaml("networks", rows)
-    )
+    own = any("inputs" in row for row in rows.values())
+    networks = "" if not rows else "\n" + (
+        "# モデルごとの, 受け取るものと出すものの形. 学習するときに, この形から定義"
+        "を書く\n# (場所は spec). ここを変えると, 次の学習で定義を書き直す. 手で直"
+        "した定義は残すので,\n# 書き直すなら消す\n" if own else
+        "# モデルごとの行. spec の場所に定義が無ければ, 学習するときにこの行から書"
+        "く\n"
+    ) + (
+        "# 学習済みのモデルは pretrained に書いた名前の重みを読む\n"
+        if ready else ""
+    ) + (PUBLIC_NOTE if public else "") + (
+        "# pretrained のあるモデルは, ここを変えても定義を書き直さない. 変えるとき"
+        "は, ここを\n# 直してから定義を消す\n" if ready or public else ""
+    ) + (FED_NOTE if any(
+        "formula" in port for row in rows.values()
+        for part in ("inputs", "outputs")
+        for port in row.get(part, {}).values()
+    ) else "") + compose_yaml("networks", rows)
     marks = part_settings(data_traits(problem), names) if (
         is_single_graph(problem)
     ) else []
