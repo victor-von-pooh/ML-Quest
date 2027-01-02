@@ -1,4 +1,3 @@
-import functools
 import os
 from typing import Iterator, Optional
 
@@ -60,17 +59,39 @@ def required_features(problem: dict) -> list[str]:
         "mujoco": value(problem, f"{PART}.simulator") == "mujoco",
         "ros2": value(problem, f"{PART}.ros2") is True,
         "cuda": value(problem, "ml.gpu") is True,
-        "audio": content_kind_of(problem) == "audio" and holds_packed_sounds(
-            data_location(problem), get_value(problem, "data.modified")
-        ),
+        "audio": uses_sounds(problem) and holds_packed_sounds(
+            data_location(problem)),
     }
     names = [item["value"] for item in FEATURES if needed[item["value"]]]
 
     return names
 
 
-@functools.lru_cache(maxsize=32)
-def holds_packed_sounds(location: Optional[str], modified: object) -> bool:
+def uses_sounds(problem: dict) -> bool:
+    """
+    学習に音声を使うかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    sounds: bool
+        1 件の中身が音声か, 画像などと組にした音声があるか
+    """
+    traits = get_value(problem, "data.shapes")
+    sounds = content_kind_of(problem) == "audio" or (
+        isinstance(traits, dict) and any(
+            isinstance(trait, dict) and trait.get("kind") == "audio"
+            for trait in traits.values())
+    )
+
+    return sounds
+
+
+def holds_packed_sounds(location: Optional[str]) -> bool:
     """
     データに, 追加のライブラリを使って読む音声があるかを返す関数
 
@@ -78,8 +99,6 @@ def holds_packed_sounds(location: Optional[str], modified: object) -> bool:
     ----------
     location: Optional[str]
         データの場所 (入れていなければ None)
-    modified: object
-        データを読んだときの更新の時刻 (替わったら調べ直すための印)
 
     Returns
     ----------

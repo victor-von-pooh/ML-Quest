@@ -336,6 +336,33 @@ def test_packed_sounds_need_reader(
     problem["data"]["loader"] = "image_folder"
     assert required_features(problem) == []
 
+    # 画像と組にした音声
+    problem["data"]["shapes"] = {"sound": {"kind": "audio", "shape": [1, 80]}}
+    assert required_features(problem) == needed
+
+
+def test_added_sound_is_found(tmp_path: Path) -> None:
+    """
+    下の階層のフォルダに後から足した WAVE でない音声も, 見落とさないことを確かめる
+    関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        音声を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    (tmp_path / "low").mkdir()
+    (tmp_path / "low" / "a.wav").touch()
+    problem = answer(new_problem("試し"), "ml.use", True)
+    problem["data"] = {"source": str(tmp_path), "loader": "audio_folder"}
+    assert required_features(problem) == []
+    (tmp_path / "low" / "b.m4a").touch()
+    assert required_features(problem) == ["audio"]
+
 
 def test_required_features() -> None:
     """
