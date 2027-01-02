@@ -321,7 +321,6 @@ def test_changing_problem_replaces_answers(start, between) -> None:
 @pytest.mark.parametrize("name, kinds, right", [
     ("解約の引き止め", ["解約する人の分類"], "分類"),
     ("解約の引き止め", ["表現学習"], "分類"),
-    ("解約の引き止め", ["分類", "回帰"], "分類"),
     ("解約の引き止め", [WITHOUT_LEARNING], "分類"),
     ("総菜を作る量", ["需要予測"], "時系列予測"),
     ("クーポンを配る相手 (効果の見積もり)", ["因果効果の推定"],
@@ -337,7 +336,7 @@ def test_unread_name_erases_nothing(name, kinds, right) -> None:
     name: str
         例題の名前
     kinds: list[str]
-        読めない名前か, 答えと違う名前の並び
+        読めない名前か, 機械学習を使わないこと
     right: str
         答えと合う名前
 
@@ -360,31 +359,61 @@ def test_unread_name_erases_nothing(name, kinds, right) -> None:
     assert handoff(fixed) == handoff(original)
 
 
-@pytest.mark.parametrize("name, kind, output", [
-    ("総菜を作る量", "時系列予測", "distribution"),
-    ("解約の引き止め", "分類", "value"),
+@pytest.mark.parametrize("kinds, answers, message", [
+    (["分類", "回帰"], {}, "何の問題かは 2 つ (「分類 → 回帰」) ですが、前に答"
+     "えた内容は 1 つ (「分類」) です"),
+    (["分類"], {f"{PART}.task": "regression"}, "前に答えた内容は「回帰」のまま"
+     "です"),
+    (["分類"], {"ml.use": False}, "前に機械学習は使わないと答えています"),
 ])
-def test_output_of_same_problem_is_kept(name, kind, output) -> None:
+def test_mismatch_message_fits_case(kinds, answers, message) -> None:
     """
-    分布を出す時系列予測のように, 同じ問題で答えた出力の形を変えないことを確か
-    める関数
+    何の問題かと答えが食い違うときに, 何が合わないかを伝えることを確かめる関数
 
     Parameters
     ----------
-    name: str
-        例題の名前
-    kind: str
-        何の問題かの名前
-    output: str
-        出力の形
+    kinds: list[str]
+        何の問題かの名前の並び
+    answers: dict
+        6 項目を書いた後で答え直す値
+    message: str
+        伝える文の一部
 
     Returns
     ----------
     None
     """
-    original = answer(example_problem(name), f"{PART}.output", output)
-    problem = with_reduction(original, reduced([kind]))
+    problem = with_reduction(example_problem("解約の引き止め"), reduced(kinds))
+    for key, value in answers.items():
+        problem = answer(problem, key, value)
+    found = [item["message"] for item in check(problem)
+             if item["id"] == "reduction.problems"]
+    assert len(found) == 1 and message in found[0]
+
+
+def test_output_of_same_problem_is_kept() -> None:
+    """
+    分布を出す時系列予測のように, 同じ問題で選べる出力の形は変えず, 前の問題の
+    形が残ったときだけ直すことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    original = answer(example_problem("総菜を作る量"), f"{PART}.output",
+                      "distribution")
+    problem = with_reduction(original, reduced(["時系列予測"]))
     assert problem["ml"]["parts"] == original["ml"]["parts"]
+
+    # 分類から, 種類だけを回帰に答え直した場合
+    problem = with_reduction(new_problem("例"), reduced(["分類"]))
+    problem = answer(problem, f"{PART}.task", "regression")
+    problem = with_reduction(problem, reduced(["回帰"]))
+    assert get_value(problem, f"{PART}.output") == "value"
 
 
 @pytest.mark.parametrize("role", ["own", "compose"])

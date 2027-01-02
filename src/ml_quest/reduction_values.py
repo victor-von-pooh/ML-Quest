@@ -31,6 +31,10 @@ KIND_ANSWERS: dict[str, dict[str, str]] = {
                    "target.kind": "column", "task": "forecasting"},
 }
 
+# 何の問題かごとの, 使う人が選んでよい出力の形
+KIND_OUTPUTS = {"分類": ("class",), "回帰": ("value", "distribution"),
+                "時系列予測": ("value", "distribution")}
+
 # 1 件の中身の種類から, 分類の名前の頭に付ける言葉
 CONTENT_WORDS = {"image": "画像", "text": "文章", "audio": "音声",
                  "pointcloud": "点群", "array": "数値の配列",
@@ -265,10 +269,12 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
             set_value(problem, f"{PART}.{key}", value)
         set_value(problem, f"{PART}.type", None)
         drop_unfit_metric(problem)
+    elif get_value(problem, f"{PART}.output") not in KIND_OUTPUTS[known]:
+        # 種類だけを答え直して, 前の問題の出力の形が残った場合
+        set_value(problem, f"{PART}.output", KIND_ANSWERS[known]["output"])
 
     # まだ答えの無い値
     defaults = {
-        f"{PART}.output": KIND_ANSWERS[known]["output"],
         **{f"{PART}.{key}": value for key, value in KIND_DEFAULTS.items()},
         f"{PART}.method": "scratch", "action.decision.type": "none",
         f"{PART}.evaluation.metric": ASSUMED_METRICS[known],
@@ -565,12 +571,19 @@ def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
                    "「画像の分類」「回帰」「時系列予測」のような問題です。")
     elif is_same_problem(problem, kinds):
         message = None
-    elif len(kinds) == len(current) and all(map(known_kind, kinds)):
-        message = (f"何の問題かは「{written}」ですが、前に答えた内容は「{now}」"
-                   "のままです。どちらかに合わせてください。")
     elif kinds == [WITHOUT_LEARNING]:
         message = (f"何の問題かは「{written}」ですが、前に機械学習を使うと答え"
                    "ています。どちらかに合わせてください。")
+    elif current == [WITHOUT_LEARNING]:
+        message = (f"何の問題かは「{written}」ですが、前に機械学習は使わないと"
+                   "答えています。どちらかに合わせてください。")
+    elif len(kinds) != len(current):
+        message = (f"何の問題かは {len(kinds)} つ (「{written}」) ですが、前に"
+                   f"答えた内容は {len(current)} つ (「{now}」) です。数を合わ"
+                   "せてください。")
+    elif all(map(known_kind, kinds)) or not all(current):
+        message = (f"何の問題かは「{written}」ですが、前に答えた内容は「{now}」"
+                   "のままです。どちらかに合わせてください。")
     else:
         message = (f"「{written}」の学習のコードはまだ作れません。前に答えた"
                    f"「{now}」でよければ、何の問題かも「{now}」と書いてくださ"
