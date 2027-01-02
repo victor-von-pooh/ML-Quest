@@ -18,7 +18,7 @@ PAPERS = {
     "data": {"text": "論文の表の題と要旨を使う"},
     "use": {"text": "毎週月曜の朝に、要旨まで読む論文を選ぶ"},
     "check": {"text": "見逃しが、キーワードの一致で選ぶより少ない"},
-    "assumed": [{"text": "モデルは loss で選ぶ", "item": "check"}],
+    "assumed": [{"text": "関係するかの基準は変わらない", "item": "check"}],
 }
 
 # 曲を系統に分ける課題の 6 項目 (問題が 2 つ並び, まだ聞いていない所がある)
@@ -48,6 +48,28 @@ def gap_items(reduction: dict) -> list[str]:
     return items
 
 
+def written_items(problem: dict) -> dict:
+    """
+    アプリが仮に決めたものを除いた 6 項目を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    written: dict
+        人が書いた項目だけの 6 項目
+    """
+    written = reduction_of(problem)
+    assumed = [entry for entry in written.pop("assumed", [])
+               if "key" not in entry]
+    written |= {"assumed": assumed} if assumed else {}
+
+    return written
+
+
 @pytest.mark.parametrize("value", [PAPERS, SONGS])
 def test_reduction_survives_saving(tmp_path, value) -> None:
     """
@@ -67,8 +89,8 @@ def test_reduction_survives_saving(tmp_path, value) -> None:
     problem = with_reduction(new_problem("例"), value)
     save_problem(problem, tmp_path)
     loaded = load_problem(tmp_path)
-    assert reduction_of(loaded) == value
-    assert list(reduction_of(loaded)) == list(value)
+    assert written_items(loaded) == value
+    assert list(written_items(loaded)) == list(value)
 
 
 def test_reduction_keeps_results_and_handoff() -> None:
@@ -84,7 +106,7 @@ def test_reduction_keeps_results_and_handoff() -> None:
     ----------
     None
     """
-    plain = example_problem("総菜を作る量")
+    plain = example_problem("解約の引き止め")
     before = copy.deepcopy(plain)
     problem = with_reduction(plain, PAPERS)
     assert plain == before
@@ -110,15 +132,15 @@ def test_reduction_stays_with_part() -> None:
     ----------
     None
     """
-    single = with_reduction(example_problem("総菜を作る量"), PAPERS)
+    single = with_reduction(example_problem("解約の引き止め"), PAPERS)
     merged = merge_part(single, 0, part_problem(single, 0))
-    assert reduction_of(merged) == PAPERS
+    assert written_items(merged) == PAPERS
     chained = add_part(single, "前の予測")
     assert len(chained["ml"]["parts"]) == 2
     for part in chained["ml"]["parts"]:
         stale = with_reduction(part_problem(chained, part["id"]), {})
         merged = merge_part(chained, part["id"], stale)
-        assert reduction_of(merged) == PAPERS
+        assert written_items(merged) == PAPERS
 
 
 def test_reduction_is_written_to_project(tmp_path) -> None:
@@ -137,7 +159,7 @@ def test_reduction_is_written_to_project(tmp_path) -> None:
     problem = with_reduction(example_problem("解約の引き止め"), PAPERS)
     make_project(problem, tmp_path / "project", accept_errors=True)
     copied = load_problem(tmp_path / "project" / "problem.yaml")
-    assert reduction_of(copied) == PAPERS
+    assert written_items(copied) == PAPERS
 
 
 def test_reduction_is_read_from_repository(tmp_path) -> None:
@@ -258,13 +280,13 @@ def test_wrong_shape_is_refused(value, word) -> None:
     """
     with pytest.raises(ValueError, match=word):
         with_reduction(new_problem("例"), value)
-    problem = {**example_problem("総菜を作る量"), "reduction": value}
+    problem = {**example_problem("解約の引き止め"), "reduction": value}
     with pytest.raises(ValueError, match=word):
         reduction_of(problem)
     found = [item for item in check(problem) if item["id"] == "reduction"]
     assert [item["level"] for item in found] == ["warning"]
     assert word in found[0]["message"]
-    assert handoff(problem) == handoff(example_problem("総菜を作る量"))
+    assert handoff(problem) == handoff(example_problem("解約の引き止め"))
 
 
 def test_items_are_six() -> None:

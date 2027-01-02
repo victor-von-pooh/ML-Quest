@@ -71,9 +71,9 @@ from ml_quest.questions import (
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED
 )
 from ml_quest.reduction import (
-    REDUCTION_ITEMS, WITHOUT_LEARNING, reduction_gaps, reduction_of,
-    with_reduction
+    REDUCTION_ITEMS, WITHOUT_LEARNING, reduction_gaps
 )
+from ml_quest.reduction_values import reduction_of, with_reduction
 from ml_quest.repository import (
     REPOSITORY_FOLDER, list_repository_problems, question_table,
     read_repository_problem
