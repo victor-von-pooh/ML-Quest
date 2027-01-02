@@ -57,6 +57,7 @@ from ml_quest.content_shapes import (
     counter_columns, mark_clocks, run_record, single_numbers
 )
 from ml_quest.demonstrations import demonstration_record
+from ml_quest.blocks import settle_blocks
 from ml_quest.folder_pairs import (
     PICTURE_LOADER, separate_text, unread_text, wave_text, with_pairs
 )
@@ -1646,6 +1647,7 @@ def attach_data(
     if GOAL_OPTION in given:
         set_value(updated, GOAL, read_goal(updated))
     settle_groups(updated, False)
+    settle_blocks(problem, updated)
 
     return updated
 

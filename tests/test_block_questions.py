@@ -3,11 +3,14 @@ from typing import Any
 
 import pytest
 from ml_quest import (
-    answer, get_value, item_questions, new_problem, questions, reduction_of,
-    with_reduction
+    answer, check, get_value, item_questions, new_problem, questions,
+    reduction_of, with_reduction
 )
 from ml_quest.block_questions import SETTING_QUESTIONS
-from ml_quest.blocks import BLOCKS, planned_blocks
+from ml_quest.blocks import (
+    BLOCKS, BLOCKS_KEY, block_fault, planned_blocks, settle_blocks
+)
+from ml_quest.known_kinds import KIND_ANSWERS
 from ml_quest.questions import PART
 
 # 読み込みの名前ごとの, 仮に決めた設定を変える問い
@@ -115,9 +118,10 @@ def test_answer_changes_setting(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("key,value,message", [
     ("split_clusters.max_count", "2.5", "1 以上の整数を入れてください"),
-    ("split_clusters.max_count", "2", "少ないときの数"),
-    ("split_clusters.min_count", "1", "少ないときの数"),
+    ("split_clusters.max_count", "2", "下限以上"),
+    ("split_clusters.min_count", "1", "下限"),
     ("show_representatives.count", "0", "1 以上の整数を入れてください"),
+    ("public_features.model", "abc", "「持ち主/名前」の形"),
     # 写真に音声の長さは無い
     ("public_features.seconds", "10", "という問いはありません"),
     ("compare_sets.column", "店", "という問いはありません"),
@@ -241,3 +245,90 @@ def test_group_values_leave_with_problem(tmp_path: Path) -> None:
     assert get_value(problem, f"{PART}.target.source") == "column"
     assert get_value(problem, f"{PART}.evaluation.metric") == "mae"
     assert get_value(problem, f"{PART}.role") == "predict"
+
+
+@pytest.mark.parametrize("kind", KIND_ANSWERS)
+def test_group_values_return_with_problem(kind: str, tmp_path: Path) -> None:
+    """
+    表のクラスタリングを別の問題に書き直して戻しても, 別の問題の値が残らないかの
+    確認
+
+    Parameters
+    ----------
+    kind: str
+        途中で書いた問題の名前
+    tmp_path: Path
+        データの場所
+
+    Returns
+    ----------
+    None
+    """
+    problem = grouped(tmp_path, "csv")
+    problem["information"] = {"columns": ["spend", "visits"]}
+    problem = with_reduction(problem, problem["reduction"])
+    other = with_reduction(problem, {
+        **problem["reduction"], "problems": [{"kind": kind}]})
+    again = with_reduction(other, problem["reduction"])
+    assert item_questions(again) == item_questions(problem)
+    assert check(again) == check(problem)
+
+
+@pytest.mark.parametrize("loader,left", [
+    ("image_folder", {}),
+    # 同じ音声なら, モデルも長さもそのまま使える
+    ("audio_folder", {"public_features": {
+        "model": "someone/speech", "layer": 2, "seconds": 10}}),
+])
+def test_settings_follow_new_data(
+    loader: str, left: dict, tmp_path: Path
+) -> None:
+    """
+    データを入れ替えると, 新しいデータで使えない設定だけが消え, 部品がつながるかの
+    確認
+
+    Parameters
+    ----------
+    loader: str
+        入れ替えた後の読み込みの名前
+    left: dict
+        残る設定
+    tmp_path: Path
+        データの場所
+
+    Returns
+    ----------
+    None
+    """
+    before = grouped(tmp_path, "audio_folder")
+    for key, value in (("model", "someone/speech"), ("layer", 2),
+                       ("seconds", 10)):
+        before = answer(before, f"{BLOCKS_KEY}.public_features.{key}", value)
+    after = {**before, "data": {**before["data"], "loader": loader}}
+    settle_blocks(before, after)
+    assert after.get(BLOCKS_KEY, {}) == left
+    assert not block_fault(after)
+
+
+def test_missing_text_column_is_dropped(tmp_path: Path) -> None:
+    """
+    入れ替えた表に無い文の列を, 部品の設定から消すかの確認
+
+    Parameters
+    ----------
+    tmp_path: Path
+        データの場所
+
+    Returns
+    ----------
+    None
+    """
+    before = grouped(tmp_path, "csv")
+    before["information"] = {"columns": ["memo", "day"]}
+    before[BLOCKS_KEY] = {"read_items": {"text_column": "memo"}}
+    same = {**before, BLOCKS_KEY: {"read_items": {"text_column": "memo"}}}
+    settle_blocks(before, same)
+    assert same[BLOCKS_KEY] == {"read_items": {"text_column": "memo"}}
+    after = {**same, "information": {"columns": ["note", "day"]}}
+    settle_blocks(before, after)
+    assert not after.get(BLOCKS_KEY)

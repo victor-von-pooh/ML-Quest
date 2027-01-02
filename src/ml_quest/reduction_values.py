@@ -33,7 +33,7 @@ from ml_quest.problem import (
     PART_DRAFTED, active_value, applies, choice_fits, language_words,
     pair_names, paired_places, spoken_columns, table_columns, tuned_kind,
     drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
-    input_kind_of, is_answered, set_value
+    input_kind_of, is_answered, place_draft, set_value
 )
 from ml_quest.questions import (
     ASKING, BASE_MODEL, BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES,
@@ -466,20 +466,53 @@ def settle_groups(problem: dict, rewritten: bool) -> None:
     # 表かどうかが決まるのはデータを入れた後なので, attach_data も呼ぶ
     role = get_value(problem, f"{PART}.role")
     if not groups_rows(problem) or is_chained(problem) or (
-        role in (COMPOSE, OWN)
+        role == OWN or role == COMPOSE and (
+            not rewritten or not is_made(problem) or has_own_lines(problem))
         or role != "group" and is_answered(role) and not rewritten
     ):
         return
     if role != "group":
-        for key in (*KIND_KEYS, f"{PART}.type"):
-            set_value(problem, key, None)
+        leave_problem(problem)
         set_value(problem, f"{PART}.role", "group")
         set_value(problem, f"{PART}.output", "cluster")
         drop_unfit(problem, f"{PART}.method", METHODS)
-        drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
     for key, value in GROUP_DEFAULTS.items():
         if not is_answered(get_value(problem, f"{PART}.{key}")):
             set_value(problem, f"{PART}.{key}", value)
+
+
+def leave_problem(problem: dict) -> None:
+    """
+    表の行をグループに分ける問題に書き直すときに, 前の問題のための答えを消す関数
+
+    残すと, 正解の無い問題なのに, 正解の使い方や出すものの形を確認が挙げる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    # 前の問題を見分ける答え. 複数選ぶ答えは, ほかの値を残す
+    past = copy.deepcopy(problem)
+    before = get_value(problem, f"{PART}.{PART_DRAFTED}") if is_made(
+        problem) else answered_kind(problem)
+    release_arrays(problem)
+    for key, mark in KIND_MARKS.get(before or "", {}).items():
+        chosen = get_value(problem, f"{PART}.{key}")
+        left = [value for value in chosen or [] if value not in mark] if (
+            isinstance(mark, list)) else None
+        set_value(problem, f"{PART}.{key}", left or None)
+    for key in (*KIND_KEYS, f"{PART}.type", f"{PART}.{PART_DRAFTED}",
+                f"{PART}.unit", f"{PART}.target.source",
+                f"{PART}.evaluation.metric"):
+        set_value(problem, key, None)
+
+    # 前の問題のために入れた式
+    place_draft(problem, past if drafted_kind(past) else None)
 
 
 def release_groups(problem: dict) -> None:

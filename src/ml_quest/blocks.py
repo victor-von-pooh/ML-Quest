@@ -364,8 +364,8 @@ def settings_fault(value: Any) -> str:
             for key in ("column", "first", "second")]
     fault = ""
     if not 2 <= counts["min_count"] <= counts["max_count"]:
-        fault = ("グループの数は、少ないときの数 (min_count) を 2 以上、多いときの数 "
-                 "(max_count) を min_count 以上にしてください。")
+        fault = ("グループの数は、下限 (min_count) を 2 以上、上限 (max_count) を下限"
+                 "以上にしてください。")
     elif any(sets) and (not all(sets) or sets[1] == sets[2]):
         fault = ("比べる 2 組は、表の列 column と、その列の違う 2 つの値 first、"
                  "second をそろえて書いてください。")
@@ -444,6 +444,39 @@ def chained_blocks(kinds: list[str]) -> tuple[list[str], str]:
         "問題かに、続けて「クラスタリング」を足してください。")
 
     return [*names, *last], fault
+
+
+def settle_blocks(before: dict, problem: dict) -> None:
+    """
+    データを入れ替えたときに, 新しいデータでは使えない部品の設定を消す関数
+
+    残すと部品がつながらず, 設定を変える問いも出ないので, 画面から直せなくなる
+
+    Parameters
+    ----------
+    before: dict
+        データを入れる前の問題の設定
+    problem: dict
+        問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    settings = problem.get(BLOCKS_KEY)
+    if not settings or settings_fault(settings):
+        return
+    # 公開モデルと層は中身の種類ごとに違う
+    content, past = content_kind_of(problem), content_kind_of(before)
+    unfit = [("public_features", "seconds")] if content != "audio" else []
+    if content != past and past is not None:
+        unfit += [("public_features", "model"), ("public_features", "layer")]
+    column = (settings.get("read_items") or {}).get("text_column")
+    if column not in (get_value(problem, "information.columns") or []):
+        unfit.append(("read_items", "text_column"))
+    for name, key in unfit:
+        if (settings.get(name) or {}).get(key) is not None:
+            set_value(problem, f"{BLOCKS_KEY}.{name}.{key}", None)
 
 
 def block_fault(problem: dict) -> str:

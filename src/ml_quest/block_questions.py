@@ -12,9 +12,8 @@ from ml_quest.blocks import (
     BLOCKS, BLOCKS_KEY, RULE_TEXTS, SETTING_RULES, planned_blocks, rule_fits,
     settings_fault, block_fault, text_column_of, uses_blocks
 )
-from ml_quest.problem import (
-    clean_answer, content_kind_of, set_value
-)
+from ml_quest.compose_lines import READY_NAME
+from ml_quest.problem import clean_answer, content_kind_of, set_value
 
 # 部品と設定の名前から, 問いの題と説明. 比べる 2 組は, 確かめ方の文から決めるので問
 # いを持たない
@@ -29,11 +28,11 @@ SETTING_QUESTIONS = {
     ("public_features", "seconds"): (
         "音声は 1 件ごとに、真ん中の何秒を使いますか", ""),
     ("split_clusters", "min_count"): (
-        "グループの数は、少なくていくつですか",
-        "この数から、多いときの数までの中で決めます。"),
+        "グループの数の下限はいくつにしますか",
+        "下限から上限までの数を試して、1 つに決めます。"),
     ("split_clusters", "max_count"): (
-        "グループの数は、多くていくつですか",
-        "少ないときの数と同じにすると、グループの数を決められます。"),
+        "グループの数の上限はいくつにしますか",
+        "下限と同じ数にすると、グループの数がその数に決まります。"),
     ("compare_sets", "near"): (
         "1 件ごとに、近い何件を見ますか", "近い件が同じ組かどうかを数えます。"),
     ("compare_sets", "wanted"): (
@@ -42,6 +41,9 @@ SETTING_QUESTIONS = {
     ("show_representatives", "count"): (
         "グループごとに、代表を何件見せますか", ""),
 }
+
+# 公開モデルの名前の場所
+MODEL = f"{BLOCKS_KEY}.public_features.model"
 
 # 設定の決まりから, 欄の種類
 RULE_KINDS = {"text": "text", "count": "number", "positive": "number",
@@ -67,6 +69,7 @@ def block_questions(problem: dict) -> list[dict]:
         problem.get(BLOCKS_KEY)
     ) or block_fault(problem) or content_kind_of(problem) is None:
         return []
+    # 今使う設定を答えとして持つ問い
     settings = {block["name"]: block["settings"]
                 for block in planned_blocks(problem)}
     column = text_column_of(problem)
@@ -112,15 +115,22 @@ def block_answer(problem: dict, key: str, value: Any) -> dict:
     ValueError
         今の問題に無い問いか, 設定に使えない値の場合
     """
+    # 今の問題に出ている問いだけを受け付ける
     question = next((item for item in block_questions(problem)
                      if item["id"] == key), None)
     if question is None:
         raise ValueError(f"{key} という問いはありません。")
     cleaned = clean_answer(problem, question, value)
+    if key == MODEL and cleaned is not None and (
+        "," in cleaned or not READY_NAME.match(cleaned)
+    ):
+        raise ValueError(f"「{question['title']}」には、Hugging Face の「持ち主/名前」の形"
+                         "で書いてください。")
     rule = SETTING_RULES[key.split(".")[-1]]
     if cleaned is not None and not rule_fits(rule, cleaned):
         raise ValueError(f"「{question['title']}」には、{RULE_TEXTS[rule]}を入れて"
                          "ください。")
+    # ほかの設定と合わない値 (下限より小さい上限など) も断る
     updated = copy.deepcopy(problem)
     set_value(updated, key, cleaned)
     fault = settings_fault(updated.get(BLOCKS_KEY))
@@ -144,6 +154,7 @@ def block_key(key: str) -> str:
     place: str
         文の key. 秒数は特徴の取り出し方とは別の文に出るので, 設定の名前まで持つ
     """
+    # 秒数だけが, 部品の文とは別の文に出る
     place = key if key.endswith(".seconds") else key.rsplit(".", 1)[0]
 
     return place
@@ -163,6 +174,7 @@ def block_item(key: str) -> str:
     item: str
         項目の識別子
     """
+    # 秒数はデータの使い方なので, 部品の項目 (何の問題か) に置かない
     item = "data" if key.endswith(".seconds") else (
         BLOCKS[key.split(".")[1]]["item"])
 
