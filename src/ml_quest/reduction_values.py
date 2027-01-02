@@ -17,10 +17,10 @@ from ml_quest.blocks import (
 from ml_quest.compose_role import COMPOSE_KEYS
 from ml_quest.drafted_kinds import (
     draft_fault, drafted_problem, fits_form, has_own_lines, is_made,
-    settle_draft
+    keeps_apart, release_arrays, settle_draft
 )
 from ml_quest.known_kinds import (
-    BROADER_KINDS, DATA_FIRST, DATA_NAMES, DRAFTED_DATA, EXACT_KINDS,
+    ARRAYS, BROADER_KINDS, DATA_FIRST, DATA_NAMES, DRAFTED_DATA, EXACT_KINDS,
     KIND_ANSWERS, KIND_DEFAULTS, KIND_INPUTS, KIND_MARKS, NAME_METRICS,
     known_kind, table_name, takes_other_data
 )
@@ -243,6 +243,7 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
         is_made(problem))
     if is_free(problem, known):
         return
+    release_arrays(problem)
 
     # 違う問題を指す段の答え
     output = get_value(problem, f"{PART}.output")
@@ -425,6 +426,34 @@ def settle_groups(problem: dict, rewritten: bool) -> None:
     drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
 
 
+def settle_inputs(problem: dict) -> None:
+    """
+    データを読んだ後に, 数値の配列の予測を, 入力の種類の数に合う組み方にする関数
+
+    使う人が後から選んだ役割と集め方は変えない
+
+    Parameters
+    ----------
+    problem: dict
+        データを読んだ後の問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    written = problem.get(REDUCTION_KEY)
+    kinds = [] if not written or reduction_fault(written) else problem_kinds(
+        filled_reduction(written))
+    if [known_kind(kind) for kind in kinds] == [ARRAYS] and (
+        answered_kind(problem) == ARRAYS and not is_chained(problem)
+    ) and not keeps_apart(problem) and (
+        is_made(problem) or not get_value(problem, f"{PART}.{PART_DRAFTED}")
+    ):
+        past = copy.deepcopy(problem)
+        release_arrays(problem)
+        settle_draft(problem, past, ARRAYS)
+
+
 def drop_unfit(problem: dict, key: str, choices: list[dict]) -> None:
     """
     何の問題かを直した後で合わなくなった, 選択肢の答えを消す関数
@@ -500,6 +529,9 @@ def answered_kind(problem: dict) -> Optional[str]:
     kind = next((name for name in fitting if name in KIND_MARKS),
                 fitting[0] if fitting else None)
     role = answers["role"]
+    if role == COMPOSE:
+        # アプリが式を作った段だけは, 何の問題かが分かる
+        kind = drafted_problem(problem)
     if kind is not None or role in (COMPOSE, OWN):
         return kind
 
@@ -782,8 +814,10 @@ def data_fault(problem: dict, kinds: list[str]) -> Optional[str]:
     names = DATA_NAMES.get(known or "", "か".join(
         INPUT_NAMES[name] for name in able))
     message = None
-    drafted = [] if is_chained(problem) else [drafted_problem(problem)]
-    if known in DRAFTED_DATA and drafted == [known]:
+    drafted = None if is_chained(problem) else drafted_problem(problem)
+    if known is not None and drafted == known or known == ARRAYS and (
+        current_kinds(problem) == [known]
+    ) and get_value(problem, "data.reading.sets"):
         message = draft_fault(problem, known, kinds[0])
         return message
     if is_chained(problem) or get_value(

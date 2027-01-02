@@ -8,19 +8,29 @@
 
 from typing import Optional
 
+from ml_quest.array_sets import (
+    SINGLE_WAY, TABLE_WAY, has_many_inputs, is_goal_open
+)
 from ml_quest.compose_role import COMPOSE_KEYS
 from ml_quest.form import forecasts_field
-from ml_quest.known_kinds import DRAFTED_DATA, KIND_MARKS
+from ml_quest.known_kinds import (
+    ARRAY_MARKS, ARRAYS, DRAFTED_DATA, KIND_ANSWERS, KIND_MARKS
+)
 from ml_quest.problem import (
     PART_DRAFTED, applies, draft_kind, drafted_kind, fill_goals,
     fill_integers, form_answers, get_value, is_answered, place_draft,
     set_value, worded
 )
-from ml_quest.questions import BY_ID, COMPOSE, PART, POINT_GOALS, STACKED
+from ml_quest.questions import (
+    BY_ID, COMPOSE, PART, POINT_GOALS, SETS, SETS_TITLE, SOUGHT, STACKED
+)
+
+# アプリが「式で組み立てる」にすることのある問題
+MADE_KINDS = (*DRAFTED_DATA, ARRAYS)
 
 # 式を作る前に, 使う人の答えが要ることのある問い
 OPEN_KEYS = {"点群の領域分割": POINT_GOALS, "点ごとの値の予測": POINT_GOALS,
-             "場の時間変化の予測": STACKED}
+             "場の時間変化の予測": STACKED, ARRAYS: SOUGHT}
 
 
 def has_own_lines(problem: dict) -> bool:
@@ -53,7 +63,7 @@ def fits_form(problem: dict, kind: str) -> bool:
     problem: dict
         問題の設定
     kind: str
-        問題の名前 (DRAFTED_DATA のもの)
+        問題の名前 (DRAFTED_DATA のものか ARRAYS)
 
     Returns
     ----------
@@ -61,10 +71,11 @@ def fits_form(problem: dict, kind: str) -> bool:
         その問題の式が入る答えか
     """
     # 出すものの形は, ほかの形も選ぶと別の式になるので, 同じときだけ
-    answers, marks = form_answers(problem), KIND_MARKS[kind]
+    answers = form_answers(problem)
+    marks = ARRAY_MARKS if kind == ARRAYS else KIND_MARKS[kind]
     fits = answers["shapes"] == marks["shapes"] and all(
         set(mark) <= set(answers[axis] or []) for axis, mark in marks.items()
-    ) and ("field" not in marks["shapes"] or forecasts_field(answers))
+    ) and (kind != "場の時間変化の予測" or forecasts_field(answers))
 
     return fits
 
@@ -81,7 +92,7 @@ def drafted_problem(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        今の形の答えに合う, DRAFTED_DATA の名前 (使う人が自分で組み立てる段か, 式を書き
+        今の形の答えに合う, MADE_KINDS の名前 (使う人が自分で組み立てる段か, 式を書き
         直した段か, 合う問題が無ければ None)
     """
     # 形の答えを後から変えると, 別の問題の式に替わる
@@ -107,10 +118,78 @@ def is_made(problem: dict) -> bool:
     made: bool
         何の問題かの名前から役割を入れたか (使う人が自分で選んだ役割なら False)
     """
-    made = get_value(problem, f"{PART}.{PART_DRAFTED}") in DRAFTED_DATA and (
+    made = get_value(problem, f"{PART}.{PART_DRAFTED}") in MADE_KINDS and (
         get_value(problem, f"{PART}.role") == COMPOSE)
 
     return made
+
+
+def release_arrays(problem: dict) -> None:
+    """
+    式で組んでいる数値の配列の予測を, テンプレートで組む答えに戻す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える. 式で組んでいなければ変えない)
+
+    Returns
+    ----------
+    None
+    """
+    kind = get_value(problem, f"{PART}.{PART_DRAFTED}")
+    if is_made(problem) and kind == ARRAYS:
+        for key in (*ARRAY_MARKS, PART_DRAFTED):
+            set_value(problem, f"{PART}.{key}", None)
+        for key, value in KIND_ANSWERS[ARRAYS].items():
+            set_value(problem, f"{PART}.{key}", value)
+
+
+def compose_arrays(problem: dict) -> None:
+    """
+    数値の配列の予測で, 入力が 2 種類以上あれば, 全てを使う式で組む答えにする関数
+
+    テンプレートは入力の配列を 1 種類しか使わないので, そのまま書き出すと, 残りの
+    配列を使わないモデルになる
+
+    Parameters
+    ----------
+    problem: dict
+        テンプレートで組む答えの入った問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    role = get_value(problem, f"{PART}.role")
+    if role != "predict" or not has_many_inputs(problem):
+        return
+    for key in KIND_ANSWERS[ARRAYS]:
+        set_value(problem, f"{PART}.{key}", None)
+    for key, value in {**ARRAY_MARKS, "role": COMPOSE,
+                       PART_DRAFTED: ARRAYS}.items():
+        set_value(problem, f"{PART}.{key}", value)
+
+
+def keeps_apart(problem: dict) -> bool:
+    """
+    数値の配列の予測を式で組んだ後に, 使う人が配列を集めないと答えたかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    apart: bool
+        1 つのファイルを 1 件とするか, 初めの配列だけを読む答えか (入力と正解の組が無
+        くなるので, 式を作れない)
+    """
+    apart = drafted_problem(problem) == ARRAYS and get_value(
+        problem, SETS) in (SINGLE_WAY, TABLE_WAY)
+
+    return apart
 
 
 def settle_draft(problem: dict, before: dict, known: str) -> None:
@@ -130,9 +209,11 @@ def settle_draft(problem: dict, before: dict, known: str) -> None:
     ----------
     None
     """
-    made = known in DRAFTED_DATA
-    set_value(problem, f"{PART}.{PART_DRAFTED}", known if made else None)
-    if made:
+    set_value(problem, f"{PART}.{PART_DRAFTED}",
+              known if known in DRAFTED_DATA else None)
+    if known == ARRAYS:
+        compose_arrays(problem)
+    if drafted_problem(problem) is not None:
         fill_goals(problem, before)
         fill_integers(problem, before)
 
@@ -150,7 +231,7 @@ def draft_fault(problem: dict, kind: str, written: str) -> Optional[str]:
     problem: dict
         問題の設定
     kind: str
-        問題の名前 (DRAFTED_DATA のもの)
+        問題の名前 (DRAFTED_DATA のものか ARRAYS)
     written: str
         使う人が書いた名前
 
@@ -162,10 +243,17 @@ def draft_fault(problem: dict, kind: str, written: str) -> Optional[str]:
     # データと食い違う読み方のままかを調べるモジュールは, このモジュールを読む
     from ml_quest.reread import stale_reading
 
-    if has_own_lines(problem) or drafted_kind(problem):
-        return None
     asked = BY_ID[OPEN_KEYS[kind]]
-    data, title = DRAFTED_DATA[kind], worded(problem, asked)["title"]
+    title = worded(problem, asked)["title"]
+    data = DRAFTED_DATA.get(kind, "1 件ごとに数値の配列がそろったデータ")
+    if is_goal_open(problem) and kind == ARRAYS:
+        message = f"「{title}」に答えてください。"
+        return message
+    if keeps_apart(problem):
+        message = f"「{SETS_TITLE}」では、配列を集めて 1 件にする答えを選んでください。"
+        return message
+    if drafted_problem(problem) is None or drafted_kind(problem):
+        return None
     if not get_value(problem, "data.loader"):
         message = f"「{written}」の学習のコードを作るには、{data}を入れてください。"
     elif draft_kind(problem):

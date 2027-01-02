@@ -85,7 +85,7 @@ from ml_quest.questions import (
     FILE_ID_COLUMNS, GOAL, JOINED_COLUMNS, PART, SOUGHT_COLUMN, SPLIT_NAMES,
     TEXT_COLUMN, TOGETHER
 )
-from ml_quest.reduction_values import settle_groups
+from ml_quest.reduction_values import settle_groups, settle_inputs
 
 # まとめて分ける列の値の種類が, 確かめるのに少ないとみなす数 (ML-EDA は, これより
 # 少ないと, テスト用を作らないことがある)
@@ -2343,6 +2343,7 @@ def put_reading(
     # 前のデータに合わせて入れた式の例を, 今のデータの列に合わせる. 例を入れる
     # かは役割で決まるので, 役割を決め直した後に行う
     place_draft(updated, problem)
+    settle_inputs(updated)
 
     return updated
 
