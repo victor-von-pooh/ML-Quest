@@ -10,6 +10,13 @@ PART_SECTIONS = ("data", "information", "project")
 # 問題の設定の中の, テーマの問いと評価の写しの場所 (theme.py が読み書きする)
 THEME_KEY = "theme"
 
+# 帰着の 6 項目の場所 (reduction.py が読み書きする)
+REDUCTION_KEY = "reduction"
+
+# 2 つ以上の段がある問題で, 取り出した段の値で上書きしない場所 (ml は中の
+# 項目ごとに戻す)
+WHOLE_KEYS = ("ml", THEME_KEY, REDUCTION_KEY)
+
 # 最後の段でない段の取り出しで除く, 最終の答えだけに要る項目
 FINAL_ONLY = ("current", "basis")
 
@@ -308,12 +315,12 @@ def merge_part(
     # 課題に 1 つの答えは最後の段からだけ (最終の答えの段の名前は元のまま)
     if is_final(problem, index):
         for key, value in projected.items():
-            if key in PART_SECTIONS or key in ("ml", THEME_KEY):
+            if key in PART_SECTIONS or key in WHOLE_KEYS:
                 continue
             merged[key] = copy.deepcopy(value)
         for key in [key for key in merged if key not in projected
                     and key not in PART_SECTIONS
-                    and key not in ("ml", THEME_KEY)]:
+                    and key not in WHOLE_KEYS]:
             merged.pop(key)
         for key, value in projected.get("ml", {}).items():
             if key != "parts":

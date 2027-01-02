@@ -56,6 +56,7 @@ from ml_quest.questions import (
     TERMS_PARTICLES, TEXT_COLUMN, TOGETHER, TOLERANCE, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
+from ml_quest.reduction import REDUCTION_KEY, reduction_fault
 from ml_quest.support import COMPOSE_STEP, unlearned_answers
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
@@ -253,8 +254,8 @@ UNUSED_KEYS = ("unknown", "forbidden")
 # ml.parts は段の並びで, 段の中は PART_KNOWN_KEYS で見る
 RECORD_KEYS = (
     "format_version", "name", "created_at", "updated_at", "origin",
-    "origin_part", "theme", "base", "data", "project", "action.part",
-    "ml.parts"
+    "origin_part", "theme", "reduction", "base", "data", "project",
+    "action.part", "ml.parts"
 )
 
 # 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後でない
@@ -2254,12 +2255,19 @@ def check_keys(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (warning). 知らない項目, 選択肢に無い値, 知らない段の型の順
+        確認 (warning). 知らない項目, 選択肢に無い値, 知らない段の型,
+        帰着の 6 項目の形の間違いの順
     """
     # 知らない項目, 選択肢に無い値, 段の型
     found = unknown_keys(problem, "", KNOWN_KEYS, "")
     found += unknown_choices(problem)
     found += unknown_types(problem)
+
+    # 帰着の 6 項目の形 (人が読む文なので, 書き間違えても書き出しは止めない)
+    written = problem.get(REDUCTION_KEY)
+    fault = "" if written is None else reduction_fault(written)
+    if fault:
+        found.append(finding("warning", REDUCTION_KEY, fault))
 
     return found
 
