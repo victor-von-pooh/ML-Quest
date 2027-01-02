@@ -12,7 +12,9 @@ from ml_quest.compose_beside_drafts import (
 )
 from ml_quest.compose_cloud_drafts import CLOUD_KIND, Clouds, cloud_draft
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs, field_draft
-from ml_quest.compose_language_drafts import draft_of, drafted_kind
+from ml_quest.compose_language_drafts import (
+    Words, draft_of, drafted_kind
+)
 from ml_quest.compose_motion_drafts import (
     Columns, Pictures, motion_drafts
 )
@@ -27,7 +29,7 @@ def example_of(
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
     beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
-    values: Optional[Values] = None
+    values: Optional[Values] = None, words: Optional[Words] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -53,6 +55,8 @@ def example_of(
         写真と, 組にした点群の名前
     values: Optional[Values] = None
         点群と, 点ごとの値の名前と形
+    words: Optional[Words] = None
+        言語モデルに渡す文の列と, モデルの名前
 
     Returns
     ----------
@@ -72,7 +76,8 @@ def example_of(
     if kind == VALUES_KIND and values is not None:
         return values_draft(values)
     drafts = motion_drafts(columns)
-    example = dict(drafts[kind]) if kind in drafts else draft_of(kind, talks)
+    example = dict(drafts[kind]) if kind in drafts else draft_of(
+        kind, talks, words)
 
     return example
 
@@ -83,7 +88,7 @@ def placed_kind(
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
     beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
-    values: Optional[Values] = None
+    values: Optional[Values] = None, words: Optional[Words] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -107,6 +112,8 @@ def placed_kind(
         写真と, 組にした点群の名前
     values: Optional[Values] = None
         点群と, 点ごとの値の名前と形
+    words: Optional[Words] = None
+        言語モデルに渡す文の列と, モデルの名前
 
     Returns
     ----------
@@ -129,6 +136,6 @@ def placed_kind(
     if kind is None:
         # 言語モデルの調整の例には, 調べたい値の欄が無い
         kind = drafted_kind({name: text for name, text in written.items()
-                             if name != "uses"}, talks)
+                             if name != "uses"}, talks, words)
 
     return kind

@@ -3,11 +3,13 @@ from typing import Any
 from ml_quest.compose_samples import (
     MEASURE_SAMPLES, NAME_SAMPLES, TERM_SAMPLES, USE_SAMPLES
 )
+from ml_quest.compose_language_drafts import LARGE_MODEL, SMALL_MODEL
 from ml_quest.form import (
     ARRIVALS, BUILDS, CHECKS, CLUES, COLUMN_MATERIALS, COMPOSE, FREE_ROLES,
     GIVES, HELD, KEEPS, MATERIALS, OWN, SHAPES, TRAITS, TRUTHS, UPKEEPS
 )
 from ml_quest.frames import ASSEMBLY_PAIRS
+from ml_quest.known_kinds import LANGUAGE_NAMES
 from ml_quest.names import (
     COORDINATE_FRAME_NAMES, DECISION_FIELD_NAMES, DECISION_OPTION_NAMES,
     DECISION_TYPE_FIELD_NAMES, DECISION_TYPE_NAMES,
@@ -208,6 +210,24 @@ JOINED_COLUMNS = f"{PART}.compose.joined"
 # 点群と組にした, 点ごとの値のうち, どれを求めるかの問いの識別子と題
 POINT_GOALS = f"{PART}.compose.goals"
 POINT_GOALS_TITLE = "求めたい点ごとの値はどれですか"
+
+# 言語モデルを調整する課題の, 式に入れる列とモデルの問いの識別子
+ASKING = f"{PART}.compose.asking"
+REPLY = f"{PART}.compose.reply"
+REFUSED = f"{PART}.compose.refused"
+BASE_MODEL = f"{PART}.compose.base"
+TEACHER_MODEL = f"{PART}.compose.teacher"
+
+# 答えの列の問いの題 (compose_language_drafts の DRAFTS のキーから)
+REPLY_TITLES = {
+    "answers": "正解の答えの列はどれですか",
+    "preference": "選ばれた答えの列はどれですか",
+    "distill": "教師のモデルをまねるときに使う答えの列はどれですか",
+    "texts": "学ばせる文の列はどれですか",
+}
+
+# アプリが式を作る, 言語モデルを調整する課題だけの条件
+TUNED = [*COMPOSED, {"id": f"{PART}.drafted", "in": [*LANGUAGE_NAMES]}]
 
 # 実演をまねるモデルに, 前の時刻の状態も渡す行の数の問いの識別子と題
 PAST = f"{PART}.past"
@@ -1608,6 +1628,27 @@ QUESTIONS: list[dict[str, Any]] = [
      "when": [*COMPOSED, {"along": 2}], "choices": [],
      "title": POINT_GOALS_TITLE,
      "help": "点ごとに求めたい値を全て選びます。"},
+    # 題は何を学ぶかに合わせる (worded が替える)
+    {"id": REPLY, "section": 5, "kind": "column", "required": False,
+     "when": [*TUNED, {"id": "information.columns", "filled": True}],
+     "title": REPLY_TITLES["answers"], "help": ""},
+    {"id": REFUSED, "section": 5, "kind": "column", "required": False,
+     "when": [*TUNED, {"id": f"{PART}.clues", "has": ["human"]},
+              {"id": "information.columns", "filled": True}],
+     "title": "選ばれなかった答えの列はどれですか", "help": ""},
+    {"id": ASKING, "section": 5, "kind": "columns", "required": False,
+     "when": [*TUNED, {"asks": True}],
+     "title": "モデルに渡す文の列はどれですか",
+     "help": "質問や指示や資料など、答えを書く前に読ませる列を全て選びます。"},
+    {"id": BASE_MODEL, "section": 5, "kind": "text", "required": False,
+     "when": TUNED, "multiline": False, "title": "元にする言語モデルはどれですか",
+     "help": "Hugging Face の名前を書きます。空なら "
+             f"{SMALL_MODEL} を使います。"},
+    {"id": TEACHER_MODEL, "section": 5, "kind": "text", "required": False,
+     "when": [*TUNED, {"id": f"{PART}.clues", "has": ["teacher"]}],
+     "multiline": False, "title": "教師にする言語モデルはどれですか",
+     "help": "Hugging Face の名前を書きます。空なら "
+             f"{LARGE_MODEL} を使います。"},
     {"id": INTEGERS, "section": 5, "kind": "choice", "required": False,
      "when": [*COMPOSED, {"any": [
          {"all": [
@@ -2308,7 +2349,7 @@ ONE_LINE = {
 # のある数として学ぶ例 (かその逆) が入っても気付けないため
 ASKED = {
     "issue.kind", SETS, SOUGHT, SOUGHT_COLUMN, JOINED_COLUMNS, INTEGERS,
-    POINT_GOALS,
+    POINT_GOALS, ASKING, REPLY, REFUSED, BASE_MODEL, TEACHER_MODEL,
     STACKED, AHEAD, FRAMES, GOAL, PAST,
     f"{PART}.target.extra",
     f"{PART}.horizon_mode",

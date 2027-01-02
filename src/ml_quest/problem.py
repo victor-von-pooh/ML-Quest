@@ -23,7 +23,10 @@ from ml_quest.compose_clouds import CLOUD
 from ml_quest.compose_defs import kept_indents
 from ml_quest.compose_drafts import example_of, placed_kind
 from ml_quest.compose_field_drafts import FIELD_KIND, Runs
-from ml_quest.compose_lines import FIELDS
+from ml_quest.compose_language_drafts import (
+    REPLY_WORDS, Words, guessed_asking, guessed_reply, only_column
+)
+from ml_quest.compose_lines import FIELDS, READY_NAME
 from ml_quest.compose_motion_drafts import Columns, Pictures
 from ml_quest.compose_names import (
     ACTION, CONTENT_NAMES, FRAME_WORDS, STATE, TARGET_NAME, TASK_COLUMN,
@@ -44,6 +47,7 @@ from ml_quest.form import (
     needs_text, role_label, role_rows, shared_label, short_label,
     tunes_language, uncovered, unused_text
 )
+from ml_quest.known_kinds import LANGUAGE_NAMES
 from ml_quest.names import (
     DECISION_FIELD_NAMES, DECISION_OPTION_NAMES, DECISION_TYPE_FIELD_NAMES,
     METRIC_ALIASES
@@ -56,7 +60,8 @@ from ml_quest.parts import (
 from ml_quest.place_kinds import CLASSES
 from ml_quest.verdict import ITEM_UNIT, ROW_UNIT
 from ml_quest.questions import (
-    AHEAD, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID, CONTENT_LOADERS,
+    AHEAD, ASKING, BASE_MODEL, BASELINE_TYPES, BUILDS_OR_LEARNS, BY_ID,
+    CONTENT_LOADERS,
     DEMONSTRATION_LOADER, FINAL_PART_QUESTION, FRAMES, FREE_ROLE, GOAL,
     IMPLIED, INPUT_LOADERS, INTEGERS, JOINED_COLUMNS, MAX_ACTIONS,
     METRIC_EXTRA_BETTER, METRIC_EXTRA_NOTES, METRIC_EXTRA_RANGES,
@@ -64,10 +69,12 @@ from ml_quest.questions import (
     METRIC_TITLES, METRICS, PART,
     PART_CURRENT_TEXTS, PAST,
     PART_LINKS_QUESTION,
-    PART_NAME_QUESTION, PART_USES_QUESTION, POINT_GOALS, QUESTIONS,
+    PART_NAME_QUESTION, PART_USES_QUESTION, POINT_GOALS, QUESTIONS, REFUSED,
+    REPLY, REPLY_TITLES,
     SECTION_CHECKED, SECTION_COMPARED,
     SECTION_LIMITED,
-    SECTIONS, SETS, SOUGHT, SOUGHT_COLUMN, STACKED, TEXT_COLUMN, TOGETHER,
+    SECTIONS, SETS, SOUGHT, SOUGHT_COLUMN, STACKED, TEACHER_MODEL,
+    TEXT_COLUMN, TOGETHER,
     USES_ML,
     V1_METRICS
 )
@@ -477,6 +484,7 @@ def applies(problem: dict, question: dict) -> bool:
     # - beside: 一緒に置いた表の, 求めるか渡す列にできる列がその数だけあるか
     # - along, goals: 点群と組にした点ごとの値と, 求めたい値の数
     # - whole: 1 件の中身の配列そのものを求めるか
+    # - asks: 言語モデルに, 答えの前に読ませる列が要るか
     when = question.get("when") or []
     conditions = when if isinstance(when, list) else [when]
     needed = True
@@ -492,6 +500,9 @@ def applies(problem: dict, question: dict) -> bool:
             continue
         if "whole" in condition:
             needed = needed and seeks_whole(problem) == condition["whole"]
+            continue
+        if "asks" in condition:
+            needed = needed and asks_first(problem) == condition["asks"]
             continue
         if "along" in condition:
             needed = needed and (
@@ -642,6 +653,7 @@ def worded(problem: dict, question: dict) -> dict:
         - データを読む式の課題のデータ: 要る理由の説明にする
         - 1 件に集めるファイル, 求めたい配列: 選択肢と説明をデータに合わせる
         - 求めたい列, 点ごとの値: 選択肢を表の列と点ごとの値にする
+        - 言語モデルの答えの列: 題を何を学ぶかに合わせる
     """
     # 書いた行と読んだ形を見るモジュールは, この問題の設定を読む
     from ml_quest.array_sets import (
@@ -685,6 +697,10 @@ def worded(problem: dict, question: dict) -> dict:
     elif question.get("id") == POINT_GOALS:
         item = {**item, "choices": [{"value": column, "label": column}
                                     for column in point_values(problem)]}
+    elif question.get("id") == REPLY:
+        item = {**item, "title": REPLY_TITLES.get(
+            tuned_kind(problem) or "", item["title"]
+        )}
 
     return item
 
@@ -1967,6 +1983,13 @@ def forget_columns(problem: dict) -> None:
     if isinstance(chosen, list):
         set_value(problem, POINT_GOALS,
                   [column for column in chosen if column in held] or None)
+    for key in (REPLY, REFUSED):
+        if get_value(problem, key) not in columns:
+            set_value(problem, key, None)
+    chosen = get_value(problem, ASKING)
+    if isinstance(chosen, list):
+        set_value(problem, ASKING,
+                  [column for column in chosen if column in columns] or None)
 
 
 def columns_fault(problem: dict, key: str) -> Optional[str]:
@@ -2228,6 +2251,214 @@ def value_names(problem: dict) -> Optional[Values]:
     return values
 
 
+def tuned_kind(problem: dict) -> Optional[str]:
+    """
+    アプリが式を作る, 言語モデルを調整する課題の, 学ぶ答えの出どころを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    kind: Optional[str]
+        form.language_kind の値 (使う人が自分で組み立てる課題と, ほかの課題なら None)
+    """
+    made = get_value(problem, f"{PART}.role") == COMPOSE and get_value(
+        problem, f"{PART}.{PART_DRAFTED}") in LANGUAGE_NAMES
+    kind = language_kind(form_answers(problem)) if made else None
+
+    return kind
+
+
+def spoken_columns(problem: dict) -> dict[str, bool]:
+    """
+    会話の入った列の, 表での名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    spoken: dict[str, bool]
+        列の名前から, 途中からの会話だけが入っているか
+    """
+    names = column_names(get_value(problem, "information.columns"))
+    spoken = {names[name]: parted
+              for name, parted in talk_names(problem).items()}
+
+    return spoken
+
+
+def table_columns(problem: dict) -> list[str]:
+    """
+    表の列の名前を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    columns: list[str]
+        列の名前 (表を入れていなければ空)
+    """
+    columns = get_value(problem, "information.columns")
+    columns = [*columns] if isinstance(columns, list) else []
+
+    return columns
+
+
+def asks_first(problem: dict) -> bool:
+    """
+    言語モデルに, 答えの前に読ませる列が要る課題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    asks: bool
+        要るか (文の続きを学ぶ課題と, 答えの列に会話の初めからが入っている課題なら
+        False)
+    """
+    kind, spoken = tuned_kind(problem), spoken_columns(problem)
+    learned = [get_value(problem, key) for key in (
+        REPLY, *((REFUSED,) if kind == "preference" else ()))]
+    answered = [column for column in learned if is_answered(column)]
+    asks = bool(table_columns(problem)) and kind not in (None, "texts") and (
+        not answered or any(spoken.get(column, True) for column in answered))
+
+    return asks
+
+
+def fill_words(problem: dict, before: dict) -> None:
+    """
+    言語モデルを調整する課題の, 式に入れる列を, 列の名前から入れる関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    before: dict
+        データを入れるか, 答えを変える前の問題の設定 (課題も列も答えの列も同じなら,
+        空にした答えを入れ直さない)
+
+    Returns
+    ----------
+    None
+    """
+    kind, past = tuned_kind(problem), tuned_kind(before)
+    now, old = ([table_columns(item), spoken_columns(item),
+                 get_value(item, REPLY), get_value(item, REFUSED)]
+                for item in (problem, before))
+    if kind is None or (kind, now) == (past, old):
+        return
+    columns, spoken = table_columns(problem), spoken_columns(problem)
+    if past is not None and REPLY_WORDS[past] != REPLY_WORDS[kind]:
+        # 学ぶ文の意味が替わるので, 前の課題の列は使わない
+        for key in (REPLY, REFUSED):
+            set_value(problem, key, None)
+    for key, column in zip((REPLY, REFUSED),
+                           guessed_reply(kind, columns, spoken)):
+        if not is_answered(get_value(problem, key)):
+            set_value(problem, key, column)
+    reply, refused = (get_value(problem, key) for key in (REPLY, REFUSED))
+    if asks_first(problem) and not is_answered(get_value(problem, ASKING)):
+        # 文の答えの前に, 会話は付けられない
+        set_value(problem, ASKING, guessed_asking(
+            [column for column in columns if column not in (reply, refused)],
+            [] if reply in spoken or refused in spoken else [*spoken]
+        ) or None)
+    asking = get_value(problem, ASKING) or []
+    left = only_column([name for name in columns if name not in asking])
+    if kind in ("answers", "distill") and reply is None and asking and (
+        left not in spoken
+    ):
+        set_value(problem, REPLY, left)
+
+
+def words_fault(problem: dict) -> Optional[str]:
+    """
+    言語モデルを調整する課題で, 選んだ列の組み合わせの, 直す所を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    fault: Optional[str]
+        画面の文 (直す所が無いか, ほかの課題なら None)
+    """
+    spoken = spoken_columns(problem)
+    reply, refused, asking = (active_value(problem, key)
+                              for key in (REPLY, REFUSED, ASKING))
+    asked = [column for column in asking or [] if column in spoken]
+    fault = None
+    if tuned_kind(problem) is None or reply is None:
+        return None
+    if reply == refused:
+        fault = "選ばれた答えと、選ばれなかった答えには、別の列を選んでください。"
+    elif {reply, refused} & {*(asking or [])}:
+        fault = "答えの列と、モデルに渡す文の列には、別の列を選んでください。"
+    elif refused is not None and (reply in spoken) != (refused in spoken):
+        talk, text = (reply, refused) if reply in spoken else (refused, reply)
+        fault = (f"{talk} には会話が、{text} には文が入っています。2 つの答えを比べるには、"
+                 "どちらも会話か、どちらも文の列にしてください。")
+    elif asked and reply not in spoken:
+        fault = (f"{asked[0]} には会話が入っているので、文の列の {reply} の前に読ませること"
+                 f"ができません。「{BY_ID[ASKING]['title']}」で {asked[0]} を外してくだ"
+                 "さい。")
+    elif asked and len(asking) > 1:
+        fault = (f"{asked[0]} には会話が入っているので、ほかの列とつなげられません。"
+                 f"{asked[0]} だけを選ぶか、{asked[0]} を外してください。")
+
+    return fault
+
+
+def language_words(problem: dict) -> Optional[Words]:
+    """
+    アプリが式を作る, 言語モデルを調整する課題の, 式に入れる列とモデルを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    words: Optional[Words]
+        列は式で使う名前 (要る列の答えがそろっていないか, ほかの課題なら None)
+    """
+    kind = tuned_kind(problem)
+    names = {column: name for name, column in column_names(
+        get_value(problem, "information.columns")).items()}
+    reply, refused = (names.get(str(active_value(problem, key)))
+                      for key in (REPLY, REFUSED))
+    asking = tuple(names[column] for column in active_value(
+        problem, ASKING) or [] if column in names)
+    if kind is None or reply is None or asks_first(problem) and not asking or (
+        kind == "preference" and refused is None
+    ) or words_fault(problem) is not None:
+        return None
+    models = {part: active_value(problem, key) for part, key in (
+        ("base", BASE_MODEL), ("teacher", TEACHER_MODEL))}
+    words = Words(
+        asking, reply, refused if kind == "preference" else None,
+        names=tuple(names.values()),
+        **{part: name for part, name in models.items() if is_answered(name)})
+
+    return words
+
+
 def worded_draft(problem: dict) -> Optional[str]:
     """
     言語モデルを調整する課題の式の例を, 入れたデータに使えるときだけ返す関数
@@ -2243,10 +2474,13 @@ def worded_draft(problem: dict) -> Optional[str]:
     Returns
     ----------
     kind: Optional[str]
-        例の名前 (form.language_kind の値. 表か文でないデータを入れていれば None)
+        例の名前 (form.language_kind の値. 表か文でないデータを入れているか, アプリ
+        が式を作る課題で, 式に入れる列が決まっていなければ None)
     """
+    made = tuned_kind(problem) is not None
     kind = language_kind(form_answers(problem)) if (
         content_kind_of(problem) in (None, "text")
+        and not (made and language_words(problem) is None)
     ) else None
 
     return kind
@@ -2330,7 +2564,8 @@ def draft_names(problem: dict) -> tuple:
     """
     names = (talk_names(problem), recorded_columns(problem),
              run_names(problem), sets_drafted(problem), beside_names(problem),
-             cloud_names(problem), value_names(problem))
+             cloud_names(problem), value_names(problem),
+             language_words(problem))
 
     return names
 
@@ -4512,6 +4747,11 @@ def clean_answer(problem: dict, question: dict, value: Any) -> Any:
         cleaned = clean_text(value, key, coded)
         if cleaned is not None and not question.get("multiline", True):
             cleaned = " ".join(cleaned.split())
+        if question["id"] in (BASE_MODEL, TEACHER_MODEL) and cleaned and (
+            "," in cleaned or not READY_NAME.match(cleaned)
+        ):
+            raise ValueError(f"{key}は、Hugging Face の「持ち主/名前」の形で書い"
+                             "てください。")
         return cleaned
     if kind == "number":
         cleaned = clean_number(value, key)
@@ -4618,6 +4858,7 @@ def answer(problem: dict, key: str, value: Any) -> dict:
         fill_sought(updated, problem)
         fill_integers(updated, problem)
         fill_goals(updated, problem)
+        fill_words(updated, problem)
         place_draft(updated)
         if value_names(problem):
             # 点ごとの値の例は, 出すものの形と入力データの答えで中身が変わる. 前の答えに合
@@ -4625,8 +4866,12 @@ def answer(problem: dict, key: str, value: Any) -> dict:
             place_draft(updated, problem)
     if key == SOUGHT_COLUMN and seeks_whole(updated) != seeks_whole(problem):
         fill_integers(updated, problem)
+    if key in (REPLY, REFUSED) and cleaned is not None:
+        # 答えの列が決まると, 読ませる列も決まることがある
+        fill_words(updated, problem)
     if key in (FRAMES, PAST, SOUGHT_COLUMN, JOINED_COLUMNS, TOGETHER,
-               INTEGERS, POINT_GOALS):
+               INTEGERS, POINT_GOALS, ASKING, REPLY, REFUSED, BASE_MODEL,
+               TEACHER_MODEL):
         place_draft(updated, problem)
 
     # 最良を選ぶ指標に答えたら, バージョン 1 の場所に残した知らない指標は削除
@@ -5157,8 +5402,8 @@ DATASET_EXCLUDED = (
 # 段の中で除く項目 (段の名前, 比べる相手, 説明の文, 選べない作り方の
 # 学習済みのモデルの答え, 方策と環境, 評価の指標, 比べる相手と使う側, 陽性クラス, 学習と評価の設定, 課題の形の部品 (データセットに効くのは,
 # 部品から
-# 決まる役割と出力の形と正解の種類), 求めたい点ごとの値 (データセットに効くのは, 答
-# えから入れる式))
+# 決まる役割と出力の形と正解の種類), 求めたい点ごとの値と, 言語モデルに渡す列 (デー
+# タセットに効くのは, 答えから入れる式))
 DATASET_PART_EXCLUDED = (
     "keeps", "receives", "materials", "arrival", "shapes", "traits", "clues",
     "movable", "builds", "checks", "truth", "held", "safety",
@@ -5166,7 +5411,8 @@ DATASET_PART_EXCLUDED = (
     "env_id", "ros2", "evaluation", "baseline", "consumer", "downstream",
     "positive", "rank.k", "group.k", "group.stability", "uplift.k",
     "uplift.learner", "anomaly.score", "anomaly.capacity", "demand.levels",
-    "compose.goals"
+    "compose.goals", "compose.asking", "compose.reply", "compose.refused",
+    "compose.base", "compose.teacher"
 )
 
 

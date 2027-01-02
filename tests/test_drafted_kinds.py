@@ -11,13 +11,16 @@ from ml_quest import (
     add_part, answer, attach_data, check, get_value, make_project, new_problem,
     reduction_of, reread_data, skeleton_type, stale_reading, with_reduction
 )
-from ml_quest.known_kinds import DRAFTED_DATA
+from ml_quest.known_kinds import DRAFTED_DATA, LANGUAGE_NAMES
 from ml_quest.questions import (
     PART, POINT_GOALS, POINT_GOALS_TITLE, STACKED
 )
 
 from test_point_values import asked, write_values
 from test_reduction_values import errors, reduced
+
+# 配列か点群から式を作る問題 (言語モデルを調整する課題は test_tuned_kinds.py)
+ARRAY_KINDS = [kind for kind in DRAFTED_DATA if kind not in LANGUAGE_NAMES]
 
 # 式の 4 つの欄の場所
 LINES = f"{PART}.compose"
@@ -105,7 +108,7 @@ def named_problem(kind: str, source: Path, first: str) -> dict:
 
 
 @pytest.mark.parametrize("first", ["data", "reduction"])
-@pytest.mark.parametrize("kind", DRAFTED_DATA)
+@pytest.mark.parametrize("kind", ARRAY_KINDS)
 def test_name_and_data_are_enough(
     kind: str, first: str, tmp_path: Path
 ) -> None:

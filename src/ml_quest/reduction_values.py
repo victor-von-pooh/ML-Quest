@@ -28,12 +28,14 @@ from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
     PART_DRAFTED, active_value, applies, choice_fits, content_kind_of,
+    language_words, spoken_columns, table_columns, tuned_kind,
     drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
     input_kind_of, is_answered, set_value
 )
 from ml_quest.questions import (
-    BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES, METHODS, METRICS, OWN,
-    PART, QUESTIONS, STACKED, TEXT_COLUMN
+    ASKING, BASE_MODEL, BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES,
+    METHODS, METRICS, OWN, PART, QUESTIONS, REFUSED, REPLY, STACKED,
+    TEXT_COLUMN
 )
 from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
@@ -117,6 +119,9 @@ ROLE_PROBLEMS = {"rank": "推薦", "group": "クラスタリング",
 # 名前を決められない問題の呼び方
 OTHER_PROBLEM = "そのほかの問題"
 
+# 学習に使わない列の, 名前を並べる数の上限
+MAX_LEFT = 5
+
 
 def with_reduction(problem: dict, value: dict) -> dict:
     """
@@ -162,7 +167,7 @@ def with_reduction(problem: dict, value: dict) -> dict:
 
     # アプリが値から作る文は, 読むときに作り直すので除外 (前の値の文を残すと,
     # 今の値の文と食い違って並ぶ)
-    made = made_texts()
+    made = made_texts() | {entry["text"] for entry in tuned_entries(problem)}
     filled["assumed"] = [entry for entry in filled.get("assumed", [])
                          if "key" not in entry and entry["text"] not in made]
     filled = filled_reduction(filled)
@@ -672,7 +677,54 @@ def assumed_entries(problem: dict) -> list[dict]:
             entries.append({"text": text, "item": item, "key": key})
     written = WRITTEN_TEXTS.get(answered_kind(last) or "", {})
     entries += [{"text": text, "item": item, "key": f"{PART}.shapes"}
-                for item, text in written.items()]
+                for item, text in written.items()] + tuned_entries(last)
+
+    return entries
+
+
+def tuned_entries(problem: dict) -> list[dict]:
+    """
+    言語モデルを調整する課題の, 列の使い方と元のモデルを文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    entries: list[dict]
+        assumed_entries と同じ形の並び (ほかの課題か, 式に入れる列がまだ決まらなけれ
+        ば空)
+    """
+    kind, words = tuned_kind(problem), None if is_chained(
+        problem) else language_words(problem)
+    if kind is None or words is None:
+        return []
+    reply, refused, asking = (active_value(problem, key)
+                              for key in (REPLY, REFUSED, ASKING))
+    spoken = reply in spoken_columns(problem)
+    asked = f"{'、'.join(asking)} に続けて、" if asking else ""
+    used = f"{reply} の会話のうち assistant の発言" if spoken else str(reply)
+    text = {
+        "answers": f"{asked}{used}を書けるように学習する",
+        "preference": f"{'、'.join(asking or [])}{' の後に、' * bool(asking)}"
+        f"{refused} より {reply} が出やすくなるように学習する",
+        "distill": f"{asked}{used}を書くときの確率を、教師のモデルに近づける",
+        "texts": f"{reply} の文の続きを書けるように学習する",
+    }[kind].replace(f"{reply}を", f"{reply} を")
+    left = [column for column in table_columns(problem)
+            if column not in (reply, refused, *(asking or []))]
+    shown = "、".join(left[:MAX_LEFT]) + (
+        f" など {len(left)} 列" if len(left) > MAX_LEFT else " ")
+    teacher = f"教師のモデルは {words.teacher}。" if kind == "distill" else ""
+    entries = [
+        {"text": text, "item": "data", "key": REPLY},
+        *([{"text": f"{shown}は学習に使わない", "item": "data", "key": ASKING}]
+          if left else []),
+        {"text": f"{teacher}{words.base} を元に、足した小さな重みだけを学習する "
+                 "(LoRA)", "item": "problems", "key": BASE_MODEL},
+    ]
 
     return entries
 
