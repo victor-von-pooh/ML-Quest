@@ -30,6 +30,9 @@ APART = re.compile(
     "離れ|分かれ|別れ|分離|分け(?:られ|たい|る)|別々|遠[いく]|見分け|区別"
     "|(?:違う|異なる|別の)(?:所|場所|位置|まとまり|グループ|クラスタ)")
 
+# 2 組の話でなく, グループの分け方そのものを指す言い方. 2 組の離れとして読まない
+MANNER = re.compile("分かれ(?:方|かた)")
+
 # 打ち消すと離れていることになる言い方. 先に「離れる」に置き換える
 UNMIXED = re.compile(
     "(?:混[ざじ]ら|重なら|同じ(?:所|場所|位置|まとまり|グループ|クラスタ)に"
@@ -375,7 +378,8 @@ def apart_sentences(text: str) -> list[str]:
         plain でそろえた文の並び (「混ざらない」は「離れる」に置き換える)
     """
     parts = re.split("[。\n!?]", plain(text))
-    sentences = [UNMIXED.sub("離れる", part) for part in parts]
+    sentences = [UNMIXED.sub("離れる", MANNER.sub("", part))
+                 for part in parts]
     sentences = [part for part in sentences if APART.search(part)]
 
     return sentences

@@ -33,7 +33,7 @@ from ml_quest.problem import (
     PART_DRAFTED, active_value, applies, choice_fits, language_words,
     pair_names, paired_places, spoken_columns, table_columns, tuned_kind,
     drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
-    input_kind_of, is_answered, set_value
+    input_kind_of, is_answered, place_draft, set_value
 )
 from ml_quest.questions import (
     ASKING, BASE_MODEL, BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES,
@@ -75,10 +75,24 @@ ASSUMED_KEYS = {
     STACKED: "data",
     f"{PART}.anomaly.score": "problems", "action.decision.type": "use",
     f"{PART}.evaluation.metric": "check",
+    f"{PART}.group.stability": "check",
 }
 
 # 何の問題かで決まっていないときに, 仮に入れる作り方
 USUAL_METHOD = {"method": "scratch"}
+
+# 表の行をグループに分ける問題で, 答えが無いときに入れる段の答え. 安定性は, 行が替
+# わっても同じグループになるかを見る方にする
+GROUP_DEFAULTS = {"unit": "row", "target.source": "none",
+                  "group.stability": "sample",
+                  "evaluation.metric": "silhouette", **USUAL_METHOD}
+
+# 表の行のグループの安定性の測り方を仮に決めたときの文
+STABILITY_TEXTS = {
+    "seed": "グループの安定性は、初めの置き方を変えて分け直し、同じグループになるかで測る",
+    "sample": "グループの安定性は、行の 8 割を引き直して分け直し、同じグループになるか"
+              "で測る",
+}
 
 # 異常の見分け方と, 異常の正解が無いことを仮に決めたときの文
 SCORE_TEXTS = {
@@ -165,6 +179,10 @@ def with_reduction(problem: dict, value: dict) -> dict:
     written = copy.deepcopy(problem)
     written.pop(REDUCTION_KEY, None)
     filled = filled_reduction(value)
+    if filled.get("problems") and groups_rows(problem) and any(
+        block_of(kind) != "split_clusters" for kind in problem_kinds(filled)
+    ):
+        release_groups(written)
     old = problem.get(REDUCTION_KEY)
     settle_values(written, problem_kinds(filled), problem_kinds(
         filled_reduction(old)) if old and not reduction_fault(old) else [])
@@ -180,12 +198,6 @@ def with_reduction(problem: dict, value: dict) -> dict:
     if filled:
         written[REDUCTION_KEY] = filled
     settle_groups(written, True)
-    if filled.get("problems") and groups_rows(problem) and not (
-        groups_rows(written)
-    ) and get_value(written, f"{PART}.role") == "group":
-        # 前の問題の役割を残すと, 聞かなくてよい問いが出る
-        set_value(written, f"{PART}.role", None)
-        set_value(written, f"{PART}.output", None)
 
     return written
 
@@ -437,7 +449,7 @@ def is_marked(problem: dict, kind: str) -> bool:
 
 def settle_groups(problem: dict, rewritten: bool) -> None:
     """
-    表の行をグループに分ける問題の, 役割と出力の形を入れる関数
+    表の行をグループに分ける問題の, 役割と出力の形と, まだ答えの無い値を入れる関数
 
     Parameters
     ----------
@@ -454,16 +466,77 @@ def settle_groups(problem: dict, rewritten: bool) -> None:
     # 表かどうかが決まるのはデータを入れた後なので, attach_data も呼ぶ
     role = get_value(problem, f"{PART}.role")
     if not groups_rows(problem) or is_chained(problem) or (
-        role in (COMPOSE, OWN, "group")
-        or is_answered(role) and not rewritten
+        role == OWN or role == COMPOSE and (
+            not rewritten or not is_made(problem) or has_own_lines(problem))
+        or role != "group" and is_answered(role) and not rewritten
     ):
         return
-    for key in (*KIND_KEYS, f"{PART}.type"):
+    if role != "group":
+        leave_problem(problem)
+        set_value(problem, f"{PART}.role", "group")
+        set_value(problem, f"{PART}.output", "cluster")
+        drop_unfit(problem, f"{PART}.method", METHODS)
+    for key, value in GROUP_DEFAULTS.items():
+        if not is_answered(get_value(problem, f"{PART}.{key}")):
+            set_value(problem, f"{PART}.{key}", value)
+
+
+def leave_problem(problem: dict) -> None:
+    """
+    表の行をグループに分ける問題に書き直すときに, 前の問題のための答えを消す関数
+
+    残すと, 正解の無い問題なのに, 正解の使い方や出すものの形を確認が挙げる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    # 前の問題を見分ける答え. 複数選ぶ答えは, ほかの値を残す
+    past = copy.deepcopy(problem)
+    before = get_value(problem, f"{PART}.{PART_DRAFTED}") if is_made(
+        problem) else answered_kind(problem)
+    release_arrays(problem)
+    for key, mark in KIND_MARKS.get(before or "", {}).items():
+        chosen = get_value(problem, f"{PART}.{key}")
+        left = [value for value in chosen or [] if value not in mark] if (
+            isinstance(mark, list)) else None
+        set_value(problem, f"{PART}.{key}", left or None)
+    for key in (*KIND_KEYS, f"{PART}.type", f"{PART}.{PART_DRAFTED}",
+                f"{PART}.unit", f"{PART}.target.source",
+                f"{PART}.evaluation.metric"):
         set_value(problem, key, None)
-    set_value(problem, f"{PART}.role", "group")
-    set_value(problem, f"{PART}.output", "cluster")
-    drop_unfit(problem, f"{PART}.method", METHODS)
-    drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
+
+    # 前の問題のために入れた式
+    place_draft(problem, past if drafted_kind(past) else None)
+
+
+def release_groups(problem: dict) -> None:
+    """
+    表の行をグループに分ける問題をやめるときに, そのために入れた値を消す関数
+
+    残すと, 次の問題の正解の出どころが「無い」のままになる
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+
+    Returns
+    ----------
+    None
+    """
+    if get_value(problem, f"{PART}.role") != "group":
+        return
+    for key in ("role", "output"):
+        set_value(problem, f"{PART}.{key}", None)
+    for key, value in GROUP_DEFAULTS.items():
+        if get_value(problem, f"{PART}.{key}") == value:
+            set_value(problem, f"{PART}.{key}", None)
 
 
 def settle_inputs(problem: dict) -> None:
@@ -810,6 +883,8 @@ def assumed_text(key: str, value: Any) -> Optional[str]:
         text = "行動の損得は決めず、予測だけを出す"
     elif key == f"{PART}.evaluation.metric" and value != "other":
         text = f"最も良いモデルは {value} で選ぶ"
+    elif key == f"{PART}.group.stability":
+        text = STABILITY_TEXTS.get(value)
     elif key == STACKED and value == TIMES_WAY:
         text = "1 つのファイルに、1 回の計算の全ての時刻が並んでいるとみなす"
 
@@ -833,6 +908,7 @@ def made_texts() -> set[str]:
         f"{PART}.method": ("scratch", *METHOD_NAMES),
         "action.decision.type": ("none",),
         f"{PART}.anomaly.score": tuple(SCORE_TEXTS),
+        f"{PART}.group.stability": tuple(STABILITY_TEXTS),
         f"{PART}.evaluation.metric": tuple(item["value"] for item in METRICS),
         STACKED: (TIMES_WAY,),
     }

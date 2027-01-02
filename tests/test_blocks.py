@@ -662,7 +662,7 @@ def test_two_possible_columns_are_not_compared(tmp_path) -> None:
     ({"split_clusters": 3}, "書けるのは min_count、max_count です"),
     ({"split_clusters": {"k": 3}}, "書けるのは min_count、max_count です"),
     ({"split_clusters": {"min_count": 1}}, "2 以上"),
-    ({"split_clusters": {"min_count": 5, "max_count": 4}}, "min_count 以上"),
+    ({"split_clusters": {"min_count": 5, "max_count": 4}}, "下限以上"),
     ({"split_clusters": {"min_count": 2.5}}, "1 以上の整数"),
     ({"public_features": {"seconds": 0}}, "0 より大きい数"),
     ({"public_features": {"model": 3}}, "文字で"),

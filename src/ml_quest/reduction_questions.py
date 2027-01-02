@@ -7,7 +7,8 @@
 
 from typing import Optional
 
-from ml_quest.blocks import uses_blocks
+from ml_quest.block_questions import block_item, block_key
+from ml_quest.blocks import BLOCKS_KEY, uses_blocks
 from ml_quest.check import check
 from ml_quest.handoff import stage_needs
 from ml_quest.known_kinds import DRAFTED_DATA, known_kind
@@ -206,7 +207,8 @@ def item_questions(problem: dict) -> list[dict]:
         - needed: 答えが要る
         - set: 答えてある
         - free: 答えなくてもよい
-        - assumed: 仮に決めたことに文が出ている (その文の key も持つ)
+        - assumed: 仮に決めたことに文が出ている (その文の key も持つ. 1 つの文に 2
+          つ以上の問いが付くこともある)
     """
     problem = upgrade_problem(problem)
     try:
@@ -231,6 +233,12 @@ def item_questions(problem: dict) -> list[dict]:
                 KIND_PLACES)}
     placed = []
     for question in questions(problem):
+        if question["id"].startswith(f"{BLOCKS_KEY}."):
+            placed.append({"id": question["id"],
+                           "item": block_item(question["id"]),
+                           "state": "assumed",
+                           "key": block_key(question["id"])})
+            continue
         entry = told.get(question["id"])
         if entry is not None and question["applies"]:
             placed.append({"id": question["id"], "item": entry["item"],
