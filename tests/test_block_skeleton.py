@@ -263,7 +263,8 @@ def test_only_chained_blocks_are_written(tmp_path) -> None:
     assert "BLOCKS = (take_features, make_groups, show_examples,)" in script
     assert "compare_sets" not in script and "VERDICTS" not in script
     readme = (tmp_path / "project/README.md").read_text(encoding="utf-8")
-    assert "比べる 2 組を読み取れないので" in readme
+    assert "分け直しても同じグループになるかで測る" in readme
+    assert "2 組" not in readme
     config = config_of(tmp_path / "project")
     assert "compare_sets" not in config["blocks"]
     assert config["data"]["table"] == "records.csv"
