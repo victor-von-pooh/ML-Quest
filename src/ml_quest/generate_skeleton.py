@@ -344,7 +344,7 @@ def time_embedding(t: torch.Tensor, width: int) -> torch.Tensor:
 
 def make_schedule(cfg: Any) -> torch.Tensor:
     """
-    線形のノイズの予定から, 時刻ごとの累積の alpha を求める関数
+    線形のノイズスケジュールから, 時刻ごとの累積の alpha を求める関数
 
     Parameters
     ----------
@@ -1003,7 +1003,7 @@ def make_inference(
         )
         return
 
-    # 学習と同じノイズの予定の ddim で, データセットを持たない推論パッケージ (件数と
+    # 学習と同じノイズスケジュールの ddim で, データセットを持たない推論パッケージ (件数と
     # 種で作る)
     from ml_inference import make_bundle
     state, time, _ = noise_inputs(spec, False)
@@ -1253,7 +1253,7 @@ model:
   width: 32
 
 diffusion:
-  # 線形のノイズの予定 (学習の時刻の数と beta の始まりと終わり). train.py が
+  # 線形のノイズスケジュール (学習の時刻の数と beta の始まりと終わり). train.py が
   # 同じ値を推論パッケージの ddim に書く
   train_steps: 1000
   beta_start: 0.0001
@@ -1494,7 +1494,7 @@ def generate_readme(
         "確かめるだけの小さなモデル) で学習する (config の "
         "`model.placeholder: true` がその目印)",
         "3. **学習・評価** (ML-Found): `python train.py`. 画像は"
-        "データセットの 0 から 1 の値のまま, 線形のノイズの予定 (config の "
+        "データセットの 0 から 1 の値のまま, 線形のノイズスケジュール (config の "
         "`diffusion`) でノイズを加え, 加えたノイズを当てる (平均二乗誤差). "
         "条件のある場合は, 学習で `diffusion.condition_drop` (既定 0.1) の"
         "割合の行の条件を 0 のベクトルにし, 作るときは条件ありと条件なしの"
@@ -1516,7 +1516,7 @@ def generate_readme(
         "4. **推論** (ML-Inference): `model.spec` の場所に定義を"
         "置いて学習すると, `train.py` が学習の後に実験の中の `inference/` "
         "にノイズだけの推論パッケージ (バージョン 5. データセットが無く, 件数と種で"
-        "画像を作る. 手順は学習と同じノイズの予定の `ddim`) を作る. 推論の段階でその"
+        "画像を作る. 手順は学習と同じノイズスケジュールの `ddim`) を作る. 推論の段階でその"
         " `inference/` を登録し, 件数と種を渡すと画像が返る (値は"
         "データセットと同じ 0 から 1 の尺度で, 外に出ることもある). 仮の"
         "モデル (`PlaceholderModel`) は定義が無いので推論パッケージを作らない. "
