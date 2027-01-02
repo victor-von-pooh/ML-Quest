@@ -9,24 +9,31 @@
 import copy
 from typing import Any, Optional
 
+from ml_quest.array_times import TIMES_WAY
 from ml_quest.blocks import (
     BLOCK_KINDS, assumed_blocks, block_fault, block_of, groups_rows,
     uses_blocks
 )
+from ml_quest.compose_role import COMPOSE_KEYS
+from ml_quest.drafted_kinds import (
+    draft_fault, drafted_problem, fits_form, has_own_lines, is_made,
+    settle_draft
+)
 from ml_quest.known_kinds import (
-    BROADER_KINDS, DATA_FIRST, DATA_NAMES, EXACT_KINDS, KIND_ANSWERS,
-    KIND_DEFAULTS, KIND_INPUTS, KIND_MARKS, NAME_METRICS, known_kind,
-    plain_name, takes_other_data
+    BROADER_KINDS, DATA_FIRST, DATA_NAMES, DRAFTED_DATA, EXACT_KINDS,
+    KIND_ANSWERS, KIND_DEFAULTS, KIND_INPUTS, KIND_MARKS, NAME_METRICS,
+    known_kind, table_name, takes_other_data
 )
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
-    active_value, applies, choice_fits, content_kind_of, fill_demonstrations,
-    follows_demonstrations, get_value, input_kind_of, is_answered, set_value
+    PART_DRAFTED, active_value, applies, choice_fits, content_kind_of,
+    drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
+    input_kind_of, is_answered, set_value
 )
 from ml_quest.questions import (
     BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES, METHODS, METRICS, OWN,
-    PART, QUESTIONS, TEXT_COLUMN
+    PART, QUESTIONS, STACKED, TEXT_COLUMN
 )
 from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
@@ -58,6 +65,7 @@ STILL_ASKED = ("data.source", "information.columns")
 # ことか
 ASSUMED_KEYS = {
     f"{PART}.method": "problems", f"{PART}.target.source": "data",
+    STACKED: "data",
     f"{PART}.anomaly.score": "problems", "action.decision.type": "use",
     f"{PART}.evaluation.metric": "check",
 }
@@ -225,17 +233,19 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
         return
     set_value(problem, "ml.use", kinds != [WITHOUT_LEARNING])
     known = known_kind(kinds[0]) if len(kinds) == 1 else None
-    if known is None or is_chained(problem) or get_value(
-            problem, f"{PART}.role") in (COMPOSE, OWN):
+    if known is None or is_chained(problem):
+        return
+    past, before = copy.deepcopy(problem), answered_kind(problem)
+    named = known_kind(old[0]) if len(old) == 1 else None
+    # 前の問題が, 前に書いた名前から決まったものか. 間に読めない名前を書いても,
+    # その前の名前から入れた答えが残っている
+    placed = named == before or bool(old) and named is None or (
+        is_made(problem))
+    if is_free(problem, known):
         return
 
     # 違う問題を指す段の答え
     output = get_value(problem, f"{PART}.output")
-    before = answered_kind(problem)
-    named = known_kind(old[0]) if len(old) == 1 else None
-    # 前の問題が, 前に書いた名前から決まったものか. 間に読めない名前を書いても,
-    # その前の名前から入れた答えが残っている
-    placed = named == before or bool(old) and named is None
     if before != known and (
         # 実演をまねる課題は回帰とも言えるので, 名前を書き直したときだけ替える
         BROADER_KINDS.get(before or "") != known or named == before
@@ -252,7 +262,10 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
             set_value(problem, f"{PART}.target.extra", None)
         for key, value in KIND_ANSWERS[known].items():
             set_value(problem, f"{PART}.{key}", value)
-        settle_marks(problem, before if placed else None, known)
+        # 形の答えを後から変えても, 名前から入れた答えは消去
+        made = get_value(past, f"{PART}.{PART_DRAFTED}")
+        settle_marks(problem, made if is_made(past) else
+                     before if placed else None, known)
         # 実演の記録を先に入れてあれば, 行動の列などを入れる
         fill_demonstrations(problem)
         set_value(problem, f"{PART}.type", None)
@@ -265,8 +278,8 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
 
     # 同じ問題でも名前で指標が替わるときは, 前の名前で仮に入れた指標を入れ直し
     metric = f"{PART}.evaluation.metric"
-    usual = KIND_DEFAULTS[known]["evaluation.metric"]
-    first, now = (NAME_METRICS.get(plain_name(name), usual)
+    usual = KIND_DEFAULTS[known].get("evaluation.metric")
+    first, now = (NAME_METRICS.get(table_name(name) or "", usual)
                   for name in ([*old, ""][0], kinds[0]))
     if not is_answered(get_value(problem, metric)) or (
         before == known and old and first != now
@@ -279,11 +292,41 @@ def settle_values(problem: dict, kinds: list[str], old: list[str]) -> None:
         f"{PART}.output": KIND_ANSWERS[known]["output"],
         **{f"{PART}.{key}": value
            for key, value in KIND_DEFAULTS[known].items()},
-        f"{PART}.method": "scratch", "action.decision.type": "none",
+        "action.decision.type": "none",
+        **({} if known in DRAFTED_DATA else {f"{PART}.method": "scratch"}),
     }
     for key, value in defaults.items():
         if not is_answered(get_value(problem, key)):
             set_value(problem, key, value)
+    settle_draft(problem, past, known)
+
+
+def is_free(problem: dict, known: str) -> bool:
+    """
+    使う人が自分で組み立てる段なので, 何の問題かを書いても触らないかを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    known: str
+        書いた問題
+
+    Returns
+    ----------
+    free: bool
+        触らないか. アプリが式を作った段と, 式がまだ無いか, 式の例が書いた問題にその
+        まま合う段なら False
+    """
+    role = get_value(problem, f"{PART}.role")
+    free = role == OWN or role == COMPOSE and (
+        has_own_lines(problem) or not is_made(problem) and (
+            known not in DRAFTED_DATA or drafted_kind(problem) is not None
+            and not fits_form(problem, known)
+        )
+    )
+
+    return free
 
 
 def settle_marks(problem: dict, before: Optional[str], known: str) -> None:
@@ -306,11 +349,17 @@ def settle_marks(problem: dict, before: Optional[str], known: str) -> None:
     """
     # 複数選ぶ答えは, 使う人が選んだほかの値を残して, 要る値だけを出し入れ
     for kind, needed in ((before, False), (known, True)):
-        if kind is None or needed and is_marked(problem, kind):
+        if kind is None or needed and (
+            fits_form(problem, kind) if kind in DRAFTED_DATA
+            else is_marked(problem, kind)
+        ):
             continue
         for key, mark in KIND_MARKS.get(kind, {}).items():
             place = f"{PART}.{key}"
-            if isinstance(mark, list):
+            if needed and kind in DRAFTED_DATA:
+                # ほかの形の答えが残ると, 合う式が決まらない
+                value = mark
+            elif isinstance(mark, list):
                 chosen = [value for value in get_value(problem, place) or []
                           if value not in mark]
                 value = [*chosen, *mark] if needed else chosen or None
@@ -335,9 +384,12 @@ def is_marked(problem: dict, kind: str) -> bool:
     marked: bool
         合うか (見分ける答えの無い問題は True)
     """
-    marked = follows_demonstrations(problem) if kind == "模倣学習" else all(
-        active_value(problem, f"{PART}.{key}") == value
-        for key, value in KIND_MARKS.get(kind, {}).items())
+    marked = (
+        drafted_problem(problem) == kind if kind in DRAFTED_DATA else
+        follows_demonstrations(problem) if kind == "模倣学習" else all(
+            active_value(problem, f"{PART}.{key}") == value
+            for key, value in KIND_MARKS.get(kind, {}).items())
+    )
 
     return marked
 
@@ -587,6 +639,8 @@ def assumed_text(key: str, value: Any) -> Optional[str]:
         text = "行動の損得は決めず、予測だけを出す"
     elif key == f"{PART}.evaluation.metric" and value != "other":
         text = f"最も良いモデルは {value} で選ぶ"
+    elif key == STACKED and value == TIMES_WAY:
+        text = "1 つのファイルに、1 回の計算の全ての時刻が並んでいるとみなす"
 
     return text
 
@@ -609,6 +663,7 @@ def made_texts() -> set[str]:
         "action.decision.type": ("none",),
         f"{PART}.anomaly.score": tuple(SCORE_TEXTS),
         f"{PART}.evaluation.metric": tuple(item["value"] for item in METRICS),
+        STACKED: (TIMES_WAY,),
     }
     texts = {text for key, choices in values.items() for choice in choices
              if (text := assumed_text(key, choice))}
@@ -642,8 +697,13 @@ def worded_keys(problem: dict) -> tuple[str, ...]:
         return keys
     keys = tuple(key for names in WORD_KEYS.values() for key in names
                  if key not in STILL_ASKED)
-    if problem_kinds(filled_reduction(written)) and not current_kinds(problem):
+    kinds = problem_kinds(filled_reduction(written))
+    if kinds and not current_kinds(problem):
         keys = (*keys, *LATER_KEYS)
+    elif len(kinds) == 1 and drafted_problem(problem):
+        # 式はアプリが作る. 作れないときは, 足りないものを draft_fault が伝える.
+        # 段が 2 つ以上なら伝えないので, 欄に答えてもらう
+        keys = (*keys, *COMPOSE_KEYS.values())
 
     return keys
 
@@ -722,6 +782,10 @@ def data_fault(problem: dict, kinds: list[str]) -> Optional[str]:
     names = DATA_NAMES.get(known or "", "か".join(
         INPUT_NAMES[name] for name in able))
     message = None
+    drafted = [] if is_chained(problem) else [drafted_problem(problem)]
+    if known in DRAFTED_DATA and drafted == [known]:
+        message = draft_fault(problem, known, kinds[0])
+        return message
     if is_chained(problem) or get_value(
             problem, f"{PART}.role") in (COMPOSE, OWN):
         # 使う人が自分で組み立てる段では, データの種類を限らない

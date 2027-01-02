@@ -5141,6 +5141,10 @@ PART_TYPE = "type"
 # 役割の値 act. ほかの値が役割の答えと違えば, 後から選び直した役割)
 PART_SETTLED = "settled"
 
+# アプリが式を作った問題の名前を残す段の中の項目 (同じく問いでなく, 全ての答えの
+# バージョンから除く. 使う人が自分で選んだ「式で組み立てる」と見分ける)
+PART_DRAFTED = "drafted"
+
 
 # データセットに効く答えのバージョンで, VERSION_EXCLUDED に加えて除く項目.
 # データセットを作るときに読まない答え (課題, 施策, 意思決定と損得,
@@ -5319,7 +5323,9 @@ def version_without(
         for key in excluded:
             if key.split(".")[0] in PART_SECTIONS:
                 remove_value(part, key.split("."))
-        for key in (PART_TYPE, PART_SETTLED, *part_excluded):
+        for key in (
+            PART_TYPE, PART_SETTLED, PART_DRAFTED, *part_excluded
+        ):
             remove_value(part, key.split("."))
         # 役割から決まる, 成果物 (役割だけに答えた問題と同じ
         # バージョンに)
