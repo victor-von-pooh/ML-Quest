@@ -19,6 +19,9 @@ from ml_quest.compose import (
 from ml_quest.compose_batch import FEW
 from ml_quest.compose_check import used_names
 from ml_quest.compose_clouds import cloud_names, mark_clouds
+from ml_quest.compose_definitions import (
+    definition_part, is_auto, is_outdated, row_source, save_auto
+)
 from ml_quest.compose_file_axes import written_order
 from ml_quest.compose_follow import follow_path
 from ml_quest.compose_grids import fitted_problem, grids_text
@@ -211,7 +214,7 @@ HEAD = Template('''"""
 問題に書いた式は config の compose にあり, ML-Found がその式のとおりに$does.
 ${changed}を変えるときは, このファイルでなく config を直す
 """
-from pathlib import Path
+${hashed}from pathlib import Path
 import shutil
 import sys$typing
 
@@ -875,8 +878,7 @@ def make_networks(cfg: Any$data_argument) -> dict:
     """
     モデルを定義から組み立てる関数
 
-    定義のファイルが無ければ, config の networks の形から書く. 定義は手でも,
-    モデルの作成の段階でも直せる
+    定義のファイルが無ければ, config の networks の行から書く. $kept
 
     Parameters
     ----------
@@ -889,21 +891,41 @@ def make_networks(cfg: Any$data_argument) -> dict:
         名前からモデル
     """
     rows = OmegaConf.to_container(cfg.networks, resolve=True)
+    sources = {name: row_source(row) for name, row in rows.items()}
 $rate    networks = {}
     for name, row in rows.items():
         # 追いかけるモデルは, 相手と同じ定義
-        shape = rows[row.get("copies", name)]
+        like = row.get("copies", name)
+        shape, source = rows[like], sources[like]
         spec = PROJECT_DIR / shape["spec"]
-        if not spec.is_file():
-            spec.parent.mkdir(parents=True, exist_ok=True)
-            dump_spec($written)
-        issues = [issue["message"] for issue in validate(spec)
+$settled        issues = [issue["message"] for issue in validate($made)
                   if issue["severity"] == "error"]
         if issues:
             stop(f"{spec} の定義に、直す所があります。", issues)
 $fitted        networks[name] = $built$after
 
     return networks
+''')
+
+# 定義を用意する行. 学習済みのモデルは, 無ければ書くだけ (config と定義で名前が違え
+# ば, build_ready が止める)
+READY_LINES = Template('''        if not spec.is_file():
+            save_auto(dump_spec($written), source, spec)
+''')
+
+# 自分で組み立てるモデルは, 行が変わっていれば書き直す
+OWN_LINES = Template('''        text = None
+        if spec.is_file():
+            text = spec.read_text(encoding="utf-8", errors="replace")
+        if text is None or $outdated:
+            text = save_auto(dump_spec($written), source, spec)
+
+        # 自動で書いた定義は, 今読んだ中身から組み立てる (同時に動く別の学習が, 別の大
+        # きさで書き直すことがある)
+        made: Any = spec
+        if $auto:
+            USED_SPECS[shape["spec"]] = text
+            made = yaml.safe_load(text)
 ''')
 
 # 定義を書く関数
@@ -1736,10 +1758,11 @@ def compose_script(problem: dict, literal: Callable) -> str:
         "start_experiment", "write_task"
     ]
     parts = [HEAD.substitute(
+        hashed="import hashlib\nimport json\nimport os\n" if rows else "",
         typing=f"\nfrom typing import {', '.join(types)}" if types else "",
         torch=("\nimport torch" if modules else "") + (
             "\nfrom transformers import AutoTokenizer" if texts else ""
-        ),
+        ) + ("\nimport yaml" if own else ""),
         numpy="import numpy as np\n" if stored else "",
         modules="".join(f"{line}\n" for line in modules),
         found="\n    ".join(textwrap.wrap(", ".join(found), 75)),
@@ -1862,26 +1885,37 @@ def compose_script(problem: dict, literal: Callable) -> str:
         ) else ""
         given = ", tensors" if filled and names else ""
         written = f"write_spec(shape{given}{', cfg, networks' if fed else ''})"
-        written = f"{written}, spec" if not ready else (
+        written = written if not ready else (
             "\n                ready_spec(shape, PROJECT_DIR)"
             " if \"pretrained\" in shape\n"
-            f"                else {written}, spec\n            "
-        ) if own else "ready_spec(shape, PROJECT_DIR), spec"
+            f"                else {written}\n            "
+        ) if own else "ready_spec(shape, PROJECT_DIR)"
+        mixed = "\"pretrained\" not in shape and " if ready else ""
+        built = "build_model(made, base_dir=spec.parent)"
+        parts.append(definition_part(bool(own)))
         parts.append(MODEL_PART.substitute(
+            kept="自動で書いた定義は, 行が変わっ\n    ていれば書き直す. 手で直した定"
+                 "義 (モデルの作成の段階で保存したものも) は残す" if own
+            else "定義は手でも,\n    モデルの作成の段階でも直せる",
+            settled=READY_LINES.substitute(written=written) if not own
+            else OWN_LINES.substitute(
+                written=written, auto=f"{mixed}is_auto(text)",
+                outdated=f"(\n            {mixed}is_outdated(text, source)\n"
+                         "        )" if mixed else "is_outdated(text, source)"
+            ),
+            made="made" if own else "spec",
             data_argument=", tensors: dict" if given else "",
             data_document="\n    tensors: dict\n        分割の名前から, 名前を"
                           "付けたデータ" if given else "",
-            written=written, after=after,
+            after=after,
             rate="    rate = sound_rate(cfg)\n" if sounded else "",
             fitted=(
                 "        if shape.get(\"reads\") == \"audio\":\n"
                 "            set_rate(spec, rate)\n"
             ) if sounded else "",
-            built="build_model(spec)" if not ready else (
-                "build_ready(name, shape, spec)" + (
-                    " if (\n            \"pretrained\" in shape\n        ) "
-                    "else build_model(spec)" if own else ""
-                )
+            built=built if not ready else "build_ready(name, shape, spec)" + (
+                " if (\n            \"pretrained\" in shape\n        ) else "
+                f"{built}" if own else ""
             )
         ))
 
@@ -2056,7 +2090,13 @@ def main_text(
         "        if \"spec\" in row:\n"
         "            place = run_dir / row.spec\n"
         "            place.parent.mkdir(parents=True, exist_ok=True)\n"
-        "            shutil.copy(PROJECT_DIR / row.spec, place)\n"
+        + (
+            "            if row.spec in USED_SPECS:\n"
+            "                place.write_text(USED_SPECS[row.spec], encoding="
+            "\"utf-8\")\n"
+            "            else:\n    "
+            if any("inputs" in row for row in rows.values()) else ""
+        ) + "            shutil.copy(PROJECT_DIR / row.spec, place)\n"
     )
     hint = (
         "            \"受け取るものや出すものの形を変えたときは、models の中の定義"
@@ -2398,18 +2438,24 @@ def compose_text(
     tuned = tunes_public(reading)
     limit = limited_batch(problem, reading)
     size = limit.count if limit else usual_batch(problem, reading)
-    networks = "" if not rows else (
-        "\n# モデルごとの, 受け取るものと出すものの形. spec の場所に定義が無ければ,"
-        "\n# 学習するときにこの形から書く. 後から変えるときは, 定義を直すか, ここを"
-        "直してから\n# 定義を消す\n" + (
-            "# 学習済みのモデルは pretrained に書いた名前の重みを読む\n"
-            if ready else ""
-        ) + (PUBLIC_NOTE if public else "") + (FED_NOTE if any(
-            "formula" in port for row in rows.values()
-            for part in ("inputs", "outputs")
-            for port in row.get(part, {}).values()
-        ) else "") + compose_yaml("networks", rows)
-    )
+    own = any("inputs" in row for row in rows.values())
+    networks = "" if not rows else "\n" + (
+        "# モデルごとの, 受け取るものと出すものの形. 学習するときに, この形から定義"
+        "を書く\n# (場所は spec). ここを変えると, 次の学習で定義を書き直す. 手で直"
+        "した定義は残すので,\n# 書き直すなら消す\n" if own else
+        "# モデルごとの行. spec の場所に定義が無ければ, 学習するときにこの行から書"
+        "く\n"
+    ) + (
+        "# 学習済みのモデルは pretrained に書いた名前の重みを読む\n"
+        if ready else ""
+    ) + (PUBLIC_NOTE if public else "") + (
+        "# pretrained のあるモデルは, ここを変えても定義を書き直さない. 変えるとき"
+        "は, ここを\n# 直してから定義を消す\n" if ready or public else ""
+    ) + (FED_NOTE if any(
+        "formula" in port for row in rows.values()
+        for part in ("inputs", "outputs")
+        for port in row.get(part, {}).values()
+    ) else "") + compose_yaml("networks", rows)
     marks = part_settings(data_traits(problem), names) if (
         is_single_graph(problem)
     ) else []
@@ -3562,15 +3608,17 @@ def change_lines(
             "下がらない",
             f"  - 書く所は問題の設定の座標の行 (`{fixed[0]}: 0..1, 20 回上下`"
             " の形). 書き出し直さずに試すなら, `networks` のモデルが受け取る "
-            f"`{fixed[0]}` に `cycles: 20` を足し, `models/` の定義を消す"
+            f"`{fixed[0]}` に `cycles: 20` を足す (手で直した定義は残るの"
+            "で, `models/` から消す)"
         ]
     lines += public_changes(reading)
     if reading.sequences:
         lines += language_changes(reading)
     if any("inputs" in row for row in rows.values()):
-        lines.append("- モデルの形: `models/` の定義 (場所は `networks` の "
-                     "`spec`). 定義を消し, `networks` の `width` と `depth` を"
-                     "足すか変えると, 次の学習で定義を書き直す")
+        lines.append("- モデルの形: `networks` の `width` と `depth` を足すか変"
+                     "えると, 次の学習で `models/` の定義 (場所は `spec`) を書"
+                     "き直す. 定義を直して変えてもよい. 直した定義は残すので, "
+                     "`networks` から書き直すなら消す")
     waves = [name for name, row in rows.items() if any(
         "complex" in port for port in row.get("inputs", {}).values()
     )]
@@ -3728,9 +3776,11 @@ def write_models(problem: dict, path: Path) -> list[str]:
     モデルごとの定義を, 書き出すプロジェクトに書く関数
 
     学習のスクリプトも, 定義が無ければ同じ形から書く. ここで書くのは学習す
-    る前にモデルの作成の段階で開けるようにするため. 書かないのは同じ場所に
-    定義が既にあるとき (手で直した定義を消さない. 学習済みのモデルの名前だけは新
-    しくする), 形がデータで決まるとき, ML-ModelControl が入っていないとき
+    る前にモデルの作成の段階で開けるようにするため. 前に自動で書いた定義は, 手で
+    直していなくて, 問題に書いたモデルの行が変わっていれば書き直す (残すと, 書い
+    た大きさと違うモデルを学習する). 手で直した定義は残す (学習済みのモデルの名前
+    だけは新しくする). 形がデータで決まるときと, ML-ModelControl が入っていないと
+    きは書かない (学習のスクリプトが書く)
 
     Parameters
     ----------
@@ -3746,6 +3796,17 @@ def write_models(problem: dict, path: Path) -> list[str]:
     """
     shrunk = fitted_problem(problem)
     rows = network_rows(shrunk, read_composed(shrunk))
+    for row in rows.values():
+        # 学習済みのモデルは, 行が同じでもプロジェクトの場所で名前が変わるので, 手で
+        # 直していなければいつも書き直す
+        place = path / row.get("spec", "")
+        if not place.is_file():
+            continue
+        text = place.read_text(encoding="utf-8", errors="replace")
+        if is_auto(text) if "pretrained" in row else (
+            is_outdated(text, row_source(row))
+        ):
+            place.unlink()
     written = [row["spec"] for row in rows.values()
                if "pretrained" in row and (path / row["spec"]).is_file()
                and rename_ready(path / row["spec"], row, path)]
@@ -3758,13 +3819,11 @@ def write_models(problem: dict, path: Path) -> list[str]:
             (path / row["spec"]).exists()
         ):
             continue
-        if "pretrained" in row:
-            dump_spec(ready_spec(row, path), path / row["spec"])
-            written.append(row["spec"])
-            continue
         settings = {key: row[key] for key in ("width", "depth") if key in row}
-        dump_spec(default_spec(row["inputs"], row["outputs"], **settings),
-                  path / row["spec"])
+        save_auto(dump_spec(
+            ready_spec(row, path) if "pretrained" in row else
+            default_spec(row["inputs"], row["outputs"], **settings)
+        ), row_source(row), path / row["spec"])
         written.append(row["spec"])
 
     return written
