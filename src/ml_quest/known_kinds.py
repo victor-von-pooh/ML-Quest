@@ -34,10 +34,20 @@ KIND_ANSWERS: dict[str, dict[str, Optional[str]]] = {
            ("推薦", "rank", "ranking", None),
            ("強化学習", "effect", "effect", None),
        )},
+    # 実演の行動の列を正解にする回帰. 回帰とは KIND_MARKS で見分ける
+    "模倣学習": {"role": "predict", "output": "value", "target.kind": "column",
+             "task": "regression"},
 }
 
-# 役割だけでは見分けられない問題の, 名前を決める答え
-KIND_MARKS: dict[str, dict[str, Any]] = {"強化学習": {"autonomous": True}}
+# 段の答えが同じ問題を見分けるための答え
+KIND_MARKS: dict[str, dict[str, Any]] = {
+    "強化学習": {"autonomous": True},
+    "模倣学習": {"keeps": ["behavior"], "shapes": ["motion"],
+             "clues": ["human"]},
+}
+
+# 問題の, より広い言い方. 前からある問題では, どちらの名前でも同じ問題とみなす
+BROADER_KINDS = {"模倣学習": "回帰"}
 
 # 何の問題かが決まれば, 答えが無いときに入れる段の答え
 COLUMN_DEFAULTS = {"unit": "row", "target.source": "column"}
@@ -66,6 +76,7 @@ KIND_DEFAULTS: dict[str, dict[str, str]] = {
            "evaluation.metric": "ndcg"},
     "強化学習": {"unit": "row", "target.source": "feedback",
              "evaluation.metric": "reward"},
+    "模倣学習": {**COLUMN_DEFAULTS, "evaluation.metric": "mae"},
 }
 
 # 同じ問題でも, 名前によって替わる指標 (話した言葉は, 書き起こしが 1 つに決まる)
@@ -76,11 +87,15 @@ NAME_METRICS = {"音声認識": "cer", "文字起こし": "cer"}
 KIND_INPUTS: dict[str, tuple[str, ...]] = {
     "領域分割": ("image", "capture"), "画像の生成": ("image",),
     "異常検知": ("table",), "合成データの生成": ("table",), "推薦": ("table",),
+    "模倣学習": ("table",),
     "文の生成": ASSEMBLY_PAIRS["文"]["inputs"],
     "音声の区間検出": ASSEMBLY_PAIRS["時間の区間"]["inputs"],
     "音声の変換": ASSEMBLY_PAIRS["雑音の除去"]["inputs"],
     "数値の配列の予測": ASSEMBLY_PAIRS["数値の配列"]["inputs"],
 }
+
+# INPUT_NAMES の呼び方では足りない, 学習のコードを作れるデータの呼び方
+DATA_NAMES = {"模倣学習": "ロボットの実演の記録 (LeRobot の形のフォルダ) か表"}
 
 # データの種類が分からないと, どの学習のコードにするかが決まらない問題
 DATA_FIRST = ("文の生成", "音声の区間検出", "音声の変換", "数値の配列の予測")
@@ -116,6 +131,8 @@ KIND_ALIASES = {
         "画像の生成": ("画像生成",),
         "合成データの生成": ("合成データ生成", "表の生成", "表データの生成"),
         "推薦": ("レコメンド", "レコメンデーション", "推薦システム"),
+        "模倣学習": ("動作の模倣", "動作の模倣学習", "行動クローニング",
+                 "実演からの学習"),
     }.items() for name in names},
 }
 
@@ -126,15 +143,21 @@ EXACT_KINDS = ("分類", "回帰", "時系列予測")
 # 前に付くと, 受け取るデータが替わって別の問題になる言葉. 「文章からの画像の生成」の
 # ように, 何を元にするかを書いた名前も別の問題とみなす
 OTHER_DATA = ("画像", "写真", "動画", "映像", "カメラ", "外観", "文章", "文書",
-              "テキスト", "言語", "音", "波形", "時系列", "点群", "lidar", "3d",
-              "3次元", "三次元", "グラフ", "から")
+              "テキスト", "言語", "言語モデル", "対話", "音", "波形", "時系列",
+              "点群", "lidar", "3d", "3次元", "三次元", "グラフ", "から")
 
 # 問題ごとの, 前に付いても問題が替わらない OTHER_DATA の言葉 (推薦は, 勧める物が動
 # 画や文書でも, 学習に使うのは反応の表)
 OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
             "推薦": OTHER_DATA[:-1],
-            "文の生成": ("画像", "写真", "文章", "文書", "テキスト", "言語", "音",
-                     "から")}
+            "文の生成": ("画像", "写真", "文章", "文書", "テキスト", "言語",
+                     "言語モデル", "対話", "音", "から"),
+            "模倣学習": ("画像", "写真", "カメラ", "言語", "から")}
+
+# OTHER_DATA のほかに, 問題ごとに, 前に付くと別の問題になる言葉 (人の受け答えや文章を
+# まねるのは, 動作の記録からは学べない)
+OWN_OTHERS = {"模倣学習": ("llm", "gpt", "チャット", "会話", "応答", "返答", "回答",
+                       "文体", "口調", "発言", "発話", "話し方")}
 
 
 def plain_name(kind: str) -> str:
@@ -175,7 +198,7 @@ def takes_other_data(kind: str, known: str, same: tuple = ()) -> bool:
         別の問題を指すか
     """
     head = plain_name(kind).removesuffix(known).lower()
-    words = [word for word in OTHER_DATA
+    words = [word for word in (*OTHER_DATA, *OWN_OTHERS.get(known, ()))
              if word not in (*OWN_DATA.get(known, ()), *same)]
     other = head == "文の" or any(word in head for word in words)
 

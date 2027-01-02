@@ -1154,8 +1154,8 @@ def horizon_mode_findings(problem: dict) -> list[dict]:
 
 def check_unit(problem: dict) -> list[dict]:
     """
-    1 件の単位がまとまりの列の予測で, まとまりを表す列が無いことを確かめる
-    関数
+    1 件の単位がまとまりの列の予測と, 表から実演をまねる課題で, まとまりを表す列が
+    無いことを確かめる関数
 
     Parameters
     ----------
@@ -1171,7 +1171,9 @@ def check_unit(problem: dict) -> list[dict]:
     """
     # 時刻の順で分けると, 分割は時刻で決まる (受け渡しの split と同じ)
     found: list[dict] = []
-    if active_value(problem, f"{PART}.unit") != "bundle":
+    shown = follows_demonstrations(problem) and bool(
+        get_value(problem, "information.columns"))
+    if not shown and active_value(problem, f"{PART}.unit") != "bundle":
         return found
     if active_value(problem, f"{PART}.task") == "forecasting" or any(
         active_value(problem, key)
@@ -1181,6 +1183,9 @@ def check_unit(problem: dict) -> list[dict]:
     label = choice_label(UNITS, "bundle")
     found.append(finding(
         "warning", f"{PART}.group_column",
+        "何回目の実演かを表す列をこの問いに答えてください。答えないと、同じ実演の"
+        "行が学習用とテスト用に分かれ、テスト用の評価が実際より良く出ます。"
+        if shown else
         f"1 件の単位を{label}と答えたので、まとまりを表す列 (撮影の番号"
         "など) をこの問いに答えてください。答えないと、同じまとまりの行が"
         "学習用とテスト用に分かれ、テスト用の評価が実際より良く出ます。"

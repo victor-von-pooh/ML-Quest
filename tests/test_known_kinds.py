@@ -13,10 +13,14 @@ from ml_quest import (
     answer, attach_data, check, example_problem, get_value, make_project,
     new_problem, reduction_of, skeleton_type, with_reduction
 )
-from ml_quest.known_kinds import KIND_ANSWERS, KIND_DEFAULTS, known_kind
+from ml_quest.known_kinds import (
+    KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, known_kind
+)
 from ml_quest.questions import PART
+from ml_quest.reduction_values import answered_kind
 
 from test_anomaly_skeleton import anomaly_problem
+from test_demonstrations import finished, robot_problem, write_records
 from test_generate_skeleton import generate_problem
 from test_items_skeleton import kind_problem
 from test_metric_recorded import (
@@ -105,7 +109,8 @@ def test_name_is_enough_to_write_project(kind: str, tmp_path: Path) -> None:
 def test_every_kind_is_tried() -> None:
     """
     名前を読める問題の全てに, 書き出しの確認と, 答えが無いときに入れる値があることを
-    確かめる関数 (分類, 回帰, 時系列予測は test_reduction_values.py で確かめる)
+    確かめる関数 (分類, 回帰, 時系列予測は test_reduction_values.py, 模倣学習は
+    test_demonstrations_are_enough で確かめる)
 
     Parameters
     ----------
@@ -115,8 +120,154 @@ def test_every_kind_is_tried() -> None:
     ----------
     None
     """
-    assert set(KINDS) | {"分類", "回帰", "時系列予測"} == set(KIND_ANSWERS)
-    assert set(KIND_DEFAULTS) == set(KIND_ANSWERS)
+    tried = {*KINDS, "分類", "回帰", "時系列予測", "模倣学習"}
+    assert tried == set(KIND_ANSWERS) == set(KIND_DEFAULTS)
+
+
+@pytest.mark.parametrize("cameras", [(), ("top", "wrist")])
+@pytest.mark.parametrize("first", ["data", "reduction"])
+def test_demonstrations_are_enough(
+    cameras: tuple, first: str, tmp_path: Path
+) -> None:
+    """
+    実演の記録を入れて「模倣学習」と書けば, どちらが先でも, 行動の列も分け方も決まり,
+    学習のコードを書き出せることを確かめる関数
+
+    Parameters
+    ----------
+    cameras: tuple
+        記録に入れるカメラの名前
+    first: str
+        先に入れるもの (data か reduction)
+    tmp_path: Path
+        書き出すフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records", cameras)
+    problem = new_problem("例")
+    if first == "data":
+        problem = attach_data(problem, records, options={"chunk": 2})
+    problem = with_reduction(problem, reduced(["模倣学習"]))
+    if first == "reduction":
+        problem = attach_data(problem, records, options={"chunk": 2})
+    assert errors(problem) == []
+    assert get_value(problem, f"{PART}.target.column") == "action_0_dx"
+    assert get_value(problem, f"{PART}.group_column") == "episode"
+    make_project(problem, tmp_path / "project")
+    script = (tmp_path / "project/train.py").read_text(encoding="utf-8")
+    compile(script, "train.py", "exec")
+
+
+def test_regression_is_not_read_as_imitation() -> None:
+    """
+    段の答えが同じ「回帰」と「模倣学習」を, 書き直しても取り違えず, 実演をまねる答え
+    が回帰に残らないことを確かめる関数
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    ----------
+    None
+    """
+    marks = [f"{PART}.{key}" for key in KIND_MARKS["模倣学習"]]
+    problem = with_reduction(new_problem("例"), reduced(["模倣学習"]))
+    assert answered_kind(problem) == "模倣学習"
+    assert all(get_value(problem, key) for key in marks)
+    problem = with_reduction(problem, reduced(["回帰"]))
+    assert answered_kind(problem) == "回帰"
+    assert not any(get_value(problem, key) for key in marks)
+
+    # 使う人が答えた回帰の手がかりは, 6 項目を書いても残す
+    plain = with_reduction(new_problem("例"), reduced(["回帰"]))
+    plain = answer(plain, f"{PART}.shapes", ["series"])
+    plain = with_reduction(plain, reduced(["回帰"]))
+    assert get_value(plain, f"{PART}.shapes") == ["series"]
+
+
+def test_answered_imitation_is_kept(tmp_path: Path) -> None:
+    """
+    問いに答えて作った実演をまねる課題は「回帰」と書いても「模倣学習」と書いても, 選ん
+    だ答えが 1 つも消えず, 書き出せるままなのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        実演の記録を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    records = write_records(tmp_path / "records")
+    original = finished(robot_problem(["series"], records))
+    marks = {"keeps": ["behavior"], "shapes": ["series", "motion"],
+             "clues": ["labels", "human"]}
+    for key, values in marks.items():
+        original = answer(original, f"{PART}.{key}", values)
+    assert errors(original) == []
+    for kind in ("回帰", "模倣学習"):
+        problem = with_reduction(original, reduced([kind]))
+        assert errors(problem) == []
+        assert all(get_value(problem, f"{PART}.{key}") == values
+                   for key, values in marks.items())
+        assert answered_kind(problem) == "模倣学習"
+
+
+def test_rows_of_one_demonstration_are_kept_together(tmp_path: Path) -> None:
+    """
+    実演の記録でない表では, 何回目の実演かを表す列を答えるまで, 評価が実際より良く出る
+    ことを伝えるのを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        表を置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    pd.DataFrame({
+        "angle": [row / 10 for row in range(60)],
+        "motor": [row / 5 for row in range(60)],
+        "trial": [row // 10 for row in range(60)]
+    }).to_csv(tmp_path / "trials.csv", index=False)
+    problem = attach_data(new_problem("例"), tmp_path / "trials.csv")
+    problem = with_reduction(problem, reduced(["模倣学習"]))
+    problem = answer(problem, f"{PART}.target.column", "motor")
+    place = f"{PART}.group_column"
+    assert [item["level"] for item in check(problem)
+            if item["id"] == place] == ["warning"]
+    problem = answer(problem, place, "trial")
+    assert not [item for item in check(problem) if item["id"] == place]
+
+
+def test_imitation_without_records_is_told(tmp_path: Path) -> None:
+    """
+    実演の記録でない画像のデータで「模倣学習」と書いたら, 何のデータが要るかを伝えるこ
+    とを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        データを置くフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    problem = new_problem("例")
+    problem["data"] = {"source": str(tmp_path), "loader": "image_folder"}
+    problem = with_reduction(problem, reduced(["模倣学習"]))
+    told = [item["message"] for item in check(problem)
+            if item["id"] == "reduction.data"]
+    assert len(told) == 1 and "ロボットの実演の記録" in told[0]
 
 
 @pytest.mark.parametrize("name, kind", [
@@ -124,6 +275,11 @@ def test_every_kind_is_tried() -> None:
     ("音声認識", "文の生成"), ("翻訳", "文の生成"),
     ("音声のノイズ除去", "音声の変換"), ("X 線画像の領域分割", "領域分割"),
     ("動画の推薦", "推薦"), ("画像からの文の生成", "文の生成"),
+    ("行動クローニング", "模倣学習"), ("カメラの画像からの模倣学習", "模倣学習"),
+    ("動画からの模倣学習", None), ("言語モデルの模倣学習", None),
+    ("対話の模倣学習", None), ("対話の文の生成", "文の生成"),
+    ("LLM の模倣学習", None), ("会話の模倣学習", None), ("文体の模倣学習", None),
+    ("会話の文の生成", "文の生成"), ("ドローンの模倣学習", "模倣学習"),
     ("発話区間の検出", "音声の区間検出"), ("設備の異常検知", "異常検知"),
     ("部屋の画像の生成", "画像の生成"), ("温度の数値の配列の予測", "数値の配列の予測"),
     # 受け取るデータが違う, 別の問題
@@ -282,6 +438,35 @@ def test_answered_problem_takes_longer_name(kind: str, name: str) -> None:
     problem = with_reduction(original, reduced([name]))
     assert errors(problem) == []
     assert problem["ml"] == original["ml"]
+
+
+@pytest.mark.parametrize("before", KIND_MARKS)
+@pytest.mark.parametrize("after", ["分類", "回帰"])
+def test_unread_name_between_leaves_no_old_answer(
+    before: str, after: str
+) -> None:
+    """
+    読めない名前を間に書いても, その前の問題だけの答えが残らないことを確かめる関数
+
+    Parameters
+    ----------
+    before: str
+        初めに書く問題
+    after: str
+        最後に書く問題
+
+    Returns
+    ----------
+    None
+    """
+    problem = new_problem("例")
+    for kind in (before, "まだ名前の無い問題", after):
+        problem = with_reduction(problem, reduced([kind]))
+    fresh = with_reduction(new_problem("例"), reduced([after]))
+    for key in KIND_MARKS[before]:
+        place = f"{PART}.{key}"
+        assert get_value(problem, place) == get_value(fresh, place)
+    assert answered_kind(problem) == after
 
 
 @pytest.mark.parametrize("first, then", [
