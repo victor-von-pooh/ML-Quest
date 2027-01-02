@@ -21,7 +21,7 @@ from ml_quest.verdict_files import (
 READ_ERRORS = (*PROBLEM_ERRORS, OverflowError)
 
 # 中身をそのまま比べる, config の compose の項目
-SAME_PARTS = ("places", "constants", "sequences", "models", "values", "loops")
+SAME_PARTS = ("places", "constants", "sequences", "models", "values")
 
 # 名前や並べ方だけで, 答えが変わらない項目 (求める値の行と列の名前, 学習の後に使う
 # 値の横に並べるもの)
@@ -66,9 +66,12 @@ def even(value: Any) -> Any:
     Returns
     ----------
     evened: Any
-        JSON で書ける形にして, 空白を除いた値 (空白だけを変えた式は同じ式)
+        JSON で書ける形にして, 空白を除き, 累乗の ^ を ** にそろえた値 (空白だけを
+        変えた式は同じ式. config を上書きするときは, 累乗をどちらでも書ける)
     """
-    evened = json.loads(json.dumps(value).replace(" ", ""))
+    evened = json.loads(
+        json.dumps(value).replace(" ", "").replace("^", "**")
+    )
 
     return evened
 
@@ -97,6 +100,10 @@ def answer_parts(config: dict[str, Any]) -> dict[str, Any]:
         name: without(item, LABEL_KEYS)
         for name, item in (config.get("unknowns") or {}).items()
     }
+    # 繰り返しの名前は回数から付くので, 回数だけを上書きした実験の名前は違う
+    parts["loops"] = sorted(
+        (config.get("loops") or {}).values(), key=json.dumps
+    )
     # 重みを書いた式があると重みの自動の調整が止まるので, 書いていないことと 1 を
     # 分ける
     terms = [

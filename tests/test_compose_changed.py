@@ -342,6 +342,56 @@ def test_rewritten_config(tmp_path: Path) -> None:
     assert not changed_since(run, current)
 
 
+@pytest.mark.parametrize(("names", "terms", "place", "value", "changes"), [
+    ("f: モデル 1 -> 1\ny: 3 回, 始め x, 次 y + f(y)", "差: mean(y^2)",
+     ("loops", "3 回", "steps"), 4, ("3 回", "4 回")),
+    (WRITTEN["names"], WRITTEN["terms"], ("terms", "上限", "formula"),
+     "mean(予測^4)", ("0.5 * mean(予測^2)", "mean(予測^4)"))
+])
+def test_tried_first(
+    tmp_path: Path, names: str, terms: str, place: tuple[str, str, str],
+    value: Any, changes: tuple[str, str]
+) -> None:
+    """
+    config の上書きで先に試した式を問題に書いたとき, 試した実験を古いと言わない
+    ことを確かめる関数 (回数から付く繰り返しの名前と, 累乗の書き方は違ってよい)
+
+    Parameters
+    ----------
+    tmp_path: Path
+        一時ディレクトリ
+    names: str
+        「式で使うもの」の答え
+    terms: str
+        「小さくするものと、守る条件」の答え
+    place: tuple[str, str, str]
+        上書きする, config の compose の中の場所
+    value: Any
+        上書きする値
+    changes: tuple[str, str]
+        問題の文の, 変える前と変えた後
+
+    Returns
+    ----------
+    None
+    """
+    written = {"names": names, "terms": terms, "measures": "", "uses": ""}
+    run = write_run(tmp_path / "run", composed_problem(**written))
+    current = problem_parts(composed_problem(**{
+        key: text.replace(*changes) for key, text in written.items()
+    }))
+    assert changed_since(run, current)
+
+    config = yaml.safe_load((run / "config.yaml").read_text("utf-8"))
+    part, name, key = place
+    config["compose"][part][name][key] = value
+    config["compose"]["terms"].get(name, {}).pop("weight", None)
+    (run / "config.yaml").write_text(
+        yaml.safe_dump(config, allow_unicode=True), encoding="utf-8"
+    )
+    assert not changed_since(run, current)
+
+
 def test_huge_weight(tmp_path: Path) -> None:
     """
     config の重みが小数にできない大きさでも, 止まらずに「変わっていない」と返すこと
