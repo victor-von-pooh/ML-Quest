@@ -31,7 +31,7 @@ from ml_quest.parts import (
 )
 from ml_quest.problem import (
     DECISION_FIELDS, DECISION_NAMES, DECISION_OPTIONS, KEEPS_KEY,
-    LEGACY_KEYS, PART_SETTLED, PART_TYPE, action_columns,
+    LEGACY_KEYS, PART_DRAFTED, PART_SETTLED, PART_TYPE, action_columns,
     active_value, applies, choice_fits, closed, columns_fault,
     content_kind_of,
     demonstrations_of, follows_demonstrations, form_answers, form_values,
@@ -260,11 +260,11 @@ RECORD_KEYS = (
     "project", "action.part", "ml.parts"
 )
 
-# 段の中の, 問いでない項目 (型, 自動で入れた役割, 段の名前, つなぎ, 最後でない
+# 段の中の, 問いでない項目 (型, 自動で入れた役割, 式を作った問題, 段の名前, つなぎ, 最後でない
 # 段の比べる相手, 学習済みのモデルの答え, 段の中に置く記録)
 PART_RECORD_KEYS = (
-    PART_TYPE, PART_SETTLED, "id", *PART_LINKS, "current", "ready", "data",
-    "project"
+    PART_TYPE, PART_SETTLED, PART_DRAFTED, "id", *PART_LINKS, "current",
+    "ready", "data", "project"
 )
 
 # 問題の上の, 知っている項目の場所 (問いと, 問いでない項目と, バージョン 1
@@ -2173,6 +2173,9 @@ def check_compose(problem: dict) -> list[dict]:
     found = [
         *(finding("error", key, message)
           for key, message in compose_faults(problem)),
+    ]
+    # アプリが作った式は使う人に見せないので, 式の書き方の注意も出さない
+    found += [] if {*COMPOSE_KEYS.values()} <= {*worded_keys(problem)} else [
         *(finding("warning", key, message)
           for key, message in compose_notes(
               fitted_partners(fitted_items(problem))

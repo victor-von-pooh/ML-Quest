@@ -14,7 +14,7 @@ from ml_quest import (
     new_problem, reduction_of, skeleton_type, with_reduction
 )
 from ml_quest.known_kinds import (
-    KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, known_kind
+    DRAFTED_DATA, KIND_ANSWERS, KIND_DEFAULTS, KIND_MARKS, known_kind
 )
 from ml_quest.questions import PART
 from ml_quest.reduction_values import answered_kind
@@ -120,7 +120,7 @@ def test_every_kind_is_tried() -> None:
     ----------
     None
     """
-    tried = {*KINDS, "分類", "回帰", "時系列予測", "模倣学習"}
+    tried = {*KINDS, "分類", "回帰", "時系列予測", "模倣学習", *DRAFTED_DATA}
     assert tried == set(KIND_ANSWERS) == set(KIND_DEFAULTS)
 
 
@@ -285,7 +285,18 @@ def test_imitation_without_records_is_told(tmp_path: Path) -> None:
     ("発話区間の検出", "音声の区間検出"), ("設備の異常検知", "異常検知"),
     ("部屋の画像の生成", "画像の生成"), ("温度の数値の配列の予測", "数値の配列の予測"),
     # 受け取るデータが違う, 別の問題
-    ("点群の領域分割", None), ("画像の異常検知", None), ("時系列の異常検知", None),
+    ("LiDAR の点群の領域分割", "点群の領域分割"), ("点ごとの分類", "点群の領域分割"),
+    ("翼の表面の点ごとの値の予測", "点ごとの値の予測"), ("3D 再構成", "点群の生成"),
+    ("流体の場の時間変化の予測", "場の時間変化の予測"), ("画像の異常検知", None),
+    ("流れ場の時間変化の予測", "場の時間変化の予測"), ("市場の時間変化の予測", None),
+    ("3 次元点群のセグメンテーション", "点群の領域分割"), ("契約書の要約", "文の生成"),
+    ("写真からの 3 次元再構成", "点群の生成"), ("動画の要約", None),
+    ("CT 画像のセグメンテーション", "領域分割"), ("動画像の領域分割", None),
+    ("CT 画像セグメンテーション", "領域分割"), ("勤務の表の生成", None),
+    ("タンパク質の配列の予測", None), ("CT の 3 次元再構成", None),
+    ("X 線画像からの 3 次元再構成", None), ("MR 画像からの 3D 再構成", None),
+    ("多視点画像からの点群の生成", "点群の生成"), ("3D 画像の領域分割", None),
+    ("設備の外れ値検知", "異常検知"), ("時系列の異常検知", None),
     ("動画の生成", None), ("物体検出", None), ("３Ｄ の点群の生成", None),
     ("X 線画像の異常検知", None), ("監視カメラの異常検知", None),
     ("センサの時系列データの異常検知", None), ("LiDAR の領域分割", None),
@@ -359,6 +370,7 @@ def test_assumed_answers_of_anomaly_are_told() -> None:
 
 
 @pytest.mark.parametrize("name, metric", [
+    ("会議の文字起こし", "cer"), ("契約書の要約", "loss"),
     ("翻訳", "loss"), ("文章の要約", "loss"), ("音声認識", "cer"),
     ("文字起こし", "cer"), ("合成データの生成", "column_distance"),
 ])

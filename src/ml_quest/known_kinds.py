@@ -37,6 +37,17 @@ KIND_ANSWERS: dict[str, dict[str, Optional[str]]] = {
     # 実演の行動の列を正解にする回帰. 回帰とは KIND_MARKS で見分ける
     "模倣学習": {"role": "predict", "output": "value", "target.kind": "column",
              "task": "regression"},
+    # 学習の目標の式を, アプリがデータから作る問題 (DRAFTED_DATA)
+    **{name: {"role": "compose", "output": None, "target.kind": None,
+              "task": None}
+       for name in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")},
+}
+
+# 学習の目標の式をアプリが作る問題の, 要るデータの呼び方
+DRAFTED_DATA = {
+    "点群の領域分割": "点群と、点の順に並べたクラスの番号の組",
+    "点ごとの値の予測": "点群と、点の順に並べた値の組",
+    "場の時間変化の予測": "計算ごとに、場を時刻の順に並べた数値の配列",
 }
 
 # 段の答えが同じ問題を見分けるための答え
@@ -44,6 +55,12 @@ KIND_MARKS: dict[str, dict[str, Any]] = {
     "強化学習": {"autonomous": True},
     "模倣学習": {"keeps": ["behavior"], "shapes": ["motion"],
              "clues": ["human"]},
+    "点群の領域分割": {"keeps": ["answers"], "materials": ["points"],
+                "shapes": ["dense"], "clues": ["labels"]},
+    "点ごとの値の予測": {"keeps": ["answers"], "materials": ["points"],
+                 "shapes": ["map"], "clues": ["labels"]},
+    "場の時間変化の予測": {"keeps": ["answers"], "materials": ["field"],
+                  "shapes": ["field"], "clues": ["simulation"]},
 }
 
 # 問題の, より広い言い方. 前からある問題では, どちらの名前でも同じ問題とみなす
@@ -77,6 +94,10 @@ KIND_DEFAULTS: dict[str, dict[str, str]] = {
     "強化学習": {"unit": "row", "target.source": "feedback",
              "evaluation.metric": "reward"},
     "模倣学習": {**COLUMN_DEFAULTS, "evaluation.metric": "mae"},
+    # 最も良いモデルを選ぶ値は, 式と一緒に決まる
+    "点群の領域分割": {}, "点ごとの値の予測": {},
+    # 1 つのファイルを, 1 回の計算の全ての時刻とみなす
+    "場の時間変化の予測": {"stacked": "times"},
 }
 
 # 同じ問題でも, 名前によって替わる指標 (話した言葉は, 書き起こしが 1 つに決まる)
@@ -117,7 +138,22 @@ KIND_ALIASES = {
     **{name: kind for kind, names in {
         "領域分割": ("画像の領域分割", "画像領域分割", "画像のセグメンテーション",
                  "画像セグメンテーション", "セマンティックセグメンテーション", "画素ごとの分類"),
-        "点群の生成": ("点群生成", "点群の再構成", "画像からの点群の生成"),
+        "点群の生成": ("点群生成", "点群の再構成", "画像からの点群の生成",
+                  "3次元再構成", "三次元再構成", "3D再構成", "3次元の再構成",
+                  "3Dの再構成",
+                  *(f"{word}からの{size}再構成" for word in ("画像", "写真")
+                    for size in ("3次元", "三次元", "3D"))),
+        "点群の領域分割": (*(f"{size}{name}" for size in (
+            "", "3D", "3次元", "三次元", "LiDAR", "LiDARの") for name in (
+                "点群の領域分割", "点群のセグメンテーション", "点群セグメンテーション")),
+                    "点群のセマンティックセグメンテーション", "点群の部品分割",
+                    "点ごとの分類", "点群の点ごとの分類"),
+        "点ごとの値の予測": ("点ごとの値の回帰", "点ごとの回帰", "点群の点ごとの回帰",
+                     "各点の値の予測", "点群の各点の値の予測"),
+        "場の時間変化の予測": ("場の時間発展の予測", "次の時刻の場の予測",
+                      *(f"{word}場の時間{change}の予測" for word in (
+                          "流れ", "速度", "流速", "圧力", "温度", "濃度", "応力",
+                          "電", "磁", "電磁") for change in ("変化", "発展"))),
         "文の生成": ("文章の生成", "文章生成", "テキスト生成", "テキストの生成",
                  "音声認識", "文字起こし", "翻訳", "機械翻訳", "要約",
                  "文章の要約", "文章要約", "画像の説明文の生成"),
@@ -140,6 +176,9 @@ KIND_ALIASES = {
 # の言葉が付いてもよい
 EXACT_KINDS = ("分類", "回帰", "時系列予測")
 
+# 前に「の」で言葉が付くと, 予定の表や, 塩基の並びのような別の意味になる言い方
+EXACT_ENDS = ("表の生成", "配列の予測")
+
 # 前に付くと, 受け取るデータが替わって別の問題になる言葉. 「文章からの画像の生成」の
 # ように, 何を元にするかを書いた名前も別の問題とみなす
 OTHER_DATA = ("画像", "写真", "動画", "映像", "カメラ", "外観", "文章", "文書",
@@ -152,12 +191,17 @@ OWN_DATA = {"領域分割": ("画像", "写真", "カメラ", "外観"),
             "推薦": OTHER_DATA[:-1],
             "文の生成": ("画像", "写真", "文章", "文書", "テキスト", "言語",
                      "言語モデル", "対話", "音", "から"),
-            "模倣学習": ("画像", "写真", "カメラ", "言語", "から")}
+            "模倣学習": ("画像", "写真", "カメラ", "言語", "から"),
+            **{kind: ("点群", "lidar", "3d", "3次元", "三次元", "から")
+               for kind in ("点群の領域分割", "点ごとの値の予測", "場の時間変化の予測")}}
 
 # OTHER_DATA のほかに, 問題ごとに, 前に付くと別の問題になる言葉 (人の受け答えや文章を
-# まねるのは, 動作の記録からは学べない)
+# まねるのは, 動作の記録からは学べない. 断層の画像から作るのは, 点の集まりでなく中身
+# の詰まった立体)
 OWN_OTHERS = {"模倣学習": ("llm", "gpt", "チャット", "会話", "応答", "返答", "回答",
-                       "文体", "口調", "発言", "発話", "話し方")}
+                       "文体", "口調", "発言", "発話", "話し方"),
+              "点群の生成": ("ct", "mr", "x線", "断層", "タンパク", "蛋白",
+                       "分子")}
 
 
 def plain_name(kind: str) -> str:
@@ -179,30 +223,67 @@ def plain_name(kind: str) -> str:
     return name
 
 
-def takes_other_data(kind: str, known: str, same: tuple = ()) -> bool:
+def takes_other_data(
+    kind: str, end: str, same: tuple = (), known: Optional[str] = None
+) -> bool:
     """
     前に言葉の付いた名前が, 受け取るデータの違う別の問題を指すかを返す関数
 
     Parameters
     ----------
     kind: str
-        書いた名前 (known で終わるもの)
-    known: str
+        書いた名前 (end で終わるもの)
+    end: str
         後ろに付いた問題の名前
     same: tuple = ()
         ほかに, 付いていても同じ問題とみなす OTHER_DATA の言葉
+    known: Optional[str] = None
+        end が別の言い方なら, KIND_ANSWERS の名前
 
     Returns
     ----------
     other: bool
         別の問題を指すか
     """
-    head = plain_name(kind).removesuffix(known).lower()
+    head, known = plain_name(kind).removesuffix(end).lower(), known or end
     words = [word for word in (*OTHER_DATA, *OWN_OTHERS.get(known, ()))
              if word not in (*OWN_DATA.get(known, ()), *same)]
     other = head == "文の" or any(word in head for word in words)
 
     return other
+
+
+def table_name(kind: str) -> Optional[str]:
+    """
+    書いた名前の終わりにある, 表 (KIND_ANSWERS と KIND_ALIASES) の名前を返す関数
+
+    Parameters
+    ----------
+    kind: str
+        何の問題かの名前
+
+    Returns
+    ----------
+    found: Optional[str]
+        表の名前. 「契約書の要約」のように, 前に対象の言葉が付いてもよい (表に無いか,
+        前の言葉で別の問題になるなら None)
+    """
+    name, tables = plain_name(kind), {**KIND_ALIASES, **{
+        known: known for known in KIND_ANSWERS}}
+    if name in tables:
+        return name
+
+    # 長い名前ほど, 何の問題かを細かく言っている. 「CT 画像の領域分割」のように, 画像の
+    # 前は「の」が無くてもよい (動画像は別のデータ)
+    ends = [end for end, known in tables.items()
+            if known not in EXACT_KINDS and end not in EXACT_ENDS and (
+                name.endswith(f"の{end}") or end.startswith("画像")
+                and name.endswith(end) and "動画像" not in name)]
+    longest = max(ends, key=len, default=None)
+    found = None if longest is None or takes_other_data(
+        name, longest, known=tables[longest]) else longest
+
+    return found
 
 
 def known_kind(kind: str) -> Optional[str]:
@@ -219,14 +300,7 @@ def known_kind(kind: str) -> Optional[str]:
     known: Optional[str]
         KIND_ANSWERS の名前 (段の答えを決められない問題なら None)
     """
-    name = plain_name(kind)
-    known = name if name in KIND_ANSWERS else KIND_ALIASES.get(name)
-    if known is not None:
-        return known
-
-    # 前に対象の言葉が付いた名前
-    known = next((headed for headed in KIND_ANSWERS
-                  if headed not in EXACT_KINDS and name.endswith(f"の{headed}")
-                  and not takes_other_data(name, headed)), None)
+    found = table_name(kind)
+    known = KIND_ALIASES.get(found or "", found)
 
     return known
