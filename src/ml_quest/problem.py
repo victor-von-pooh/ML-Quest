@@ -3773,9 +3773,11 @@ def questions(problem: dict) -> list[dict]:
         あり, 式に書ける名前 (known. name と, 書いた行かデータの何かを表す
         text) も足す
     """
-    # 式に書ける名前はこの問題の設定を読むモジュールが作る
+    # 式に書ける名前と, 帰着の 6 項目で要らなくなる問いは, この問題の設定を
+    # 読むモジュールが作る
     from ml_quest.compose_guide import known_names, own_samples
     from ml_quest.compose_role import needed_keys, unneeded_keys
+    from ml_quest.reduction_values import worded_keys
 
     # 画面に出す順 (バージョン 1 とバージョン 2 は先にバージョン 3 へ移行).
     # 段に分けた問題は段ごとに
@@ -3785,7 +3787,8 @@ def questions(problem: dict) -> list[dict]:
         return items
     items: list[dict] = []
     known: Optional[list[dict]] = None
-    needed, unneeded = needed_keys(problem), unneeded_keys(problem)
+    needed = needed_keys(problem)
+    unneeded = (*unneeded_keys(problem), *worded_keys(problem))
     for question in QUESTIONS:
         value = get_value(problem, question["id"])
         asked = worded(problem, question)

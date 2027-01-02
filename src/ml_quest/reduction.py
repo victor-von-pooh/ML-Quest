@@ -2,10 +2,10 @@
 困りごとを何の問題に帰着させたかの 6 項目 (reduction)
 
 項目はどの課題でも同じで, 中身を課題ごとに書く. 人が読む文なので, 答えの
-バージョンには入れない. 後の段階に渡す値は, 今までどおり他の項目から決まる
+バージョンには入れない. ここでは形だけを扱い, 問題の設定に入れて後の段階に
+渡す値を決めるのは reduction_values.py
 """
 
-import copy
 from typing import Any, Optional
 
 from ml_quest.parts import REDUCTION_KEY
@@ -29,6 +29,9 @@ REDUCTION_ITEMS = [
 # 項目の識別子から画面の名前
 ITEM_TITLES = {item["id"]: item["title"] for item in REDUCTION_ITEMS}
 
+# 項目の識別子から, まだ決まっていないときの文
+ITEM_MISSING = {item["id"]: item["missing"] for item in REDUCTION_ITEMS}
+
 # 仮に決めたことが指せる項目
 POINTED_ITEMS = tuple(item for item in ITEM_TITLES if item != "assumed")
 
@@ -37,7 +40,8 @@ TEXT_ITEMS = {"solved": ("text", "conditions"), "data": ("text",),
               "use": ("text",), "check": ("text",)}
 
 # 並びで書く項目と, 1 つずつの中に書けるもの (先頭は必ず書くもの)
-LIST_ITEMS = {"problems": ("kind", "text"), "assumed": ("text", "item")}
+# (key はアプリが値から作った文の印で, 値の場所を持つ)
+LIST_ITEMS = {"problems": ("kind", "text"), "assumed": ("text", "item", "key")}
 
 # 守る条件の中に書けるもの (fixed は譲れなければ True, 緩めてもよければ
 # False, まだ聞いていなければ書かない)
@@ -247,77 +251,6 @@ def filled_reduction(value: dict) -> dict:
     return filled
 
 
-def with_reduction(problem: dict, value: dict) -> dict:
-    """
-    6 項目を入れた問題の設定を返す関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定 (元は変えない)
-    value: dict
-        6 項目. 書いていない項目は省いてよい. 全て空なら 6 項目を消す
-
-        - solved: text と conditions (守る条件 text と fixed の並び)
-        - problems: kind (何の問題かの名前) と text の, 解く順の並び
-        - data, use, check: text
-        - assumed: text と, どの項目のことか (item) の並び
-
-    Returns
-    ----------
-    written: dict
-        6 項目を入れた問題の設定
-
-    Raises
-    ----------
-    ValueError
-        6 項目の形が違う場合
-    """
-    fault = reduction_fault(value)
-    if fault:
-        raise ValueError(fault)
-
-    # 全て空なら場所ごと消去
-    written = copy.deepcopy(problem)
-    written.pop(REDUCTION_KEY, None)
-    filled = filled_reduction(value)
-    if filled:
-        written[REDUCTION_KEY] = filled
-
-    return written
-
-
-def reduction_of(problem: dict) -> Optional[dict]:
-    """
-    問題の設定から 6 項目を読む関数
-
-    Parameters
-    ----------
-    problem: dict
-        問題の設定
-
-    Returns
-    ----------
-    reduction: Optional[dict]
-        中身のある項目だけの 6 項目 (まだ 1 つも無ければ None)
-
-    Raises
-    ----------
-    ValueError
-        手で書いた 6 項目の形が違う場合 (黙って捨てると, 次の保存で消える
-        ため)
-    """
-    value = problem.get(REDUCTION_KEY)
-    if value is None:
-        return None
-    fault = reduction_fault(value)
-    if fault:
-        raise ValueError(fault)
-    reduction = filled_reduction(value) or None
-
-    return reduction
-
-
 def reduction_gaps(reduction: Optional[dict]) -> list[dict]:
     """
     6 項目のうち, まだ決まっていないものを一覧にする関数
@@ -330,9 +263,9 @@ def reduction_gaps(reduction: Optional[dict]) -> list[dict]:
     Returns
     ----------
     gaps: list[dict]
-        項目の識別子 item と文 message の並び (項目の順). 緩めてもよいかを
-        聞いていない守る条件は, 解決した状態の後に 1 つずつ入る. 機械学習を
-        使わない課題では, データと前処理を求めない
+        項目の識別子 item, 文 message, 重大度 level の並び (項目の順). level
+        は, 項目が空なら error, 守る条件を緩めてもよいかを聞いていないだけ
+        なら warning. 機械学習を使わない課題では, データと前処理を求めない
     """
     # 項目ごとの空きと, 守る条件の空き
     filled = reduction or {}
@@ -341,12 +274,13 @@ def reduction_gaps(reduction: Optional[dict]) -> list[dict]:
         content = filled.get(item["id"])
         written = content.get("text") if isinstance(content, dict) else content
         if item["missing"] and not written:
-            gaps.append({"item": item["id"], "message": item["missing"]})
+            gaps.append({"item": item["id"], "message": item["missing"],
+                         "level": "error"})
         if item["id"] == "solved":
             gaps += [
                 {"item": "solved",
                  "message": f"守る条件「{condition['text']}」を緩めてもよいか"
-                 "がまだ決まっていません。"}
+                 "がまだ決まっていません。", "level": "warning"}
                 for condition in (content or {}).get("conditions", [])
                 if condition.get("fixed") is None
             ]

@@ -50,6 +50,8 @@ from ml_quest.questions import (
     DEMAND_LEVELS,
     FALLBACKS, FILE_ID_COLUMNS, GUARD_COUNTS, METRICS, PART, TASKS
 )
+from ml_quest.reduction import ITEM_MISSING
+from ml_quest.reduction_values import worded_keys
 from ml_quest.requirements import required_features
 from ml_quest.support import (
     COMPOSE_STEP, NO_TEMPLATE, NOT_WHOLE, SOLVE_STEP, form_support
@@ -1284,8 +1286,9 @@ def no_ml_message(problem: dict) -> str:
     message: str
         エラーメッセージ (答えていなければ, 答えるよう伝える)
     """
-    # 答えていないか, 使わないと答えたか
+    # 使わないと答えたか, 帰着の 6 項目に何の問題かが無いか, 答えていないか
     message = (NO_ML if get_value(problem, "ml.use") is False
+               else ITEM_MISSING["problems"] if worded_keys(problem)
                else "「機械学習を使いますか」に答えてください")
 
     return message

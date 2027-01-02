@@ -57,6 +57,7 @@ from ml_quest.questions import (
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, V1_METRICS, VARIED
 )
 from ml_quest.reduction import REDUCTION_KEY, reduction_fault
+from ml_quest.reduction_values import open_gaps, worded_keys
 from ml_quest.support import COMPOSE_STEP, unlearned_answers
 from ml_quest.types import MANUAL, TYPES_BY_VALUE
 from ml_quest.verdict import spaced
@@ -593,7 +594,29 @@ def check_missing(problem: dict) -> list[dict]:
     Returns
     ----------
     found: list[dict]
-        確認 (error. 機械学習を使わない出口では, 使うかまでの問いだけ)
+        確認 (error. 機械学習を使わない出口では, 使うかまでの問いだけ. 帰着の
+        6 項目を書いた問題では, 同じことを聞く問いを除く)
+    """
+    worded_out = worded_keys(problem)
+    found = [item for item in missing_answers(problem)
+             if item["id"] not in worded_out]
+
+    return found
+
+
+def missing_answers(problem: dict) -> list[dict]:
+    """
+    帰着の 6 項目があるかを見ずに, 要る問いの答えの空を一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (error)
     """
     # 今の答えのもとで要る問いだけ
     found: list[dict] = []
@@ -2113,6 +2136,7 @@ def check(problem: dict) -> list[dict]:
         not is_chained(problem) and check_shape(problem)
     )):
         found += [finding(*fault) for fault in base_faults(problem)]
+        found += check_reduction(problem)
     found = [item for level in ("error", "warning", "info")
              for item in found if item["level"] == level]
 
@@ -2268,6 +2292,35 @@ def check_keys(problem: dict) -> list[dict]:
     fault = "" if written is None else reduction_fault(written)
     if fault:
         found.append(finding("warning", REDUCTION_KEY, fault))
+
+    return found
+
+
+def check_reduction(problem: dict) -> list[dict]:
+    """
+    帰着の 6 項目の, まだ決まっていない所を一覧にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (バージョン 3 に移した後)
+
+    Returns
+    ----------
+    found: list[dict]
+        確認 (場所は reduction.solved の形. 6 項目が無いか, 読めなければ空)
+    """
+    if not worded_keys(problem):
+        return []
+
+    # 段に分けた問題は, 段ごとに空の問いを集める
+    parts = [part_problem(problem, index)
+             for index in range(len(parts_of(problem)))
+             ] if is_chained(problem) else [problem]
+    missing = {item["id"] for part in parts for item in missing_answers(part)}
+    found = [finding(gap["level"], f"{REDUCTION_KEY}.{gap['item']}",
+                     gap["message"])
+             for gap in open_gaps(problem, missing)]
 
     return found
 
