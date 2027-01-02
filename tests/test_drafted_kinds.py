@@ -11,7 +11,9 @@ from ml_quest import (
     add_part, answer, attach_data, check, get_value, make_project, new_problem,
     reduction_of, reread_data, skeleton_type, stale_reading, with_reduction
 )
-from ml_quest.known_kinds import DRAFTED_DATA, LANGUAGE_NAMES
+from ml_quest.known_kinds import (
+    DRAFTED_DATA, LANGUAGE_NAMES, PAIRED_NAMES
+)
 from ml_quest.questions import (
     PART, POINT_GOALS, POINT_GOALS_TITLE, STACKED
 )
@@ -19,8 +21,10 @@ from ml_quest.questions import (
 from test_point_values import asked, write_values
 from test_reduction_values import errors, reduced
 
-# 配列か点群から式を作る問題 (言語モデルを調整する課題は test_tuned_kinds.py)
-ARRAY_KINDS = [kind for kind in DRAFTED_DATA if kind not in LANGUAGE_NAMES]
+# 配列か点群から式を作る問題 (言語モデルを調整する課題は test_tuned_kinds.py, 組にし
+# たファイルから学ぶ課題は test_paired_kinds.py)
+ARRAY_KINDS = [kind for kind in DRAFTED_DATA
+               if kind not in (*LANGUAGE_NAMES, *PAIRED_NAMES)]
 
 # 式の 4 つの欄の場所
 LINES = f"{PART}.compose"

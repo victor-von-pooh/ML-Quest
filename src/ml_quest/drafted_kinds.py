@@ -15,15 +15,16 @@ from ml_quest.compose_role import COMPOSE_KEYS
 from ml_quest.form import forecasts_field
 from ml_quest.known_kinds import (
     ARRAY_MARKS, ARRAYS, DRAFTED_DATA, KIND_ANSWERS, KIND_MARKS,
-    LANGUAGE_NAMES
+    LANGUAGE_NAMES, PAIRED_NAMES
 )
 from ml_quest.problem import (
     PART_DRAFTED, applies, draft_kind, drafted_kind, fill_goals,
-    fill_integers, fill_words, form_answers, get_value, is_answered,
-    place_draft, set_value, spoken_columns, tuned_kind, worded, words_fault
+    fill_integers, fill_paired, fill_words, form_answers, get_value,
+    is_answered, place_draft, set_value, spoken_columns, tuned_kind, worded,
+    words_fault
 )
 from ml_quest.questions import (
-    ASKING, BY_ID, COMPOSE, PART, POINT_GOALS, REFUSED, REPLY, SETS,
+    ASKING, BY_ID, COMPOSE, PAIRED, PART, POINT_GOALS, REFUSED, REPLY, SETS,
     SETS_TITLE, SOUGHT, STACKED
 )
 
@@ -33,7 +34,8 @@ MADE_KINDS = (*DRAFTED_DATA, ARRAYS)
 # 式を作る前に, 使う人の答えが要ることのある問い
 OPEN_KEYS = {"点群の領域分割": (POINT_GOALS,), "点ごとの値の予測": (POINT_GOALS,),
              "場の時間変化の予測": (STACKED,), ARRAYS: (SOUGHT,),
-             **dict.fromkeys(LANGUAGE_NAMES, (REPLY, REFUSED, ASKING))}
+             **dict.fromkeys(LANGUAGE_NAMES, (REPLY, REFUSED, ASKING)),
+             **dict.fromkeys(PAIRED_NAMES, (PAIRED,))}
 
 
 def has_own_lines(problem: dict) -> bool:
@@ -245,6 +247,7 @@ def settle_draft(problem: dict, before: dict, known: str) -> None:
         fill_goals(problem, before)
         fill_integers(problem, before)
         fill_words(problem, before)
+        fill_paired(problem, before)
 
     # 前の問題のために入れた式は, 今の問題の式と入れ替えるか, 消去. 欄が空なら入
     # れ直す
@@ -304,5 +307,8 @@ def draft_fault(problem: dict, kind: str, written: str) -> Optional[str]:
     else:
         message = (f"「{written}」の学習のコードは、{data}からだけ作れます。入れたデー"
                    "タからは作れません。")
+        if kind in PAIRED_NAMES:
+            message += ("どのフォルダにも同じ名前のファイルがそろっているか、ほかのファ"
+                        "イルが混ざっていないかを確認してください。")
 
     return message

@@ -18,6 +18,7 @@ from ml_quest.compose_language_drafts import (
 from ml_quest.compose_motion_drafts import (
     Columns, Pictures, motion_drafts
 )
+from ml_quest.compose_pair_drafts import PAIR_KIND, Pairs, pair_draft
 from ml_quest.compose_set_drafts import SETS_KIND, Sets, set_draft
 from ml_quest.compose_value_drafts import (
     VALUES_KIND, Values, values_draft
@@ -29,7 +30,8 @@ def example_of(
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
     beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
-    values: Optional[Values] = None, words: Optional[Words] = None
+    values: Optional[Values] = None, words: Optional[Words] = None,
+    pairs: Optional[Pairs] = None
 ) -> dict[str, str]:
     """
     例の名前から, 欄に入れる中身を返す関数
@@ -57,6 +59,8 @@ def example_of(
         点群と, 点ごとの値の名前と形
     words: Optional[Words] = None
         言語モデルに渡す文の列と, モデルの名前
+    pairs: Optional[Pairs] = None
+        組にした画像か音声の名前と形
 
     Returns
     ----------
@@ -75,6 +79,8 @@ def example_of(
         return cloud_draft(clouds)
     if kind == VALUES_KIND and values is not None:
         return values_draft(values)
+    if kind == PAIR_KIND and pairs is not None:
+        return pair_draft(pairs)
     drafts = motion_drafts(columns)
     example = dict(drafts[kind]) if kind in drafts else draft_of(
         kind, talks, words)
@@ -88,7 +94,8 @@ def placed_kind(
     columns: Union[Columns, Pictures, None] = None,
     runs: Optional[Runs] = None, sets: Optional[Sets] = None,
     beside: Optional[Beside] = None, clouds: Optional[Clouds] = None,
-    values: Optional[Values] = None, words: Optional[Words] = None
+    values: Optional[Values] = None, words: Optional[Words] = None,
+    pairs: Optional[Pairs] = None
 ) -> Optional[str]:
     """
     欄の今の中身が, 手を入れていない例かを返す関数
@@ -114,6 +121,8 @@ def placed_kind(
         点群と, 点ごとの値の名前と形
     words: Optional[Words] = None
         言語モデルに渡す文の列と, モデルの名前
+    pairs: Optional[Pairs] = None
+        組にした画像か音声の名前と形
 
     Returns
     ----------
@@ -131,6 +140,8 @@ def placed_kind(
         return CLOUD_KIND
     if values is not None and written == values_draft(values):
         return VALUES_KIND
+    if pairs is not None and written == pair_draft(pairs):
+        return PAIR_KIND
     kind = next((kind for kind, draft in motion_drafts(columns).items()
                  if written == draft), None)
     if kind is None:

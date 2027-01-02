@@ -14,6 +14,7 @@ from ml_quest.blocks import (
     BLOCK_KINDS, assumed_blocks, block_fault, block_of, groups_rows,
     uses_blocks
 )
+from ml_quest.compose_pair_drafts import PAIR_KIND
 from ml_quest.compose_role import COMPOSE_KEYS
 from ml_quest.drafted_kinds import (
     draft_fault, drafted_problem, fits_form, has_own_lines, is_made,
@@ -28,13 +29,14 @@ from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
 from ml_quest.problem import (
     PART_DRAFTED, active_value, applies, choice_fits, content_kind_of,
-    language_words, spoken_columns, table_columns, tuned_kind,
+    language_words, pair_names, paired_places, spoken_columns, table_columns,
+    tuned_kind,
     drafted_kind, fill_demonstrations, follows_demonstrations, get_value,
     input_kind_of, is_answered, set_value
 )
 from ml_quest.questions import (
     ASKING, BASE_MODEL, BY_ID, COMPOSE, DEMONSTRATION_LOADER, INPUT_NAMES,
-    METHODS, METRICS, OWN, PART, QUESTIONS, REFUSED, REPLY, STACKED,
+    METHODS, METRICS, OWN, PAIRED, PART, QUESTIONS, REFUSED, REPLY, STACKED,
     TEXT_COLUMN
 )
 from ml_quest.reduction import (
@@ -167,7 +169,9 @@ def with_reduction(problem: dict, value: dict) -> dict:
 
     # アプリが値から作る文は, 読むときに作り直すので除外 (前の値の文を残すと,
     # 今の値の文と食い違って並ぶ)
-    made = made_texts() | {entry["text"] for entry in tuned_entries(problem)}
+    made = made_texts() | {
+        entry["text"] for entry in (*tuned_entries(problem),
+                                    *paired_entries(problem))}
     filled["assumed"] = [entry for entry in filled.get("assumed", [])
                          if "key" not in entry and entry["text"] not in made]
     filled = filled_reduction(filled)
@@ -677,7 +681,44 @@ def assumed_entries(problem: dict) -> list[dict]:
             entries.append({"text": text, "item": item, "key": key})
     written = WRITTEN_TEXTS.get(answered_kind(last) or "", {})
     entries += [{"text": text, "item": item, "key": f"{PART}.shapes"}
-                for item, text in written.items()] + tuned_entries(last)
+                for item, text in written.items()]
+    entries += tuned_entries(last) + paired_entries(last)
+
+    return entries
+
+
+def paired_entries(problem: dict) -> list[dict]:
+    """
+    組にしたファイルから学ぶ課題の, 入力と求めるものを文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (段に分けた問題は, 段を取り出した問題)
+
+    Returns
+    ----------
+    entries: list[dict]
+        assumed_entries と同じ形の並び (ほかの課題か, 入力がまだ決まらないか, 使う人が
+        式を書き直していれば空)
+    """
+    if is_chained(problem) or drafted_kind(problem) != PAIR_KIND:
+        return []
+    pairs = pair_names(problem)
+    if pairs is None:
+        return []
+    labels = {name: label for label, name in paired_places(problem).items()}
+    given, goals = ("".join(f"「{labels[name]}」" for name in names)
+                    for names in (pairs.inputs, pairs.goals))
+    if pairs.kind == "image":
+        text = f"{given}の画像から、{goals}の画像を求めるように学習する"
+    else:
+        text = f"{given}の音から、{goals}の音を取り出すように学習する"
+    entries = [{"text": text, "item": "data", "key": PAIRED}]
+    if pairs.kind == "image" and pairs.near:
+        entries.append({
+            "text": f"「{labels[pairs.inputs[0]]}」との差分だけを学習する (残差学習)",
+            "item": "problems", "key": PAIRED})
 
     return entries
 
