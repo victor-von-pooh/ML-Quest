@@ -70,6 +70,10 @@ from ml_quest.questions import (
     SPLITS, TARGET_KINDS, TARGET_SOURCES, TASKS, TERMS_PARTICLES, UNITS,
     UPLIFT_ASSIGNED, UPLIFT_LEARNERS, UPLIFT_OUTCOMES, VARIED
 )
+from ml_quest.reduction import (
+    REDUCTION_ITEMS, WITHOUT_LEARNING, reduction_gaps, reduction_of,
+    with_reduction
+)
 from ml_quest.repository import (
     REPOSITORY_FOLDER, list_repository_problems, question_table,
     read_repository_problem
@@ -118,13 +122,13 @@ __all__ = [
     "METRICS", "MODEL_EXAMPLES", "OUTPUT_NAMES",
     "OUTPUTS", "OWN",
     "PART", "PART_SETTLED", "PART_TYPES",
-    "PRICE_ASSIGNED", "QUESTIONS", "REPOSITORY_FOLDER",
+    "PRICE_ASSIGNED", "QUESTIONS", "REDUCTION_ITEMS", "REPOSITORY_FOLDER",
     "ROLE_NAMES", "ROLES", "SCOPE_NAMES", "SECTIONS", "SENSITIVITY_FIELDS",
     "SKELETON_TYPES", "SPLITS", "TARGET_KINDS", "TARGET_SOURCES",
     "TASK_NAMES", "TASKS",
     "TERMS_PARTICLES", "THRESHOLD_NAMES", "UNITS", "UPLIFT_ASSIGNED",
     "UPLIFT_LEARNERS", "UPLIFT_OUTCOMES", "VARIED",
-    "VERSION_EXCLUDED",
+    "VERSION_EXCLUDED", "WITHOUT_LEARNING",
     "active_value", "add_part", "answer", "answer_version", "apply_group",
     "apply_recipe", "apply_type", "array_model_example", "attach_data",
     "base_of", "base_text", "chain_of", "check",
@@ -153,7 +157,7 @@ __all__ = [
     "question_table", "questions",
     "rank_encoding", "read_columns", "read_repository_problem",
     "recipe_decoding", "recipe_from", "recipe_model_example", "record_project",
-    "remove_part",
+    "reduction_gaps", "reduction_of", "remove_part",
     "required_features", "reread_data", "resolve_choice", "save_problem",
     "section_titles", "skeleton_type",
     "stage_needs", "stale_message", "stale_reading", "table_encoding",
@@ -163,5 +167,6 @@ __all__ = [
     "QUESTION_KIND_NAMES", "USABLE_NAMES", "Choice", "Interval", "Usable",
     "difference", "environment_limits", "evaluation_version",
     "judge_choice", "judge_usable", "measured", "summarize", "theme_of",
-    "with_base", "with_theme", "without_theme", "written_columns"
+    "with_base", "with_reduction", "with_theme", "without_theme",
+    "written_columns"
 ]

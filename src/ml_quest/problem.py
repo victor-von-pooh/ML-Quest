@@ -5116,14 +5116,15 @@ def has_place(node: Any, parts: list[str]) -> bool:
     return found
 
 
-# 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, データの場所, 読み方に
-# 効いた答えの記録, 1 件の形と件数と書いてある分け方 (データの大きさと更新の時刻か
-# ら決まる), データの分析の段階の書き出しの結果)
+# 答えのバージョンから除く項目 (名前, 時刻, 場所の記録, 人が読むだけの
+# 帰着の 6 項目, データの場所, 読み方に効いた答えの記録, 1 件の形と件数と
+# 書いてある分け方 (データの大きさと更新の時刻から決まる), データの分析の
+# 段階の書き出しの結果)
 VERSION_EXCLUDED = (
     "name", "created_at", "updated_at", "project", "origin", "origin_part",
-    "theme", "data.source", "data.origin", "data.reading", "data.shapes",
-    "data.levels", "data.split", "data.unused_split", "data.scenes",
-    "data.rows", "data.opened", "data.recipe", "data.export"
+    "theme", "reduction", "data.source", "data.origin", "data.reading",
+    "data.shapes", "data.levels", "data.split", "data.unused_split",
+    "data.scenes", "data.rows", "data.opened", "data.recipe", "data.export"
 )
 
 # 段の型を残す段の中の項目 (問いでなく, 全ての答えのバージョンから除く)
