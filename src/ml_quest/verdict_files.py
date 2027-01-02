@@ -116,8 +116,8 @@ COMPARE_CACHE: dict[tuple[Any, ...], Optional[Evaluation]] = {}
 MAX_COMPARE_CACHE = 1024
 
 # 効果の見積もりの実験が書く行ごとの効果の表と, 読む列 (uplift_skeleton が書き出す
-# 学習のスクリプトの EFFECTS_FILE) と, 読む大きさの上限 (約 250 万行. 初めて
-# 判定するときの数え終わりを数秒に収めるため)
+# 学習のスクリプトの EFFECTS_FILE) と, 読む大きさの上限 (約 250 万行. テスト用
+# が 2 割なら, 初めて判定するときに 2 秒ほどで数え終わる)
 EFFECTS_FILE = "uplift_effects.csv"
 EFFECTS_COLUMNS = ("split", "effect", "treatment", "outcome")
 MAX_EFFECTS_BYTES = 200 * 1024 * 1024
