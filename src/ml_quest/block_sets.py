@@ -518,3 +518,36 @@ def compared_sets(problem: dict, text: str, written: dict) -> Optional[dict]:
         return sets
 
     return None
+
+
+def item_table(
+    problem: dict, sets: Optional[dict]
+) -> tuple[Optional[str], Optional[str]]:
+    """
+    件ごとの情報 (曲名など) を持つ表を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+    sets: Optional[dict]
+        compared_sets の結果 (組を比べないなら None)
+
+    Returns
+    ----------
+    table: tuple[Optional[str], Optional[str]]
+        表のファイルの名前と, ファイルの場所の列. 比べる組があればその表, 無ければ
+        データのフォルダにある初めの表 (データが表そのものか, 表が無ければ両方とも
+        None)
+    """
+    if sets is not None:
+        table = (sets["table"] if sets["file_column"] else None,
+                 sets["file_column"])
+        return table
+    source = Path(str(data_location(problem))).expanduser()
+    for path, *rest in tables_of(problem) if source.is_dir() else []:
+        column = file_column(Path(path), read_table(path, *rest))
+        if column is not None:
+            return Path(path).name, column
+
+    return None, None

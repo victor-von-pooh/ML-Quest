@@ -177,9 +177,9 @@ def test_templates_use_known_values() -> None:
         assert set(labels.get("output", ())) <= set(
             template["shapes"].values()
         )
-    # 式で組み立てる型はテンプレートを使わないので, テンプレートの表に無い
+    # 式と部品で組み立てる型はテンプレートを使わないので, テンプレートの表に無い
     assert {item["skeleton"] for item in TEMPLATES} == (
-        set(SKELETON_TYPES) - {"compose"}
+        set(SKELETON_TYPES) - {"compose", "blocks"}
     )
 
 
