@@ -313,7 +313,7 @@ def test_imitation_without_records_is_told(tmp_path: Path) -> None:
     ("文書からの情報抽出", "構造データの生成"), ("組み立ての手順の生成", "手順の生成"),
     ("点群からの図面の生成", None), ("動画からの手順の生成", None),
     ("間取り図生成", "図面の生成"), ("CAD モデル生成", "図面の生成"),
-    ("質問からの SQL 生成", "プログラムの生成"), ("作業手順生成", "手順の生成"),
+    ("質問からの Text-to-SQL", "プログラムの生成"), ("作業手順生成", "手順の生成"),
     ("帳票からの構造化データの抽出", "構造データの生成"),
     ("バーコードの生成", None), ("分子の構造データの生成", None),
     # どのデータのことかが決まらない言い方
@@ -564,7 +564,7 @@ def test_answered_writing_keeps_wider_name() -> None:
     """
     original = answer(speech_problem(), f"{PART}.shapes", ["drawing"])
     assert answered_kind(original) == "図面の生成"
-    for kind in ("文の生成", "図面の生成"):
+    for kind in ("文の生成", "図面の生成", "間取りの説明文の生成"):
         problem = with_reduction(original, reduced([kind]))
         assert errors(problem) == []
         assert get_value(problem, f"{PART}.shapes") == ["drawing"]

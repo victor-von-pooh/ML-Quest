@@ -604,6 +604,9 @@ def is_same_problem(problem: dict, kinds: list[str]) -> bool:
         now is None or BROADER_KINDS.get(now, "") == known_kind(kind) or (
             now == known_kind(kind) if known_kind(kind) or now in EXACT_KINDS
             else names_same(kind, now) or (
+                # 「説明文の生成」は, 図面などのより広い言い方に言葉を足した名前
+                now in WRITTEN_KINDS and names_same(kind, BROADER_KINDS[now])
+            ) or (
                 now == ROLE_PROBLEMS["group"]
                 and block_of(kind) == "split_clusters"))
         for now, kind in zip(current, kinds)
