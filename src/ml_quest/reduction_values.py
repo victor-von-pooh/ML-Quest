@@ -113,7 +113,7 @@ def with_reduction(problem: dict, value: dict) -> dict:
     6 項目を入れた問題の設定を返す関数
 
     何の問題かから決まる値と, まだ答えの無い値も入れる (settle_values,
-    settle_groups)
+    settle_groups). 何の問題かと食い違う前の答えは, 新しく書いた方に合わせる
 
     Parameters
     ----------
@@ -156,7 +156,13 @@ def with_reduction(problem: dict, value: dict) -> dict:
     filled = filled_reduction(filled)
     if filled:
         written[REDUCTION_KEY] = filled
-    settle_groups(written)
+    settle_groups(written, True)
+    if filled.get("problems") and groups_rows(problem) and not (
+        groups_rows(written)
+    ) and get_value(written, f"{PART}.role") == "group":
+        # 前の問題の役割を残すと, 聞かなくてよい問いが出る
+        set_value(written, f"{PART}.role", None)
+        set_value(written, f"{PART}.output", None)
 
     return written
 
@@ -275,23 +281,28 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
             set_value(problem, key, value)
 
 
-def settle_groups(problem: dict) -> None:
+def settle_groups(problem: dict, rewritten: bool) -> None:
     """
-    表の行をまとまりに分ける問題の, 役割と出力の形を入れる関数
+    表の行をグループに分ける問題の, 役割と出力の形を入れる関数
 
     Parameters
     ----------
     problem: dict
         問題の設定 (書き換える)
+    rewritten: bool
+        6 項目を書いたところか. 書いた後に答えた役割は変えない (食い違いは確認が伝
+        える)
 
     Returns
     ----------
     None
     """
     # 表かどうかが決まるのはデータを入れた後なので, attach_data も呼ぶ
-    if not groups_rows(problem) or is_chained(problem) or get_value(
-        problem, f"{PART}.role"
-    ) in (COMPOSE, OWN, "group"):
+    role = get_value(problem, f"{PART}.role")
+    if not groups_rows(problem) or is_chained(problem) or (
+        role in (COMPOSE, OWN, "group")
+        or is_answered(role) and not rewritten
+    ):
         return
     for key in (*KIND_KEYS, f"{PART}.type"):
         set_value(problem, key, None)
@@ -623,7 +634,9 @@ def mismatch_message(problem: dict, kinds: list[str]) -> Optional[str]:
         message = (f"何の問題かは {len(kinds)} つ (「{written}」) ですが、前に"
                    f"答えた内容は {len(current)} つ (「{now}」) です。数を合わ"
                    "せてください。")
-    elif all(map(known_kind, kinds)) or not all(current):
+    elif all(known_kind(kind) or block_of(kind) for kind in kinds) or (
+        not all(current)
+    ):
         message = (f"何の問題かは「{written}」ですが、前に答えた内容は「{now}」"
                    "のままです。どちらかに合わせてください。")
     else:

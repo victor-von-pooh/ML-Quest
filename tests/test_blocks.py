@@ -12,8 +12,10 @@ from ml_quest import (
     is_ready, make_project, new_problem, questions, reduction_of, stage_needs,
     with_reduction
 )
-from ml_quest.block_sets import APART, is_listed, named_values
-from ml_quest.blocks import block_of, settings_fault, uses_blocks
+from ml_quest.block_sets import apart_sentences, is_apart, named_values
+from ml_quest.blocks import (
+    block_of, named_text_column, settings_fault, text_column_of, uses_blocks
+)
 from ml_quest.questions import PART
 
 # 離れているかを比べる確かめ方の文
@@ -44,7 +46,7 @@ def written(kinds: list[str], text: str = CHECK) -> dict:
         "solved": {"text": "どんな系統に分かれるかが分かる"},
         "problems": [{"kind": kind} for kind in kinds],
         "data": {"text": "曲の音声と、曲名の表"},
-        "use": {"text": "まとまりごとに聴いて言葉にする"},
+        "use": {"text": "グループごとに聴いて言葉にする"},
         "check": {"text": text},
     }
 
@@ -114,7 +116,7 @@ def given(
 def songs(folder: Path, kinds: Optional[list[str]] = None,
           text: str = CHECK) -> dict:
     """
-    曲をまとまりに分ける問題を作る関数
+    曲をグループに分ける問題を作る関数
 
     Parameters
     ----------
@@ -231,7 +233,7 @@ def test_code_is_not_written_yet(tmp_path) -> None:
 @pytest.mark.parametrize("kinds, message", [
     (["表現学習", "異常検知"], "「異常検知」を解く部品がまだありません"),
     (["表現学習", "分類"], "「分類」をほかの問題とつなぐ部品がまだありません"),
-    (["表現学習"], "次に「クラスタリング」を書いてください"),
+    (["表現学習"], "続けて「クラスタリング」を足してください"),
     (["クラスタリング", "表現学習"], "並べる順を見直してください"),
 ])
 def test_missing_block_is_named(kinds, message, tmp_path) -> None:
@@ -348,6 +350,7 @@ def test_other_answers_are_kept(attached, tmp_path) -> None:
     assert (stages["part"]["role"], stages["part"]["output"]) == (
         "group", "cluster")
     assert stages["training"]["monitor"] is None
+    assert describe(grouped)[1] == "何の問題か: クラスタリング。"
     assert not any("分類" in text for text in describe(grouped))
     again = with_reduction(grouped, written(["音の分類"]))
     assert again["ml"]["parts"] == parts
@@ -393,6 +396,65 @@ def test_table_is_attached_after_words(tmp_path) -> None:
     wrong = {**problem, "blocks": {"read_items": {"text_column": "無い"}}}
     assert "文の列「無い」が" in told(wrong, "reduction.problems")
 
+    # 部品で組まない問題では, 表のまま
+    others = with_reduction(problem, written(["表現学習", "分類"]))
+    assert text_column_of(others) is None
+
+
+def test_later_role_is_kept(tmp_path) -> None:
+    """
+    6 項目を書いた後に答えた役割を, 表を入れるときに変えないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        データを作るフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    place = tmp_path / "rows.csv"
+    pd.DataFrame({"広さ": range(40), "家賃": range(40, 80)}).to_csv(
+        place, index=False)
+    problem = with_reduction(new_problem("表"), written(["クラスタリング"]))
+    for key, value in (("role", "predict"), ("target.kind", "column"),
+                       ("task", "regression"), ("output", "value")):
+        problem = answer(problem, f"{PART}.{key}", value)
+    parts = problem["ml"]["parts"]
+    problem = attach_data(problem, place)
+    assert problem["ml"]["parts"] == parts
+    assert "どちらかに合わせてください" in told(problem, "reduction.problems")
+
+
+@pytest.mark.parametrize("kind", ["異常検知", "因果推論"])
+def test_written_role_goes_with_words(kind, tmp_path) -> None:
+    """
+    表のクラスタリングをほかの問題に書き直したら, 6 項目から入れた役割が残らないこと
+    を確かめる関数
+
+    Parameters
+    ----------
+    kind: str
+        書き直した問題
+    tmp_path: Path
+        データの場所
+
+    Returns
+    ----------
+    None
+    """
+    problem = given(new_problem("表"), tmp_path, "csv")
+    problem = with_reduction(problem, written(["クラスタリング"]))
+    emptied = with_reduction(problem, {})
+    assert get_value(emptied, f"{PART}.role") == "group"
+    problem = with_reduction(problem, written([kind]))
+    assert get_value(problem, f"{PART}.role") is None
+    assert get_value(problem, f"{PART}.output") is None
+    message = told(problem, "reduction.problems")
+    assert f"「{kind}」を解く部品がまだありません" in message
+
 
 @pytest.mark.parametrize("role", ["compose", "own"])
 def test_own_way_is_kept(role, tmp_path) -> None:
@@ -417,7 +479,7 @@ def test_own_way_is_kept(role, tmp_path) -> None:
 
 
 @pytest.mark.parametrize("text", [
-    "聴いてみて、まとまりごとに雰囲気が似ている",
+    "聴いてみて、グループごとに雰囲気が似ている",
     "Gang Starr の曲と Bone Thugs の曲が近くに並ぶ",
     "Gang Starr の曲とほかの曲が離れた所に並ぶ",
     "Gangster の曲と Bone の曲が離れた所に並ぶ",
@@ -516,35 +578,73 @@ def test_longer_name_wins() -> None:
         assert [name for name, _ in named_values(text, values)] == names
 
 
-@pytest.mark.parametrize("text, apart, listed", [
-    ("犬の写真と猫の写真が離れた所に並ぶ", True, True),
-    ("犬、猫が別々のまとまりに入る", True, True),
-    ("犬は「猫」と区別できる", True, True),
-    ("「犬」と「猫」が混ざらない", True, True),
-    ("色違いの犬と猫が近くに並ぶ", False, True),
-    ("犬と猫の違いを気にせず近くに並ぶ", False, True),
-    ("犬と猫は離れなくてよい", False, True),
-    ("犬でも猫でも、昼と夜が分かれる", True, False),
+@pytest.mark.parametrize("text, apart", [
+    ("犬の写真と猫の写真が離れた所に並ぶ", True),
+    ("聴いて確かめる。犬、猫が別々のグループに入る。", True),
+    ("犬は「猫」と区別できる", True),
+    ("「犬」と「猫」が混ざらない", True),
+    ("犬と猫が同じグループに入らない", True),
+    ("犬と猫がはっきりと分かれる", True),
+    ("犬と猫が離れ、同じ家の写真は近くに並ぶ", True),
+    ("まだよく分からないので、犬と猫が離れているかを見る", True),
+    ("色違いの犬と猫が近くに並ぶ", False),
+    ("犬と猫の違いを気にせず近くに並ぶ", False),
+    ("犬と猫は離れなくてよい", False),
+    ("犬と猫が離れすぎない", False),
+    ("犬と猫は分かれません", False),
+    ("犬と猫が離れた所ではなく近くに並ぶ", False),
+    ("犬と猫は近くに並び、鳥とは離れる", False),
+    ("犬と猫の写真が、鳥の写真と分かれる", False),
+    ("犬でも猫でも、昼と夜が分かれる", False),
+    ("犬と猫を見る。昼と夜は離れる", False),
 ])
-def test_only_clear_words_are_compared(text, apart, listed) -> None:
+def test_only_clear_words_are_compared(text, apart) -> None:
     """
-    離れていると言い切る文の, 並べて挙げた 2 つだけを比べることを確かめる関数
+    挙げた 2 つが離れると言い切る文だけを比べることを確かめる関数
 
     Parameters
     ----------
     text: str
         確かめ方の文
     apart: bool
-        離れていると言い切る文か
-    listed: bool
-        2 つを並べて挙げているか
+        比べる文か
 
     Returns
     ----------
     None
     """
-    assert bool(APART.search(text)) is apart
-    assert is_listed(text, named_values(text, ["犬", "猫"])) is listed
+    pairs = [(sentence, named_values(sentence, ["犬", "猫"]))
+             for sentence in apart_sentences(text)]
+    compared = any(len(found) == 2 and is_apart(sentence, found)
+                   for sentence, found in pairs)
+    assert compared is apart
+
+
+@pytest.mark.parametrize("text, texts, column", [
+    ("店ごとの声の表", ["声"], "声"), ("店の表", ["声"], "声"),
+    ("店と声の表", [], None), ("店と声の表。声の文から特徴を取り出す", [], "声"),
+    ("「声」の列の文を使う", ["住所", "声"], "声"),
+    ("店ごとの声を分ける", ["住所", "声"], "声"),
+    ("店の表", ["住所", "声"], None),
+])
+def test_text_column_is_read_from_words(text, texts, column) -> None:
+    """
+    読む文の列を, 迷わないときだけ決めることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        データの項目の文
+    texts: list[str]
+        長い文の列
+    column: Optional[str]
+        決まる列
+
+    Returns
+    ----------
+    None
+    """
+    assert named_text_column(text, ["店", "住所", "声"], texts) == column
 
 
 def test_two_possible_columns_are_not_compared(tmp_path) -> None:
@@ -567,7 +667,7 @@ def test_two_possible_columns_are_not_compared(tmp_path) -> None:
     frame.to_csv(folder / "tracks.csv", index=False)
     clear = handoff(songs(folder))["blocks"]
     assert clear[3]["settings"]["counts"] == [6, 6]
-    text = "暗い曲と明るい曲で、Gang Starr と Bone Thugs が離れる"
+    text = "暗い曲と明るい曲が離れ、Gang Starr と Bone Thugs も離れる"
     assert len(handoff(songs(folder, text=text))["blocks"]) == 4
 
 
@@ -635,7 +735,7 @@ def test_written_settings_are_used(tmp_path) -> None:
                                            "seconds": 30}
     assert settings["compare_sets"]["counts"] == [2, 6]
     texts = [entry["text"] for entry in reduction_of(problem)["assumed"]]
-    assert "まとまりの数は 4 にする" in texts
+    assert "グループの数は 4 にする" in texts
     assert any("org/model の 4 層目で" in text for text in texts)
 
     wrong = {**problem, "blocks": {"compare_sets": {**sets, "first": "無い"}}}

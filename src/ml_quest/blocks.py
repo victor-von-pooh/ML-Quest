@@ -8,9 +8,10 @@
 """
 
 import copy
+import re
 from typing import Any, Optional
 
-from ml_quest.block_sets import compared_sets
+from ml_quest.block_sets import compared_sets, plain, places_of
 from ml_quest.parts import REDUCTION_KEY, is_chained
 from ml_quest.problem import (
     content_kind_of, get_value, input_kind_of, is_answered, set_value
@@ -19,7 +20,7 @@ from ml_quest.questions import (
     COMPOSE, INPUT_LOADERS, INPUT_NAMES, OWN, PART
 )
 from ml_quest.reduction import (
-    filled_reduction, problem_kinds, reduction_fault
+    ITEM_TITLES, filled_reduction, problem_kinds, reduction_fault
 )
 
 # 部品の設定を書く場所 (問題の設定の一番上. 部品の名前から設定への辞書)
@@ -27,7 +28,7 @@ BLOCKS_KEY = "blocks"
 
 # 部品の間で渡す形と, 文での呼び方
 FORMS = {"items": "画像、文、音声の中身", "features": "件ごとの特徴",
-         "clusters": "まとまり"}
+         "clusters": "グループ"}
 
 # 部品. item は 6 項目のどれのことか, takes と gives は受け取る形と出す形, settings
 # は既定の設定 (None は, データを見て決めるか, 書いたときだけ使う)
@@ -40,7 +41,7 @@ BLOCKS: dict[str, dict] = {
         "takes": "items", "gives": "features",
         "settings": {"model": None, "layer": None, "seconds": None}},
     "split_clusters": {
-        "title": "特徴の近い件をまとまりに分ける", "item": "problems",
+        "title": "特徴の近い件をグループに分ける", "item": "problems",
         "takes": "features", "gives": "clusters",
         "settings": {"min_count": 3, "max_count": 12}},
     "compare_sets": {
@@ -49,7 +50,7 @@ BLOCKS: dict[str, dict] = {
         "settings": {"column": None, "first": None, "second": None,
                      "together": None, "near": 10, "wanted": 0.8}},
     "show_representatives": {
-        "title": "まとまりごとに代表を見せる", "item": "use",
+        "title": "グループごとに代表を見せる", "item": "use",
         "takes": "clusters", "gives": None, "settings": {"count": 5}},
 }
 
@@ -64,6 +65,9 @@ KIND_BLOCKS = {
     "クラスター分析": "split_clusters",
     "教師なしクラスタリング": "split_clusters",
 }
+
+# データの項目の文で, 列の名前の後に続くと, 読む文の列を指す言い方
+READ_COLUMN = re.compile("[\\s」』\"')]*(の|という)?(列|カラム)?の(文|テキスト|本文)")
 
 # 画面の文で挙げる, 部品のある問題の名前
 BLOCK_KINDS = ("表現学習", "クラスタリング")
@@ -157,7 +161,7 @@ def uses_blocks(problem: dict) -> bool:
 
 def groups_rows(problem: dict) -> bool:
     """
-    表の行をそのまままとまりに分ける問題かを返す関数
+    表の行をそのままグループに分ける問題かを返す関数
 
     Parameters
     ----------
@@ -181,7 +185,7 @@ def groups_rows(problem: dict) -> bool:
 
 def block_problem(problem: dict) -> dict:
     """
-    部品で組む問題の段の答えを, まとまりに分ける問題の答えに置き換える関数
+    部品で組む問題の段の答えを, グループに分ける問題の答えに置き換える関数
 
     前に別の問題として答えたものを残したまま, 受け渡しと要約の文が前の問題のものに
     ならないようにする. 使う人の答えを消さないように, 元の問題には書き戻さない
@@ -198,7 +202,8 @@ def block_problem(problem: dict) -> dict:
     """
     told = copy.deepcopy(problem)
     told["ml"] = {**(told.get("ml") or {}), "use": True, "parts": [{}]}
-    what = get_value(problem, f"{PART}.what")
+    last = written_reduction(problem)["problems"][-1]
+    what = last.get("text") or last["kind"]
     for key, value in (("what", what), ("role", "group"),
                        ("output", "cluster")):
         set_value(told, f"{PART}.{key}", value)
@@ -218,22 +223,64 @@ def text_column_of(problem: dict) -> Optional[str]:
     Returns
     ----------
     column: Optional[str]
-        部品の設定に書いた列か, 表にある初めの文の列 (特徴を取り出さない問題, 文の列
-        の無い表, 読み込みの設定で文の列を選んだ表では None)
+        部品の設定に書いた列, データの項目に「感想の列の文」のように書いた列, 1 つだ
+        けある長い文の列のどれか. 決められない表, 読み込みの設定で文の列を選んだ表,
+        特徴を取り出す部品を使わない問題では None
     """
-    kinds = problem_kinds(written_reduction(problem))
-    texts = get_value(problem, "data.text_columns")
+    reduction = written_reduction(problem)
+    names = [block_of(kind) for kind in problem_kinds(reduction)]
     loader = get_value(problem, "data.loader")
     options = get_value(problem, "data.options")
     table = isinstance(loader, str) and INPUT_LOADERS.get(loader) == "table"
     chosen = isinstance(options, dict) and options.get("text_column")
-    if not table or chosen or "public_features" not in map(block_of, kinds):
+    if (
+        not table or chosen or None in names or is_chained(problem)
+        or "public_features" not in names
+        or get_value(problem, f"{PART}.role") in (COMPOSE, OWN)
+    ):
         return None
     settings = problem.get(BLOCKS_KEY)
     written = None if settings_fault(settings) else (
         (settings or {}).get("read_items") or {}).get("text_column")
-    found = texts[0] if isinstance(texts, list) and texts else None
-    column = written or found
+    column = written or named_text_column(
+        (reduction.get("data") or {}).get("text") or "",
+        get_value(problem, "information.columns"),
+        get_value(problem, "data.text_columns"))
+
+    return column
+
+
+def named_text_column(text: str, columns: Any, texts: Any) -> Optional[str]:
+    """
+    データの項目の文と, 表にある長い文の列から, 読む文の列を決める関数
+
+    Parameters
+    ----------
+    text: str
+        データの項目の文
+    columns: Any
+        表の列の名前の並び (並びでなければ無いとみなす)
+    texts: Any
+        長い文の列の名前の並び (同じ)
+
+    Returns
+    ----------
+    column: Optional[str]
+        「感想の列の文」か「感想の文」と書いた列, 文に出てくる長い文の列, 長い文の列
+        の順に見て, 初めに 1 つに決まったもの (決まらなければ None)
+    """
+    told = plain(text)
+    columns, texts = ([name for name in value if isinstance(name, str)]
+                      if isinstance(value, list) else []
+                      for value in (columns, texts))
+    called = {name: [told[place + len(plain(name)):]
+                     for place in places_of(plain(name), told)]
+              for name in columns if plain(name)}
+    chosen = [name for name, rests in called.items()
+              if any(READ_COLUMN.match(rest) for rest in rests)]
+    shown = [name for name in texts if called.get(name)]
+    column = next((found[0] for found in (chosen, shown, texts)
+                   if len(found) == 1), None)
 
     return column
 
@@ -312,7 +359,7 @@ def settings_fault(value: Any) -> str:
             for key in ("column", "first", "second")]
     fault = ""
     if not 2 <= counts["min_count"] <= counts["max_count"]:
-        fault = ("まとまりの数は、min_count を 2 以上、max_count を min_count 以上"
+        fault = ("グループの数は、min_count を 2 以上、max_count を min_count 以上"
                  "にしてください。")
     elif any(sets) and (not all(sets) or sets[1] == sets[2]):
         fault = ("比べる 2 組は、表の列 column と、その列の違う 2 つの値 first、"
@@ -389,7 +436,7 @@ def chained_blocks(kinds: list[str]) -> tuple[list[str], str]:
             if block["takes"] == form and block["item"] in ("check", "use")]
     fault = "" if last else (
         f"「{kinds[-1]}」だけでは、結果を見ることも確かめることもできません。何の"
-        "問題かの次に「クラスタリング」を書いてください。")
+        "問題かに、続けて「クラスタリング」を足してください。")
 
     return [*names, *last], fault
 
@@ -420,11 +467,11 @@ def block_fault(problem: dict) -> str:
         given = INPUT_NAMES.get(str(input_kind_of(problem)))
         told = f"入れたデータは{given}です。" if given else (
             "入れたデータはそのどれでもありません。")
-        # 表はそのまま分けられる
-        other = ("文の列は見つかりません。表の行を分けるなら、何の問題かは「クラス"
-                 "タリング」だけを書いてください。"
-                 ) if given == INPUT_NAMES["table"] and (
-            "split_clusters" in map(block_of, kinds)) else ""
+        # 表は, 文の列を決めれば使え, 行のままでも分けられる
+        other = ("表の中の文を使うなら、「データと前処理」に「感想の列の文を使う」の"
+                 "ように、文の入った列の名前を書いてください。表の行を分けるなら、何"
+                 "の問題かは「クラスタリング」だけを書いてください。"
+                 ) if given == INPUT_NAMES["table"] else ""
         fault = (f"「{kinds[0]}」の部品が受け取れるのは画像、文、音声です。"
                  f"{told}{other}")
     settings = (problem.get(BLOCKS_KEY) or {}).get("public_features") or {}
@@ -546,6 +593,42 @@ def planned_blocks(problem: dict) -> list[dict]:
     return blocks
 
 
+def block_sentences(problem: dict) -> list[str]:
+    """
+    部品で組む問題の要約を, 6 項目から作る関数
+
+    前に別の問題として答えた課題や指標は, 今の問題と食い違うので使わない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (uses_blocks が真のもの)
+
+    Returns
+    ----------
+    sentences: list[str]
+        書いた項目の文の並び (画面に出す順)
+    """
+    reduction = written_reduction(problem)
+    solved = reduction.get("solved") or {}
+    problems = " → ".join(
+        entry["kind"] + (f" ({entry['text']})" if entry.get("text") else "")
+        for entry in reduction["problems"])
+    told = {"solved": solved.get("text"), "problems": problems, **{
+        item: (reduction.get(item) or {}).get("text")
+        for item in ("data", "use", "check")}}
+    sentences = [f"{ITEM_TITLES[item]}: {text}"
+                 for item, text in told.items() if text]
+    firm = {True: " (譲れない)", False: " (緩めてもよい)"}
+    conditions = [
+        f"守る条件: {entry['text']}{firm.get(entry.get('fixed'), '')}"
+        for entry in solved.get("conditions") or []]
+    place = 1 if told["solved"] else 0
+    sentences[place:place] = conditions
+
+    return sentences
+
+
 def assumed_blocks(problem: dict) -> list[dict]:
     """
     部品の設定のうち, 使う人に選んでもらっていないものを文にする関数
@@ -574,7 +657,7 @@ def assumed_blocks(problem: dict) -> list[dict]:
         *feature_texts(settings["public_features"]),
         *cluster_texts(settings["split_clusters"]),
         ("show_representatives", "use",
-         f"まとまりごとに、代表の {settings['show_representatives']['count']} "
+         f"グループごとに、代表の {settings['show_representatives']['count']} "
          "件を見せる"),
         *sets_texts(settings.get("compare_sets")),
     ]
@@ -612,7 +695,7 @@ def feature_texts(settings: dict) -> list[tuple[str, str, str]]:
 
 def cluster_texts(settings: dict) -> list[tuple[str, str, str]]:
     """
-    まとまりの数の決め方を文にする関数
+    グループの数の決め方を文にする関数
 
     Parameters
     ----------
@@ -625,8 +708,8 @@ def cluster_texts(settings: dict) -> list[tuple[str, str, str]]:
         部品の名前, 項目, 文の並び
     """
     low, high = settings["min_count"], settings["max_count"]
-    text = (f"まとまりの数は {low} にする" if low == high else
-            f"まとまりの数は {low} から {high} の中で、分け直しても同じ分かれ方にな"
+    text = (f"グループの数は {low} にする" if low == high else
+            f"グループの数は {low} から {high} の中で、分け直しても同じ分かれ方にな"
             "りやすい数にする")
     texts = [("split_clusters", "problems", text)]
 
@@ -649,8 +732,8 @@ def sets_texts(settings: Optional[dict]) -> list[tuple[str, str, str]]:
     """
     if settings is None:
         lines = ["比べる 2 組を読み取れないので、分け直しても同じ分かれ方になるかだ"
-                 "けを測る。2 組を比べるなら、確かめ方に「A と B が離れた所に並ぶ」"
-                 "のように、データの表にある名前で書く"]
+                 "けを測る。2 組を比べるなら、確かめ方に「A の件と B の件が離れた所"
+                 "に並ぶ」の形で、A と B にはデータの表にある値をそのまま書く"]
     else:
         first, second = settings["counts"]
         together = settings["together"]

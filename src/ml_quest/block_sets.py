@@ -25,17 +25,28 @@ ENCODINGS = ("utf-8-sig", "cp932")
 # 待たせない
 MAX_BYTES = 200_000_000
 
-# 2 組が離れていることを言う言い方. 無い文では組を比べない (「近くに並ぶ」や「離れな
-# くてよい」を, 離れているかで測ると逆になるため)
+# 2 組が離れていることを言う言い方
 APART = re.compile(
-    "(離れ|分かれ|分けられ|見分けられ)(?!な[いく]|ず|にく)|別々|混[ざじ]ら(ない|ず)"
-    "|遠[いく](?!な[いく])|(見分け|区別)が(つく|付く)|区別(でき|され)(?!な[いく]|ず)"
-    "|(違う|異なる|別の)(所|場所|位置|まとまり|グループ|クラスタ)")
+    "離れ|分かれ|別れ|分離|分け(?:られ|たい|る)|別々|遠[いく]|見分け|区別"
+    "|(?:違う|異なる|別の)(?:所|場所|位置|まとまり|グループ|クラスタ)")
+
+# 打ち消すと離れていることになる言い方. 先に「離れる」に置き換える
+UNMIXED = re.compile(
+    "(?:混[ざじ]ら|重なら|同じ(?:所|場所|位置|まとまり|グループ|クラスタ)に"
+    "(?:入ら|なら|並ば))(?:ない|ず|ません)")
+
+# 離れていると言い切らない言い方. ある文では比べない (「離れすぎない」や「離れた所では
+# なく近くに並ぶ」を, 離れているかで測ると逆になるため)
+UNSURE = re.compile(
+    "近|ない|なく|なけ|なさ|ません|ず(?:に|$)|まい|すぎ|過ぎ|にく|づら|難し")
 
 # 2 つの値を並べて挙げる言い方. 「A の曲と B の曲」「A、B」の形と, 「A は B と」の形
 LISTED = re.compile(r"[^。]{0,30}(と|や|、|,|・|/|vs\.?)[\s「『\"'(]*")
 AGAINST = (re.compile(r"[^。、]{0,10}[はが][\s「『\"'(]*"),
-           re.compile(r"[\s」』\"')]*(の[^。、]{0,10})?(と|から)"))
+           re.compile(r"[\s」』\"')]*(の[^。、]{0,10}?)?(と|から)"))
+
+# 相手を表さない「と」
+ADVERBS = re.compile("(はっきり|くっきり|きっちり|きちん|ちゃん|しっかり|自然|もっ|ずっ)と")
 
 # ファイルの場所の列かを見るために調べる行の数と, 中を探すフォルダの数の上限
 CHECKED_ROWS, CHECKED_FOLDERS = 20, 50
@@ -311,31 +322,63 @@ def named_values(text: str, values: list[str]) -> list[tuple[str, int]]:
     return found
 
 
-def is_listed(text: str, found: list[tuple[str, int]]) -> bool:
+def is_apart(text: str, found: list[tuple[str, int]]) -> bool:
     """
-    文の中の 2 つの値が, 比べる 2 組として挙げられているかを返す関数
+    文が, 2 つの値の組は離れていると言い切っているかを返す関数
 
     Parameters
     ----------
     text: str
-        文 (plain でそろえたもの)
+        1 つの文 (apart_sentences の結果)
     found: list[tuple[str, int]]
         2 つの値と場所 (named_values の結果)
 
     Returns
     ----------
-    listed: bool
-        「A の曲と B の曲」か「A の曲は B の曲と」の形か (「晴れでもくもりでも」のよう
-        に, 組でない 2 つの値を拾わない)
+    apart: bool
+        「A の曲と B の曲が離れる」か「A の曲は B の曲と離れる」の形か. ほかの相手と
+        離れる文と, 離れていると言い切らない文は False
     """
     (first, start), (second, place) = found
     between = text[start + len(plain(first)):place]
     after = text[place + len(plain(second)):]
-    listed = LISTED.fullmatch(between) is not None or (
-        AGAINST[0].fullmatch(between) is not None
-        and AGAINST[1].match(after) is not None)
+    against = AGAINST[1].match(after)
+    if LISTED.fullmatch(between) is None:
+        if AGAINST[0].fullmatch(between) is None or against is None:
+            return False
+        after = after[against.end():]
+    told = APART.search(after)
+    if told is None:
+        return False
 
-    return listed
+    # 「鳥と離れる」のような別の相手と, 離れると言う前か直後の打ち消し
+    head = ADVERBS.sub("", after[:told.start()])
+    tail = re.split("[、,]", after[told.end():])[0]
+    apart = not re.search("と|から", head) and not (
+        "近" in between + head or UNSURE.search(tail))
+
+    return apart
+
+
+def apart_sentences(text: str) -> list[str]:
+    """
+    確かめ方の文のうち, 離れていることを言う文を返す関数
+
+    Parameters
+    ----------
+    text: str
+        確かめ方の文
+
+    Returns
+    ----------
+    sentences: list[str]
+        plain でそろえた文の並び (「混ざらない」は「離れる」に置き換える)
+    """
+    parts = re.split("[。\n!?]", plain(text))
+    sentences = [UNMIXED.sub("離れる", part) for part in parts]
+    sentences = [part for part in sentences if APART.search(part)]
+
+    return sentences
 
 
 @functools.lru_cache(maxsize=32)
@@ -354,7 +397,7 @@ def named_sets(
     separator: str
         区切りの文字
     text: str
-        確かめ方の文
+        1 つの文 (apart_sentences の結果)
     skipped: Optional[str]
         見ない列 (ファイルの場所の列)
 
@@ -364,14 +407,14 @@ def named_sets(
         列の名前と 2 つの値. 同じ 2 つの値が別の列にもあれば, 件数の多い列. 違う値
         の列が 2 つ以上あれば, どちらを比べるか決められないので None
     """
-    frame, same = read_table(path, stamp, separator), plain(text)
+    frame = read_table(path, stamp, separator)
     found: dict[str, tuple[int, list[str]]] = {}
     for column in frame.columns:
         if column == skipped:
             continue
         sizes = frame[column].value_counts()
-        named = named_values(same, list(sizes[sizes >= MIN_ROWS].index))
-        if len(named) == 2 and is_listed(same, named):
+        named = named_values(text, list(sizes[sizes >= MIN_ROWS].index))
+        if len(named) == 2 and is_apart(text, named):
             names = [value for value, _ in named]
             found[str(column)] = int(sizes[names].sum()), names
     if len({tuple(map(plain, names)) for _, names in found.values()}) != 1:
@@ -445,7 +488,8 @@ def compared_sets(problem: dict, text: str, written: dict) -> Optional[dict]:
         列が表に無ければ None), counts (組ごとの件数). 見つからなければ None
     """
     told = [written.get(key) for key in ("column", "first", "second")]
-    if not all(told) and not APART.search(text):
+    sentences = apart_sentences(text)
+    if not all(told) and not sentences:
         return None
     for table in tables_of(problem):
         path, frame = Path(table[0]), read_table(*table)
@@ -455,7 +499,9 @@ def compared_sets(problem: dict, text: str, written: dict) -> Optional[dict]:
         if files is None and not alone:
             continue
         found = ((told[0], told[1:]) if all(told) and told[0] in frame.columns
-                 else None if all(told) else named_sets(*table, text, files))
+                 else None if all(told) else next(filter(None, (
+                     named_sets(*table, sentence, files)
+                     for sentence in sentences)), None))
         if found is None:
             continue
         column, names = found

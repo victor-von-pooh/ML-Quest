@@ -6,7 +6,9 @@ from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
 from ml_quest.base_model import LAYER_EXAMPLES, base_of
-from ml_quest.blocks import block_problem, planned_blocks, uses_blocks
+from ml_quest.blocks import (
+    block_problem, block_sentences, planned_blocks, uses_blocks
+)
 from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, grouped_column,
     guard_numbers,
@@ -2731,7 +2733,8 @@ def describe(
         sentences = chained_describe(problem)
         return [closed(text) for text in sentences]
     if uses_blocks(problem):
-        problem = block_problem(problem)
+        sentences = block_sentences(problem)
+        return [closed(text) for text in sentences]
 
     # 課題と指標 (要らなくなった問いの古い答えは使わない. 答えは文の途中に
     # 埋め込むので, 末尾の「。」を外す)

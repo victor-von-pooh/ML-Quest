@@ -1644,7 +1644,7 @@ def attach_data(
     updated = put_reading(problem, str(copied or location), values, columns)
     if GOAL_OPTION in given:
         set_value(updated, GOAL, read_goal(updated))
-    settle_groups(updated)
+    settle_groups(updated, False)
 
     return updated
 
