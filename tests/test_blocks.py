@@ -8,10 +8,11 @@ import pandas as pd
 import pytest
 
 from ml_quest import (
-    answer, answer_version, check, get_value, handoff, is_ready, make_project,
-    new_problem, questions, reduction_of, stage_needs, with_reduction
+    answer, answer_version, attach_data, check, describe, get_value, handoff,
+    is_ready, make_project, new_problem, questions, reduction_of, stage_needs,
+    with_reduction
 )
-from ml_quest.block_sets import named_values
+from ml_quest.block_sets import APART, is_listed, named_values
 from ml_quest.blocks import block_of, settings_fault, uses_blocks
 from ml_quest.questions import PART
 
@@ -163,6 +164,7 @@ def told(problem: dict, key: str) -> str:
 @pytest.mark.parametrize("kinds", [
     ["表現学習", "クラスタリング"], ["クラスタリング"],
     ["曲の表現学習", "曲のグループ分け"],
+    ["特徴抽出", "埋め込み", "クラスタリング", "クラスタリング"],
 ])
 def test_six_items_become_blocks(kinds, tmp_path) -> None:
     """
@@ -229,7 +231,7 @@ def test_code_is_not_written_yet(tmp_path) -> None:
 @pytest.mark.parametrize("kinds, message", [
     (["表現学習", "異常検知"], "「異常検知」を解く部品がまだありません"),
     (["表現学習", "分類"], "「分類」をほかの問題とつなぐ部品がまだありません"),
-    (["表現学習"], "「表現学習」で作った件ごとの特徴を使う部品がまだありません"),
+    (["表現学習"], "次に「クラスタリング」を書いてください"),
     (["クラスタリング", "表現学習"], "並べる順を見直してください"),
 ])
 def test_missing_block_is_named(kinds, message, tmp_path) -> None:
@@ -313,6 +315,83 @@ def test_table_clustering_keeps_questions(tmp_path) -> None:
     assert get_value(problem, f"{PART}.role") == "group"
     assert told(problem, f"{PART}.group.columns")
     assert not told(problem, "reduction.problems")
+
+
+@pytest.mark.parametrize("attached", [True, False])
+def test_other_answers_are_kept(attached, tmp_path) -> None:
+    """
+    部品で組む問題に書き直しても, 前の問題の答えを消さず, 後の段階にも渡さないことを
+    確かめる関数
+
+    Parameters
+    ----------
+    attached: bool
+        書き直す前にデータを入れているか
+    tmp_path: Path
+        データを作るフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    tracks(tmp_path / "songs")
+    problem = with_reduction(new_problem("曲"), written(["音の分類"]))
+    problem = answer(problem, f"{PART}.method", "partial")
+    if attached:
+        problem = given(problem, tmp_path / "songs")
+    parts = problem["ml"]["parts"]
+    grouped = with_reduction(problem, written(["クラスタリング"]))
+    assert grouped["ml"]["parts"] == parts
+    grouped = given(grouped, tmp_path / "songs")
+    stages = handoff(grouped)
+    assert [block["name"] for block in stages["blocks"]] == CHAIN
+    assert (stages["part"]["role"], stages["part"]["output"]) == (
+        "group", "cluster")
+    assert stages["training"]["monitor"] is None
+    assert not any("分類" in text for text in describe(grouped))
+    again = with_reduction(grouped, written(["音の分類"]))
+    assert again["ml"]["parts"] == parts
+
+
+def test_table_is_attached_after_words(tmp_path) -> None:
+    """
+    何の問題かを書いた後で表を入れても, 役割を聞き直さないことと, 文の列から特徴を取
+    り出せることを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        データを作るフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    pytest.importorskip("ml_eda")
+    place = tmp_path / "voices.csv"
+    pd.DataFrame({
+        "店": ["駅前店", "本店"] * 20, "点": range(40),
+        "声": [f"店員の説明がとても丁寧で、{index} 回目の来店でも安心して選べま"
+               "した。次に来るときも、同じ人に相談しながら、ゆっくり時間をかけて"
+               "選びたいと思います。" for index in range(40)]
+    }).to_csv(place, index=False)
+    problem = with_reduction(new_problem("声"), written(["客のグループ化"]))
+    problem = attach_data(problem, place)
+    assert get_value(problem, f"{PART}.role") == "group"
+    assert not uses_blocks(problem)
+    assert not told(problem, "reduction.problems")
+
+    # 文の列を 1 件の中身として読む問題
+    problem = with_reduction(new_problem("声"), written(
+        ["文の埋め込み", "クラスタリング"], "駅前店の声と本店の声が分かれる"))
+    problem = attach_data(problem, place)
+    blocks = handoff(problem)["blocks"]
+    assert [block["name"] for block in blocks] == CHAIN
+    assert blocks[1]["settings"]["model"] == "intfloat/multilingual-e5-small"
+    assert "文は、表の「声」の列を使う" in [
+        entry["text"] for entry in reduction_of(problem)["assumed"]]
+    wrong = {**problem, "blocks": {"read_items": {"text_column": "無い"}}}
+    assert "文の列「無い」が" in told(wrong, "reduction.problems")
 
 
 @pytest.mark.parametrize("role", ["compose", "own"])
@@ -428,15 +507,73 @@ def test_longer_name_wins() -> None:
     ----------
     None
     """
-    values = ["Gang", "Gang Starr", "10", "a", "猫", "犬"]
-    assert named_values("Gang Starr の 10 曲と a", values) == ["Gang Starr"]
-    assert named_values("Gangster", values) == []
-    assert named_values("犬と猫", values) == ["犬", "猫"]
+    values = ["Gang", "Gang Starr", "10", "a", "猫", "犬", "京都", "白", "ロック"]
+    for text, names in (
+        ("gang starr の 10 曲と a", ["Gang Starr"]), ("gangster", []),
+        ("犬と猫", ["犬", "猫"]), ("東京都と面白い猫", ["猫"]),
+        ("ロックンロールと白い京都", ["白", "京都"]),
+    ):
+        assert [name for name, _ in named_values(text, values)] == names
+
+
+@pytest.mark.parametrize("text, apart, listed", [
+    ("犬の写真と猫の写真が離れた所に並ぶ", True, True),
+    ("犬、猫が別々のまとまりに入る", True, True),
+    ("犬は「猫」と区別できる", True, True),
+    ("「犬」と「猫」が混ざらない", True, True),
+    ("色違いの犬と猫が近くに並ぶ", False, True),
+    ("犬と猫の違いを気にせず近くに並ぶ", False, True),
+    ("犬と猫は離れなくてよい", False, True),
+    ("犬でも猫でも、昼と夜が分かれる", True, False),
+])
+def test_only_clear_words_are_compared(text, apart, listed) -> None:
+    """
+    離れていると言い切る文の, 並べて挙げた 2 つだけを比べることを確かめる関数
+
+    Parameters
+    ----------
+    text: str
+        確かめ方の文
+    apart: bool
+        離れていると言い切る文か
+    listed: bool
+        2 つを並べて挙げているか
+
+    Returns
+    ----------
+    None
+    """
+    assert bool(APART.search(text)) is apart
+    assert is_listed(text, named_values(text, ["犬", "猫"])) is listed
+
+
+def test_two_possible_columns_are_not_compared(tmp_path) -> None:
+    """
+    2 つの列の違う値が並ぶ文では, どちらを比べるかを決めつけないことを確かめる関数
+
+    Parameters
+    ----------
+    tmp_path: Path
+        データを作るフォルダ
+
+    Returns
+    ----------
+    None
+    """
+    folder = tmp_path / "songs"
+    frame = tracks(folder)
+    frame["mood"] = ["暗い", "明るい"] * 7
+    frame["singer"] = frame["artist"].str.upper() + " "
+    frame.to_csv(folder / "tracks.csv", index=False)
+    clear = handoff(songs(folder))["blocks"]
+    assert clear[3]["settings"]["counts"] == [6, 6]
+    text = "暗い曲と明るい曲で、Gang Starr と Bone Thugs が離れる"
+    assert len(handoff(songs(folder, text=text))["blocks"]) == 4
 
 
 @pytest.mark.parametrize("value, word", [
     ("文", "部品の名前を付けて"), ({"無い部品": {}}, "「無い部品」は書けません"),
-    ({"read_items": {}}, "「read_items」は書けません"),
+    ({"read_items": {"path": "x"}}, "書けるのは text_column です"),
     ({"split_clusters": 3}, "書けるのは min_count、max_count です"),
     ({"split_clusters": {"k": 3}}, "書けるのは min_count、max_count です"),
     ({"split_clusters": {"min_count": 1}}, "2 以上"),
@@ -502,7 +639,10 @@ def test_written_settings_are_used(tmp_path) -> None:
     assert any("org/model の 4 層目で" in text for text in texts)
 
     wrong = {**problem, "blocks": {"compare_sets": {**sets, "first": "無い"}}}
-    assert "見つけられません" in told(wrong, "reduction.problems")
+    assert "「無い」と「Gang Starr」が 2 件以上ずつ" in told(
+        wrong, "reduction.problems")
+    wrong = {**songs(folder), "blocks": {"compare_sets": {"together": "x"}}}
+    assert "「x」が、tracks.csv にありません" in told(wrong, "reduction.problems")
     photos = given({**problem, "blocks": {"public_features": {"seconds": 3}}},
                    folder, "image_folder")
     assert "音声だけです" in told(photos, "reduction.problems")

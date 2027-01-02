@@ -7,14 +7,17 @@
 問いの答えからテンプレートを選ぶ
 """
 
+import copy
 from typing import Any, Optional
 
 from ml_quest.block_sets import compared_sets
 from ml_quest.parts import REDUCTION_KEY, is_chained
 from ml_quest.problem import (
-    content_kind_of, get_value, input_kind_of, is_answered
+    content_kind_of, get_value, input_kind_of, is_answered, set_value
 )
-from ml_quest.questions import COMPOSE, INPUT_NAMES, OWN, PART
+from ml_quest.questions import (
+    COMPOSE, INPUT_LOADERS, INPUT_NAMES, OWN, PART
+)
 from ml_quest.reduction import (
     filled_reduction, problem_kinds, reduction_fault
 )
@@ -31,7 +34,7 @@ FORMS = {"items": "画像、文、音声の中身", "features": "件ごとの特
 BLOCKS: dict[str, dict] = {
     "read_items": {
         "title": "データを読む", "item": "data",
-        "takes": None, "gives": "items", "settings": {}},
+        "takes": None, "gives": "items", "settings": {"text_column": None}},
     "public_features": {
         "title": "公開モデルで 1 件ごとの特徴を取り出す", "item": "problems",
         "takes": "items", "gives": "features",
@@ -54,8 +57,12 @@ BLOCKS: dict[str, dict] = {
 # が付いてもよい
 KIND_BLOCKS = {
     "表現学習": "public_features", "特徴抽出": "public_features",
-    "特徴の抽出": "public_features", "埋め込み": "public_features",
+    "特徴の抽出": "public_features", "特徴量抽出": "public_features",
+    "特徴量の抽出": "public_features", "埋め込み": "public_features",
     "クラスタリング": "split_clusters", "グループ分け": "split_clusters",
+    "グループ化": "split_clusters", "クラスタ分析": "split_clusters",
+    "クラスター分析": "split_clusters",
+    "教師なしクラスタリング": "split_clusters",
 }
 
 # 画面の文で挙げる, 部品のある問題の名前
@@ -71,7 +78,8 @@ FEATURE_MODELS: dict[str, dict] = {
 
 # 設定の値の決まりと, 違うときの文
 SETTING_RULES = {
-    "model": "text", "layer": "count", "seconds": "positive",
+    "text_column": "text", "model": "text", "layer": "count",
+    "seconds": "positive",
     "min_count": "count", "max_count": "count", "column": "text",
     "first": "text", "second": "text", "together": "text", "near": "count",
     "wanted": "share", "count": "count",
@@ -140,14 +148,94 @@ def uses_blocks(problem: dict) -> bool:
     """
     names = [block_of(kind)
              for kind in problem_kinds(written_reduction(problem))]
-    rows = content_kind_of(problem) is None and any(
-        is_answered(get_value(problem, key))
-        for key in ("data.source", "information.columns"))
     used = bool(names) and None not in names and not is_chained(problem) and (
         get_value(problem, f"{PART}.role") not in (COMPOSE, OWN)
-    ) and not (rows and names == ["split_clusters"])
+    ) and not groups_rows(problem)
 
     return used
+
+
+def groups_rows(problem: dict) -> bool:
+    """
+    表の行をそのまままとまりに分ける問題かを返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    grouped: bool
+        何の問題かがクラスタリングだけで, 入れたデータが表か
+    """
+    kinds = problem_kinds(written_reduction(problem))
+    grouped = bool(kinds) and all(
+        block_of(kind) == "split_clusters" for kind in kinds
+    ) and content_kind_of(problem) is None and any(
+        is_answered(get_value(problem, key))
+        for key in ("data.source", "information.columns"))
+
+    return grouped
+
+
+def block_problem(problem: dict) -> dict:
+    """
+    部品で組む問題の段の答えを, まとまりに分ける問題の答えに置き換える関数
+
+    前に別の問題として答えたものを残したまま, 受け渡しと要約の文が前の問題のものに
+    ならないようにする. 使う人の答えを消さないように, 元の問題には書き戻さない
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (uses_blocks が真のもの. 元は変えない)
+
+    Returns
+    ----------
+    told: dict
+        段の答えを置き換えた問題の設定
+    """
+    told = copy.deepcopy(problem)
+    told["ml"] = {**(told.get("ml") or {}), "use": True, "parts": [{}]}
+    what = get_value(problem, f"{PART}.what")
+    for key, value in (("what", what), ("role", "group"),
+                       ("output", "cluster")):
+        set_value(told, f"{PART}.{key}", value)
+
+    return told
+
+
+def text_column_of(problem: dict) -> Optional[str]:
+    """
+    表の中の文から特徴を取り出す問題で, 読む文の列を返す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定
+
+    Returns
+    ----------
+    column: Optional[str]
+        部品の設定に書いた列か, 表にある初めの文の列 (特徴を取り出さない問題, 文の列
+        の無い表, 読み込みの設定で文の列を選んだ表では None)
+    """
+    kinds = problem_kinds(written_reduction(problem))
+    texts = get_value(problem, "data.text_columns")
+    loader = get_value(problem, "data.loader")
+    options = get_value(problem, "data.options")
+    table = isinstance(loader, str) and INPUT_LOADERS.get(loader) == "table"
+    chosen = isinstance(options, dict) and options.get("text_column")
+    if not table or chosen or "public_features" not in map(block_of, kinds):
+        return None
+    settings = problem.get(BLOCKS_KEY)
+    written = None if settings_fault(settings) else (
+        (settings or {}).get("read_items") or {}).get("text_column")
+    found = texts[0] if isinstance(texts, list) and texts else None
+    column = written or found
+
+    return column
 
 
 def rule_fits(rule: str, value: Any) -> bool:
@@ -278,6 +366,9 @@ def chained_blocks(kinds: list[str]) -> tuple[list[str], str]:
     names, form = ["read_items"], BLOCKS["read_items"]["gives"]
     for kind in kinds:
         name = str(block_of(kind))
+        if name == names[-1]:
+            # 「特徴抽出 → 埋め込み」のように, 同じことを言い換えた問題
+            continue
         takes = BLOCKS[name]["takes"]
         if takes != form:
             between = next((other for other, block in BLOCKS.items()
@@ -297,8 +388,8 @@ def chained_blocks(kinds: list[str]) -> tuple[list[str], str]:
     last = [name for name, block in BLOCKS.items()
             if block["takes"] == form and block["item"] in ("check", "use")]
     fault = "" if last else (
-        f"「{kinds[-1]}」で作った{FORMS[form]}を使う部品がまだありません。"
-        "「クラスタリング」のように、その後で何をするかも書いてください。")
+        f"「{kinds[-1]}」だけでは、結果を見ることも確かめることもできません。何の"
+        "問題かの次に「クラスタリング」を書いてください。")
 
     return [*names, *last], fault
 
@@ -322,7 +413,7 @@ def block_fault(problem: dict) -> str:
         return ""
     kinds = problem_kinds(written_reduction(problem))
     content = content_kind_of(problem)
-    fault = chained_blocks(kinds)[1]
+    fault = chained_blocks(kinds)[1] or text_fault(problem)
     if not fault and content not in FEATURE_MODELS and is_answered(
         get_value(problem, "data.source")
     ):
@@ -330,8 +421,9 @@ def block_fault(problem: dict) -> str:
         told = f"入れたデータは{given}です。" if given else (
             "入れたデータはそのどれでもありません。")
         # 表はそのまま分けられる
-        other = ("表の行を分けるなら、何の問題かは「クラスタリング」だけを書いて"
-                 "ください。") if given == INPUT_NAMES["table"] and (
+        other = ("文の列は見つかりません。表の行を分けるなら、何の問題かは「クラス"
+                 "タリング」だけを書いてください。"
+                 ) if given == INPUT_NAMES["table"] and (
             "split_clusters" in map(block_of, kinds)) else ""
         fault = (f"「{kinds[0]}」の部品が受け取れるのは画像、文、音声です。"
                  f"{told}{other}")
@@ -340,13 +432,64 @@ def block_fault(problem: dict) -> str:
         settings.get("seconds") is not None
     ):
         fault = "public_features の seconds (読む長さ) を書けるのは音声だけです。"
-    if not fault and (problem.get(BLOCKS_KEY) or {}).get("compare_sets") and (
-        is_answered(get_value(problem, "data.source"))
-        and sets_of(problem) is None
-        and block_settings(problem, "compare_sets")["column"]
-    ):
-        fault = ("blocks に書いた、比べる 2 組を見つけられません。データのフォルダ"
-                 "の表に、その列と 2 件以上の値があるかを見てください。")
+    if not fault:
+        fault = sets_fault(problem)
+
+    return fault
+
+
+def text_fault(problem: dict) -> str:
+    """
+    部品の設定に書いた文の列がデータの表に無いことを文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (部品の設定の形を確かめたもの)
+
+    Returns
+    ----------
+    fault: str
+        文 (列があるか, 書いていないか, データを入れていなければ空)
+    """
+    text = block_settings(problem, "read_items")["text_column"]
+    columns = get_value(problem, "information.columns")
+    fault = ""
+    if text and isinstance(columns, list) and text not in columns:
+        fault = (f"{BLOCKS_KEY} の read_items に書いた文の列「{text}」が、データの"
+                 "表にありません。")
+
+    return fault
+
+
+def sets_fault(problem: dict) -> str:
+    """
+    部品の設定に書いた, 比べる 2 組の列か値がデータの表に無いことを文にする関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (部品の設定の形を確かめたもの)
+
+    Returns
+    ----------
+    fault: str
+        文 (全てあるか, 書いていないか, データを入れていなければ空)
+    """
+    if not is_answered(get_value(problem, "data.source")):
+        return ""
+    settings = block_settings(problem, "compare_sets")
+    fault = ""
+    if settings["column"] and sets_of(problem) is None:
+        fault = (f"{BLOCKS_KEY} の compare_sets に書いた 2 組が見つかりません。デー"
+                 f"タの表に「{settings['column']}」の列があり、"
+                 f"「{settings['first']}」と「{settings['second']}」が 2 件以上ず"
+                 "つあるかを確認してください。")
+    elif settings["together"]:
+        sets = sets_of(problem)
+        if sets is not None and sets["together"] is None:
+            fault = (f"{BLOCKS_KEY} の compare_sets の together に書いた列"
+                     f"「{settings['together']}」が、{sets['table']} にありません。")
 
     return fault
 
@@ -424,7 +567,10 @@ def assumed_blocks(problem: dict) -> list[dict]:
         return []
     settings = {block["name"]: block["settings"]
                 for block in planned_blocks(problem)}
+    column = text_column_of(problem)
     texts = [
+        *([("read_items", "data", f"文は、表の「{column}」の列を使う")]
+          if column else []),
         *feature_texts(settings["public_features"]),
         *cluster_texts(settings["split_clusters"]),
         ("show_representatives", "use",
@@ -502,8 +648,9 @@ def sets_texts(settings: Optional[dict]) -> list[tuple[str, str, str]]:
         部品の名前, 項目, 文の並び
     """
     if settings is None:
-        lines = ["比べる 2 組を確かめ方の文とデータの表から読み取れないので、分け直"
-                 "しても同じ分かれ方になるかだけを測る"]
+        lines = ["比べる 2 組を読み取れないので、分け直しても同じ分かれ方になるかだ"
+                 "けを測る。2 組を比べるなら、確かめ方に「A と B が離れた所に並ぶ」"
+                 "のように、データの表にある名前で書く"]
     else:
         first, second = settings["counts"]
         together = settings["together"]

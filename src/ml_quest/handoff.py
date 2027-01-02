@@ -6,7 +6,7 @@ from typing import Any, Optional, Union
 
 from ml_quest.apply import decision_threshold
 from ml_quest.base_model import LAYER_EXAMPLES, base_of
-from ml_quest.blocks import planned_blocks, uses_blocks
+from ml_quest.blocks import block_problem, planned_blocks, uses_blocks
 from ml_quest.check import (
     GUARD_NAMES, check, check_parts, env_id_of, grouped_column,
     guard_numbers,
@@ -1389,6 +1389,11 @@ def build_stages(problem: dict) -> dict:
     stages: dict
         handoff と同じ形の値
     """
+    # 部品で組む問題は, 前に別の問題として答えたものを使わない
+    blocks = planned_blocks(problem) if uses_blocks(problem) else None
+    if blocks is not None:
+        problem = block_problem(problem)
+
     # 役割の答えと, 最良を選ぶ指標 (その他は代わりの指標と, 名前と向き)
     value = active_value
     part = part_of(problem)
@@ -1447,8 +1452,7 @@ def build_stages(problem: dict) -> dict:
             "price": price,
             "demand": demand,
             "assembly": assembly_of(problem),
-            "blocks": (planned_blocks(problem) if uses_blocks(problem)
-                       else None),
+            "blocks": blocks,
             "project": {"path": project["path"]},
         }
         return stages
@@ -2376,7 +2380,9 @@ def training_of(problem: dict) -> dict:
     distance = is_anomaly_part(problem) and (
         active_value(problem, f"{PART}.anomaly.score") == "distance"
     )
-    if distance or is_own(problem) or is_composed(problem):
+    if distance or is_own(problem) or is_composed(problem) or (
+        uses_blocks(problem)
+    ):
         training: dict[str, Any] = {"metric": None, "monitor": None,
                                     "mode": None, "other": None}
         return training
@@ -2724,6 +2730,8 @@ def describe(
     if is_chained(problem):
         sentences = chained_describe(problem)
         return [closed(text) for text in sentences]
+    if uses_blocks(problem):
+        problem = block_problem(problem)
 
     # 課題と指標 (要らなくなった問いの古い答えは使わない. 答えは文の途中に
     # 埋め込むので, 末尾の「。」を外す)

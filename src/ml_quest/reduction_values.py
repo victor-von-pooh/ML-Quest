@@ -10,8 +10,8 @@ import copy
 from typing import Any, Optional
 
 from ml_quest.blocks import (
-    BLOCK_KINDS, assumed_blocks, block_fault, block_of, uses_blocks,
-    written_reduction
+    BLOCK_KINDS, assumed_blocks, block_fault, block_of, groups_rows,
+    uses_blocks
 )
 from ml_quest.names import METHOD_NAMES
 from ml_quest.parts import REDUCTION_KEY, is_chained, part_problem, parts_of
@@ -19,7 +19,9 @@ from ml_quest.problem import (
     active_value, choice_fits, content_kind_of, get_value, is_answered,
     set_value
 )
-from ml_quest.questions import COMPOSE, METRICS, OWN, PART, QUESTIONS
+from ml_quest.questions import (
+    COMPOSE, METHODS, METRICS, OWN, PART, QUESTIONS
+)
 from ml_quest.reduction import (
     WITHOUT_LEARNING, filled_reduction, problem_kinds, reduction_fault,
     reduction_gaps
@@ -111,7 +113,7 @@ def with_reduction(problem: dict, value: dict) -> dict:
     6 項目を入れた問題の設定を返す関数
 
     何の問題かから決まる値と, まだ答えの無い値も入れる (settle_values,
-    settle_blocks)
+    settle_groups)
 
     Parameters
     ----------
@@ -154,7 +156,7 @@ def with_reduction(problem: dict, value: dict) -> dict:
     filled = filled_reduction(filled)
     if filled:
         written[REDUCTION_KEY] = filled
-    settle_blocks(written, uses_blocks(problem))
+    settle_groups(written)
 
     return written
 
@@ -254,12 +256,12 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
         for key, value in KIND_ANSWERS[known].items():
             set_value(problem, f"{PART}.{key}", value)
         set_value(problem, f"{PART}.type", None)
-        drop_unfit_metric(problem)
+        drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
     elif is_answered(output) and (output == "class") != (known == "分類"):
         # 種類だけを答え直して, 前の問題の出力の形が残った場合 (位置や分布を
         # 出す回帰は食い違いでないので直さない)
         set_value(problem, f"{PART}.output", KIND_ANSWERS[known]["output"])
-        drop_unfit_metric(problem)
+        drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
 
     # まだ答えの無い値
     defaults = {
@@ -273,43 +275,9 @@ def settle_values(problem: dict, kinds: list[str]) -> None:
             set_value(problem, key, value)
 
 
-def settle_blocks(problem: dict, before: bool) -> None:
+def settle_groups(problem: dict) -> None:
     """
-    部品で組む問題の段の答えを入れ, 部品で組まなくなったら消す関数
-
-    Parameters
-    ----------
-    problem: dict
-        6 項目を入れた問題の設定 (書き換える)
-    before: bool
-        6 項目を書き直す前も, 部品で組む問題だったか
-
-    Returns
-    ----------
-    None
-    """
-    # 部品がつながらない間は, 前の答えを消さない
-    kinds = problem_kinds(written_reduction(problem))
-    role = get_value(problem, f"{PART}.role")
-    named = bool(kinds) and all(map(block_of, kinds))
-    fits = named and not is_chained(problem) and (
-        not block_fault(problem) if uses_blocks(problem)
-        else not is_answered(role))
-    if fits and role != "group":
-        for key in (*KIND_KEYS, f"{PART}.type", f"{PART}.method"):
-            set_value(problem, key, None)
-        set_value(problem, f"{PART}.role", "group")
-        set_value(problem, f"{PART}.output", "cluster")
-        drop_unfit_metric(problem)
-    elif before and not named and role == "group":
-        # 使う人の答えでないので, 残すと聞かなくてよい問いが出る
-        set_value(problem, f"{PART}.role", None)
-        set_value(problem, f"{PART}.output", None)
-
-
-def drop_unfit_metric(problem: dict) -> None:
-    """
-    何の問題かを直した後で合わなくなった指標を消す関数
+    表の行をまとまりに分ける問題の, 役割と出力の形を入れる関数
 
     Parameters
     ----------
@@ -320,9 +288,38 @@ def drop_unfit_metric(problem: dict) -> None:
     ----------
     None
     """
-    key = f"{PART}.evaluation.metric"
+    # 表かどうかが決まるのはデータを入れた後なので, attach_data も呼ぶ
+    if not groups_rows(problem) or is_chained(problem) or get_value(
+        problem, f"{PART}.role"
+    ) in (COMPOSE, OWN, "group"):
+        return
+    for key in (*KIND_KEYS, f"{PART}.type"):
+        set_value(problem, key, None)
+    set_value(problem, f"{PART}.role", "group")
+    set_value(problem, f"{PART}.output", "cluster")
+    drop_unfit(problem, f"{PART}.method", METHODS)
+    drop_unfit(problem, f"{PART}.evaluation.metric", METRICS)
+
+
+def drop_unfit(problem: dict, key: str, choices: list[dict]) -> None:
+    """
+    何の問題かを直した後で合わなくなった, 選択肢の答えを消す関数
+
+    Parameters
+    ----------
+    problem: dict
+        問題の設定 (書き換える)
+    key: str
+        答えの場所
+    choices: list[dict]
+        その問いの選択肢
+
+    Returns
+    ----------
+    None
+    """
     fits = any(item["value"] == get_value(problem, key)
-               and choice_fits(problem, item) for item in METRICS)
+               and choice_fits(problem, item) for item in choices)
     if not fits:
         set_value(problem, key, None)
 
@@ -420,7 +417,9 @@ def is_same_problem(problem: dict, kinds: list[str]) -> bool:
     same = len(current) == len(kinds) and all(
         now is None or (
             now == known_kind(kind) if known_kind(kind) or now in KIND_ANSWERS
-            else kind.endswith(now))
+            else kind.endswith(now) or (
+                now == ROLE_PROBLEMS["group"]
+                and block_of(kind) == "split_clusters"))
         for now, kind in zip(current, kinds)
     )
 
@@ -653,7 +652,7 @@ def lacking_message(kinds: list[str]) -> str:
     lacking = [kind for kind in kinds if block_of(kind) is None]
     alone = [kind for kind in lacking if known_kind(kind)]
     named = "".join(f"「{kind}」" for kind in lacking if kind not in alone)
-    able = ("今解けるのは、1 つだけなら「画像の分類」「回帰」「時系列予測」のような問"
+    able = ("今扱えるのは、1 つだけなら「画像の分類」「回帰」「時系列予測」のような問"
             f"題、つなぐなら{''.join(f'「{kind}」' for kind in BLOCK_KINDS)}です。")
     message = (f"{named}を解く部品がまだありません。{able}" if named else
                f"{''.join(f'「{kind}」' for kind in alone)}をほかの問題とつなぐ部品"

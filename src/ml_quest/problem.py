@@ -2934,12 +2934,15 @@ def reading_options(problem: dict) -> Any:
     Returns
     ----------
     options: Any
-        data.options の値 (無ければ None). 入力の文の列に答えていれば,
-        その列の名前を text_column に足した辞書
+        data.options の値 (無ければ None). 入力の文の列に答えているか, 表の文から
+        特徴を取り出す問題なら, その列の名前を text_column に足した辞書
     """
+    # 循環の import を避けるため, ここで読む
+    from ml_quest.blocks import text_column_of
+
     # 手で崩した列の名前と, 表に無い列は足さない (確認がエラーにする)
     options = active_value(problem, "data.options")
-    column = active_value(problem, TEXT_COLUMN)
+    column = active_value(problem, TEXT_COLUMN) or text_column_of(problem)
     columns = get_value(problem, "information.columns")
     missing = isinstance(columns, list) and bool(columns) and (
         column not in columns
@@ -5229,13 +5232,13 @@ def answer_version(problem: dict) -> str:
         sha256 の 16 進の文字列 (64 文字)
     """
     # 部品をつなぐ問題は, 何の問題かと確かめ方の文が学習のコードを決めるので, それ
-    # だけを残す
-    from ml_quest.blocks import uses_blocks, written_reduction
+    # だけを残す. 前に別の問題として答えたものは見ない
+    from ml_quest.blocks import block_problem, uses_blocks, written_reduction
 
     told = upgrade_problem(problem)
     if uses_blocks(told):
         written = written_reduction(told)
-        told = {**told, "told": [
+        told = {**block_problem(told), "told": [
             [entry["kind"] for entry in written["problems"]],
             (written.get("check") or {}).get("text")]}
     version = version_without(told, VERSION_EXCLUDED, ())

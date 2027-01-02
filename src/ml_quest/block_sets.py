@@ -25,10 +25,17 @@ ENCODINGS = ("utf-8-sig", "cp932")
 # 待たせない
 MAX_BYTES = 200_000_000
 
-# 2 組が離れていることを言う言葉. 無い文では組を比べない (「近くに並ぶ」を, 離れて
-# いるかで測ると逆になるため)
-APART_WORDS = ("離れ", "分かれ", "別々", "別の", "遠", "違", "異な", "区別",
-               "混ざら", "混じら")
+# 2 組が離れていることを言う言い方. 無い文では組を比べない (「近くに並ぶ」や「離れな
+# くてよい」を, 離れているかで測ると逆になるため)
+APART = re.compile(
+    "(離れ|分かれ|分けられ|見分けられ)(?!な[いく]|ず|にく)|別々|混[ざじ]ら(ない|ず)"
+    "|遠[いく](?!な[いく])|(見分け|区別)が(つく|付く)|区別(でき|され)(?!な[いく]|ず)"
+    "|(違う|異なる|別の)(所|場所|位置|まとまり|グループ|クラスタ)")
+
+# 2 つの値を並べて挙げる言い方. 「A の曲と B の曲」「A、B」の形と, 「A は B と」の形
+LISTED = re.compile(r"[^。]{0,30}(と|や|、|,|・|/|vs\.?)[\s「『\"'(]*")
+AGAINST = (re.compile(r"[^。、]{0,10}[はが][\s「『\"'(]*"),
+           re.compile(r"[\s」』\"')]*(の[^。、]{0,10})?(と|から)"))
 
 # ファイルの場所の列かを見るために調べる行の数と, 中を探すフォルダの数の上限
 CHECKED_ROWS, CHECKED_FOLDERS = 20, 50
@@ -54,7 +61,7 @@ def read_table(path: str, stamp: tuple, separator: str) -> pd.DataFrame:
     Returns
     ----------
     frame: pd.DataFrame
-        表 (読めなければ空. 返した表は書き換えない)
+        表 (値の前後の空白は除く. 読めなければ空. 返した表は書き換えない)
     """
     for encoding in ENCODINGS:
         try:
@@ -62,13 +69,14 @@ def read_table(path: str, stamp: tuple, separator: str) -> pd.DataFrame:
                                 sep=separator, encoding=encoding)
         except (OSError, ValueError):
             continue
+        frame = frame.apply(lambda column: column.str.strip())
         return frame
     frame = pd.DataFrame()
 
     return frame
 
 
-def tables_of(problem: dict) -> list[tuple[Path, pd.DataFrame]]:
+def tables_of(problem: dict) -> list[tuple[str, tuple, str]]:
     """
     データの場所にある表を返す関数
 
@@ -79,8 +87,8 @@ def tables_of(problem: dict) -> list[tuple[Path, pd.DataFrame]]:
 
     Returns
     ----------
-    tables: list[tuple[Path, pd.DataFrame]]
-        表の場所と中身. データがフォルダなら直下の表, 表ならその 1 つ
+    tables: list[tuple[str, tuple, str]]
+        read_table に渡す値の並び. データがフォルダなら直下の表, 表ならその 1 つ
     """
     source = data_location(problem)
     if source is None:
@@ -97,9 +105,8 @@ def tables_of(problem: dict) -> list[tuple[Path, pd.DataFrame]]:
         if state.st_size <= MAX_BYTES:
             separator = told if path == place and isinstance(
                 told, str) else separator
-            frame = read_table(str(path), (state.st_size, state.st_mtime_ns),
-                               separator)
-            tables.append((path, frame))
+            stamp = (state.st_size, state.st_mtime_ns)
+            tables.append((str(path), stamp, separator))
 
     return tables
 
@@ -216,73 +223,163 @@ def is_number(text: str) -> bool:
     return True
 
 
-def named_values(text: str, values: list[str]) -> list[str]:
+def script_of(letter: str) -> str:
     """
-    文に出てくる値を, 出てくる順に返す関数
+    文字の種類を返す関数
+
+    Parameters
+    ----------
+    letter: str
+        1 文字 (plain でそろえた文字. 空でもよい)
+
+    Returns
+    ----------
+    script: str
+        latin (英数字), kanji, katakana か, 語の切れ目が種類では分からないほかの文字
+        の空
+    """
+    script = ("latin" if re.match("[0-9a-z]", letter)
+              else "kanji" if re.match("[\u3005\u3400-\u9fff]", letter)
+              else "katakana" if re.match("[\u30a1-\u30fa\u30fc]", letter)
+              else "")
+
+    return script
+
+
+def places_of(name: str, text: str) -> list[int]:
+    """
+    値が, 別の語の一部でなく文に出てくる場所を返す関数
+
+    「東京都」の中の「京都」や, 「面白い」の中の「白」を読まない
+
+    Parameters
+    ----------
+    name: str
+        値 (plain でそろえたもの)
+    text: str
+        文 (plain でそろえたもの)
+
+    Returns
+    ----------
+    places: list[int]
+        初めの文字の位置. 前後の文字が, 値の端の文字と同じ種類の所は除く
+    """
+    places, start = [], text.find(name)
+    while start >= 0:
+        end = start + len(name)
+        before, after = text[max(start - 1, 0):start], text[end:end + 1]
+        if not any(script_of(edge) and script_of(edge) == script_of(beside)
+                   for edge, beside in ((name[0], before), (name[-1], after))):
+            places.append(start)
+        start = text.find(name, start + 1)
+
+    return places
+
+
+def named_values(text: str, values: list[str]) -> list[tuple[str, int]]:
+    """
+    文に出てくる値と場所を, 出てくる順に返す関数
 
     Parameters
     ----------
     text: str
-        文
+        文 (plain でそろえたもの)
     values: list[str]
         表の列の値 (重なりの無いもの)
 
     Returns
     ----------
-    names: list[str]
-        値. 長い値から先に読む (「Gang Starr」の中の「Gang」を別の値と数え
-        ない). 数だけの値と 1 文字の英字は, 別の意味で文に出やすいので読まない
+    found: list[tuple[str, int]]
+        値と, 初めに出てくる場所. 長い値から先に読む (「Gang Starr」の中の「Gang」
+        を別の値と数えない). 数だけの値と 1 文字の英字は, 別の意味で文に出やすい
+        ので読まない
     """
-    rest, found = plain(text), {}
+    rest, found = text, []
     for value in sorted(values, key=len, reverse=True):
         name = plain(value)
-        if not name or is_number(name) or (len(name) < 2 and name.isascii()):
+        if not name or name not in rest or is_number(name) or (
+            len(name) < 2 and name.isascii()
+        ):
             continue
-        # 英数字で始まるか終わる値は, 別の語の一部でないときだけ
-        pattern = (r"(?<![0-9a-z])" if re.match("[0-9a-z]", name) else "") + (
-            re.escape(name)) + (
-            r"(?![0-9a-z])" if re.search("[0-9a-z]$", name) else "")
-        match = re.search(pattern, rest)
-        if match:
-            found[value] = match.start()
-            rest = re.sub(pattern, lambda part: "\0" * len(part[0]), rest)
-    names = sorted(found, key=found.__getitem__)
+        places = places_of(name, rest)
+        if places:
+            found.append((value, places[0]))
+        for place in places:
+            rest = rest[:place] + "\0" * len(name) + rest[place + len(name):]
+    found.sort(key=lambda item: item[1])
 
-    return names
+    return found
 
 
-def named_sets(
-    text: str, frame: pd.DataFrame, skipped: Optional[str]
-) -> Optional[tuple[str, list[str]]]:
+def is_listed(text: str, found: list[tuple[str, int]]) -> bool:
     """
-    文に値がちょうど 2 つ出てくる列を見つける関数
+    文の中の 2 つの値が, 比べる 2 組として挙げられているかを返す関数
 
     Parameters
     ----------
     text: str
+        文 (plain でそろえたもの)
+    found: list[tuple[str, int]]
+        2 つの値と場所 (named_values の結果)
+
+    Returns
+    ----------
+    listed: bool
+        「A の曲と B の曲」か「A の曲は B の曲と」の形か (「晴れでもくもりでも」のよう
+        に, 組でない 2 つの値を拾わない)
+    """
+    (first, start), (second, place) = found
+    between = text[start + len(plain(first)):place]
+    after = text[place + len(plain(second)):]
+    listed = LISTED.fullmatch(between) is not None or (
+        AGAINST[0].fullmatch(between) is not None
+        and AGAINST[1].match(after) is not None)
+
+    return listed
+
+
+@functools.lru_cache(maxsize=32)
+def named_sets(
+    path: str, stamp: tuple, separator: str, text: str, skipped: Optional[str]
+) -> Optional[tuple[str, list[str]]]:
+    """
+    文に比べる 2 組の値が出てくる列を見つける関数
+
+    Parameters
+    ----------
+    path: str
+        表の場所
+    stamp: tuple
+        大きさと更新の時刻 (read_table と同じ)
+    separator: str
+        区切りの文字
+    text: str
         確かめ方の文
-    frame: pd.DataFrame
-        表の中身
     skipped: Optional[str]
         見ない列 (ファイルの場所の列)
 
     Returns
     ----------
     found: Optional[tuple[str, list[str]]]
-        列の名前と 2 つの値. 2 つ以上の列にあれば, 値の長い方 (短い値は, たまたま
-        文に出やすいため). 無ければ None
+        列の名前と 2 つの値. 同じ 2 つの値が別の列にもあれば, 件数の多い列. 違う値
+        の列が 2 つ以上あれば, どちらを比べるか決められないので None
     """
-    found, longest = None, 0
+    frame, same = read_table(path, stamp, separator), plain(text)
+    found: dict[str, tuple[int, list[str]]] = {}
     for column in frame.columns:
         if column == skipped:
             continue
         sizes = frame[column].value_counts()
-        names = named_values(text, list(sizes[sizes >= MIN_ROWS].index))
-        length = sum(map(len, names))
-        if len(names) == 2 and length > longest:
-            found, longest = (str(column), names), length
+        named = named_values(same, list(sizes[sizes >= MIN_ROWS].index))
+        if len(named) == 2 and is_listed(same, named):
+            names = [value for value, _ in named]
+            found[str(column)] = int(sizes[names].sum()), names
+    if len({tuple(map(plain, names)) for _, names in found.values()}) != 1:
+        return None
+    column = max(found, key=lambda name: found[name][0])
+    sets = (column, found[column][1])
 
-    return found
+    return sets
 
 
 def together_column(
@@ -344,20 +441,21 @@ def compared_sets(problem: dict, text: str, written: dict) -> Optional[dict]:
     ----------
     sets: Optional[dict]
         table (表のファイルの名前), file_column (1 件ごとのファイルの場所の列. デー
-        タの表そのものなら None), column, first, second, together, counts (組ごとの
-        件数). 見つからなければ None
+        タの表そのものなら None), column, first, second, together (無いか, 書いた
+        列が表に無ければ None), counts (組ごとの件数). 見つからなければ None
     """
     told = [written.get(key) for key in ("column", "first", "second")]
-    if not all(told) and not any(word in text for word in APART_WORDS):
+    if not all(told) and not APART.search(text):
         return None
-    for path, frame in tables_of(problem):
+    for table in tables_of(problem):
+        path, frame = Path(table[0]), read_table(*table)
         # データの表そのものは 1 行が 1 件. フォルダの表は, ファイルの列で件と結ぶ
         alone = path == Path(str(data_location(problem))).expanduser()
         files = None if alone else file_column(path, frame)
         if files is None and not alone:
             continue
         found = ((told[0], told[1:]) if all(told) and told[0] in frame.columns
-                 else None if all(told) else named_sets(text, frame, files))
+                 else None if all(told) else named_sets(*table, text, files))
         if found is None:
             continue
         column, names = found
@@ -366,8 +464,8 @@ def compared_sets(problem: dict, text: str, written: dict) -> Optional[dict]:
             continue
         together = written.get("together") or together_column(
             frame, column, names)
-        if together is not None and together not in frame.columns:
-            continue
+        if together not in frame.columns:
+            together = None
         sets = {"table": path.name, "file_column": files, "column": column,
                 "first": names[0], "second": names[1], "together": together,
                 "counts": counts}
